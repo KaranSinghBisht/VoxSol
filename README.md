@@ -2,6 +2,8 @@
 
 > Talk to your Solana wallet. Execute swaps, manage yields, and track portfolios using natural language.
 
+> 🏆 **Best Use of Solana — MLH Hacks for Hackers**
+
 [![Solana](https://img.shields.io/badge/Solana-Devnet-9945FF?style=flat&logo=solana)](https://solana.com/)
 [![Gemini](https://img.shields.io/badge/Gemini-AI-4285F4?style=flat&logo=google)](https://ai.google.dev/)
 [![ElevenLabs](https://img.shields.io/badge/ElevenLabs-TTS-000000?style=flat)](https://elevenlabs.io/)
