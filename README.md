@@ -8,6 +8,8 @@
 [![Gemini](https://img.shields.io/badge/Gemini-AI-4285F4?style=flat&logo=google)](https://ai.google.dev/)
 [![ElevenLabs](https://img.shields.io/badge/ElevenLabs-TTS-000000?style=flat)](https://elevenlabs.io/)
 
+**Live demo:** [vox-sol.vercel.app](https://vox-sol.vercel.app)
+
 ## Features
 
 - **Voice Interaction** - Speak naturally to check balances, execute swaps, and manage your portfolio
@@ -98,11 +100,9 @@ Open [http://localhost:3000](http://localhost:3000)
 | `/api/tts` | ElevenLabs text-to-speech |
 | `/api/vault-swap` | Devnet vault swap execution |
 
-## Hackathon Prizes Targeted
+## Award
 
-- Best Use of Gemini API
-- Best Use of ElevenLabs
-- Best Use of Solana
+🏆 **Best Use of Solana — MLH Hacks for Hackers 2026**
 
 ## License
 
