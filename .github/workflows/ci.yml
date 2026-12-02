@@ -31,8 +31,12 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
+      # The corepack bundled with Node 22 looks for bin/pnpm.cjs, which
+      # pnpm 12 no longer ships (it has bin/pnpm.mjs). Corepack 0.34.7
+      # reads the package's bin field and matches local development.
       - name: Enable pnpm through corepack
         run: |
+          npm install --global corepack@0.34.7
           corepack enable
           pnpm --version
 
