@@ -1,0 +1,26 @@
+{
+  "name": "@voxsol/spoken-preview",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Turn a simulated balance change into a sentence in Hindi or English, in rupees, for screens and for speech.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@voxsol/intents": "workspace:*",
+    "to-words": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

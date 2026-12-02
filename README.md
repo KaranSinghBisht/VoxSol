@@ -1,120 +1,56 @@
-# VoxSol - Voice-First Solana Wallet Copilot
+# VoxSol
 
-> Talk to your Solana wallet. Execute swaps, manage yields, and track portfolios using natural language.
+The Solana wallet you can talk to in Hindi, English or Hinglish, and safely hand to an AI.
 
-> 🏆 **Best Use of Solana — MLH Hacks for Hackers**
+**Bolo. Suno. Phir bhejo.** (Speak. Hear what will happen. Then send.)
 
-[![Solana](https://img.shields.io/badge/Solana-Devnet-9945FF?style=flat&logo=solana)](https://solana.com/)
-[![Gemini](https://img.shields.io/badge/Gemini-AI-4285F4?style=flat&logo=google)](https://ai.google.dev/)
-[![ElevenLabs](https://img.shields.io/badge/ElevenLabs-TTS-000000?style=flat)](https://elevenlabs.io/)
+> v2 is a rebuild from scratch, funded by the 2026 Solana Microgrant from MLH. The hackathon version (v1, Best Use of Solana at MLH Hacks for Hackers) lives at tag [`v1-hackathon`](https://github.com/KaranSinghBisht/VoxSol/tree/v1-hackathon).
 
-**Live demo:** [vox-sol.vercel.app](https://vox-sol.vercel.app)
+## What v2 is
 
-## Features
+- Sign in with Google and get a self-custody Solana wallet, with your portfolio in rupees.
+- Swap and send by voice, by typing, or from Claude through MCP.
+- Before anything moves, VoxSol simulates the transaction and reads the result back in your language, in rupees. A passkey approves it.
+- AI agents can only spend from an allowance whose limits the blockchain enforces.
+- The model never produces addresses or raw transactions. It returns a typed intent, and code builds the transaction.
 
-- **Voice Interaction** - Speak naturally to check balances, execute swaps, and manage your portfolio
-- **AI-Powered** - Gemini AI understands complex DeFi commands and provides intelligent responses
-- **Voice Responses** - ElevenLabs TTS speaks back with natural, human-like voice
-- **Real Swaps** - Execute actual on-chain swaps on Solana Devnet via our vault
-- **Live Charts** - TradingView integration for real-time price charts
-- **Non-Custodial** - You control your keys. We only facilitate the intent.
-- **x402 Protocol** - Micropayment gating for premium agent actions
+Status: the foundation is in place; the wallet features come next. See [PROGRESS.md](PROGRESS.md).
 
-## Tech Stack
+## Monorepo layout
 
-| Category | Technology |
-|----------|------------|
-| Frontend | Next.js 14, React, Tailwind CSS |
-| AI | Gemini API (Google AI) |
-| Voice | Web Speech API, ElevenLabs TTS |
-| Blockchain | Solana (Devnet), @solana/web3.js |
-| Wallet | Phantom, Solflare, Backpack |
-| Charts | TradingView |
-| Animations | GSAP, Three.js |
+| Path                      | What it is                                                                                                  |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `apps/web`                | Next.js 16 app: a mobile-first PWA shell in English and Hindi, with a nonce-based Content-Security-Policy   |
+| `packages/intents`        | zod schemas for the typed intents the model may return, and JSON Schemas for strict tool use                |
+| `packages/spoken-preview` | Turns a simulated balance change into a sentence in Hindi or English, in rupees, for screens and for speech |
+| `packages/solana`         | Placeholder for the Solana Kit helpers, the Jupiter client, the Swig adapter and the transaction checker    |
 
-## Project Structure
+## Setup
 
-```
-VoxSol/
-├── apps/
-│   └── web/                 # Next.js frontend
-│       ├── src/
-│       │   ├── app/         # Next.js app router
-│       │   ├── components/  # React components
-│       │   └── hooks/       # Custom hooks
-├── packages/
-│   ├── shared/              # Shared types & utilities
-│   └── worker/              # Cloudflare Worker
-└── programs/                # Solana programs (Anchor)
-```
-
-## Quick Start
-
-### Prerequisites
-
-- Node.js 18+
-- pnpm 9.0+
-- Phantom wallet (set to Devnet)
-
-### Installation
+You need Node 22 (see `.nvmrc`) and pnpm, which corepack provides at the version pinned in `package.json`.
 
 ```bash
-git clone https://github.com/KaranSinghBisht/VoxSol.git
-cd VoxSol
+corepack enable
 pnpm install
+cp apps/web/.env.example apps/web/.env.local   # nothing needs a value yet
+pnpm --filter @voxsol/web dev
 ```
 
-### Environment Variables
-
-Create `apps/web/.env.local`:
-
-```env
-GEMINI_API_KEY=your_gemini_api_key
-GEMINI_MODEL=gemini-2.0-flash
-ELEVENLABS_API_KEY=your_elevenlabs_api_key
-VAULT_PRIVATE_KEY=your_vault_private_key
-```
-
-### Run Development Server
+The same checks CI runs:
 
 ```bash
-cd apps/web
-pnpm dev
+pnpm typecheck
+pnpm lint
+pnpm test
+pnpm build
 ```
 
-Open [http://localhost:3000](http://localhost:3000)
+`pnpm format` formats everything with Prettier.
 
-## Demo Flow
+## Security
 
-1. Connect Phantom wallet (Devnet mode)
-2. Say "Check my portfolio" - see formatted balances
-3. Say "Show me SOL chart" - TradingView chart appears
-4. Say "Swap 0.5 USDC to SOL" - execute real on-chain swap
-5. Say "Deposit 0.01 SOL" - funds go to devnet vault
-
-## API Routes
-
-| Route | Description |
-|-------|-------------|
-| `/api/chat` | Gemini AI chat endpoint |
-| `/api/tts` | ElevenLabs text-to-speech |
-| `/api/vault-swap` | Devnet vault swap execution |
-
-## Award
-
-🏆 **Best Use of Solana — MLH Hacks for Hackers 2026**
+Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-MIT
-
-## Author
-
-**Karan Singh Bisht**
-
-- Twitter: [@Karan_Bisht09](https://x.com/Karan_Bisht09)
-- GitHub: [@KaranSinghBisht](https://github.com/KaranSinghBisht)
-
----
-
-Built for Hacks for Hackers 2026
+[MIT](LICENSE)

@@ -1,4 +1,37 @@
 packages:
-  - "apps/*"
-  - "packages/*"
-  - "programs/*"
+  - apps/*
+  - packages/*
+
+# Dependency install scripts stay off unless listed here as true.
+# next-intl's optional extractor pulls these in; both ship prebuilt binaries.
+allowBuilds:
+  '@parcel/watcher': false
+  '@swc/core': false
+
+# Every external version is pinned exactly, once, here. Workspace packages
+# reference these with "catalog:". Checked on npm on 2 Dec 2026.
+catalog:
+  # App
+  next: 16.4.6
+  next-intl: 4.16.2
+  react: 19.3.1
+  react-dom: 19.3.1
+  tailwindcss: 4.3.5
+  '@tailwindcss/postcss': 4.3.5
+  # Packages
+  zod: 4.6.7
+  to-words: 7.5.1
+  # Tooling
+  '@eslint/js': 10.0.1
+  '@types/node': 22.20.7
+  '@types/react': 19.3.3
+  '@types/react-dom': 19.3.0
+  eslint: 10.16.0
+  eslint-config-next: 16.4.6
+  eslint-config-prettier: 10.1.9
+  prettier: 3.10.1
+  # 6.0.x, not 7: typescript-eslint 8.74 supports typescript <6.1.
+  typescript: 6.0.3
+  typescript-eslint: 8.74.0
+  vite: 8.4.0
+  vitest: 5.1.2

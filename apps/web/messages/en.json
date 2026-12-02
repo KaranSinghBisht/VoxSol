@@ -1,0 +1,25 @@
+{
+  "Metadata": {
+    "description": "Talk to your Solana wallet in Hindi, English or Hinglish, and hear what will happen in rupees before you send."
+  },
+  "Home": {
+    "tagline": "Bolo. Suno. Phir bhejo.",
+    "description": "Talk to your Solana wallet in Hindi, English or Hinglish, and hear what will happen in rupees before you send."
+  },
+  "LanguageSwitch": {
+    "label": "Language"
+  },
+  "NotFound": {
+    "title": "Page not found",
+    "body": "This page does not exist.",
+    "home": "Back to home"
+  },
+  "UnknownReason": {
+    "not_understood": "Sorry, that wasn't clear. Please say it again.",
+    "unsupported_action": "VoxSol can't do that yet.",
+    "unknown_token": "That token isn't supported yet.",
+    "unknown_contact": "That name isn't in your contacts.",
+    "needs_amount": "How much? Please say an amount.",
+    "ambiguous": "That could mean more than one thing. Please say it more clearly."
+  }
+}

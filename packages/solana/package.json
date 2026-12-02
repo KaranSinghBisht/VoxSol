@@ -1,0 +1,18 @@
+{
+  "name": "@voxsol/solana",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Placeholder for VoxSol's Solana helpers: Kit 8, the Jupiter client, the Swig adapter and the transaction checker.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}
