@@ -11,6 +11,29 @@ allowBuilds:
   '@reown/appkit': false
   '@swc/core': false
 
+# Security fixes for dependencies of dependencies. Each names its advisory and
+# goes once every package that pulls in the old version ships the fix itself.
+overrides:
+  # GHSA-37g9-w4hg-h9qr (high): a peer that floods pings can exhaust memory.
+  # viem 2.57.17, in Privy's Ethereum tree, pins ws 8.21.0. Only the
+  # advisory's 8.x range is overridden: WalletConnect's ws 7.5.14 already has
+  # the backported fix. 8.23.1 is the newest 8.x, published 27 Nov 2026.
+  # Checked on npm on 3 Dec 2026.
+  'ws@>=8.0.0 <8.23.0': 8.23.1
+
+# Advisories CI's `pnpm audit --prod --audit-level=high` may skip, one GHSA
+# each, with the evidence in SECURITY.md. pnpm 12.25.1 reads `audit.ignore`
+# (the older `auditConfig.ignoreGhsas` still works); a misspelled key such as
+# `audit.ignoreGhsas` is skipped without a warning, so check with
+# `pnpm audit --prod` after any edit here.
+audit:
+  ignore:
+    # zod <4.6.6 (high): memory exhaustion on oversized arrays. Only Privy's
+    # WalletConnect and Ethereum tree has zod 3.22.4 and 3.25.76, the build
+    # ships neither, and those wallets are off. Re-check on every Privy
+    # upgrade: drop this line, rerun the audit and the SECURITY.md checks.
+    - GHSA-mrhx-c7xc-m3w5
+
 # Every external version is pinned exactly, once, here. Workspace packages
 # reference these with "catalog:". Checked on npm on 2 Dec 2026.
 catalog:

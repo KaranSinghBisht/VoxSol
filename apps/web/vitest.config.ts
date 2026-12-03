@@ -17,5 +17,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],
+    // next-intl's ESM imports 'next/server' without an extension, which Node can't resolve; Vite can.
+    server: { deps: { inline: ['next-intl'] } },
   },
 });

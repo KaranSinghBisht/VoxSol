@@ -2,17 +2,21 @@
 
 import { getAccessToken } from '@privy-io/react-auth';
 import { useCallback, useEffect, useState } from 'react';
+import { callApi } from '@/features/auth/api-call';
+import { ok, unavailable, type ApiOutcome } from '@/features/auth/api-outcome';
+import { useAutomaticRetry } from '@/features/auth/use-automatic-retry';
 import type { CurrencyCode } from './currencies';
 import type { Holdings } from './holdings';
 import { readHoldingsResponse } from './holdings-response';
 
 /**
  * - loading: no answer yet for this address and currency
- * - failed: the last request failed; 'retrying' while it is asked again
+ * - failed: the last request got no usable answer; 'retrying' while it is asked again
+ * - signed-out: the server refused the session
  * - ready: holdings to show; 'refreshing' while newer ones are on the way
  */
 export type PortfolioView =
-  | { readonly state: 'loading' | 'failed' | 'retrying' }
+  | { readonly state: 'loading' | 'failed' | 'retrying' | 'signed-out' }
   | {
       readonly state: 'ready' | 'refreshing';
       readonly holdings: Holdings;
@@ -30,8 +34,7 @@ interface FetchResult {
   readonly address: string;
   readonly currency: CurrencyCode;
   readonly attempt: number;
-  /** Null when the request failed. */
-  readonly holdings: Holdings | null;
+  readonly outcome: ApiOutcome<Holdings>;
   readonly updatedAt: number;
 }
 
@@ -47,13 +50,13 @@ export function usePortfolio(address: string, currency: CurrencyCode): Portfolio
 
   useEffect(() => {
     const controller = new AbortController();
-    const settle = (holdings: Holdings | null) => {
+    const settle = (outcome: ApiOutcome<Holdings>) => {
       // An aborted request belongs to an address, currency or attempt that has moved on.
       if (controller.signal.aborted) return;
-      setResult({ address, currency, attempt, holdings, updatedAt: Date.now() });
+      setResult({ address, currency, attempt, outcome, updatedAt: Date.now() });
     };
     fetchHoldings(address, currency, controller.signal).then(settle, () => {
-      settle(null);
+      settle(unavailable());
     });
     return () => {
       controller.abort();
@@ -64,43 +67,50 @@ export function usePortfolio(address: string, currency: CurrencyCode): Portfolio
     setAttempt((current) => current + 1);
   }, []);
 
-  return { view: viewOf(result, address, currency, attempt), refresh };
+  const current = result?.address === address && result.currency === currency ? result : null;
+  const latest = current?.attempt === attempt ? current.outcome : null;
+  useAutomaticRetry(`${address} ${currency}`, latest, refresh);
+  return { view: viewOf(current, attempt), refresh };
 }
 
-function viewOf(
-  result: FetchResult | null,
-  address: string,
-  currency: CurrencyCode,
-  attempt: number,
-): PortfolioView {
-  if (result?.address !== address || result.currency !== currency) return { state: 'loading' };
+function viewOf(current: FetchResult | null, attempt: number): PortfolioView {
+  if (current === null) return { state: 'loading' };
   // An answer for an earlier attempt means a newer request is under way.
-  const superseded = result.attempt !== attempt;
-  if (result.holdings === null) return { state: superseded ? 'retrying' : 'failed' };
-  return {
-    state: superseded ? 'refreshing' : 'ready',
-    holdings: result.holdings,
-    updatedAt: result.updatedAt,
-  };
+  const superseded = current.attempt !== attempt;
+  const { outcome } = current;
+  switch (outcome.kind) {
+    case 'signed-out':
+      return { state: 'signed-out' };
+    case 'unavailable':
+      return { state: superseded ? 'retrying' : 'failed' };
+    case 'ok':
+      return {
+        state: superseded ? 'refreshing' : 'ready',
+        holdings: outcome.value,
+        updatedAt: current.updatedAt,
+      };
+  }
 }
 
-/** The holdings from GET /api/portfolio, or null if the server refused or sent something else. */
-async function fetchHoldings(
+/** The holdings from GET /api/portfolio, or why there are none to show. */
+function fetchHoldings(
   address: string,
   currency: CurrencyCode,
   signal: AbortSignal,
-): Promise<Holdings | null> {
-  // Privy's module-level getAccessToken is stable across renders and
-  // refreshes the token when it is about to expire.
-  const token = await getAccessToken();
-  if (token === null) return null;
-
+): Promise<ApiOutcome<Holdings>> {
   const query = new URLSearchParams({ address, currency });
-  const response = await fetch(`/api/portfolio?${query.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: 'no-store',
-    signal,
-  });
-  if (!response.ok) return null;
-  return readHoldingsResponse(await response.json(), currency);
+  return callApi(
+    {
+      path: `/api/portfolio?${query.toString()}`,
+      signal,
+      read: (body) => holdingsOutcome(body, currency),
+    },
+    { getToken: getAccessToken },
+  );
+}
+
+/** A body that isn't holdings in the currency asked for shows the error state, not a broken page. */
+function holdingsOutcome(body: unknown, currency: CurrencyCode): ApiOutcome<Holdings> {
+  const holdings = readHoldingsResponse(body, currency);
+  return holdings === null ? unavailable() : ok(holdings);
 }

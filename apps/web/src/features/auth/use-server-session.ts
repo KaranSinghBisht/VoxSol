@@ -2,20 +2,30 @@
 
 import { getAccessToken } from '@privy-io/react-auth';
 import { useCallback, useEffect, useState } from 'react';
+import { callApi } from './api-call';
+import { unavailable, type ApiOutcome } from './api-outcome';
+import { readMeResponse } from './me-response';
+import { useAutomaticRetry } from './use-automatic-retry';
 
-/** 'retrying' is a check asked for again after a failure, while its answer is pending. */
-export type ServerSessionState = 'checking' | 'verified' | 'failed' | 'retrying';
+/**
+ * - checking: no answer yet for this user
+ * - verified: the server accepts the session
+ * - signed-out: the server refused it, or it names someone else
+ * - unavailable: no usable answer; 'retrying' while it is asked again
+ */
+export type ServerSessionState =
+  'checking' | 'verified' | 'signed-out' | 'unavailable' | 'retrying';
 
 export interface ServerSession {
   readonly state: ServerSessionState;
-  /** Asks again, after a failed check. */
+  /** Asks again, after an unavailable answer. */
   readonly retry: () => void;
 }
 
 interface CheckResult {
   readonly userId: string;
   readonly attempt: number;
-  readonly verified: boolean;
+  readonly outcome: ApiOutcome<string>;
 }
 
 /**
@@ -31,12 +41,12 @@ export function useServerSession(userId: string | undefined): ServerSession {
   useEffect(() => {
     if (userId === undefined) return;
     const controller = new AbortController();
-    const settle = (verified: boolean) => {
+    const settle = (outcome: ApiOutcome<string>) => {
       // A cancelled check belongs to a user who has since changed or left.
-      if (!controller.signal.aborted) setResult({ userId, attempt, verified });
+      if (!controller.signal.aborted) setResult({ userId, attempt, outcome });
     };
     checkSession(userId, controller.signal).then(settle, () => {
-      settle(false);
+      settle(unavailable());
     });
     return () => {
       controller.abort();
@@ -47,26 +57,29 @@ export function useServerSession(userId: string | undefined): ServerSession {
     setAttempt((current) => current + 1);
   }, []);
 
-  if (userId === undefined || result?.userId !== userId) return { state: 'checking', retry };
-  // An answer for an earlier attempt means a retry is under way.
-  if (result.attempt !== attempt) return { state: 'retrying', retry };
-  return { state: result.verified ? 'verified' : 'failed', retry };
+  const current = userId !== undefined && result?.userId === userId ? result : null;
+  useAutomaticRetry(userId ?? '', current?.attempt === attempt ? current.outcome : null, retry);
+  return { state: stateOf(current, attempt), retry };
 }
 
-/** True if /api/me accepts the access token and names the same user. */
-async function checkSession(userId: string, signal: AbortSignal): Promise<boolean> {
-  // Privy's module-level getAccessToken is stable across renders and
-  // refreshes the token when it is about to expire.
-  const token = await getAccessToken();
-  if (token === null) return false;
+function stateOf(current: CheckResult | null, attempt: number): ServerSessionState {
+  if (current === null) return 'checking';
+  // An answer for an earlier attempt means a retry is under way.
+  if (current.attempt !== attempt) return 'retrying';
+  switch (current.outcome.kind) {
+    case 'ok':
+      return 'verified';
+    case 'signed-out':
+      return 'signed-out';
+    case 'unavailable':
+      return 'unavailable';
+  }
+}
 
-  const response = await fetch('/api/me', {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: 'no-store',
-    signal,
-  });
-  if (!response.ok) return false;
-
-  const body: unknown = await response.json();
-  return typeof body === 'object' && body !== null && 'userId' in body && body.userId === userId;
+/** Whether /api/me accepts the access token and names the same user. */
+function checkSession(userId: string, signal: AbortSignal): Promise<ApiOutcome<string>> {
+  return callApi(
+    { path: '/api/me', signal, read: (body) => readMeResponse(body, userId) },
+    { getToken: getAccessToken },
+  );
 }

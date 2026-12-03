@@ -1,58 +1,87 @@
 # spoken-preview
 
-Turns a simulated balance change into a sentence a person can check before they sign: in Hindi or English, in rupees, as on-screen text or as words for text-to-speech.
+Turns a simulated balance change into sentences a person can check before they sign: in Hindi or English, as on-screen text or as words for text-to-speech.
 
 The package is private for now (`"private": true`). It will be published to npm under the MIT license once its API settles.
 
 ## Example
 
 ```ts
-import { describeBalanceDiff } from '@voxsol/spoken-preview';
+import { describeBalanceDiff, type BalanceDiff } from '@voxsol/spoken-preview';
 
-const diff = {
-  leaving: [{ symbol: 'SOL', amount: 0.5, inr: 3450 }],
-  arriving: [{ symbol: 'USDC', amount: 41.2, inr: 3812.2 }], // the minimum you will receive
-  networkFeeInr: 1.2,
-} as const;
+const diff: BalanceDiff = {
+  movements: [
+    {
+      symbol: 'SOL',
+      baseUnits: 1_000_010_000_000n, // 1,000.01 SOL in lamports
+      decimals: 9,
+      direction: 'out',
+      value: { amount: 15_000_000, currency: 'INR' },
+      counterparty: {
+        kind: 'contact',
+        name: 'Mummy',
+        address: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
+      },
+    },
+  ],
+  networkFee: { lamports: 5000n, value: { amount: 0.03, currency: 'INR' } },
+};
 
 describeBalanceDiff(diff, 'en', 'text');
-// You send 0.5 SOL (about ₹3,450) and receive at least 41.2 USDC (about ₹3,812). Network fee about ₹1.
+// You send 1,000.01 SOL (about ₹1,50,00,000) to Mummy (7xKX…gAsU). Network fee: 0.000005 SOL (about ₹0.03).
 
 describeBalanceDiff(diff, 'hi', 'text');
-// आप 0.5 SOL (लगभग ₹3,450) भेजेंगे और कम से कम 41.2 USDC (लगभग ₹3,812) पाएंगे। नेटवर्क फ़ीस लगभग ₹1 लगेगी।
+// आप Mummy (7xKX…gAsU) को 1,000.01 SOL (लगभग ₹1,50,00,000) भेजेंगे। नेटवर्क फ़ीस 0.000005 SOL (लगभग ₹0.03) लगेगी।
 
 describeBalanceDiff(diff, 'en', 'speech');
-// You send zero point five Sol, about three thousand four hundred fifty rupees, and receive at least
-// forty one point two U S D C, about three thousand eight hundred twelve rupees. Network fee about one rupee.
+// You send at most one thousand one Sol, about one crore fifty lakh rupees, to Mummy. Network fee,
+// zero point zero zero zero zero zero five Sol, about three paise.
 
 describeBalanceDiff(diff, 'hi', 'speech');
-// आप शून्य दशमलव पांच सोल, यानी लगभग तीन हज़ार चार सौ पचास रुपये, भेजेंगे और कम से कम इकतालीस दशमलव दो
-// यू एस डी सी, यानी लगभग तीन हज़ार आठ सौ बारह रुपये, पाएंगे। नेटवर्क फ़ीस लगभग एक रुपया लगेगी।
+// आप Mummy को ज़्यादा से ज़्यादा एक हज़ार एक सोल, यानी लगभग एक करोड़ पचास लाख रुपये, भेजेंगे। नेटवर्क फ़ीस
+// शून्य दशमलव शून्य शून्य शून्य शून्य शून्य पांच सोल, यानी लगभग तीन पैसे, लगेगी।
 ```
 
-A diff can also carry a `routingFee` (a token, an amount and its rupee value), which adds a sentence such as "Routing fee 0.04124 USDC (about ₹4)." When a token has no price, pass `inr: null` and the preview says "price unavailable" ("कीमत उपलब्ध नहीं").
+A swap sends its outgoing tokens to `{ kind: 'swap', venue: 'Jupiter' }` and lists what arrives with `direction: 'in'`: "You swap 0.5 SOL (about ₹3,450) on Jupiter and receive at least 41.236612 USDC (about ₹3,812)." It can also carry a `routingFee` (a token amount and its value), which adds "Routing fee: 0.041234 USDC (about ₹4)." When nothing moves but the fee: "No tokens leave or arrive. You pay only the network fee: 0.000005 SOL (about ₹0.03)."
+
+## Input
+
+| Field                   | What it holds                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- |
+| `movements[]`           | Every token that leaves or arrives: `symbol`, `baseUnits` (a `bigint`), `decimals`, `direction`, `value` |
+| `direction: 'out'`      | Needs a `counterparty`: `{ kind: 'contact', name, address }` or `{ kind: 'swap', venue }`                |
+| `direction: 'in'`       | The minimum the transaction guarantees. Takes no counterparty                                            |
+| `value`                 | `{ amount, currency: 'INR' }`, an estimate read with "about", or `null` when no price is known           |
+| `networkFee`            | `{ lamports, value }`: the exact fee in lamports, and its value or `null`                                |
+| `routingFee` (optional) | `symbol`, `baseUnits`, `decimals`, `value`                                                               |
+
+The contact must be the one verified against the user's signed address book. Speech names a contact by its name alone, so contact names must be unique in the address book.
 
 ## API
 
-| Function                                              | What it returns                                                                        |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `formatInr(value)`                                    | Rupees with Indian grouping: `125000` gives `₹1,25,000`, `1234.5` gives `₹1,234.50`    |
-| `inrToWords(value, lang)`                             | `एक लाख पच्चीस हज़ार रुपये` (hi) or `one lakh twenty five thousand rupees` (en)            |
-| `formatTokenAmount(amount, symbol, rounding?)`        | `0.5 SOL`, `1,25,000 USDC`                                                             |
-| `tokenAmountToWords(amount, symbol, lang, rounding?)` | `zero point five Sol`, `इकतालीस दशमलव दो यू एस डी सी`                                   |
-| `describeBalanceDiff(diff, lang, mode)`               | The full preview. `mode` is `text` (digits and ₹, for screens) or `speech` (all words) |
-| `assertNoAddressLike(text)`                           | `text` unchanged, or throws `AddressLikeOutputError`                                   |
+| Function                                     | What it returns                                                                                    |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `describeBalanceDiff(diff, lang, mode)`      | The full preview. `mode` is `text` (digits and ₹, for screens) or `speech` (all words)             |
+| `formatTokenAmount(amount)`                  | The exact amount: `{ symbol: 'SOL', baseUnits: 1000010000000n, decimals: 9 }` gives `1,000.01 SOL` |
+| `tokenAmountToWords(amount, lang, rounding)` | `zero point five Sol`; rounded, `at most one thousand one Sol` (`up`) or `at least …` (`down`)     |
+| `formatInr(value)`                           | Rupees with Indian grouping: `125000` gives `₹1,25,000`, `1234.5` gives `₹1,234.50`                |
+| `inrToWords(value, lang)`                    | `एक लाख पच्चीस हज़ार रुपये` (hi) or `one lakh twenty five thousand rupees` (en)                        |
+| `assertNoAddressLike(text, options?)`        | `text` unchanged, or throws `AddressLikeOutputError`                                               |
+| `shortAddress(address)`                      | `7xKX…gAsU`, the only form of an address a screen preview shows                                    |
 
-`lang` is `en` or `hi`. `rounding` is `up`, `down` or `nearest` (the default). Supported tickers are in `TICKERS`, whose keys must match `TOKEN_SYMBOLS` from `@voxsol/intents`.
+`lang` is `en` or `hi`. Supported tickers are in `TICKERS`, whose keys must match `TOKEN_SYMBOLS` from `@voxsol/intents`.
 
 ## Rules it follows
 
-- **Never promise more.** Token amounts keep at most 4 significant digits below 1,000 and no decimals from 1,000 up. What leaves the wallet, fees included, rounds up; what arrives rounds down, so a minimum of 41.2366 USDC reads "at least 41.23".
-- **About rupees.** Rupee values are approximate: whole rupees from ₹1 up and paise below that; anything under a paisa reads "less than ₹0.01".
-- **Indian numbers.** Lakh and crore in both languages, never million.
-- **Decimals** are read digit by digit after "point" or "दशमलव": `2.05` is "two point zero five".
+- **Text is exact.** Amounts come from integer base units with no floating point: trailing zeros trimmed, Indian grouping, so 1,000.01 SOL reads "1,000.01 SOL", never "1,001 SOL".
+- **Speech says when it rounds.** Speech keeps at most 4 significant digits below 1,000 tokens and whole tokens from 1,000 up. Money leaving (fees included) rounds up and, when the figure is not exact, says "at most" ("ज़्यादा से ज़्यादा"). Money arriving rounds down; it is the guaranteed minimum, so it always reads "at least" ("कम से कम"). An exact figure leaving gets no qualifier.
+- **Rounding never depends on the browser.** It happens on the bigint base units. `Intl.NumberFormat` only groups a whole number passed as a bigint and supplies the decimal separator; `roundingMode`, which older browsers ignore, is never used.
+- **The recipient is part of the confirmation.** Text shows the contact's name and short address ("Mummy (7xKX…gAsU)"); speech says the name. Two contacts never get the same text or speech, as long as their names differ.
+- **Fees.** The network fee is stated in SOL with its value, or "price unavailable" when the value is `null`. "No tokens leave or arrive" and "no network fee" are separate sentences, so a fee-only transaction still says what it costs.
+- **About rupees.** Values are estimates: whole rupees from ₹1 up and paise below that; anything under a paisa reads "less than ₹0.01".
+- **Indian numbers.** Lakh and crore in both languages, never million. Decimals are read digit by digit after "point" or "दशमलव": `2.05` is "two point zero five".
 - **Speech mode** contains no digits or symbols, so text-to-speech cannot misread them. Tickers are spelled out from a fixed map.
-- **No addresses, ever.** Every output passes a guard that throws on a run of 32 or more base58 characters, using the pattern from `@voxsol/intents`.
-- **Strict inputs.** Unknown tickers, languages, modes and rounding directions, and negative, NaN or infinite numbers, throw a `RangeError`. A negative zero prints as zero.
+- **No addresses.** Every output passes a guard that throws on a run of 32 or more base58 characters (the pattern from `@voxsol/intents`) or on any abbreviated address. Text may show exactly the short addresses of its verified recipients; speech shows none.
+- **Strict inputs.** A missing field or a wrong type throws a `TypeError`; a negative or zero amount, an amount above the u64 maximum, an unknown ticker, language, mode or currency, an invalid address, or a name with invisible characters or anything address-like in it throws a `RangeError`. A `null` valuation never throws. Errors never repeat a name or an address. `AddressLikeOutputError` is kept for output that fails the guard.
 
 Number words come from [to-words](https://www.npmjs.com/package/to-words).

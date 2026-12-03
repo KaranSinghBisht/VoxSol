@@ -57,6 +57,36 @@ describe('readSafetyStatus', () => {
     expect(status.backupSignIn).toEqual({ state: 'add-google' });
   });
 
+  it('makes the email the backup of a user who signed up with Google', () => {
+    const accounts = [
+      { ...google('a@gmail.com'), firstVerifiedAt: new Date('2026-12-01T10:00:00Z') },
+      { ...email('backup@example.org'), firstVerifiedAt: new Date('2026-12-02T10:00:00Z') },
+    ];
+    expect(readSafetyStatus(user(accounts)).backupSignIn).toEqual({
+      state: 'done',
+      method: 'email',
+    });
+  });
+
+  it('makes Google the backup of a user who signed up with email', () => {
+    const accounts = [
+      { ...google('a@gmail.com'), firstVerifiedAt: new Date('2026-12-02T10:00:00Z') },
+      { ...email('first@example.org'), firstVerifiedAt: new Date('2026-12-01T10:00:00Z') },
+    ];
+    expect(readSafetyStatus(user(accounts)).backupSignIn).toEqual({
+      state: 'done',
+      method: 'google',
+    });
+  });
+
+  it('falls back to the email as the backup when the dates are unknown', () => {
+    const accounts = [google('a@gmail.com'), email('backup@example.org')];
+    expect(readSafetyStatus(user(accounts)).backupSignIn).toEqual({
+      state: 'done',
+      method: 'email',
+    });
+  });
+
   it.each([
     ['the same address', 'first.last@gmail.com'],
     ['another case', 'First.Last@Gmail.com'],

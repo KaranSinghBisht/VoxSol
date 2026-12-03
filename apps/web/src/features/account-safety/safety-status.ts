@@ -9,10 +9,12 @@ import { mailboxKey } from './mailbox';
 /**
  * The second way in, besides the account the user signed up with. It has to
  * reach a different inbox: a backup on the same Gmail account is lost along
- * with it.
+ * with it. Once done, `method` is which of the two is the backup: the email
+ * for Google-first users, Google for email-first users.
  */
 export type BackupSignIn =
-  | { readonly state: 'done' | 'add-email' | 'add-google' }
+  | { readonly state: 'add-email' | 'add-google' }
+  | { readonly state: 'done'; readonly method: 'email' | 'google' }
   | { readonly state: 'same-address'; readonly emailAddress: string };
 
 export interface SafetyStatus {
@@ -54,5 +56,21 @@ function readBackupSignIn(accounts: readonly LinkedAccountWithMetadata[]): Backu
   if (mailboxKey(email.address) === mailboxKey(google.email)) {
     return { state: 'same-address', emailAddress: email.address };
   }
-  return { state: 'done' };
+  return { state: 'done', method: verifiedBefore(email, google) ? 'google' : 'email' };
+}
+
+/**
+ * True when `first` was verified strictly before `second`: the account the
+ * user signed up with was verified first. An unknown date counts as not
+ * before, which makes the email the backup, the usual case (most users sign
+ * up with Google), and one whose action, Privy's change-email screen, is
+ * safe either way: it swaps the address only once the new inbox is verified.
+ */
+function verifiedBefore(
+  first: LinkedAccountWithMetadata,
+  second: LinkedAccountWithMetadata,
+): boolean {
+  const firstAt = first.firstVerifiedAt?.getTime();
+  const secondAt = second.firstVerifiedAt?.getTime();
+  return firstAt !== undefined && secondAt !== undefined && firstAt < secondAt;
 }

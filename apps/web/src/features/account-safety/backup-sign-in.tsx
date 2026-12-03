@@ -1,27 +1,31 @@
 'use client';
 
-import { useLinkAccount } from '@privy-io/react-auth';
+import { useLinkAccount, useModalStatus } from '@privy-io/react-auth';
 import { useUpdateEmail } from '@privy-io/react-auth/ui';
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, type Dispatch, type RefObject } from 'react';
+import { PrivyGuide } from '@/features/auth/privy-guide';
 import { SECONDARY_BUTTON } from '@/ui/styles';
 import {
-  backupLinkProblem,
+  BACKUP_LINK_IDLE,
+  backupLinkReducer,
   privyErrorCodeOf,
   type BackupFlow,
+  type BackupLinkEvent,
   type BackupProblem,
-} from './backup-link-problem';
+} from './backup-link-flow';
 import { SafetyItem } from './safety-item';
 import type { BackupSignIn } from './safety-status';
 
 interface BackupActions {
-  readonly problem: BackupProblem | null;
+  readonly alert: BackupProblem | null;
   readonly addEmail: () => void;
   readonly addGoogle: () => void;
   /**
    * Opens Privy's change-email screen. Privy swaps the address in one step
    * once the new inbox is verified, so the old one stays linked until then,
-   * and Privy shows its own errors there.
+   * and Privy shows its own errors there. Nothing here ever unlinks a
+   * sign-in method.
    */
   readonly changeEmail: () => void;
 }
@@ -37,49 +41,41 @@ export function BackupSignInItem({ backup }: { readonly backup: BackupSignIn }) 
   return (
     <SafetyItem title={t('backupTitle')} why={t('backupWhy')} done={backup.state === 'done'}>
       <BackupAction backup={backup} actions={actions} />
-      {actions.problem && (
-        <p role="alert">{actions.problem === 'taken' ? t('emailTaken') : t('actionFailed')}</p>
+      {actions.alert && (
+        <p role="alert">{actions.alert === 'taken' ? t('emailTaken') : t('actionFailed')}</p>
       )}
     </SafetyItem>
   );
 }
 
 function useBackupActions(): BackupActions {
-  const [problem, setProblem] = useState<BackupProblem | null>(null);
-  // The flow this row started, so it ignores link errors from other screens.
-  const activeFlow = useRef<BackupFlow | null>(null);
+  const [state, dispatch] = useReducer(backupLinkReducer, BACKUP_LINK_IDLE);
+  const modalOpen = useModalCloseEvents(dispatch);
   const { update: openChangeEmail } = useUpdateEmail();
-
-  const settle = (code: string | null, linkMethod: string) => {
-    const flow = activeFlow.current;
-    if (flow === null || linkMethod !== flow) return;
-    activeFlow.current = null;
-    setProblem(code === null ? null : backupLinkProblem(code, linkMethod, flow));
-  };
-
   const { linkEmail, linkGoogle } = useLinkAccount({
     onSuccess: ({ linkMethod }) => {
-      settle(null, linkMethod);
+      dispatch({ type: 'success', method: linkMethod });
     },
     onError: (error, { linkMethod }) => {
-      settle(error, linkMethod);
+      dispatch({ type: 'error', code: error, method: linkMethod });
     },
   });
 
-  // Privy types these as returning nothing, but linkGoogle is async at runtime;
-  // starting from a resolved promise catches a rejection either way.
-  const start = (flow: BackupFlow, link: () => void) => {
-    setProblem(null);
-    activeFlow.current = flow;
+  // Privy types these as returning nothing, but linkGoogle is async at
+  // runtime; starting from a resolved promise catches a throw or a rejection.
+  const start = (flow: BackupFlow, open: () => void) => {
+    dispatch({ type: 'start', flow });
     Promise.resolve()
-      .then(link)
+      .then(open)
       .catch((error: unknown) => {
-        settle(privyErrorCodeOf(error), flow);
+        dispatch({ type: 'error', code: privyErrorCodeOf(error), method: flow });
+        // A screen that failed to open never closes, so end the flow here.
+        if (!modalOpen.current) dispatch({ type: 'modal-closed' });
       });
   };
 
   return {
-    problem,
+    alert: state.alert,
     addEmail: () => {
       start('email', linkEmail);
     },
@@ -87,14 +83,24 @@ function useBackupActions(): BackupActions {
       start('google', linkGoogle);
     },
     changeEmail: () => {
-      setProblem(null);
-      Promise.resolve()
-        .then(openChangeEmail)
-        .catch(() => {
-          setProblem('failed');
-        });
+      start('email', openChangeEmail);
     },
   };
+}
+
+/**
+ * Sends 'modal-closed' each time Privy's modal goes from open to closed, and
+ * returns whether it is open now, for code outside render.
+ */
+function useModalCloseEvents(dispatch: Dispatch<BackupLinkEvent>): RefObject<boolean> {
+  const { isOpen } = useModalStatus();
+  const open = useRef(isOpen);
+  useEffect(() => {
+    const wasOpen = open.current;
+    open.current = isOpen;
+    if (wasOpen && !isOpen) dispatch({ type: 'modal-closed' });
+  }, [isOpen, dispatch]);
+  return open;
 }
 
 function BackupAction({
@@ -107,24 +113,50 @@ function BackupAction({
   const t = useTranslations('Safety');
   switch (backup.state) {
     case 'done':
-      return null;
+      // Google can't be swapped in place, and unlinking it first would leave
+      // no backup until a new one is verified, so support handles that.
+      return backup.method === 'email' ? (
+        <EmailAction label={t('changeBackupEmail')} onClick={actions.changeEmail} />
+      ) : (
+        <p className="text-sm">{t('googleBackupNote')}</p>
+      );
     case 'add-email':
-      return <Action label={t('addEmail')} onClick={actions.addEmail} />;
+      return <EmailAction label={t('addEmail')} onClick={actions.addEmail} />;
     case 'add-google':
       return <Action label={t('addGoogle')} onClick={actions.addGoogle} />;
     case 'same-address':
       return (
         <>
           <p className="text-sm">{t('sameAddress')}</p>
-          <Action label={t('changeEmail')} onClick={actions.changeEmail} />
+          <EmailAction label={t('changeEmail')} onClick={actions.changeEmail} />
         </>
       );
   }
 }
 
-function Action({ label, onClick }: { readonly label: string; readonly onClick: () => void }) {
+interface ActionProps {
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly describedBy?: string;
+}
+
+/** A button that opens Privy's email screen, with the Hindi guide to it. */
+function EmailAction({ label, onClick }: ActionProps) {
   return (
-    <button type="button" className={`${SECONDARY_BUTTON} self-start`} onClick={onClick}>
+    <PrivyGuide screen="email">
+      {(describedBy) => <Action label={label} onClick={onClick} describedBy={describedBy} />}
+    </PrivyGuide>
+  );
+}
+
+function Action({ label, onClick, describedBy }: ActionProps) {
+  return (
+    <button
+      type="button"
+      className={`${SECONDARY_BUTTON} self-start`}
+      aria-describedby={describedBy}
+      onClick={onClick}
+    >
       {label}
     </button>
   );

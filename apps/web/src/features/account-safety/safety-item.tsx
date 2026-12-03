@@ -7,15 +7,20 @@ interface SafetyItemProps {
   readonly title: string;
   readonly why: string;
   readonly done: boolean;
-  /** The action and any message under it; hidden once the item is done. */
+  /**
+   * The action and any message under it. It stays once the item is done, as
+   * the way to manage it: a completed checklist must still let the user
+   * replace a lost passkey or change a backup.
+   */
   readonly children?: ReactNode;
 }
 
 /**
- * One row of the safety checklist: what it is, why it matters, and its action
- * or "Done". "Done" sits inside the heading, so heading navigation hears it.
- * When a row completes, Privy's dialog restores keyboard focus itself as it
- * closes, and the checklist's progress line announces the change.
+ * One row of the safety checklist: what it is, why it matters, "Done" once it
+ * is, and its action. "Done" sits inside the heading, so heading navigation
+ * hears it. When a row completes, its button stays in place with a new
+ * label, Privy's dialog returns keyboard focus to it as it closes, and the
+ * checklist's progress line announces the change.
  */
 export function SafetyItem({ title, why, done, children }: SafetyItemProps) {
   const t = useTranslations('Safety');
@@ -31,7 +36,7 @@ export function SafetyItem({ title, why, done, children }: SafetyItemProps) {
         )}
       </h3>
       <p className="text-sm text-muted-foreground">{why}</p>
-      {!done && children}
+      {children}
     </li>
   );
 }

@@ -1,11 +1,13 @@
 import { getTranslations } from 'next-intl/server';
-import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
-import { SessionPanel } from '@/features/auth/session-panel';
-import { PortfolioCard } from '@/features/portfolio/portfolio-card';
+import { HomeAccount } from '@/features/auth/home-account';
+import { readPrivyPublicEnv } from '@/features/auth/public-env';
 import { LanguageSwitch } from '@/i18n/language-switch';
 
 export default async function HomePage() {
   const t = await getTranslations('Home');
+  // Per request, like the layout, which shows the setup notice instead of
+  // this page when the IDs are missing.
+  const privy = readPrivyPublicEnv(process.env);
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
@@ -16,10 +18,8 @@ export default async function HomePage() {
         <h1 className="text-5xl font-bold tracking-tight">VoxSol</h1>
         <p className="text-2xl font-semibold">{t('tagline')}</p>
         <p className="text-lg text-muted-foreground">{t('description')}</p>
-        {/* Signed in: balances, then the wallet with receive and sign-out, then safety. */}
-        <PortfolioCard />
-        <SessionPanel />
-        <SafetyChecklist />
+        {/* Signed out: "Sign in". Signed in: balances, the wallet with receive and sign-out, then safety. */}
+        {privy && <HomeAccount appId={privy.appId} clientId={privy.clientId} />}
       </main>
     </div>
   );

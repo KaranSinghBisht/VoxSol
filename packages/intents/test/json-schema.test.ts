@@ -86,7 +86,7 @@ describe('INTENT_JSON_SCHEMAS', () => {
           required: ['value', 'unit'],
           additionalProperties: false,
           properties: {
-            value: { type: 'number' },
+            value: { type: 'string' },
             unit: { type: 'string', enum: ['token', 'inr', 'usd'] },
           },
         },
@@ -95,7 +95,16 @@ describe('INTENT_JSON_SCHEMAS', () => {
   });
 
   it('leaves the dropped limits to the zod parse', () => {
-    const input = { type: 'swap', from: 'SOL', to: 'USDC', amount: { value: -5, unit: 'token' } };
-    expect(Intent.safeParse(input).success).toBe(false);
+    for (const value of ['-5', '1e100', '0', `0.${'1'.repeat(19)}`]) {
+      const input = { type: 'swap', from: 'SOL', to: 'USDC', amount: { value, unit: 'token' } };
+      expect(Intent.safeParse(input).success).toBe(false);
+    }
+  });
+
+  it('tells the model to write the amount as a decimal string', () => {
+    const amount = INTENT_JSON_SCHEMAS.swap.properties?.amount;
+    const value = typeof amount === 'object' ? amount.properties?.value : undefined;
+    expect(value).toMatchObject({ type: 'string' });
+    expect(typeof value === 'object' ? value.description : undefined).toMatch(/"0\.5"/);
   });
 });

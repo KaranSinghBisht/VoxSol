@@ -1,7 +1,7 @@
 import { ToWords as EnglishWords } from 'to-words/en-IN';
 import { ToWords as HindiWords } from 'to-words/hi-IN';
 import type { ConverterOptions, NumberInput } from 'to-words/types';
-import type { Language, TokenRounding } from './types';
+import type { Language } from './types';
 
 interface NumberWords {
   convert(number: NumberInput, options?: ConverterOptions): string;
@@ -25,34 +25,9 @@ const DIGIT_WORDS: Readonly<Record<Language, readonly string[]>> = {
 
 const POINT: Readonly<Record<Language, string>> = { en: 'point', hi: 'दशमलव' };
 
-const ROUNDING_MODES = {
-  up: 'ceil',
-  down: 'trunc',
-  nearest: 'halfExpand',
-} as const satisfies Record<TokenRounding, Intl.NumberFormatOptions['roundingMode']>;
-
 const PAISE = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2, useGrouping: false });
 
-/**
- * Formats a token amount with at most 4 significant digits below 1,000 and
- * no decimals from 1,000 up, rounded in the given direction. `grouped` adds
- * Indian digit grouping ("1,25,000"); without it the digits are plain ("125000").
- */
-export function formatTokenDigits(
-  amount: number,
-  rounding: TokenRounding,
-  grouped: boolean,
-): string {
-  const precision: Intl.NumberFormatOptions =
-    amount >= 1000 ? { maximumFractionDigits: 0 } : { maximumSignificantDigits: 4 };
-  return new Intl.NumberFormat(grouped ? 'en-IN' : 'en-US', {
-    ...precision,
-    roundingMode: ROUNDING_MODES[rounding],
-    useGrouping: grouped,
-  }).format(amount);
-}
-
-/** Rounds to whole paise (two decimals), half away from zero. */
+/** Rounds a rupee estimate to whole paise (two decimals), half away from zero. */
 export function roundToPaise(value: number): number {
   const rounded = Number(PAISE.format(value));
   // Collapses -0 to 0 so it never prints as "-₹0".
@@ -70,10 +45,12 @@ function digitWord(digit: string, lang: Language): string {
 /**
  * Reads plain digits such as "41.2" aloud: the whole part as a number, the
  * decimals one digit at a time. "forty one point two", "इकतालीस दशमलव दो".
+ * Whole parts past the 19 digits to-words verifies, which only a token with
+ * few decimals can reach, are read by stacking crore.
  */
 export function digitsToWords(plain: string, lang: Language): string {
   const [whole = '', fraction = ''] = plain.split('.');
-  const wholeWords = wordsConverter(lang).convert(whole, { casing: 'lower' });
+  const wholeWords = wordsConverter(lang).convert(whole, { casing: 'lower', rangeMode: 'compose' });
   if (fraction === '') return wholeWords;
   const fractionWords = Array.from(fraction, (digit) => digitWord(digit, lang));
   return `${wholeWords} ${POINT[lang]} ${fractionWords.join(' ')}`;

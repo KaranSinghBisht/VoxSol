@@ -13,7 +13,11 @@ interface AuthProviderProps {
   readonly children: ReactNode;
 }
 
-/** Wraps the app in Privy. The layout reads the IDs on the server, per request, and passes them in. */
+/**
+ * Wraps the signed-in screens in Privy. The home page reads the IDs on the
+ * server, per request, and they reach here through privy-account.tsx, which
+ * loads only when Privy is needed.
+ */
 export function AuthProvider({ appId, clientId, children }: AuthProviderProps) {
   return (
     <PrivyProvider appId={appId} clientId={clientId} config={PRIVY_CONFIG}>

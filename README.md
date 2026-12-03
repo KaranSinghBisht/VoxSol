@@ -21,8 +21,8 @@ Status: sign-in, account safety, the portfolio and the receive screen work; trad
 | Path                      | What it is                                                                                                                                   |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `apps/web`                | Next.js 16 app: a mobile-first PWA shell in English and Hindi, with a nonce-based Content-Security-Policy                                    |
-| `packages/intents`        | zod schemas for the typed intents the model may return, and JSON Schemas for strict tool use                                                 |
-| `packages/spoken-preview` | Turns a simulated balance change into a sentence in Hindi or English, for screens and for speech; rupees today, the user's own currency next |
+| `packages/intents`        | zod schemas and strict tool-use JSON Schemas for the model's typed intents; amounts are exact decimal strings, resolved to base units        |
+| `packages/spoken-preview` | Turns a simulated balance change (base units, recipient, fees) into Hindi or English: exact on screen, and "at most" or "at least" in speech |
 | `packages/solana`         | Placeholder for the Solana Kit helpers, the Jupiter client, the Swig adapter and the transaction checker                                     |
 
 ## Run it locally

@@ -1,5 +1,20 @@
-export { containsAddressLike, type AddressCheckOptions } from './address';
-export { AMOUNT_UNITS, Amount } from './amount';
+export {
+  containsAddressLike,
+  containsHiddenAddress,
+  decodeBase58,
+  isSolanaAddress,
+} from './address';
+export { AMOUNT_UNITS, Amount, DecimalAmount } from './amount';
+export {
+  BASE_UNITS_FAILURES,
+  MAX_TOKEN_DECIMALS,
+  U64_MAX,
+  baseUnitsToDecimal,
+  isTokenDecimals,
+  resolveBaseUnits,
+  type BaseUnitsFailure,
+  type BaseUnitsResult,
+} from './base-units';
 export { ContactName, containsHiddenCharacter, containsLongDigitRun } from './contact';
 export {
   CancelIntent,

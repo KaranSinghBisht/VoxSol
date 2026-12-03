@@ -8,6 +8,7 @@
     "lint": "pnpm --filter @voxsol/web run typegen && eslint . --max-warnings 0",
     "test": "pnpm -r --if-present run test",
     "build": "pnpm -r --if-present run build",
+    "smoke": "pnpm --filter @voxsol/web smoke",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

@@ -36,3 +36,6 @@ apps/web/AGENTS.md
 
 # Logs
 *.log
+
+# Claude Code agent worktrees (local tool state)
+.claude/worktrees/

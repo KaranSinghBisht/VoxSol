@@ -19,7 +19,14 @@
     "signOutFailed": "Sign-out didn't complete. Please try again.",
     "serverError": "Couldn't reach VoxSol. Please try again.",
     "retry": "Try again",
-    "checking": "Checking…"
+    "checking": "Checking…",
+    "sessionEnded": "Your session ended. Please sign in again.",
+    "signInAgain": "Sign in again",
+    "walletSlow": "Your wallet is taking longer than usual.",
+    "checkAgain": "Check again",
+    "walletMissing": "We couldn't find a wallet VoxSol can use.",
+    "createWallet": "Create my Solana wallet",
+    "createFailed": "The wallet couldn't be created. Please try again."
   },
   "Portfolio": {
     "title": "Portfolio",
@@ -63,7 +70,16 @@
     "sameAddress": "Your email sign-in and your Google account use the same inbox, so one can't stand in for the other.",
     "changeEmail": "Change the email",
     "emailTaken": "That account already belongs to another VoxSol user.",
-    "actionFailed": "That didn't finish. Please try again."
+    "actionFailed": "That didn't finish. Please try again.",
+    "manage": "Manage",
+    "changeBackupEmail": "Change backup email",
+    "googleBackupNote": "To change your backup Google account, contact support@voxsol.app."
+  },
+  "PrivyGuide": {
+    "title": "The next screen is in English",
+    "signIn": "Choose Google, or type your email and enter the 6-digit code we send you.",
+    "mfa": "Pick Passkey and confirm with your fingerprint or screen lock, or pick Authenticator app and scan the QR code.",
+    "email": "Type the backup email, then enter the 6-digit code sent to it."
   },
   "LanguageSwitch": {
     "label": "Language"

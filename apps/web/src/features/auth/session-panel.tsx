@@ -3,11 +3,12 @@
 import { useLogin, usePrivy, type PrivyErrorCode } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ReceiveQr } from '@/features/receive/receive-qr';
-import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
-import { findEmbeddedSolanaWallet } from './embedded-wallet';
-import { useServerSession } from './use-server-session';
-import { WalletAddress } from './wallet-address';
+import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
+import { RetryNotice } from './retry-notice';
+import { SessionEnded } from './session-ended';
+import { SignInPrompt } from './sign-in-prompt';
+import { useServerSession, type ServerSession } from './use-server-session';
+import { WalletPanel } from './wallet-panel';
 
 /**
  * PrivyErrorCode.USER_EXITED_AUTH_FLOW: the user closed the sign-in modal.
@@ -16,16 +17,28 @@ import { WalletAddress } from './wallet-address';
  */
 const USER_CLOSED_MODAL = 'exited_auth_flow' satisfies `${PrivyErrorCode}`;
 
+export interface SessionPanelProps {
+  /**
+   * Open Privy's login as soon as the signed-out view shows: the visitor
+   * tapped "Sign in" before Privy had loaded, or tapped "Sign in again".
+   */
+  readonly loginPending: boolean;
+  /** Called once that login has opened, so it opens only once. */
+  readonly onLoginOpened: () => void;
+  /** Signs out, then opens Privy's login: for a session VoxSol's server refused. */
+  readonly onSignInAgain: () => Promise<void>;
+}
+
 /** Sign-in on the home page: sign in, or see your wallet, add money to it and sign out. */
-export function SessionPanel() {
+export function SessionPanel(props: SessionPanelProps) {
   return (
     <section className={CARD}>
-      <SessionState />
+      <SessionState {...props} />
     </section>
   );
 }
 
-function SessionState() {
+function SessionState({ loginPending, onLoginOpened, onSignInAgain }: SessionPanelProps) {
   const t = useTranslations('Auth');
   const { ready, authenticated, error } = usePrivy();
   // Set once a session has existed in this page view, so signing out can
@@ -45,10 +58,20 @@ function SessionState() {
       </p>
     );
   }
-  return authenticated ? <SignedIn /> : <SignedOut hadSession={hadSession} />;
+  return authenticated ? (
+    <SignedIn onSignInAgain={onSignInAgain} />
+  ) : (
+    <SignedOut hadSession={hadSession} autoOpen={loginPending} onAutoOpened={onLoginOpened} />
+  );
 }
 
-function SignedOut({ hadSession }: { readonly hadSession: RefObject<boolean> }) {
+interface SignedOutProps {
+  readonly hadSession: RefObject<boolean>;
+  readonly autoOpen: boolean;
+  readonly onAutoOpened: () => void;
+}
+
+function SignedOut({ hadSession, autoOpen, onAutoOpened }: SignedOutProps) {
   const t = useTranslations('Auth');
   const [failed, setFailed] = useState(false);
   const signInButton = useRef<HTMLButtonElement>(null);
@@ -63,32 +86,33 @@ function SignedOut({ hadSession }: { readonly hadSession: RefObject<boolean> }) 
     if (hadSession.current) signInButton.current?.focus();
   }, [hadSession]);
 
+  useEffect(() => {
+    if (!autoOpen) return;
+    // Focus first, so Privy's modal hands focus back to "Sign in" when it closes.
+    signInButton.current?.focus();
+    login();
+    onAutoOpened();
+  }, [autoOpen, login, onAutoOpened]);
+
   return (
-    <>
-      <p className="text-muted-foreground">{t('signInHint')}</p>
-      <button
-        ref={signInButton}
-        type="button"
-        className={PRIMARY_BUTTON}
-        onClick={() => {
-          setFailed(false);
-          login();
-        }}
-      >
-        {t('signIn')}
-      </button>
+    <SignInPrompt
+      buttonRef={signInButton}
+      onSignIn={() => {
+        setFailed(false);
+        login();
+      }}
+    >
       {failed && <p role="alert">{t('signInFailed')}</p>}
-    </>
+    </SignInPrompt>
   );
 }
 
-function SignedIn() {
+function SignedIn({ onSignInAgain }: { readonly onSignInAgain: () => Promise<void> }) {
   const t = useTranslations('Auth');
   const tReceive = useTranslations('Receive');
   const { user, logout } = usePrivy();
   const session = useServerSession(user?.id);
   const [signOutFailed, setSignOutFailed] = useState(false);
-  const wallet = findEmbeddedSolanaWallet(user);
 
   const signOut = () => {
     setSignOutFailed(false);
@@ -100,17 +124,8 @@ function SignedIn() {
   return (
     <>
       <h2 className="text-lg font-semibold">{tReceive('title')}</h2>
-      {wallet ? (
-        <>
-          <WalletAddress address={wallet.address} />
-          <ReceiveQr address={wallet.address} />
-        </>
-      ) : (
-        <p role="status">{t('walletPending')}</p>
-      )}
-      {(session.state === 'failed' || session.state === 'retrying') && (
-        <SessionCheckFailed retrying={session.state === 'retrying'} onRetry={session.retry} />
-      )}
+      <WalletPanel user={user} />
+      <SessionCheck session={session} onSignInAgain={onSignInAgain} />
       {signOutFailed && <p role="alert">{t('signOutFailed')}</p>}
       <button type="button" className={`${SECONDARY_BUTTON} self-start`} onClick={signOut}>
         {t('signOut')}
@@ -119,31 +134,29 @@ function SignedIn() {
   );
 }
 
-interface SessionCheckFailedProps {
-  readonly retrying: boolean;
-  readonly onRetry: () => void;
+interface SessionCheckProps {
+  readonly session: ServerSession;
+  readonly onSignInAgain: () => Promise<void>;
 }
 
-/**
- * The failed check and its "Try again" button. The button stays mounted while
- * the retry runs (aria-disabled rather than disabled or removed), so keyboard
- * focus stays on it instead of falling back to the page.
- */
-function SessionCheckFailed({ retrying, onRetry }: SessionCheckFailedProps) {
+/** What the server's answer about the session means here: nothing to say, sign in again, or try again. */
+function SessionCheck({ session, onSignInAgain }: SessionCheckProps) {
   const t = useTranslations('Auth');
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      {retrying ? <p role="status">{t('checking')}</p> : <p role="alert">{t('serverError')}</p>}
-      <button
-        type="button"
-        className={`${SECONDARY_BUTTON} aria-disabled:opacity-60`}
-        aria-disabled={retrying}
-        onClick={() => {
-          if (!retrying) onRetry();
-        }}
-      >
-        {t('retry')}
-      </button>
-    </div>
-  );
+  switch (session.state) {
+    case 'checking':
+    case 'verified':
+      return null;
+    case 'signed-out':
+      return <SessionEnded onSignInAgain={onSignInAgain} />;
+    case 'unavailable':
+    case 'retrying':
+      return (
+        <RetryNotice
+          message={t('serverError')}
+          retryingMessage={t('checking')}
+          retrying={session.state === 'retrying'}
+          onRetry={session.retry}
+        />
+      );
+  }
 }

@@ -7,27 +7,83 @@ export type Language = (typeof LANGUAGES)[number];
 /** `text` uses digits and ₹ for screens. `speech` spells everything out for text-to-speech. */
 export type PreviewMode = 'text' | 'speech';
 
-/**
- * How a token amount is rounded for display. Previews round what leaves the
- * wallet `up` and what arrives `down`, so the sentence never promises more.
- */
-export type TokenRounding = 'up' | 'down' | 'nearest';
+/** The language and mode one preview is written in. */
+export interface Voice {
+  readonly lang: Language;
+  readonly mode: PreviewMode;
+}
 
-export interface TokenFlow {
-  readonly symbol: Ticker;
-  /** Leaving: the exact amount. Arriving: the minimum amount. Fees: the amount charged. */
+/**
+ * Which way speech rounds a token amount to keep it short. Text never rounds:
+ * it shows the exact amount. Money leaving rounds `up` and is said with
+ * "at most"; money arriving rounds `down` and is said with "at least".
+ */
+export type TokenRounding = 'up' | 'down';
+
+/** Currencies a valuation can be in: rupees today, the user's own currency next. */
+export const CURRENCIES = ['INR'] as const;
+
+export type Currency = (typeof CURRENCIES)[number];
+
+/** What an amount is worth. An estimate, always read with "about". */
+export interface Valuation {
   readonly amount: number;
-  /** What `amount` is worth in rupees, or null when no price is available. */
-  readonly inr: number | null;
+  readonly currency: Currency;
+}
+
+/** An exact token amount in integer base units: lamports for SOL, the smallest unit of an SPL token. */
+export interface TokenAmount {
+  readonly symbol: Ticker;
+  readonly baseUnits: bigint;
+  /** The mint's decimals: 9 for SOL, 6 for USDC and USDT. */
+  readonly decimals: number;
+}
+
+/** A token amount and what it is worth, or null when no price is available. */
+export interface ValuedTokenAmount extends TokenAmount {
+  readonly value: Valuation | null;
+}
+
+/** A saved contact, as verified against the user's signed address book. */
+export interface ContactCounterparty {
+  readonly kind: 'contact';
+  readonly name: string;
+  readonly address: string;
+}
+
+/** A swap, through a venue such as Jupiter. */
+export interface SwapCounterparty {
+  readonly kind: 'swap';
+  readonly venue: string;
+}
+
+export type Counterparty = ContactCounterparty | SwapCounterparty;
+
+/** Tokens leaving the wallet, and where they go. */
+export interface OutgoingMovement extends ValuedTokenAmount {
+  readonly direction: 'out';
+  readonly counterparty: Counterparty;
+}
+
+/** Tokens arriving in the wallet: the minimum the transaction guarantees. */
+export interface IncomingMovement extends ValuedTokenAmount {
+  readonly direction: 'in';
+}
+
+export type TokenMovement = OutgoingMovement | IncomingMovement;
+
+/** The Solana network fee: the exact lamports, and what they are worth when a price is known. */
+export interface NetworkFee {
+  readonly lamports: bigint;
+  readonly value: Valuation | null;
 }
 
 /** The balance changes a transaction simulation reported for the user's wallet. */
 export interface BalanceDiff {
-  readonly leaving: readonly TokenFlow[];
-  readonly arriving: readonly TokenFlow[];
-  readonly networkFeeInr: number;
+  readonly movements: readonly TokenMovement[];
+  readonly networkFee: NetworkFee;
   /** A routing fee charged in a token, such as Jupiter's on a swap. */
-  readonly routingFee?: TokenFlow;
+  readonly routingFee?: ValuedTokenAmount;
 }
 
 export function assertLanguage(lang: string): asserts lang is Language {
@@ -43,8 +99,8 @@ export function assertMode(mode: string): asserts mode is PreviewMode {
 }
 
 export function assertRounding(rounding: string): asserts rounding is TokenRounding {
-  if (rounding !== 'up' && rounding !== 'down' && rounding !== 'nearest') {
-    throw new RangeError(`Unsupported rounding "${rounding}". Use "up", "down" or "nearest".`);
+  if (rounding !== 'up' && rounding !== 'down') {
+    throw new RangeError(`Unsupported rounding "${rounding}". Use "up" or "down".`);
   }
 }
 
@@ -54,10 +110,4 @@ export function nonNegative(value: number, label: string): number {
     throw new RangeError(`${label} must be a finite number of zero or more, got ${String(value)}.`);
   }
   return value === 0 ? 0 : value;
-}
-
-export function assertPositive(value: number, label: string): void {
-  if (!Number.isFinite(value) || value <= 0) {
-    throw new RangeError(`${label} must be a finite number above zero, got ${String(value)}.`);
-  }
 }

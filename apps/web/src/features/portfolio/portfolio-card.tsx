@@ -4,25 +4,31 @@ import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useId } from 'react';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
+import { SessionEnded } from '@/features/auth/session-ended';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import { CurrencySelect } from './currency-select';
 import { HoldingsView } from './holdings-view';
 import { useCurrency } from './use-currency';
 import { usePortfolio, type PortfolioView } from './use-portfolio';
 
+interface PortfolioCardProps {
+  /** Signs out, then opens Privy's login: for a session VoxSol's server refused. */
+  readonly onSignInAgain: () => Promise<void>;
+}
+
 /**
  * The signed-in user's balances, valued in the currency they choose. Renders
  * only once Privy is ready, the user is signed in and their embedded wallet
  * exists; until then the session panel says what is happening.
  */
-export function PortfolioCard() {
+export function PortfolioCard({ onSignInAgain }: PortfolioCardProps) {
   const { ready, authenticated, user } = usePrivy();
   const wallet = findEmbeddedSolanaWallet(user);
   if (!ready || !authenticated || !wallet) return null;
-  return <Portfolio address={wallet.address} />;
+  return <Portfolio address={wallet.address} onSignInAgain={onSignInAgain} />;
 }
 
-function Portfolio({ address }: { readonly address: string }) {
+function Portfolio({ address, onSignInAgain }: PortfolioCardProps & { readonly address: string }) {
   const t = useTranslations('Portfolio');
   const titleId = useId();
   const [currency, setCurrency] = useCurrency();
@@ -33,8 +39,8 @@ function Portfolio({ address }: { readonly address: string }) {
       <h2 id={titleId} className="text-lg font-semibold">
         {t('title')}
       </h2>
-      <PortfolioBody view={view} onRefresh={refresh} />
-      <CurrencySelect value={currency} onChange={setCurrency} />
+      <PortfolioBody view={view} onRefresh={refresh} onSignInAgain={onSignInAgain} />
+      {view.state !== 'signed-out' && <CurrencySelect value={currency} onChange={setCurrency} />}
     </section>
   );
 }
@@ -42,7 +48,8 @@ function Portfolio({ address }: { readonly address: string }) {
 function PortfolioBody({
   view,
   onRefresh,
-}: {
+  onSignInAgain,
+}: PortfolioCardProps & {
   readonly view: PortfolioView;
   readonly onRefresh: () => void;
 }) {
@@ -54,6 +61,8 @@ function PortfolioBody({
           {t('loading')}
         </p>
       );
+    case 'signed-out':
+      return <SessionEnded onSignInAgain={onSignInAgain} />;
     case 'failed':
     case 'retrying':
       return <LoadFailed retrying={view.state === 'retrying'} onRetry={onRefresh} />;

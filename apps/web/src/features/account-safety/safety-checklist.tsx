@@ -3,6 +3,7 @@
 import { useMfaEnrollment, usePrivy, type User } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
+import { PrivyGuide } from '@/features/auth/privy-guide';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import { BackupSignInItem } from './backup-sign-in';
 import { SafetyItem } from './safety-item';
@@ -32,7 +33,7 @@ function Checklist({ user }: { readonly user: User }) {
         {t('title')}
       </h2>
       <p className="text-muted-foreground">{complete ? t('allDone') : t('intro')}</p>
-      {/* Announced as rows complete, since their buttons disappear when they do. */}
+      {/* Announced as rows complete, since a row's button only changes its label when it does. */}
       <p role="status" className="text-sm font-medium">
         {t('progress', { done: status.done, total: status.total })}
       </p>
@@ -56,7 +57,9 @@ interface MfaItemProps {
 }
 
 /**
- * A passkey or an authenticator app, both set up in Privy's own MFA modal.
+ * A passkey or an authenticator app, both set up in Privy's own MFA modal:
+ * "Set up" until the method exists, then "Manage", because the same modal
+ * lists the methods and adds or removes them (a lost phone's passkey, say).
  * Privy's modal offers every method turned on for the app, creates a passkey
  * first if the user has none, and updates `user.mfaMethods` when it's done.
  * In Privy 3.52.1 its promise resolves only after a successful enrollment and
@@ -77,9 +80,18 @@ function MfaItem({ title, why, done }: MfaItemProps) {
 
   return (
     <SafetyItem title={title} why={why} done={done}>
-      <button type="button" className={`${SECONDARY_BUTTON} self-start`} onClick={open}>
-        {t('setUp')}
-      </button>
+      <PrivyGuide screen="mfa">
+        {(describedBy) => (
+          <button
+            type="button"
+            className={`${SECONDARY_BUTTON} self-start`}
+            aria-describedby={describedBy}
+            onClick={open}
+          >
+            {done ? t('manage') : t('setUp')}
+          </button>
+        )}
+      </PrivyGuide>
       {failed && <p role="alert">{t('actionFailed')}</p>}
     </SafetyItem>
   );
