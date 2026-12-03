@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { SECONDARY_BUTTON } from './button-styles';
+import { SECONDARY_BUTTON } from '@/ui/styles';
 
 const COPIED_FOR_MS = 2000;
 

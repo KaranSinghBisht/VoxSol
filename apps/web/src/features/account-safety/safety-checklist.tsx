@@ -1,0 +1,86 @@
+'use client';
+
+import { useMfaEnrollment, usePrivy, type User } from '@privy-io/react-auth';
+import { useTranslations } from 'next-intl';
+import { useId, useState } from 'react';
+import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
+import { BackupSignInItem } from './backup-sign-in';
+import { SafetyItem } from './safety-item';
+import { readSafetyStatus } from './safety-status';
+
+/**
+ * The account-safety checklist, shown once you're signed in: a passkey that
+ * approves payments, an authenticator app as its backup, and a second sign-in
+ * on another inbox. Privy can't recover a locked account, so these are the
+ * only ways back in after a lost phone or a lost Google account.
+ */
+export function SafetyChecklist() {
+  const { ready, authenticated, user } = usePrivy();
+  if (!ready || !authenticated || !user) return null;
+  return <Checklist user={user} />;
+}
+
+function Checklist({ user }: { readonly user: User }) {
+  const t = useTranslations('Safety');
+  const titleId = useId();
+  const status = readSafetyStatus(user);
+  const complete = status.done === status.total;
+
+  return (
+    <section aria-labelledby={titleId} className={CARD}>
+      <h2 id={titleId} className="text-lg font-semibold">
+        {t('title')}
+      </h2>
+      <p className="text-muted-foreground">{complete ? t('allDone') : t('intro')}</p>
+      {/* Announced as rows complete, since their buttons disappear when they do. */}
+      <p role="status" className="text-sm font-medium">
+        {t('progress', { done: status.done, total: status.total })}
+      </p>
+      <ul className="flex flex-col gap-3">
+        <MfaItem title={t('passkeyTitle')} why={t('passkeyWhy')} done={status.passkey} />
+        <MfaItem
+          title={t('authenticatorTitle')}
+          why={t('authenticatorWhy')}
+          done={status.authenticator}
+        />
+        <BackupSignInItem backup={status.backupSignIn} />
+      </ul>
+    </section>
+  );
+}
+
+interface MfaItemProps {
+  readonly title: string;
+  readonly why: string;
+  readonly done: boolean;
+}
+
+/**
+ * A passkey or an authenticator app, both set up in Privy's own MFA modal.
+ * Privy's modal offers every method turned on for the app, creates a passkey
+ * first if the user has none, and updates `user.mfaMethods` when it's done.
+ * In Privy 3.52.1 its promise resolves only after a successful enrollment and
+ * stays pending if the modal is closed; the catch is for any later version
+ * that rejects instead.
+ */
+function MfaItem({ title, why, done }: MfaItemProps) {
+  const t = useTranslations('Safety');
+  const { showMfaEnrollmentModal } = useMfaEnrollment();
+  const [failed, setFailed] = useState(false);
+
+  const open = () => {
+    setFailed(false);
+    showMfaEnrollmentModal().catch(() => {
+      setFailed(true);
+    });
+  };
+
+  return (
+    <SafetyItem title={title} why={why} done={done}>
+      <button type="button" className={`${SECONDARY_BUTTON} self-start`} onClick={open}>
+        {t('setUp')}
+      </button>
+      {failed && <p role="alert">{t('actionFailed')}</p>}
+    </SafetyItem>
+  );
+}

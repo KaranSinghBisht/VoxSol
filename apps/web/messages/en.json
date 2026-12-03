@@ -22,6 +22,26 @@
     "retry": "Try again",
     "checking": "Checking…"
   },
+  "Safety": {
+    "title": "Keep your wallet safe",
+    "intro": "If you lose your phone or your main sign-in, these are your way back in. Nobody, not even VoxSol, can unlock a locked account.",
+    "allDone": "All three are set up.",
+    "progress": "{done} of {total} done",
+    "done": "Done",
+    "setUp": "Set up",
+    "passkeyTitle": "Passkey",
+    "passkeyWhy": "Approve payments with your fingerprint, face or screen lock.",
+    "authenticatorTitle": "Authenticator app",
+    "authenticatorWhy": "A backup code from an authenticator app, for when your passkey isn't with you.",
+    "backupTitle": "Backup sign-in",
+    "backupWhy": "A second way in if you lose access to your first sign-in. Use an inbox you can open without that account, not one that forwards to it.",
+    "addEmail": "Add a backup email",
+    "addGoogle": "Link a Google account",
+    "sameAddress": "Your email sign-in and your Google account use the same inbox, so one can't stand in for the other.",
+    "changeEmail": "Change the email",
+    "emailTaken": "That account already belongs to another VoxSol user.",
+    "actionFailed": "That didn't finish. Please try again."
+  },
   "LanguageSwitch": {
     "label": "Language"
   },

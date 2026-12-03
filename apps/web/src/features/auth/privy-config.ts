@@ -27,5 +27,8 @@ export function buildPrivyConfig(): PrivyClientConfig {
       disableAllExternalWallets: true,
       walletConnect: { enabled: false },
     },
+    // Removing a passkey from MFA in Privy's modal keeps it as a sign-in method,
+    // so tidying up approvals never also takes away a way into the account.
+    passkeys: { shouldUnlinkOnUnenrollMfa: false },
   };
 }

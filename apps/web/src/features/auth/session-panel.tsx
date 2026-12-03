@@ -3,7 +3,7 @@
 import { useLogin, usePrivy, type PrivyErrorCode } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './button-styles';
+import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { findEmbeddedSolanaWallet } from './embedded-wallet';
 import { useServerSession } from './use-server-session';
 import { WalletAddress } from './wallet-address';
@@ -18,7 +18,7 @@ const USER_CLOSED_MODAL = 'exited_auth_flow' satisfies `${PrivyErrorCode}`;
 /** Sign-in on the home page: sign in, or see your wallet and sign out. */
 export function SessionPanel() {
   return (
-    <section className="mt-4 flex flex-col gap-3 rounded-lg border border-border bg-card p-4 text-card-foreground">
+    <section className={CARD}>
       <SessionState />
     </section>
   );

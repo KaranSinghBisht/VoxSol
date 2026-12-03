@@ -33,6 +33,10 @@ describe('buildPrivyConfig', () => {
     expect(config.appearance?.walletList).toEqual([]);
   });
 
+  it('keeps a passkey as a sign-in method when it is removed from MFA', () => {
+    expect(config.passkeys).toEqual({ shouldUnlinkOnUnenrollMfa: false });
+  });
+
   it('leaves Solana RPCs for the signing slice', () => {
     expect(config).not.toHaveProperty('solana');
   });

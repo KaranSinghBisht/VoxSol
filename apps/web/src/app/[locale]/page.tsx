@@ -1,4 +1,5 @@
 import { getTranslations } from 'next-intl/server';
+import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
 import { SessionPanel } from '@/features/auth/session-panel';
 import { LanguageSwitch } from '@/i18n/language-switch';
 
@@ -15,6 +16,7 @@ export default async function HomePage() {
         <p className="text-2xl font-semibold">{t('tagline')}</p>
         <p className="text-lg text-muted-foreground">{t('description')}</p>
         <SessionPanel />
+        <SafetyChecklist />
       </main>
     </div>
   );
