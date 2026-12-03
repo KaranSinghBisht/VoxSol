@@ -50,8 +50,20 @@ function SessionState({ loginPending, onLoginOpened, onSignInAgain }: SessionPan
   }, [authenticated]);
 
   if (!ready) {
-    // Privy reports a failed start here, such as a blocked network.
-    if (error) return <p role="alert">{t('serverError')}</p>;
+    // Privy reports a failed start here, such as a blocked network or an
+    // extension blocking auth.privy.io. A fresh page load gives it a fresh start.
+    if (error) {
+      return (
+        <RetryNotice
+          message={t('serverError')}
+          retryingMessage={t('loading')}
+          retrying={false}
+          onRetry={() => {
+            window.location.reload();
+          }}
+        />
+      );
+    }
     return (
       <p role="status" className="text-muted-foreground">
         {t('loading')}
@@ -86,8 +98,16 @@ function SignedOut({ hadSession, autoOpen, onAutoOpened }: SignedOutProps) {
     if (hadSession.current) signInButton.current?.focus();
   }, [hadSession]);
 
+  // Opens the login once per request: React's development mode runs effects
+  // twice, and the request ends when the parent clears autoOpen.
+  const autoOpened = useRef(false);
   useEffect(() => {
-    if (!autoOpen) return;
+    if (!autoOpen) {
+      autoOpened.current = false;
+      return;
+    }
+    if (autoOpened.current) return;
+    autoOpened.current = true;
     // Focus first, so Privy's modal hands focus back to "Sign in" when it closes.
     signInButton.current?.focus();
     login();

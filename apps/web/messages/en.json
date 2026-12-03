@@ -77,9 +77,9 @@
   },
   "PrivyGuide": {
     "title": "The next screen is in English",
-    "signIn": "Choose Google, or type your email and enter the 6-digit code we send you.",
+    "signIn": "Choose Google, use your passkey, or type your email and enter the 6-digit code we send you.",
     "mfa": "Pick Passkey and confirm with your fingerprint or screen lock, or pick Authenticator app and scan the QR code.",
-    "email": "Type the backup email, then enter the 6-digit code sent to it."
+    "email": "Type the email, then enter the 6-digit code sent to it."
   },
   "LanguageSwitch": {
     "label": "Language"

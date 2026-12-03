@@ -63,7 +63,7 @@ function Account({ openLogin }: { readonly openLogin: boolean }) {
 
   return (
     <>
-      <PortfolioCard onSignInAgain={signInAgain} />
+      <PortfolioCard />
       <SessionPanel
         loginPending={loginPending}
         onLoginOpened={loginOpened}

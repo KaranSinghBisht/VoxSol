@@ -4,31 +4,25 @@ import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useId } from 'react';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
-import { SessionEnded } from '@/features/auth/session-ended';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import { CurrencySelect } from './currency-select';
 import { HoldingsView } from './holdings-view';
 import { useCurrency } from './use-currency';
 import { usePortfolio, type PortfolioView } from './use-portfolio';
 
-interface PortfolioCardProps {
-  /** Signs out, then opens Privy's login: for a session VoxSol's server refused. */
-  readonly onSignInAgain: () => Promise<void>;
-}
-
 /**
  * The signed-in user's balances, valued in the currency they choose. Renders
  * only once Privy is ready, the user is signed in and their embedded wallet
  * exists; until then the session panel says what is happening.
  */
-export function PortfolioCard({ onSignInAgain }: PortfolioCardProps) {
+export function PortfolioCard() {
   const { ready, authenticated, user } = usePrivy();
   const wallet = findEmbeddedSolanaWallet(user);
   if (!ready || !authenticated || !wallet) return null;
-  return <Portfolio address={wallet.address} onSignInAgain={onSignInAgain} />;
+  return <Portfolio address={wallet.address} />;
 }
 
-function Portfolio({ address, onSignInAgain }: PortfolioCardProps & { readonly address: string }) {
+function Portfolio({ address }: { readonly address: string }) {
   const t = useTranslations('Portfolio');
   const titleId = useId();
   const [currency, setCurrency] = useCurrency();
@@ -39,7 +33,7 @@ function Portfolio({ address, onSignInAgain }: PortfolioCardProps & { readonly a
       <h2 id={titleId} className="text-lg font-semibold">
         {t('title')}
       </h2>
-      <PortfolioBody view={view} onRefresh={refresh} onSignInAgain={onSignInAgain} />
+      <PortfolioBody view={view} onRefresh={refresh} />
       {view.state !== 'signed-out' && <CurrencySelect value={currency} onChange={setCurrency} />}
     </section>
   );
@@ -48,12 +42,12 @@ function Portfolio({ address, onSignInAgain }: PortfolioCardProps & { readonly a
 function PortfolioBody({
   view,
   onRefresh,
-  onSignInAgain,
-}: PortfolioCardProps & {
+}: {
   readonly view: PortfolioView;
   readonly onRefresh: () => void;
 }) {
   const t = useTranslations('Portfolio');
+  const tAuth = useTranslations('Auth');
   switch (view.state) {
     case 'loading':
       return (
@@ -62,7 +56,9 @@ function PortfolioBody({
         </p>
       );
     case 'signed-out':
-      return <SessionEnded onSignInAgain={onSignInAgain} />;
+      // The session panel owns the alert and its "Sign in again" button, so a
+      // refused session is announced once; this card only says why it's empty.
+      return <p className="text-muted-foreground">{tAuth('sessionEnded')}</p>;
     case 'failed':
     case 'retrying':
       return <LoadFailed retrying={view.state === 'retrying'} onRetry={onRefresh} />;

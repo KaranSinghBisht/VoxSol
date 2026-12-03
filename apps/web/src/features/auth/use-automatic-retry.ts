@@ -18,13 +18,15 @@ export function useAutomaticRetry(
   latest: ApiOutcome<unknown> | null,
   retry: () => void,
 ): void {
-  const [usedFor, setUsedFor] = useState<string | null>(null);
-  const delay = latest !== null && usedFor !== key ? automaticRetryDelayMs(latest) : null;
+  // Every key that has had its automatic try in this page view, so switching
+  // A, then B, then back to A can't give A a second one.
+  const [usedFor, setUsedFor] = useState<ReadonlySet<string>>(() => new Set());
+  const delay = latest !== null && !usedFor.has(key) ? automaticRetryDelayMs(latest) : null;
 
   useEffect(() => {
     if (delay === null) return;
     const timer = setTimeout(() => {
-      setUsedFor(key);
+      setUsedFor((used) => new Set(used).add(key));
       retry();
     }, delay);
     return () => {
