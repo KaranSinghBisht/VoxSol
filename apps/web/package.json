@@ -21,8 +21,10 @@
     "jose": "catalog:",
     "next": "catalog:",
     "next-intl": "catalog:",
+    "qrcode.react": "catalog:",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "catalog:",

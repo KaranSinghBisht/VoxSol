@@ -1,0 +1,250 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildHoldings,
+  toDecimalString,
+  type FxQuote,
+  type UsdPrice,
+  type UsdPrices,
+  type WalletBalances,
+} from '../holdings';
+import { TOKENS } from '../tokens';
+
+const SOL_MINT = TOKENS.SOL.mint;
+const USDC_MINT = TOKENS.USDC.mint;
+const USDT_MINT = TOKENS.USDT.mint;
+const BONK_MINT = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
+
+const USD: FxQuote = { currency: 'USD', rate: 1, date: '2026-12-02' };
+const INR: FxQuote = { currency: 'INR', rate: 90, date: '2026-12-02' };
+
+function wallet(lamports: bigint, accounts: [string, bigint][] = []): WalletBalances {
+  return { lamports, tokenAccounts: accounts.map(([mint, amount]) => ({ mint, amount })) };
+}
+
+function prices(entries: Record<string, Partial<UsdPrice> & { usdPrice: number }>): UsdPrices {
+  return new Map(
+    Object.entries(entries).map(([mint, price]) => [
+      mint,
+      { usdPrice: price.usdPrice, change24hPct: price.change24hPct ?? null },
+    ]),
+  );
+}
+
+const ALL_PRICED = prices({
+  [SOL_MINT]: { usdPrice: 200 },
+  [USDC_MINT]: { usdPrice: 1 },
+  [USDT_MINT]: { usdPrice: 1 },
+});
+
+describe('buildHoldings: amounts', () => {
+  it('lists SOL even when the wallet is empty, at a total of 0', () => {
+    expect(buildHoldings(wallet(0n), ALL_PRICED, INR)).toEqual({
+      currency: 'INR',
+      fxDate: '2026-12-02',
+      total: 0,
+      change24hPct: null,
+      partial: false,
+      tokens: [{ symbol: 'SOL', amount: '0', price: 18000, value: 0, change24hPct: null }],
+    });
+  });
+
+  it('counts wrapped SOL as SOL', () => {
+    const holdings = buildHoldings(
+      wallet(1_000_000_000n, [[SOL_MINT, 500_000_000n]]),
+      ALL_PRICED,
+      USD,
+    );
+    expect(holdings.tokens).toEqual([
+      { symbol: 'SOL', amount: '1.5', price: 200, value: 300, change24hPct: null },
+    ]);
+  });
+
+  it('adds up several accounts of the same token', () => {
+    const balances = wallet(0n, [
+      [USDC_MINT, 1_000_000n],
+      [USDC_MINT, 2_500_000n],
+      [SOL_MINT, 1n],
+      [SOL_MINT, 2n],
+    ]);
+    const holdings = buildHoldings(balances, ALL_PRICED, USD);
+    expect(holdings.tokens.map((token) => [token.symbol, token.amount])).toEqual([
+      ['SOL', '0.000000003'],
+      ['USDC', '3.5'],
+    ]);
+  });
+
+  it('ignores tokens outside the registry', () => {
+    const balances = wallet(0n, [[BONK_MINT, 123_456_789n]]);
+    const holdings = buildHoldings(balances, prices({ [BONK_MINT]: { usdPrice: 0.00002 } }), USD);
+    expect(holdings.tokens.map((token) => token.symbol)).toEqual(['SOL']);
+    expect(holdings.total).toBe(0);
+  });
+
+  it('lists USDC and USDT only when the wallet holds some', () => {
+    const empty = wallet(5n, [
+      [USDC_MINT, 0n],
+      [USDT_MINT, 0n],
+    ]);
+    expect(buildHoldings(empty, ALL_PRICED, USD).tokens.map((token) => token.symbol)).toEqual([
+      'SOL',
+    ]);
+    const held = wallet(0n, [[USDT_MINT, 1n]]);
+    expect(buildHoldings(held, ALL_PRICED, USD).tokens.map((token) => token.symbol)).toEqual([
+      'SOL',
+      'USDT',
+    ]);
+  });
+
+  it('keeps the registry order, whatever order the accounts come in', () => {
+    const balances = wallet(1n, [
+      [USDT_MINT, 1n],
+      [USDC_MINT, 1n],
+    ]);
+    const symbols = buildHoldings(balances, ALL_PRICED, USD).tokens.map((token) => token.symbol);
+    expect(symbols).toEqual(['SOL', 'USDC', 'USDT']);
+  });
+
+  it('keeps every digit of balances beyond 2^53 base units', () => {
+    const balances = wallet(2n ** 53n + 1n, [
+      [USDC_MINT, 2n ** 60n],
+      [USDT_MINT, 2n ** 64n + 7n],
+    ]);
+    const amounts = buildHoldings(balances, ALL_PRICED, USD).tokens.map((token) => token.amount);
+    expect(amounts).toEqual(['9007199.254740993', '1152921504606.846976', '18446744073709.551623']);
+  });
+
+  it('values a balance beyond 2^53 base units from its decimal amount', () => {
+    const balances = wallet(0n, [[USDC_MINT, 2n ** 60n]]);
+    const usdc = buildHoldings(balances, ALL_PRICED, USD).tokens[1];
+    expect(usdc?.value).toBe(Number('1152921504606.846976'));
+  });
+});
+
+describe('buildHoldings: values and total', () => {
+  it('converts USD prices with the exchange rate', () => {
+    const balances = wallet(2_000_000_000n, [[USDC_MINT, 10_000_000n]]);
+    const holdings = buildHoldings(balances, ALL_PRICED, INR);
+    expect(holdings.tokens).toEqual([
+      { symbol: 'SOL', amount: '2', price: 18000, value: 36000, change24hPct: null },
+      { symbol: 'USDC', amount: '10', price: 90, value: 900, change24hPct: null },
+    ]);
+    expect(holdings.total).toBe(36900);
+    expect(holdings.partial).toBe(false);
+  });
+
+  it('leaves a token without a price out of the total, and says the total is partial', () => {
+    const balances = wallet(1_000_000_000n, [[USDT_MINT, 5_000_000n]]);
+    const holdings = buildHoldings(balances, prices({ [SOL_MINT]: { usdPrice: 200 } }), USD);
+    expect(holdings.tokens[1]).toEqual({
+      symbol: 'USDT',
+      amount: '5',
+      price: null,
+      value: null,
+      change24hPct: null,
+    });
+    expect(holdings.total).toBe(200);
+    expect(holdings.partial).toBe(true);
+  });
+
+  it('has no total when the wallet holds tokens but none has a price', () => {
+    const balances = wallet(1_000_000_000n, [[USDC_MINT, 1_000_000n]]);
+    const holdings = buildHoldings(balances, new Map(), USD);
+    expect(holdings.total).toBeNull();
+    expect(holdings.change24hPct).toBeNull();
+    expect(holdings.partial).toBe(true);
+  });
+
+  it('keeps an empty wallet at 0, not partial, even without a SOL price', () => {
+    const holdings = buildHoldings(wallet(0n), new Map(), USD);
+    expect(holdings.total).toBe(0);
+    expect(holdings.partial).toBe(false);
+    expect(holdings.tokens).toEqual([
+      { symbol: 'SOL', amount: '0', price: null, value: null, change24hPct: null },
+    ]);
+  });
+
+  it('is not partial when only an unheld SOL lacks a price', () => {
+    const balances = wallet(0n, [[USDC_MINT, 2_000_000n]]);
+    const holdings = buildHoldings(balances, prices({ [USDC_MINT]: { usdPrice: 1 } }), USD);
+    expect(holdings.total).toBe(2);
+    expect(holdings.partial).toBe(false);
+  });
+});
+
+describe('buildHoldings: 24-hour change', () => {
+  it("passes on each token's change", () => {
+    const quotes = prices({ [SOL_MINT]: { usdPrice: 200, change24hPct: -3.25 } });
+    const holdings = buildHoldings(wallet(1_000_000_000n), quotes, USD);
+    expect(holdings.tokens[0]?.change24hPct).toBe(-3.25);
+    expect(holdings.change24hPct).toBeCloseTo(-3.25, 10);
+  });
+
+  it('weights each token by its value a day ago', () => {
+    // SOL is worth 110 now after +10%, so 100 a day ago; USDC is 50 both days.
+    const quotes = prices({
+      [SOL_MINT]: { usdPrice: 110, change24hPct: 10 },
+      [USDC_MINT]: { usdPrice: 1, change24hPct: 0 },
+    });
+    const balances = wallet(1_000_000_000n, [[USDC_MINT, 50_000_000n]]);
+    const holdings = buildHoldings(balances, quotes, USD);
+    expect(holdings.change24hPct).toBeCloseTo((160 / 150 - 1) * 100, 10);
+  });
+
+  it('counts a missing change as 0%', () => {
+    const quotes = prices({
+      [SOL_MINT]: { usdPrice: 120, change24hPct: 20 },
+      [USDC_MINT]: { usdPrice: 1 },
+    });
+    const balances = wallet(1_000_000_000n, [[USDC_MINT, 100_000_000n]]);
+    const holdings = buildHoldings(balances, quotes, USD);
+    expect(holdings.tokens[1]?.change24hPct).toBeNull();
+    expect(holdings.change24hPct).toBeCloseTo((220 / 200 - 1) * 100, 10);
+  });
+
+  it('is the same in any currency', () => {
+    const quotes = prices({ [SOL_MINT]: { usdPrice: 200, change24hPct: 5 } });
+    const inUsd = buildHoldings(wallet(1_000_000_000n), quotes, USD).change24hPct;
+    const inInr = buildHoldings(wallet(1_000_000_000n), quotes, INR).change24hPct;
+    expect(inInr).toBeCloseTo(inUsd ?? Number.NaN, 10);
+  });
+
+  it('ignores tokens without a price', () => {
+    const quotes = prices({ [SOL_MINT]: { usdPrice: 200, change24hPct: 2 } });
+    const balances = wallet(1_000_000_000n, [[USDT_MINT, 1_000_000_000n]]);
+    expect(buildHoldings(balances, quotes, USD).change24hPct).toBeCloseTo(2, 10);
+  });
+
+  it.each([-100, -150, Number.NaN, Number.POSITIVE_INFINITY])(
+    'treats an impossible change (%s) as unknown',
+    (change) => {
+      const quotes = prices({ [SOL_MINT]: { usdPrice: 200, change24hPct: change } });
+      const holdings = buildHoldings(wallet(1_000_000_000n), quotes, USD);
+      expect(holdings.tokens[0]?.change24hPct).toBeNull();
+      expect(holdings.change24hPct).toBe(0);
+    },
+  );
+
+  it('is null for an empty wallet, where there is nothing to compare', () => {
+    const quotes = prices({ [SOL_MINT]: { usdPrice: 200, change24hPct: 4 } });
+    expect(buildHoldings(wallet(0n), quotes, USD).change24hPct).toBeNull();
+  });
+});
+
+describe('toDecimalString', () => {
+  it.each([
+    [0n, 9, '0'],
+    [1n, 9, '0.000000001'],
+    [1_000_000_000n, 9, '1'],
+    [1_500_000_000n, 9, '1.5'],
+    [123_456_789n, 6, '123.456789'],
+    [100n, 2, '1'],
+    [123n, 0, '123'],
+    [0n, 0, '0'],
+  ])('writes %s base units with %i decimals as %s', (raw, decimals, expected) => {
+    expect(toDecimalString(raw, decimals)).toBe(expected);
+  });
+
+  it('refuses a negative balance', () => {
+    expect(() => toDecimalString(-1n, 9)).toThrow(RangeError);
+  });
+});

@@ -3,6 +3,7 @@
 import { useLogin, usePrivy, type PrivyErrorCode } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { ReceiveQr } from '@/features/receive/receive-qr';
 import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { findEmbeddedSolanaWallet } from './embedded-wallet';
 import { useServerSession } from './use-server-session';
@@ -15,7 +16,7 @@ import { WalletAddress } from './wallet-address';
  */
 const USER_CLOSED_MODAL = 'exited_auth_flow' satisfies `${PrivyErrorCode}`;
 
-/** Sign-in on the home page: sign in, or see your wallet and sign out. */
+/** Sign-in on the home page: sign in, or see your wallet, add money to it and sign out. */
 export function SessionPanel() {
   return (
     <section className={CARD}>
@@ -83,6 +84,7 @@ function SignedOut({ hadSession }: { readonly hadSession: RefObject<boolean> }) 
 
 function SignedIn() {
   const t = useTranslations('Auth');
+  const tReceive = useTranslations('Receive');
   const { user, logout } = usePrivy();
   const session = useServerSession(user?.id);
   const [signOutFailed, setSignOutFailed] = useState(false);
@@ -97,9 +99,12 @@ function SignedIn() {
 
   return (
     <>
-      <h2 className="text-sm font-medium text-muted-foreground">{t('walletLabel')}</h2>
+      <h2 className="text-lg font-semibold">{tReceive('title')}</h2>
       {wallet ? (
-        <WalletAddress address={wallet.address} />
+        <>
+          <WalletAddress address={wallet.address} />
+          <ReceiveQr address={wallet.address} />
+        </>
       ) : (
         <p role="status">{t('walletPending')}</p>
       )}

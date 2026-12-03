@@ -1,0 +1,220 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { AccessTokenResult, AccessTokenVerifier } from '@/features/auth/server/access-token';
+import type { ServerLog } from '@/observability/server-log';
+import {
+  handlePortfolioRequest,
+  type PortfolioRequestDeps,
+  type PortfolioSources,
+} from '../server/portfolio-handler';
+import { UpstreamError } from '../server/upstream';
+import { TOKENS } from '../tokens';
+
+const APP_ID = 'cmx5lad1k011p0gl5c9nqdy0i';
+const USER_ID = 'did:privy:cmx5user00000000000000000';
+const WALLET = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
+/** Placeholders in the right shapes. Neither is a real key. */
+const HELIUS_KEY = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+const JUPITER_KEY = 'jup-test-key-0123456789';
+const TOKEN = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln';
+
+const SIGNED_IN: AccessTokenResult = { ok: true, userId: USER_ID, sessionId: 'session-1' };
+
+function get(query: string, authorization: string | null = `Bearer ${TOKEN}`): Request {
+  const headers = new Headers();
+  if (authorization !== null) headers.set('authorization', authorization);
+  return new Request(`http://localhost:3000/api/portfolio${query}`, { headers });
+}
+
+function liveLikeSources(): PortfolioSources {
+  return {
+    balances: vi.fn<PortfolioSources['balances']>().mockResolvedValue({
+      lamports: 2_000_000_000n,
+      tokenAccounts: [{ mint: TOKENS.USDC.mint, amount: 10_000_000n }],
+    }),
+    usdPrices: vi.fn<PortfolioSources['usdPrices']>().mockResolvedValue(
+      new Map([
+        [TOKENS.SOL.mint, { usdPrice: 200, change24hPct: 5 }],
+        [TOKENS.USDC.mint, { usdPrice: 1, change24hPct: 0 }],
+      ]),
+    ),
+    usdRates: vi
+      .fn<PortfolioSources['usdRates']>()
+      .mockResolvedValue({ date: '2026-12-02', rates: { INR: 90, EUR: 0.9 } }),
+  };
+}
+
+function setup(overrides: Partial<PortfolioRequestDeps> = {}) {
+  const log = vi.fn<ServerLog>();
+  const verify = vi.fn<AccessTokenVerifier>().mockResolvedValue(SIGNED_IN);
+  const sources = liveLikeSources();
+  const deps: PortfolioRequestDeps = {
+    env: {
+      NEXT_PUBLIC_PRIVY_APP_ID: APP_ID,
+      HELIUS_API_KEY: HELIUS_KEY,
+      JUPITER_API_KEY: JUPITER_KEY,
+    },
+    verifierFor: () => verify,
+    sources,
+    log,
+    ...overrides,
+  };
+  return { deps, log, verify, sources };
+}
+
+const VALID = `?address=${WALLET}&currency=INR`;
+
+describe('handlePortfolioRequest: sign-in', () => {
+  it('answers a request with no token with a bare Bearer challenge, fetching nothing', async () => {
+    const { deps, verify, sources } = setup();
+    const response = await handlePortfolioRequest(get(VALID, null), deps);
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toBe('Bearer');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ error: 'unauthorized' });
+    expect(verify).not.toHaveBeenCalled();
+    expect(sources.balances).not.toHaveBeenCalled();
+  });
+
+  it('refuses a token that fails verification with error="invalid_token"', async () => {
+    const { deps, verify, sources } = setup();
+    verify.mockResolvedValue({ ok: false, reason: 'expired' });
+    const response = await handlePortfolioRequest(get(VALID), deps);
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toBe('Bearer error="invalid_token"');
+    expect(verify).toHaveBeenCalledWith(TOKEN);
+    expect(sources.balances).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 when the Privy app ID is missing', async () => {
+    const { deps, log } = setup();
+    const response = await handlePortfolioRequest(get(VALID), { ...deps, env: {} });
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe('30');
+    expect(log).toHaveBeenCalledWith('auth.privy_env_invalid');
+  });
+
+  it('checks sign-in before it looks at the query', async () => {
+    const { deps } = setup();
+    const response = await handlePortfolioRequest(get('?address=nope', null), deps);
+    expect(response.status).toBe(401);
+  });
+});
+
+describe('handlePortfolioRequest: query', () => {
+  it.each([
+    ['no query', ''],
+    ['no currency', `?address=${WALLET}`],
+    ['no address', '?currency=INR'],
+    ['an Ethereum address', '?address=0x52908400098527886E0F7030069857D2E4169EE7&currency=INR'],
+    ['an address with a character outside base58', `?address=0${WALLET.slice(1)}&currency=INR`],
+    ['an address too short to be 32 bytes', `?address=${WALLET.slice(0, 31)}&currency=INR`],
+    ['base58 that decodes to more than 32 bytes', `?address=${'z'.repeat(44)}&currency=INR`],
+    ['an unsupported currency', `?address=${WALLET}&currency=BGN`],
+    ['a currency in lower case', `?address=${WALLET}&currency=inr`],
+    ['two addresses', `?address=${WALLET}&address=${WALLET}&currency=INR`],
+    ['two currencies', `?address=${WALLET}&currency=INR&currency=USD`],
+  ])('answers 400 for %s, fetching nothing', async (_label, query) => {
+    const { deps, sources } = setup();
+    const response = await handlePortfolioRequest(get(query), deps);
+    expect(response.status).toBe(400);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ error: 'bad_request' });
+    expect(sources.balances).not.toHaveBeenCalled();
+  });
+});
+
+describe('handlePortfolioRequest: answers', () => {
+  it('returns the holdings, never cached', async () => {
+    const { deps, log, sources } = setup();
+    const response = await handlePortfolioRequest(get(VALID), deps);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({
+      currency: 'INR',
+      fxDate: '2026-12-02',
+      total: 36900,
+      change24hPct: expect.closeTo((36900 / (36000 / 1.05 + 900) - 1) * 100, 10) as number,
+      partial: false,
+      tokens: [
+        { symbol: 'SOL', amount: '2', price: 18000, value: 36000, change24hPct: 5 },
+        { symbol: 'USDC', amount: '10', price: 90, value: 900, change24hPct: 0 },
+      ],
+    });
+    expect(sources.balances).toHaveBeenCalledWith(WALLET, HELIUS_KEY);
+    expect(sources.usdPrices).toHaveBeenCalledWith(
+      [TOKENS.SOL.mint, TOKENS.USDC.mint, TOKENS.USDT.mint],
+      JUPITER_KEY,
+    );
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('values USD at a rate of 1, whatever the table says', async () => {
+    const { deps } = setup();
+    const response = await handlePortfolioRequest(get(`?address=${WALLET}&currency=USD`), deps);
+    const body = (await response.json()) as { currency: string; total: number };
+    expect(body).toMatchObject({ currency: 'USD', total: 410 });
+  });
+});
+
+describe('handlePortfolioRequest: server faults', () => {
+  it.each([
+    ['both keys missing', {}, { helius: 'missing', jupiter: 'missing' }],
+    [
+      'a malformed Helius key',
+      { HELIUS_API_KEY: `${HELIUS_KEY} `, JUPITER_API_KEY: JUPITER_KEY },
+      { helius: 'malformed', jupiter: 'ok' },
+    ],
+  ])('answers 503 with %s, logging which, never the values', async (_label, keys, states) => {
+    const { deps, log, sources } = setup();
+    const env = { NEXT_PUBLIC_PRIVY_APP_ID: APP_ID, ...keys };
+    const response = await handlePortfolioRequest(get(VALID), { ...deps, env });
+    expect(response.status).toBe(503);
+    expect(response.headers.get('retry-after')).toBe('30');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ error: 'unavailable' });
+    expect(log).toHaveBeenCalledWith('portfolio.keys_unavailable', states);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(HELIUS_KEY);
+    expect(sources.balances).not.toHaveBeenCalled();
+  });
+
+  it.each(['balances', 'usdPrices', 'usdRates'] as const)(
+    'answers 502 when %s fails, and logs the cause without the key',
+    async (failing) => {
+      const { deps, log, sources } = setup();
+      const fault = new UpstreamError('helius', 'network', `fetch failed ?api-key=${HELIUS_KEY}`);
+      vi.mocked(sources[failing]).mockRejectedValue(fault);
+      const response = await handlePortfolioRequest(get(VALID), deps);
+
+      expect(response.status).toBe(502);
+      expect(response.headers.get('retry-after')).toBe('30');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      const body = await response.text();
+      expect(JSON.parse(body)).toEqual({ error: 'upstream_unavailable' });
+      expect(log).toHaveBeenCalledWith('portfolio.upstream_unavailable', {
+        source: 'helius',
+        failure: 'network',
+        detail: 'helius network: fetch failed ?api-key=[redacted]',
+      });
+      expect(JSON.stringify(log.mock.calls)).not.toContain(HELIUS_KEY);
+      expect(body).not.toContain(HELIUS_KEY);
+    },
+  );
+
+  it('answers 502 when the rate table lacks the currency', async () => {
+    const { deps, log, sources } = setup();
+    vi.mocked(sources.usdRates).mockResolvedValue({ date: '2026-12-02', rates: { EUR: 0.9 } });
+    const response = await handlePortfolioRequest(get(VALID), deps);
+    expect(response.status).toBe(502);
+    expect(log).toHaveBeenCalledWith('portfolio.upstream_unavailable', {
+      source: 'frankfurter',
+      failure: 'shape',
+      detail: 'frankfurter shape: no rate for INR',
+    });
+  });
+
+  it('lets an error that is not an upstream failure propagate, since it is a bug', async () => {
+    const { deps, sources } = setup();
+    vi.mocked(sources.balances).mockRejectedValue(new TypeError('bug'));
+    await expect(handlePortfolioRequest(get(VALID), deps)).rejects.toThrow('bug');
+  });
+});

@@ -21,6 +21,9 @@ catalog:
   react-dom: 19.3.1
   tailwindcss: 4.3.5
   '@tailwindcss/postcss': 4.3.5
+  # The receive QR code. No dependencies; its React peer range includes 19.
+  # Checked on npm on 3 Dec 2026.
+  qrcode.react: 4.2.0
   # Auth. 3.52.1, not 3.52.2: 3.52.2 came out on 2 Dec 2026, too new to trust.
   '@privy-io/react-auth': 3.52.1
   jose: 6.2.19

@@ -1,0 +1,150 @@
+import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents';
+import type { CurrencyCode } from './currencies';
+import { TOKENS } from './tokens';
+
+/** One SPL token account: its mint and its balance in base units. */
+export interface TokenAccountBalance {
+  readonly mint: string;
+  readonly amount: bigint;
+}
+
+/** A wallet's balances as the chain reports them. */
+export interface WalletBalances {
+  /** The native SOL balance. */
+  readonly lamports: bigint;
+  /** Every token account the wallet owns under the classic Token program. */
+  readonly tokenAccounts: readonly TokenAccountBalance[];
+}
+
+export interface UsdPrice {
+  readonly usdPrice: number;
+  /** The price change over 24 hours, in percent, if known. */
+  readonly change24hPct: number | null;
+}
+
+/** Prices by mint. A mint without a price is absent. */
+export type UsdPrices = ReadonlyMap<string, UsdPrice>;
+
+export interface FxQuote {
+  readonly currency: CurrencyCode;
+  /** Units of the currency per US dollar. */
+  readonly rate: number;
+  /** The reference date of the rate, YYYY-MM-DD. */
+  readonly date: string;
+}
+
+/** A non-negative decimal number written out in full, such as "1.5" or "0". */
+export type DecimalString = `${number}`;
+
+export interface TokenHolding {
+  readonly symbol: TokenSymbol;
+  /** The exact balance. */
+  readonly amount: DecimalString;
+  /** One token in the chosen currency, or null without a price. */
+  readonly price: number | null;
+  /** The balance in the chosen currency, or null without a price. */
+  readonly value: number | null;
+  readonly change24hPct: number | null;
+}
+
+export interface Holdings {
+  readonly currency: CurrencyCode;
+  readonly fxDate: string;
+  /** Priced tokens only: 0 for an empty wallet, null if nothing held has a price. */
+  readonly total: number | null;
+  /** The value change of what is held now over 24 hours, in percent. */
+  readonly change24hPct: number | null;
+  /** True when the total leaves out a token that is held but has no price. */
+  readonly partial: boolean;
+  /** SOL always; other tokens only when held. */
+  readonly tokens: readonly TokenHolding[];
+}
+
+/** Mint to token. SOL's registry mint is wrapped SOL, so wrapped SOL counts as SOL. */
+const SYMBOL_BY_MINT: ReadonlyMap<string, TokenSymbol> = new Map(
+  TOKEN_SYMBOLS.map((symbol) => [TOKENS[symbol].mint, symbol]),
+);
+
+/**
+ * A wallet's holdings, valued in one currency. Amounts are summed as bigint
+ * and reported as exact decimal strings; only values use floating point.
+ * Tokens outside the registry are ignored.
+ */
+export function buildHoldings(balances: WalletBalances, prices: UsdPrices, fx: FxQuote): Holdings {
+  const raw = rawAmounts(balances);
+  const listed = TOKEN_SYMBOLS.filter((symbol) => symbol === 'SOL' || raw.get(symbol) !== 0n);
+  const tokens = listed.map((symbol) => holding(symbol, raw.get(symbol) ?? 0n, prices, fx.rate));
+  const held = tokens.filter((token) => token.amount !== '0');
+  return {
+    currency: fx.currency,
+    fxDate: fx.date,
+    total: totalValue(held),
+    change24hPct: portfolioChange(tokens),
+    partial: held.some((token) => token.value === null),
+    tokens,
+  };
+}
+
+function rawAmounts(balances: WalletBalances): Map<TokenSymbol, bigint> {
+  const totals = new Map<TokenSymbol, bigint>(TOKEN_SYMBOLS.map((symbol) => [symbol, 0n]));
+  totals.set('SOL', balances.lamports);
+  for (const account of balances.tokenAccounts) {
+    const symbol = SYMBOL_BY_MINT.get(account.mint);
+    if (symbol !== undefined) totals.set(symbol, (totals.get(symbol) ?? 0n) + account.amount);
+  }
+  return totals;
+}
+
+function holding(symbol: TokenSymbol, raw: bigint, prices: UsdPrices, rate: number): TokenHolding {
+  const { mint, decimals } = TOKENS[symbol];
+  const amount = toDecimalString(raw, decimals);
+  const quote = prices.get(mint);
+  if (quote === undefined) return { symbol, amount, price: null, value: null, change24hPct: null };
+  const price = quote.usdPrice * rate;
+  return {
+    symbol,
+    amount,
+    price,
+    value: Number(amount) * price,
+    change24hPct: usableChange(quote.change24hPct),
+  };
+}
+
+/** Base units as an exact decimal string: 1500000000n with 9 decimals is "1.5". */
+export function toDecimalString(raw: bigint, decimals: number): DecimalString {
+  if (raw < 0n) throw new RangeError('A balance cannot be negative.');
+  const digits = raw.toString().padStart(decimals + 1, '0');
+  const whole = digits.slice(0, digits.length - decimals);
+  const fraction = digits.slice(whole.length).replace(/0+$/, '');
+  // Digits, then optionally a point and more digits: a decimal number by construction.
+  return (fraction === '' ? whole : `${whole}.${fraction}`) as DecimalString;
+}
+
+function totalValue(held: readonly TokenHolding[]): number | null {
+  if (held.length === 0) return 0;
+  const values = held.flatMap((token) => (token.value === null ? [] : [token.value]));
+  if (values.length === 0) return null;
+  return values.reduce((sum, value) => sum + value, 0);
+}
+
+/**
+ * How much what the wallet holds now changed in value over 24 hours. Each
+ * priced token's value a day ago is value / (1 + change / 100), with an
+ * unknown change counted as 0%. Prices are in USD, so currency moves don't
+ * count. Null when nothing held has a price, as for an empty wallet.
+ */
+function portfolioChange(tokens: readonly TokenHolding[]): number | null {
+  let now = 0;
+  let before = 0;
+  for (const token of tokens) {
+    if (token.value === null) continue;
+    now += token.value;
+    before += token.value / (1 + (token.change24hPct ?? 0) / 100);
+  }
+  return before > 0 ? ((now - before) / before) * 100 : null;
+}
+
+/** A fall of 100% or more can't end at a price above zero, so such a change is ignored. */
+function usableChange(change: number | null): number | null {
+  return change !== null && Number.isFinite(change) && change > -100 ? change : null;
+}

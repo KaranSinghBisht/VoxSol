@@ -1,17 +1,16 @@
 {
   "Metadata": {
-    "description": "Talk to your Solana wallet in Hindi, English or Hinglish, and hear what will happen in rupees before you send."
+    "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear what will happen in your own currency before you send."
   },
   "Home": {
-    "tagline": "Bolo. Suno. Phir bhejo.",
-    "description": "Talk to your Solana wallet in Hindi, English or Hinglish, and hear what will happen in rupees before you send."
+    "tagline": "Say it. Hear it. Then send.",
+    "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear what will happen in your own currency before you send."
   },
   "Auth": {
     "signInHint": "Sign in with Google, email or a passkey.",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "loading": "Loading…",
-    "walletLabel": "Your Solana wallet",
     "walletPending": "Creating your wallet…",
     "copyAddress": "Copy address",
     "copied": "Copied",
@@ -21,6 +20,30 @@
     "serverError": "Couldn't reach VoxSol. Please try again.",
     "retry": "Try again",
     "checking": "Checking…"
+  },
+  "Portfolio": {
+    "title": "Portfolio",
+    "total": "Total value",
+    "changeUp": "Up {percent} in 24 hours",
+    "changeDown": "Down {percent} in 24 hours",
+    "changeFlat": "No change in 24 hours",
+    "currency": "Currency",
+    "refresh": "Refresh",
+    "updated": "Updated {time}",
+    "loading": "Loading your balances…",
+    "empty": "No tokens yet. Add money with your address below.",
+    "priceUnavailable": "Price unavailable",
+    "partial": "Some prices are unavailable, so the total leaves those tokens out.",
+    "error": "Couldn't load your balances. Please try again.",
+    "retry": "Try again"
+  },
+  "Receive": {
+    "title": "Add money",
+    "showQr": "Show QR code",
+    "hideQr": "Hide QR code",
+    "qrLabel": "QR code of your Solana wallet address",
+    "networkNote": "Only send on the Solana network. Tokens sent on another network can be lost.",
+    "feeNote": "Sending USDC from an exchange? Send at least 0.05 SOL too: every transaction needs a little SOL for its fee."
   },
   "Safety": {
     "title": "Keep your wallet safe",
