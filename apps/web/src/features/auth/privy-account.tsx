@@ -6,6 +6,7 @@ import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
 import { PortfolioCard } from '@/features/portfolio/portfolio-card';
 import { AuthProvider } from './auth-provider';
 import { SessionPanel } from './session-panel';
+import { SessionReportsProvider } from './session-reports';
 import { rememberSignedIn } from './signed-in-flag';
 
 export interface PrivyAccountProps {
@@ -29,7 +30,7 @@ export function PrivyAccount({ appId, clientId, openLogin }: PrivyAccountProps) 
 }
 
 function Account({ openLogin }: { readonly openLogin: boolean }) {
-  const { ready, authenticated, logout } = usePrivy();
+  const { ready, authenticated, user, logout } = usePrivy();
   const [loginPending, setLoginPending] = useState(openLogin);
   // Privy also reports here a user who was already signed in when it
   // started, so a "Sign in" tapped before it loaded doesn't open a login
@@ -61,8 +62,9 @@ function Account({ openLogin }: { readonly openLogin: boolean }) {
     [logout],
   );
 
+  // The portfolio and the session panel share what the server said about the session.
   return (
-    <>
+    <SessionReportsProvider userId={ready && authenticated ? user?.id : undefined}>
       <PortfolioCard />
       <SessionPanel
         loginPending={loginPending}
@@ -70,6 +72,6 @@ function Account({ openLogin }: { readonly openLogin: boolean }) {
         onSignInAgain={signInAgain}
       />
       <SafetyChecklist />
-    </>
+    </SessionReportsProvider>
   );
 }

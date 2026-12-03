@@ -105,11 +105,21 @@ export function movementSentence(diff: BalanceDiff, voice: Voice): string {
   return phrases.you(joinList(clauses, phrases.clauseAnd[voice.mode]));
 }
 
-/** The short addresses a text preview shows: one per contact the tokens go to. */
-export function recipientShortAddresses(diff: BalanceDiff): string[] {
+/** The contacts the tokens go to, in order, once per movement. */
+function recipients(diff: BalanceDiff): ContactCounterparty[] {
   return diff.movements.flatMap((movement) =>
     movement.direction === 'out' && movement.counterparty.kind === 'contact'
-      ? [shortAddress(movement.counterparty.address)]
+      ? [movement.counterparty]
       : [],
   );
+}
+
+/** The short addresses a text preview shows: one per contact the tokens go to. */
+export function recipientShortAddresses(diff: BalanceDiff): string[] {
+  return recipients(diff).map((contact) => shortAddress(contact.address));
+}
+
+/** The names a preview says, in text and in speech: one per contact the tokens go to. */
+export function recipientNames(diff: BalanceDiff): string[] {
+  return recipients(diff).map((contact) => contact.name);
 }

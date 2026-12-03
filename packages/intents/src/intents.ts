@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Amount } from './amount';
 import { ContactName } from './contact';
-import { TokenSymbol } from './tokens';
+import { TokenSymbol } from './token-symbol';
 import { UnknownReason } from './unknown-reason';
 
 const tradeShape = {

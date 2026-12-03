@@ -9,7 +9,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./address": "./src/address.ts",
-    "./base-units": "./src/base-units.ts"
+    "./base-units": "./src/base-units.ts",
+    "./contact-name": "./src/contact-name.ts",
+    "./tokens": "./src/tokens.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

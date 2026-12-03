@@ -12,12 +12,13 @@ const DECIMAL = /^\d+(\.\d+)?$/;
  */
 export function readHoldingsResponse(body: unknown, currency: CurrencyCode): Holdings | null {
   if (!isRecord(body) || body.currency !== currency) return null;
-  const { fxDate, total, change24hPct, partial } = body;
-  if (typeof fxDate !== 'string' || typeof partial !== 'boolean') return null;
+  const { fxDate, total, change24hPct, partial, pricesUnavailable } = body;
+  if (typeof fxDate !== 'string' && fxDate !== null) return null;
+  if (typeof partial !== 'boolean' || typeof pricesUnavailable !== 'boolean') return null;
   if (!isNumberOrNull(total) || !isNumberOrNull(change24hPct)) return null;
   const tokens = readTokens(body.tokens);
   if (tokens === null) return null;
-  return { currency, fxDate, total, change24hPct, partial, tokens };
+  return { currency, fxDate, total, change24hPct, partial, pricesUnavailable, tokens };
 }
 
 function readTokens(value: unknown): TokenHolding[] | null {

@@ -1,11 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessTokenResult, AccessTokenVerifier } from '@/features/auth/server/access-token';
 import type { ServerLog } from '@/observability/server-log';
-import {
-  handlePortfolioRequest,
-  type PortfolioRequestDeps,
-  type PortfolioSources,
-} from '../server/portfolio-handler';
+import { handlePortfolioRequest, type PortfolioRequestDeps } from '../server/portfolio-handler';
+import { createRequestBudget } from '../server/request-budget';
+import type { PortfolioSources } from '../server/sources';
 import { UpstreamError } from '../server/upstream';
 import { TOKENS } from '../tokens';
 
@@ -55,6 +53,8 @@ function setup(overrides: Partial<PortfolioRequestDeps> = {}) {
     },
     verifierFor: () => verify,
     sources,
+    // Each test gets a budget of its own, so none spends another's.
+    budget: createRequestBudget({ burst: 10, perMinute: 30 }),
     log,
     ...overrides,
   };
@@ -135,6 +135,7 @@ describe('handlePortfolioRequest: answers', () => {
       total: 36900,
       change24hPct: expect.closeTo((36900 / (36000 / 1.05 + 900) - 1) * 100, 10) as number,
       partial: false,
+      pricesUnavailable: false,
       tokens: [
         { symbol: 'SOL', amount: '2', price: 18000, value: 36000, change24hPct: 5 },
         { symbol: 'USDC', amount: '10', price: 90, value: 900, change24hPct: 0 },
@@ -148,11 +149,35 @@ describe('handlePortfolioRequest: answers', () => {
     expect(log).not.toHaveBeenCalled();
   });
 
-  it('values USD at a rate of 1, whatever the table says', async () => {
-    const { deps } = setup();
+  it('values USD at a rate of 1 without asking for exchange rates', async () => {
+    const { deps, sources } = setup();
     const response = await handlePortfolioRequest(get(`?address=${WALLET}&currency=USD`), deps);
     const body = (await response.json()) as { currency: string; total: number };
-    expect(body).toMatchObject({ currency: 'USD', total: 410 });
+    expect(body).toMatchObject({ currency: 'USD', fxDate: null, total: 410 });
+    expect(sources.usdRates).not.toHaveBeenCalled();
+  });
+
+  it('values USD even while exchange rates are down', async () => {
+    const { deps, log, sources } = setup();
+    vi.mocked(sources.usdRates).mockRejectedValue(new UpstreamError('frankfurter', 'timeout', 'x'));
+    const response = await handlePortfolioRequest(get(`?address=${WALLET}&currency=USD`), deps);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ total: 410, pricesUnavailable: false });
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('reports an unknown 24-hour change, never "no change", when Jupiter has none', async () => {
+    const { deps, sources } = setup();
+    vi.mocked(sources.balances).mockResolvedValue({ lamports: 2_000_000_000n, tokenAccounts: [] });
+    vi.mocked(sources.usdPrices).mockResolvedValue(
+      new Map([[TOKENS.SOL.mint, { usdPrice: 200, change24hPct: null }]]),
+    );
+    const response = await handlePortfolioRequest(get(VALID), deps);
+    expect(await response.json()).toMatchObject({
+      total: 36000,
+      change24hPct: null,
+      tokens: [{ symbol: 'SOL', amount: '2', value: 36000, change24hPct: null }],
+    });
   });
 });
 
@@ -177,44 +202,77 @@ describe('handlePortfolioRequest: server faults', () => {
     expect(sources.balances).not.toHaveBeenCalled();
   });
 
-  it.each(['balances', 'usdPrices', 'usdRates'] as const)(
-    'answers 502 when %s fails, and logs the cause without the key',
-    async (failing) => {
+  it('answers 502 when the balances fail, and logs the cause without the key', async () => {
+    const { deps, log, sources } = setup();
+    const fault = new UpstreamError('helius', 'network', `fetch failed ?api-key=${HELIUS_KEY}`);
+    vi.mocked(sources.balances).mockRejectedValue(fault);
+    const response = await handlePortfolioRequest(get(VALID), deps);
+
+    expect(response.status).toBe(502);
+    expect(response.headers.get('retry-after')).toBe('30');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const body = await response.text();
+    expect(JSON.parse(body)).toEqual({ error: 'upstream_unavailable' });
+    expect(log).toHaveBeenCalledWith('portfolio.upstream_unavailable', {
+      source: 'helius',
+      failure: 'network',
+      detail: 'helius network: fetch failed ?api-key=[redacted]',
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(HELIUS_KEY);
+    expect(body).not.toContain(HELIUS_KEY);
+  });
+
+  it.each([
+    ['prices', 'usdPrices', new UpstreamError('jupiter', 'status', 'HTTP 503')],
+    ['exchange rates', 'usdRates', new UpstreamError('frankfurter', 'timeout', 'gave up')],
+  ] as const)(
+    'keeps the balances when %s fail, unvalued and flagged, and logs why',
+    async (_label, failing, fault) => {
       const { deps, log, sources } = setup();
-      const fault = new UpstreamError('helius', 'network', `fetch failed ?api-key=${HELIUS_KEY}`);
       vi.mocked(sources[failing]).mockRejectedValue(fault);
       const response = await handlePortfolioRequest(get(VALID), deps);
 
-      expect(response.status).toBe(502);
-      expect(response.headers.get('retry-after')).toBe('30');
+      expect(response.status).toBe(200);
       expect(response.headers.get('cache-control')).toBe('no-store');
-      const body = await response.text();
-      expect(JSON.parse(body)).toEqual({ error: 'upstream_unavailable' });
-      expect(log).toHaveBeenCalledWith('portfolio.upstream_unavailable', {
-        source: 'helius',
-        failure: 'network',
-        detail: 'helius network: fetch failed ?api-key=[redacted]',
+      expect(await response.json()).toEqual({
+        currency: 'INR',
+        fxDate: null,
+        total: null,
+        change24hPct: null,
+        partial: true,
+        pricesUnavailable: true,
+        tokens: [
+          { symbol: 'SOL', amount: '2', price: null, value: null, change24hPct: null },
+          { symbol: 'USDC', amount: '10', price: null, value: null, change24hPct: null },
+        ],
       });
-      expect(JSON.stringify(log.mock.calls)).not.toContain(HELIUS_KEY);
-      expect(body).not.toContain(HELIUS_KEY);
+      expect(log).toHaveBeenCalledWith('portfolio.prices_unavailable', {
+        source: fault.source,
+        failure: fault.failure,
+        detail: fault.message,
+      });
     },
   );
 
-  it('answers 502 when the rate table lacks the currency', async () => {
+  it('keeps the balances, unvalued, when the rate table lacks the currency', async () => {
     const { deps, log, sources } = setup();
     vi.mocked(sources.usdRates).mockResolvedValue({ date: '2026-12-02', rates: { EUR: 0.9 } });
     const response = await handlePortfolioRequest(get(VALID), deps);
-    expect(response.status).toBe(502);
-    expect(log).toHaveBeenCalledWith('portfolio.upstream_unavailable', {
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ total: null, pricesUnavailable: true });
+    expect(log).toHaveBeenCalledWith('portfolio.prices_unavailable', {
       source: 'frankfurter',
       failure: 'shape',
       detail: 'frankfurter shape: no rate for INR',
     });
   });
 
-  it('lets an error that is not an upstream failure propagate, since it is a bug', async () => {
-    const { deps, sources } = setup();
-    vi.mocked(sources.balances).mockRejectedValue(new TypeError('bug'));
-    await expect(handlePortfolioRequest(get(VALID), deps)).rejects.toThrow('bug');
-  });
+  it.each(['balances', 'usdPrices'] as const)(
+    'lets an error from %s that is not an upstream failure propagate, since it is a bug',
+    async (failing) => {
+      const { deps, sources } = setup();
+      vi.mocked(sources[failing]).mockRejectedValue(new TypeError('bug'));
+      await expect(handlePortfolioRequest(get(VALID), deps)).rejects.toThrow('bug');
+    },
+  );
 });

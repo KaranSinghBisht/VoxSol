@@ -6,6 +6,7 @@ import {
   outcomeOfStatus,
   parseRetryAfter,
   SIGNED_OUT,
+  tooManyRequests,
   unavailable,
 } from '../api-outcome';
 
@@ -53,8 +54,20 @@ describe('outcomeOfStatus', () => {
     expect(outcomeOfStatus(503, '30', NOW)).toEqual(unavailable(30));
   });
 
-  it.each([500, 502, 504, 429, 400, 403, 404])('treats %i as unavailable', (status) => {
+  it.each([500, 502, 504, 400, 403, 404])('treats %i as unavailable', (status) => {
     expect(outcomeOfStatus(status, null, NOW)).toEqual(unavailable());
+  });
+
+  it('treats a 429 as too many requests, with its Retry-After', () => {
+    expect(outcomeOfStatus(429, '2', NOW)).toEqual(tooManyRequests(2));
+    expect(outcomeOfStatus(429, '2', NOW)).toMatchObject({
+      kind: 'unavailable',
+      rateLimited: true,
+    });
+  });
+
+  it('marks only a 429 as rate limited', () => {
+    expect(outcomeOfStatus(503, '30', NOW)).toMatchObject({ rateLimited: false });
   });
 });
 
@@ -67,6 +80,10 @@ describe('automaticRetryDelayMs', () => {
   it(`retries by itself up to ${String(MAX_AUTOMATIC_RETRY_SECONDS)} seconds away, and no further`, () => {
     expect(automaticRetryDelayMs(unavailable(MAX_AUTOMATIC_RETRY_SECONDS))).toBe(60_000);
     expect(automaticRetryDelayMs(unavailable(MAX_AUTOMATIC_RETRY_SECONDS + 1))).toBeNull();
+  });
+
+  it('waits out a 429 the same way, once', () => {
+    expect(automaticRetryDelayMs(tooManyRequests(2))).toBe(2_000);
   });
 
   it('never guesses a delay when the server gave none', () => {

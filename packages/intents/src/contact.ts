@@ -1,45 +1,35 @@
 import { z } from 'zod';
-import { containsHiddenAddress } from './address';
+import {
+  contactNameProblem,
+  MAX_CONTACT_NAME_LENGTH,
+  type ContactNameProblem,
+} from './contact-name';
 
-/** Control and format characters: newlines, zero-width spaces and joiners, bidi controls, soft hyphens. */
-const HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}]/u;
-
-/** Six or more digits in any script, even with spaces, dots, dashes, plus signs or brackets between them. */
-const LONG_DIGIT_RUN = /\p{Nd}(?:[\s().+\p{Pd}]*\p{Nd}){5,}/u;
-
-const MAX_CONTACT_NAME_LENGTH = 64;
-
-export function containsHiddenCharacter(text: string): boolean {
-  return HIDDEN_CHARACTER.test(text);
-}
-
-export function containsLongDigitRun(text: string): boolean {
-  return LONG_DIGIT_RUN.test(text);
-}
+/** What the model is told when a name breaks the contact-name rule. */
+const PROBLEM_MESSAGES: Readonly<Record<ContactNameProblem, string>> = {
+  empty: 'Use the name of a saved contact.',
+  too_long: `Use a name of at most ${String(MAX_CONTACT_NAME_LENGTH)} characters.`,
+  hidden_character: 'Use a plain name, without control or invisible characters.',
+  address: 'Use the name of a saved contact, never an address.',
+  long_number: 'Use the name of a saved contact, never a phone or account number.',
+  not_normalized: 'Use the name in plain characters, without outer spaces.',
+};
 
 /**
  * A contact name as the user said it, for code to look up in the signed
- * address book; the model never produces addresses. This is an input-quality
- * filter, not proof that the contact exists: only the signed address-book
- * lookup can establish that. It rejects names that hold an address (even one
- * split up by separators or invisible marks), a phone or account number, or
- * control and invisible characters.
+ * address book; the model never produces addresses. It is normalized with
+ * NFKC and trimmed, then checked with contactNameProblem, the same rule
+ * @voxsol/spoken-preview applies to the recipient it reads out. This is an
+ * input-quality filter, not proof that the contact exists: only the signed
+ * address-book lookup can establish that.
  */
 export const ContactName = z
   .string()
   .normalize('NFKC')
   .trim()
-  .min(1)
-  // Stop here on an overlong name, so the checks below never scan a huge string.
-  .max(MAX_CONTACT_NAME_LENGTH, { abort: true })
-  .refine((name) => !containsHiddenCharacter(name), {
-    error: 'Use a plain name, without control or invisible characters.',
-  })
-  .refine((name) => !containsHiddenAddress(name), {
-    error: 'Use the name of a saved contact, never an address.',
-  })
-  .refine((name) => !containsLongDigitRun(name), {
-    error: 'Use the name of a saved contact, never a phone or account number.',
+  .superRefine((name, ctx) => {
+    const problem = contactNameProblem(name);
+    if (problem !== null) ctx.addIssue(PROBLEM_MESSAGES[problem]);
   })
   .describe(
     'The name of a saved contact, as the user said it, for example "Mom". Never an address, phone number or account number.',

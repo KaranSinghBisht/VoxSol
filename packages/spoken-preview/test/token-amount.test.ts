@@ -3,14 +3,18 @@ import {
   formatTokenAmount,
   tokenAmountToWords,
   type Language,
-  type Ticker,
   type TokenAmount,
   type TokenRounding,
 } from '../src/index';
+import { digitsToWords } from '../src/numbers';
+import { UNKNOWN_MINT, mintOf } from './fixtures';
 
-const sol = (baseUnits: bigint): TokenAmount => ({ symbol: 'SOL', baseUnits, decimals: 9 });
-const usdc = (baseUnits: bigint): TokenAmount => ({ symbol: 'USDC', baseUnits, decimals: 6 });
-const usdt = (baseUnits: bigint): TokenAmount => ({ symbol: 'USDT', baseUnits, decimals: 6 });
+const sol = (baseUnits: bigint): TokenAmount => ({ mint: mintOf('SOL'), baseUnits });
+const usdc = (baseUnits: bigint): TokenAmount => ({ mint: mintOf('USDC'), baseUnits });
+const usdt = (baseUnits: bigint): TokenAmount => ({ mint: mintOf('USDT'), baseUnits });
+
+/** An amount as an untyped caller might still build it, with fields the API no longer takes. */
+const loose = (fields: Record<string, unknown>): TokenAmount => fields as unknown as TokenAmount;
 
 describe('formatTokenAmount: exact, for screens', () => {
   it.each<[TokenAmount, string]>([
@@ -22,18 +26,15 @@ describe('formatTokenAmount: exact, for screens', () => {
     [usdc(125_000_400_000n), '1,25,000.4 USDC'],
     [usdt(10_000_000n), '10 USDT'],
     [sol(0n), '0 SOL'],
-    [
-      { symbol: 'USDC', baseUnits: 2n ** 64n - 1n, decimals: 0 },
-      '1,84,46,74,40,73,70,95,51,615 USDC',
-    ],
+    [usdc(2n ** 64n - 1n), '1,84,46,74,40,73,709.551615 USDC'],
   ])('formats %o as %s', (amount, expected) => {
     expect(formatTokenAmount(amount)).toBe(expected);
   });
 
   it('rejects bad input', () => {
-    expect(() => formatTokenAmount({ ...sol(1n), symbol: 'BONK' as Ticker })).toThrow(RangeError);
+    expect(() => formatTokenAmount({ ...sol(1n), mint: UNKNOWN_MINT })).toThrow(RangeError);
     expect(() => formatTokenAmount(sol(-1n))).toThrow(RangeError);
-    expect(() => formatTokenAmount({ ...sol(1n), decimals: 1.5 })).toThrow(RangeError);
+    expect(() => formatTokenAmount(loose({ ...sol(1n), decimals: 9 }))).toThrow(TypeError);
     expect(() => formatTokenAmount({ ...sol(1n), baseUnits: 1 as unknown as bigint })).toThrow(
       TypeError,
     );
@@ -58,10 +59,16 @@ describe('tokenAmountToWords: exact when it can be', () => {
     expect(tokenAmountToWords(amount, lang, 'down')).toBe(expected);
   });
 
+  it('reads the largest USDC amount a u64 holds in lakh and crore', () => {
+    expect(tokenAmountToWords(usdc(2n ** 64n - 1n), 'en', 'up')).toBe(
+      'at most eighteen lakh forty four thousand six hundred seventy four crore forty lakh seventy three thousand seven hundred ten U S D C',
+    );
+  });
+
+  // No registry token has few enough decimals to reach 20 whole digits, so this reads the digits directly.
   it('reads a 20-digit whole amount by stacking crore', () => {
-    const amount: TokenAmount = { symbol: 'USDC', baseUnits: 2n ** 64n - 1n, decimals: 0 };
-    expect(tokenAmountToWords(amount, 'en', 'up')).toBe(
-      'one lakh eighty four thousand four hundred sixty seven crore forty four lakh seven thousand three hundred seventy crore ninety five lakh fifty one thousand six hundred fifteen U S D C',
+    expect(digitsToWords('18446744073709551615', 'en')).toBe(
+      'one lakh eighty four thousand four hundred sixty seven crore forty four lakh seven thousand three hundred seventy crore ninety five lakh fifty one thousand six hundred fifteen',
     );
   });
 });
@@ -89,9 +96,12 @@ describe('tokenAmountToWords: says which way it rounded', () => {
     );
   });
 
-  it('rejects unknown tickers, bad amounts, languages and rounding', () => {
-    expect(() => tokenAmountToWords({ ...sol(1n), symbol: 'BONK' as Ticker }, 'en', 'up')).toThrow(
+  it('rejects unknown mints, caller decimals, bad amounts, languages and rounding', () => {
+    expect(() => tokenAmountToWords({ ...sol(1n), mint: UNKNOWN_MINT }, 'en', 'up')).toThrow(
       RangeError,
+    );
+    expect(() => tokenAmountToWords(loose({ ...usdc(1n), decimals: 9 }), 'en', 'up')).toThrow(
+      TypeError,
     );
     expect(() => tokenAmountToWords(sol(-1n), 'en', 'up')).toThrow(RangeError);
     expect(() => tokenAmountToWords(sol(1n), 'ta' as Language, 'up')).toThrow(RangeError);

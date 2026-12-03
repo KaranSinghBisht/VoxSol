@@ -8,6 +8,7 @@ const HOLDINGS: Holdings = {
   total: 18900,
   change24hPct: -1.5,
   partial: true,
+  pricesUnavailable: false,
   tokens: [
     { symbol: 'SOL', amount: '1', price: 18000, value: 18000, change24hPct: -1.6 },
     { symbol: 'USDC', amount: '10', price: 90, value: 900, change24hPct: 0 },
@@ -28,6 +29,18 @@ describe('readHoldingsResponse', () => {
     expect(readHoldingsResponse(body(empty), 'INR')).toEqual(empty);
   });
 
+  it('reads balances without prices, valued in no rate', () => {
+    const unpriced: Holdings = {
+      ...HOLDINGS,
+      fxDate: null,
+      total: null,
+      change24hPct: null,
+      pricesUnavailable: true,
+      tokens: [{ symbol: 'SOL', amount: '1', price: null, value: null, change24hPct: null }],
+    };
+    expect(readHoldingsResponse(body(unpriced), 'INR')).toEqual(unpriced);
+  });
+
   it('refuses holdings in another currency, such as an answer to an earlier choice', () => {
     expect(readHoldingsResponse(body(HOLDINGS), 'USD')).toBeNull();
   });
@@ -38,6 +51,8 @@ describe('readHoldingsResponse', () => {
     ['an error body', { error: 'upstream_unavailable' }],
     ['a total that is a string', { ...HOLDINGS, total: '18900' }],
     ['a missing partial flag', { ...HOLDINGS, partial: undefined }],
+    ['a missing prices flag', { ...HOLDINGS, pricesUnavailable: undefined }],
+    ['an fxDate that is a number', { ...HOLDINGS, fxDate: 20261202 }],
     ['tokens that are not a list', { ...HOLDINGS, tokens: {} }],
   ])('refuses %s', (_label, value) => {
     expect(readHoldingsResponse(body(value), 'INR')).toBeNull();

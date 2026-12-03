@@ -15,6 +15,7 @@ import {
   SWAP,
   arriving,
   inr,
+  mintOf,
   out,
   sendSol,
 } from './fixtures';
@@ -251,7 +252,7 @@ describe('describeBalanceDiff: fees', () => {
 describe('describeBalanceDiff: routing fee', () => {
   const diff: BalanceDiff = {
     ...SWAP,
-    routingFee: { symbol: 'USDC', baseUnits: 41_234n, decimals: 6, value: inr(3.81) },
+    routingFee: { mint: mintOf('USDC'), baseUnits: 41_234n, value: inr(3.81) },
   };
 
   it.each<[Language, PreviewMode, string]>([

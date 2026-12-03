@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { JUPITER, MUMMY, SWAP, arriving, out, sendSol } from './fixtures';
+import { JUPITER, MUMMY, SWAP, arriving, mintOf, out, sendSol } from './fixtures';
 
 const RealNumberFormat = Intl.NumberFormat;
 const ROUNDING_OPTIONS = ['roundingMode', 'roundingIncrement', 'roundingPriority'];
@@ -73,8 +73,8 @@ describe('rounding does not depend on Intl', () => {
     const { describeBalanceDiff, formatTokenAmount, tokenAmountToWords } =
       await loadWithLegacyIntl();
     describeBalanceDiff(SWAP, 'hi', 'text');
-    formatTokenAmount({ symbol: 'SOL', baseUnits: 1n, decimals: 9 });
-    tokenAmountToWords({ symbol: 'SOL', baseUnits: 123_456_789n, decimals: 9 }, 'en', 'up');
+    formatTokenAmount({ mint: mintOf('SOL'), baseUnits: 1n });
+    tokenAmountToWords({ mint: mintOf('SOL'), baseUnits: 123_456_789n }, 'en', 'up');
     expect(seen.length).toBeGreaterThan(0);
     const asked = seen.filter((options) => ROUNDING_OPTIONS.some((key) => key in options));
     expect(asked).toEqual([]);

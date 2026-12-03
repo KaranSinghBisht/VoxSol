@@ -5,16 +5,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { callApi } from './api-call';
 import { unavailable, type ApiOutcome } from './api-outcome';
 import { readMeResponse } from './me-response';
+import { useSessionReports } from './session-reports';
+import { sessionState, type CheckResult, type ServerSessionState } from './session-state';
 import { useAutomaticRetry } from './use-automatic-retry';
-
-/**
- * - checking: no answer yet for this user
- * - verified: the server accepts the session
- * - signed-out: the server refused it, or it names someone else
- * - unavailable: no usable answer; 'retrying' while it is asked again
- */
-export type ServerSessionState =
-  'checking' | 'verified' | 'signed-out' | 'unavailable' | 'retrying';
 
 export interface ServerSession {
   readonly state: ServerSessionState;
@@ -22,19 +15,16 @@ export interface ServerSession {
   readonly retry: () => void;
 }
 
-interface CheckResult {
-  readonly userId: string;
-  readonly attempt: number;
-  readonly outcome: ApiOutcome<string>;
-}
-
 /**
  * Asks VoxSol's server whether it accepts the signed-in user's Privy session:
  * once per user, and again on each retry. A result counts only for the user
  * and attempt it was asked for, so a slow answer can't land on the wrong one.
- * The next slice turns this call into the profile load.
+ * The answer goes to the session reports too, and a refusal any other call
+ * reported there (such as a portfolio refresh) ends the session here as
+ * well. The next slice turns this call into the profile load.
  */
 export function useServerSession(userId: string | undefined): ServerSession {
+  const { refusedUserId, report } = useSessionReports();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<CheckResult | null>(null);
 
@@ -43,7 +33,9 @@ export function useServerSession(userId: string | undefined): ServerSession {
     const controller = new AbortController();
     const settle = (outcome: ApiOutcome<string>) => {
       // A cancelled check belongs to a user who has since changed or left.
-      if (!controller.signal.aborted) setResult({ userId, attempt, outcome });
+      if (controller.signal.aborted) return;
+      setResult({ userId, attempt, outcome });
+      report(userId, outcome);
     };
     checkSession(userId, controller.signal).then(settle, () => {
       settle(unavailable());
@@ -51,29 +43,19 @@ export function useServerSession(userId: string | undefined): ServerSession {
     return () => {
       controller.abort();
     };
-  }, [userId, attempt]);
+  }, [userId, attempt, report]);
 
   const retry = useCallback(() => {
     setAttempt((current) => current + 1);
   }, []);
 
+  const state =
+    userId === undefined ? 'checking' : sessionState(result, attempt, refusedUserId, userId);
   const current = userId !== undefined && result?.userId === userId ? result : null;
-  useAutomaticRetry(userId ?? '', current?.attempt === attempt ? current.outcome : null, retry);
-  return { state: stateOf(current, attempt), retry };
-}
-
-function stateOf(current: CheckResult | null, attempt: number): ServerSessionState {
-  if (current === null) return 'checking';
-  // An answer for an earlier attempt means a retry is under way.
-  if (current.attempt !== attempt) return 'retrying';
-  switch (current.outcome.kind) {
-    case 'ok':
-      return 'verified';
-    case 'signed-out':
-      return 'signed-out';
-    case 'unavailable':
-      return 'unavailable';
-  }
+  // Once the session is refused, nothing is worth asking again.
+  const latest = state !== 'signed-out' && current?.attempt === attempt ? current.outcome : null;
+  useAutomaticRetry(userId ?? '', latest, retry);
+  return { state, retry };
 }
 
 /** Whether /api/me accepts the access token and names the same user. */

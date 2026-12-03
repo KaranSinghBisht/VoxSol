@@ -7,14 +7,14 @@ The package is private for now (`"private": true`). It will be published to npm 
 ## Example
 
 ```ts
+import { TOKENS } from '@voxsol/intents/tokens';
 import { describeBalanceDiff, type BalanceDiff } from '@voxsol/spoken-preview';
 
 const diff: BalanceDiff = {
   movements: [
     {
-      symbol: 'SOL',
+      mint: TOKENS.SOL.mint,
       baseUnits: 1_000_010_000_000n, // 1,000.01 SOL in lamports
-      decimals: 9,
       direction: 'out',
       value: { amount: 15_000_000, currency: 'INR' },
       counterparty: {
@@ -46,30 +46,33 @@ A swap sends its outgoing tokens to `{ kind: 'swap', venue: 'Jupiter' }` and lis
 
 ## Input
 
-| Field                   | What it holds                                                                                            |
-| ----------------------- | -------------------------------------------------------------------------------------------------------- |
-| `movements[]`           | Every token that leaves or arrives: `symbol`, `baseUnits` (a `bigint`), `decimals`, `direction`, `value` |
-| `direction: 'out'`      | Needs a `counterparty`: `{ kind: 'contact', name, address }` or `{ kind: 'swap', venue }`                |
-| `direction: 'in'`       | The minimum the transaction guarantees. Takes no counterparty                                            |
-| `value`                 | `{ amount, currency: 'INR' }`, an estimate read with "about", or `null` when no price is known           |
-| `networkFee`            | `{ lamports, value }`: the exact fee in lamports, and its value or `null`                                |
-| `routingFee` (optional) | `symbol`, `baseUnits`, `decimals`, `value`                                                               |
+| Field                   | What it holds                                                                                       |
+| ----------------------- | --------------------------------------------------------------------------------------------------- |
+| `movements[]`           | Every token that leaves or arrives: `mint`, `baseUnits` (a `bigint`), `direction`, `value`          |
+| `mint`                  | A mint from the token registry in `@voxsol/intents`. SOL, native or wrapped, uses `TOKENS.SOL.mint` |
+| `direction: 'out'`      | Needs a `counterparty`: `{ kind: 'contact', name, address }` or `{ kind: 'swap', venue }`           |
+| `direction: 'in'`       | The minimum the transaction guarantees. Takes no counterparty                                       |
+| `value`                 | `{ amount, currency: 'INR' }`, an estimate read with "about", or `null` when no price is known      |
+| `networkFee`            | `{ lamports, value }`: the exact fee in lamports, read as SOL, and its value or `null`              |
+| `routingFee` (optional) | `mint`, `baseUnits`, `value`                                                                        |
 
-The contact must be the one verified against the user's signed address book. Speech names a contact by its name alone, so contact names must be unique in the address book.
+A token is named by its mint alone. The preview reads its symbol and decimals from the registry, so 1,000,000 base units of the USDC mint always read "1 USDC": no caller's metadata can make a payment sound 1,000 times smaller. An unknown mint is refused, and so is an amount that still carries a `symbol` or `decimals`.
+
+The contact must be the one verified against the user's signed address book, with its name as `ContactName` gives it. Its name must pass `contactNameProblem` from `@voxsol/intents`, the same rule the model's intent passed, so a contact that can be chosen can always be confirmed. Speech names a contact by its name alone, so contact names must be unique in the address book.
 
 ## API
 
-| Function                                     | What it returns                                                                                    |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `describeBalanceDiff(diff, lang, mode)`      | The full preview. `mode` is `text` (digits and ₹, for screens) or `speech` (all words)             |
-| `formatTokenAmount(amount)`                  | The exact amount: `{ symbol: 'SOL', baseUnits: 1000010000000n, decimals: 9 }` gives `1,000.01 SOL` |
-| `tokenAmountToWords(amount, lang, rounding)` | `zero point five Sol`; rounded, `at most one thousand one Sol` (`up`) or `at least …` (`down`)     |
-| `formatInr(value)`                           | Rupees with Indian grouping: `125000` gives `₹1,25,000`, `1234.5` gives `₹1,234.50`                |
-| `inrToWords(value, lang)`                    | `एक लाख पच्चीस हज़ार रुपये` (hi) or `one lakh twenty five thousand rupees` (en)                        |
-| `assertNoAddressLike(text, options?)`        | `text` unchanged, or throws `AddressLikeOutputError`                                               |
-| `shortAddress(address)`                      | `7xKX…gAsU`, the only form of an address a screen preview shows                                    |
+| Function                                     | What it returns                                                                                            |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `describeBalanceDiff(diff, lang, mode)`      | The full preview. `mode` is `text` (digits and ₹, for screens) or `speech` (all words)                     |
+| `formatTokenAmount(amount)`                  | The exact amount: `{ mint: TOKENS.SOL.mint, baseUnits: 1000010000000n }` gives `1,000.01 SOL`              |
+| `tokenAmountToWords(amount, lang, rounding)` | `zero point five Sol`; rounded, `at most one thousand one Sol` (`up`) or `at least …` (`down`)             |
+| `formatInr(value)`                           | Rupees with Indian grouping: `125000` gives `₹1,25,000`, `1234.5` gives `₹1,234.50`                        |
+| `inrToWords(value, lang)`                    | `एक लाख पच्चीस हज़ार रुपये` (hi) or `one lakh twenty five thousand rupees` (en)                                |
+| `assertNoAddressLike(text, options?)`        | `text` unchanged, or throws `AddressLikeOutputError`. `options` lists allowed `shortAddresses` and `names` |
+| `shortAddress(address)`                      | `7xKX…gAsU`, the only form of an address a screen preview shows                                            |
 
-`lang` is `en` or `hi`. Supported tickers are in `TICKERS`, whose keys must match `TOKEN_SYMBOLS` from `@voxsol/intents`.
+`lang` is `en` or `hi`. Spoken ticker names are in `TICKERS`, whose keys must match `TOKEN_SYMBOLS` from `@voxsol/intents`.
 
 ## Rules it follows
 
@@ -81,7 +84,9 @@ The contact must be the one verified against the user's signed address book. Spe
 - **About rupees.** Values are estimates: whole rupees from ₹1 up and paise below that; anything under a paisa reads "less than ₹0.01".
 - **Indian numbers.** Lakh and crore in both languages, never million. Decimals are read digit by digit after "point" or "दशमलव": `2.05` is "two point zero five".
 - **Speech mode** contains no digits or symbols, so text-to-speech cannot misread them. Tickers are spelled out from a fixed map.
-- **No addresses.** Every output passes a guard that throws on a run of 32 or more base58 characters (the pattern from `@voxsol/intents`) or on any abbreviated address. Text may show exactly the short addresses of its verified recipients; speech shows none.
-- **Strict inputs.** A missing field or a wrong type throws a `TypeError`; a negative or zero amount, an amount above the u64 maximum, an unknown ticker, language, mode or currency, an invalid address, or a name with invisible characters or anything address-like in it throws a `RangeError`. A `null` valuation never throws. Errors never repeat a name or an address. `AddressLikeOutputError` is kept for output that fails the guard.
+- **No addresses.** Every output passes a guard that throws on a run of 32 or more base58 characters (the pattern from `@voxsol/intents`) or on any abbreviated address. Text may show exactly the short addresses of its verified recipients; speech shows none. The recipients' names are checked with `contactNameProblem` instead, which refuses any address in a name, split up or abbreviated, so a long real name such as "AnantharamanVenkataramanKrishnan" reads out while a full address, with or without digits, never does. A swap venue gets no such exemption.
+- **Strict inputs.** A missing field or a wrong type throws a `TypeError`, and so does a `symbol` or `decimals` field on an amount; a negative or zero amount, an amount above the u64 maximum, a mint outside the registry, an unknown language, mode or currency, an invalid address, or a name that fails `contactNameProblem` throws a `RangeError`. A `null` valuation never throws. Errors never repeat a name, an address or a mint. `AddressLikeOutputError` is kept for output that fails the guard.
+- **One private copy.** `describeBalanceDiff` copies the diff once and validates and renders that copy, so an object whose fields answer differently on each read cannot show validation one token and the user another.
+- **Native and wrapped SOL share one mint.** Both read "SOL" and both use the wrapped SOL mint. The code that builds a diff from a simulation must net the native lamports against the wrapped SOL token account into one SOL movement, and keep the network fee out of that movement, or the preview states an amount twice.
 
 Number words come from [to-words](https://www.npmjs.com/package/to-words).

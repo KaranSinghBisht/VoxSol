@@ -42,8 +42,9 @@ describe('ContactName: valid names', () => {
     expect(ContactName.parse(` ${fullwidth('Mom')} `)).toBe('Mom');
   });
 
-  it('accepts base58 gibberish that is not an address: the address-book lookup rejects it', () => {
-    expect(accepts(ADDRESS.slice(0, 32))).toBe(true);
+  it('refuses a piece of an address, which a reader would take for the address itself', () => {
+    expect(accepts(ADDRESS.slice(0, 32))).toBe(false);
+    expect(accepts(ADDRESS.slice(0, 42))).toBe(false);
   });
 });
 

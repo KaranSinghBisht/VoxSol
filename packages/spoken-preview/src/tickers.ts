@@ -1,4 +1,4 @@
-import type { TokenSymbol } from '@voxsol/intents';
+import type { TokenSymbol } from '@voxsol/intents/tokens';
 import type { Language } from './types';
 
 /**
@@ -16,12 +16,6 @@ export type Ticker = keyof typeof TICKERS;
 
 export function isTicker(symbol: string): symbol is Ticker {
   return Object.hasOwn(TICKERS, symbol);
-}
-
-export function assertTicker(symbol: string): asserts symbol is Ticker {
-  if (!isTicker(symbol)) {
-    throw new RangeError(`Unknown ticker. Supported: ${Object.keys(TICKERS).join(', ')}.`);
-  }
 }
 
 export function spokenTicker(symbol: Ticker, lang: Language): string {

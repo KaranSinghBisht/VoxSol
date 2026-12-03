@@ -29,8 +29,14 @@ export interface FxQuote {
   readonly currency: CurrencyCode;
   /** Units of the currency per US dollar. */
   readonly rate: number;
-  /** The reference date of the rate, YYYY-MM-DD. */
-  readonly date: string;
+  /** The reference date of the rate, YYYY-MM-DD; null for USD, which needs no rate. */
+  readonly date: string | null;
+}
+
+/** What values a wallet: USD prices, and the rate into the chosen currency. */
+interface Valuation {
+  readonly prices: UsdPrices;
+  readonly fx: FxQuote;
 }
 
 /** A non-negative decimal number written out in full, such as "1.5" or "0". */
@@ -44,18 +50,26 @@ export interface TokenHolding {
   readonly price: number | null;
   /** The balance in the chosen currency, or null without a price. */
   readonly value: number | null;
+  /** The price change over 24 hours, in percent; null when unknown. */
   readonly change24hPct: number | null;
 }
 
 export interface Holdings {
   readonly currency: CurrencyCode;
-  readonly fxDate: string;
+  /** The exchange rate's reference date; null when no rate was used (USD, or no prices). */
+  readonly fxDate: string | null;
   /** Priced tokens only: 0 for an empty wallet, null if nothing held has a price. */
   readonly total: number | null;
-  /** The value change of what is held now over 24 hours, in percent. */
+  /**
+   * The value change of what is held now over 24 hours, in percent. Null
+   * when unknown: for an empty wallet, and whenever a held, priced token has
+   * no 24-hour change of its own.
+   */
   readonly change24hPct: number | null;
   /** True when the total leaves out a token that is held but has no price. */
   readonly partial: boolean;
+  /** True when prices or exchange rates couldn't be fetched: amounts only, no values. */
+  readonly pricesUnavailable: boolean;
   /** SOL always; other tokens only when held. */
   readonly tokens: readonly TokenHolding[];
 }
@@ -71,16 +85,34 @@ const SYMBOL_BY_MINT: ReadonlyMap<string, TokenSymbol> = new Map(
  * Tokens outside the registry are ignored.
  */
 export function buildHoldings(balances: WalletBalances, prices: UsdPrices, fx: FxQuote): Holdings {
+  return assemble(balances, fx.currency, { prices, fx });
+}
+
+/**
+ * A wallet's holdings when prices or exchange rates are unavailable: the
+ * exact amounts, with every price and value null and `pricesUnavailable`
+ * set, so the balances still show.
+ */
+export function buildUnpricedHoldings(balances: WalletBalances, currency: CurrencyCode): Holdings {
+  return assemble(balances, currency, null);
+}
+
+function assemble(
+  balances: WalletBalances,
+  currency: CurrencyCode,
+  valuation: Valuation | null,
+): Holdings {
   const raw = rawAmounts(balances);
   const listed = TOKEN_SYMBOLS.filter((symbol) => symbol === 'SOL' || raw.get(symbol) !== 0n);
-  const tokens = listed.map((symbol) => holding(symbol, raw.get(symbol) ?? 0n, prices, fx.rate));
+  const tokens = listed.map((symbol) => holding(symbol, raw.get(symbol) ?? 0n, valuation));
   const held = tokens.filter((token) => token.amount !== '0');
   return {
-    currency: fx.currency,
-    fxDate: fx.date,
+    currency,
+    fxDate: valuation?.fx.date ?? null,
     total: totalValue(held),
-    change24hPct: portfolioChange(tokens),
+    change24hPct: portfolioChange(held),
     partial: held.some((token) => token.value === null),
+    pricesUnavailable: valuation === null,
     tokens,
   };
 }
@@ -95,12 +127,14 @@ function rawAmounts(balances: WalletBalances): Map<TokenSymbol, bigint> {
   return totals;
 }
 
-function holding(symbol: TokenSymbol, raw: bigint, prices: UsdPrices, rate: number): TokenHolding {
+function holding(symbol: TokenSymbol, raw: bigint, valuation: Valuation | null): TokenHolding {
   const { mint, decimals } = TOKENS[symbol];
   const amount = toDecimalString(raw, decimals);
-  const quote = prices.get(mint);
-  if (quote === undefined) return { symbol, amount, price: null, value: null, change24hPct: null };
-  const price = quote.usdPrice * rate;
+  const quote = valuation?.prices.get(mint);
+  if (valuation === null || quote === undefined) {
+    return { symbol, amount, price: null, value: null, change24hPct: null };
+  }
+  const price = quote.usdPrice * valuation.fx.rate;
   return {
     symbol,
     amount,
@@ -129,17 +163,20 @@ function totalValue(held: readonly TokenHolding[]): number | null {
 
 /**
  * How much what the wallet holds now changed in value over 24 hours. Each
- * priced token's value a day ago is value / (1 + change / 100), with an
- * unknown change counted as 0%. Prices are in USD, so currency moves don't
- * count. Null when nothing held has a price, as for an empty wallet.
+ * held, priced token's value a day ago is value / (1 + change / 100).
+ * Prices are in USD, so currency moves don't count. Tokens without a price
+ * are left out, as they are from the total. Null when nothing held has a
+ * price, as for an empty wallet, and when any held, priced token has no
+ * change: an unknown part makes the whole unknown, never flat.
  */
-function portfolioChange(tokens: readonly TokenHolding[]): number | null {
+function portfolioChange(held: readonly TokenHolding[]): number | null {
   let now = 0;
   let before = 0;
-  for (const token of tokens) {
+  for (const token of held) {
     if (token.value === null) continue;
+    if (token.change24hPct === null) return null;
     now += token.value;
-    before += token.value / (1 + (token.change24hPct ?? 0) / 100);
+    before += token.value / (1 + token.change24hPct / 100);
   }
   return before > 0 ? ((now - before) / before) * 100 : null;
 }

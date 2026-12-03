@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  containsAbbreviatedAddress,
+  containsAddressFragment,
   containsAddressLike,
   containsHiddenAddress,
   decodeBase58,
@@ -67,6 +69,73 @@ describe('containsAddressLike: strict, for output', () => {
 
   it('does not join words across separators', () => {
     expect(containsAddressLike(split(ADDRESS, ' '))).toBe(false);
+  });
+});
+
+describe('containsAbbreviatedAddress', () => {
+  it.each([
+    '7xKX…gAsU',
+    '7xKX...gAsU',
+    '7xKX..gAsU',
+    'Mummy 7xKX…gAsU',
+    'Mom..Dad',
+    '７ｘＫＸ…ｇＡｓＵ',
+    // Spaces around the dots, and marks that stand in for them.
+    '7xKX ... gAsU',
+    '7xKX . . gAsU',
+    '7xKX···gAsU',
+    '7xKX•••gAsU',
+    '7xKX⋯gAsU',
+    '7xKX ⋮ gAsU',
+    'Ravi ... Kumar',
+  ])('spots %s', (text) => {
+    expect(containsAbbreviatedAddress(text)).toBe(true);
+  });
+
+  it.each([
+    'Neha.S',
+    'Prof. Sharma',
+    'Smt. Devi · Pune',
+    'Ravi...',
+    '...Ravi',
+    '0.000005 SOL',
+    'about ₹0.03. You',
+  ])('passes %s, which has no ellipsis between base58', (text) => {
+    expect(containsAbbreviatedAddress(text)).toBe(false);
+  });
+});
+
+describe('containsAddressFragment: a piece of an address a reader would recognize', () => {
+  it.each([
+    ['the first 32 characters', ADDRESS.slice(0, 32)],
+    ['42 of the 44 characters', ADDRESS.slice(0, 42)],
+    ['the first 20 characters', ADDRESS.slice(0, 20)],
+    ['a fragment spaced in fours', ADDRESS.slice(0, 32).replace(/(.{4})/g, '$1 ')],
+    ['a fragment after a name', `Mom ${ADDRESS.slice(0, 24)}`],
+    // "0", "O", "I" and "l" are not base58, so they would split a base58 run.
+    ['letters base58 leaves out', '7xKXtg2CW87d97TXJS0pbD5jBkheTqA8lTZRuJosgAsU'],
+    // Cyrillic х, К and Х in place of the Latin ones.
+    ['Cyrillic lookalikes', '7хКХtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU'],
+    ['Greek lookalikes', '7xΚΧtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU'],
+  ])('flags %s', (_label, text) => {
+    expect(containsAddressFragment(text)).toBe(true);
+  });
+
+  it.each([
+    'AnantharamanVenkataramanKrishnan',
+    'Papa ji Ravi Kumar Sharma Pune Chacha Tau',
+    'Flat 101 Ravi',
+    'Batch 2019 Rohan',
+    'Ravi Kumar work 2',
+    'राहुल भैया दिल्ली वाले 2',
+    'Mummy मम्मी 2',
+    ADDRESS.slice(0, 19),
+  ])('passes %s', (name) => {
+    expect(containsAddressFragment(name)).toBe(false);
+  });
+
+  it('passes a long run without any digit, which a name can be', () => {
+    expect(containsAddressFragment('SrinivasaraghavanVenkatasubramanian')).toBe(false);
   });
 });
 

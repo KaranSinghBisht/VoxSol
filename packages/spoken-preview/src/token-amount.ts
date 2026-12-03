@@ -1,4 +1,5 @@
 import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
+import { TOKENS, tokenForMint, type TokenSymbol } from '@voxsol/intents/tokens';
 import { groupDecimal, roundForSpeech } from './decimal';
 import { assertNoAddressLike } from './guard';
 import { digitsToWords } from './numbers';
@@ -19,22 +20,41 @@ export interface SpokenFigure {
   readonly exact: boolean;
 }
 
-/** The exact amount with grouped digits, unchecked: "1,000.01 SOL". */
-export function exactAmountText(amount: TokenAmount): string {
-  const digits = baseUnitsToDecimal(amount.baseUnits, amount.decimals);
-  return `${groupDecimal(digits)} ${amount.symbol}`;
+/** The symbol and decimals the token registry gives a mint. */
+interface RegisteredToken {
+  readonly symbol: TokenSymbol;
+  readonly decimals: number;
 }
 
-/** The figure speech says, rounded in integer arithmetic, unchecked. */
+/**
+ * Looks the amount's mint up in the token registry, the only source of
+ * symbols and decimals. Validation refuses an unknown mint before this runs,
+ * so the error here only stops a caller that skipped it.
+ */
+function registeredToken(amount: TokenAmount): RegisteredToken {
+  const symbol = tokenForMint(amount.mint);
+  if (symbol === null) throw new RangeError('The mint is not in the token registry.');
+  return { symbol, decimals: TOKENS[symbol].decimals };
+}
+
+/** The exact amount with grouped digits, before the output guard: "1,000.01 SOL". */
+export function exactAmountText(amount: TokenAmount): string {
+  const { symbol, decimals } = registeredToken(amount);
+  const digits = baseUnitsToDecimal(amount.baseUnits, decimals);
+  return `${groupDecimal(digits)} ${symbol}`;
+}
+
+/** The figure speech says, rounded in integer arithmetic, before the output guard. */
 export function spokenFigure(
   amount: TokenAmount,
   lang: Language,
   rounding: TokenRounding,
 ): SpokenFigure {
-  const rounded = roundForSpeech(amount.baseUnits, amount.decimals, rounding);
-  const digits = baseUnitsToDecimal(rounded, amount.decimals);
+  const { symbol, decimals } = registeredToken(amount);
+  const rounded = roundForSpeech(amount.baseUnits, decimals, rounding);
+  const digits = baseUnitsToDecimal(rounded, decimals);
   return {
-    words: `${digitsToWords(digits, lang)} ${spokenTicker(amount.symbol, lang)}`,
+    words: `${digitsToWords(digits, lang)} ${spokenTicker(symbol, lang)}`,
     exact: rounded === amount.baseUnits,
   };
 }
@@ -46,7 +66,9 @@ export function boundWords(rounding: TokenRounding, lang: Language): string {
 
 /**
  * The exact amount for screens, with Indian grouping and trailing zeros
- * trimmed: "1,000.01 SOL", "1,25,000 USDC", "0.000005 SOL".
+ * trimmed: "1,000.01 SOL", "1,25,000 USDC", "0.000005 SOL". The symbol and
+ * decimals come from the token registry: 1,000,000 base units of the USDC
+ * mint always read "1 USDC".
  */
 export function formatTokenAmount(amount: TokenAmount): string {
   assertTokenAmount(amount, 'amount', true);

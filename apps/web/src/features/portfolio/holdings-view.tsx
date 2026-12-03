@@ -5,6 +5,7 @@ import { SECONDARY_BUTTON } from '@/ui/styles';
 import { formatMoney, type CurrencyCode } from './currencies';
 import { describeChange, formatTokenAmount, type ChangeDirection } from './display';
 import type { Holdings, TokenHolding } from './holdings';
+import type { PortfolioProblem } from './portfolio-view';
 import { TOKENS } from './tokens';
 
 /** A sign before the words, for a reader who scans rather than reads. Screen readers skip it. */
@@ -14,17 +15,25 @@ interface HoldingsViewProps {
   readonly holdings: Holdings;
   readonly updatedAt: number;
   readonly refreshing: boolean;
+  /** Why the latest refresh failed, while these holdings from before stay on screen. */
+  readonly problem: PortfolioProblem | null;
   readonly onRefresh: () => void;
 }
 
 /** The total, the 24-hour change, a row per token, and when it was last updated. */
-export function HoldingsView({ holdings, updatedAt, refreshing, onRefresh }: HoldingsViewProps) {
+export function HoldingsView({
+  holdings,
+  updatedAt,
+  refreshing,
+  problem,
+  onRefresh,
+}: HoldingsViewProps) {
   const t = useTranslations('Portfolio');
   const empty = holdings.tokens.every((token) => token.amount === '0');
 
   return (
     <>
-      <TotalValue holdings={holdings} />
+      <TotalValue holdings={holdings} empty={empty} />
       {empty ? (
         <p className="text-muted-foreground">{t('empty')}</p>
       ) : (
@@ -34,19 +43,31 @@ export function HoldingsView({ holdings, updatedAt, refreshing, onRefresh }: Hol
           ))}
         </ul>
       )}
-      <RefreshRow updatedAt={updatedAt} refreshing={refreshing} onRefresh={onRefresh} />
+      <RefreshRow
+        updatedAt={updatedAt}
+        refreshing={refreshing}
+        problem={problem}
+        onRefresh={onRefresh}
+      />
     </>
   );
 }
 
-function TotalValue({ holdings }: { readonly holdings: Holdings }) {
+/**
+ * The total, labelled with what it covers, since the server reads only
+ * these tokens. For a wallet holding something, the 24-hour change or that
+ * it is unknown, and why values are missing, when they are.
+ */
+function TotalValue({ holdings, empty }: { readonly holdings: Holdings; readonly empty: boolean }) {
   const t = useTranslations('Portfolio');
   const locale = useLocale();
-  const { total, currency, change24hPct, partial } = holdings;
+  const { total, currency, change24hPct, partial, pricesUnavailable } = holdings;
 
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-sm text-muted-foreground">{t('total')}</p>
+      <p className="text-sm text-muted-foreground">
+        {t('total')} <span aria-hidden="true">·</span> {t('scope')}
+      </p>
       {total === null ? (
         <p className="text-2xl font-semibold">{t('priceUnavailable')}</p>
       ) : (
@@ -54,15 +75,21 @@ function TotalValue({ holdings }: { readonly holdings: Holdings }) {
           {formatMoney(total, currency, locale)}
         </p>
       )}
-      {change24hPct !== null && <ChangeLine changePct={change24hPct} />}
+      {!empty && <ChangeLine changePct={change24hPct} />}
+      {!empty && pricesUnavailable && <p className="text-sm">{t('pricesUnavailable')}</p>}
       {partial && total !== null && <p className="text-sm">{t('partial')}</p>}
     </div>
   );
 }
 
-function ChangeLine({ changePct }: { readonly changePct: number }) {
+/** The 24-hour change, or that it is unknown: an unknown change is never shown as none. */
+function ChangeLine({ changePct }: { readonly changePct: number | null }) {
   const t = useTranslations('Portfolio');
   const locale = useLocale();
+  if (changePct === null) {
+    return <p className="text-sm text-muted-foreground">{t('changeUnavailable')}</p>;
+  }
+
   const { direction, percent } = describeChange(changePct, locale);
   const words =
     direction === 'flat'
@@ -110,24 +137,30 @@ function TokenRow({
 interface RefreshRowProps {
   readonly updatedAt: number;
   readonly refreshing: boolean;
+  readonly problem: PortfolioProblem | null;
   readonly onRefresh: () => void;
 }
 
 /**
  * "Updated" and the refresh button. The time is the browser's own clock and
- * zone, since it says when this screen last heard from the server. The
- * button stays mounted while a refresh runs (aria-disabled, not disabled),
- * so keyboard focus stays on it.
+ * zone, since it says when this screen last heard from the server. A failed
+ * refresh says so in the same place, with the time of the balances still
+ * shown. The button stays mounted throughout (aria-disabled while a refresh
+ * runs, not disabled), so keyboard focus stays on it.
  */
-function RefreshRow({ updatedAt, refreshing, onRefresh }: RefreshRowProps) {
+function RefreshRow({ updatedAt, refreshing, problem, onRefresh }: RefreshRowProps) {
   const t = useTranslations('Portfolio');
   const locale = useLocale();
   const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(updatedAt);
+  let status = t('updated', { time });
+  if (refreshing) status = t('loading');
+  else if (problem === 'slow-down') status = t('slowDown');
+  else if (problem === 'error') status = t('refreshFailed', { time });
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p role="status" className="text-sm text-muted-foreground">
-        {refreshing ? t('loading') : t('updated', { time })}
+      <p role="status" className={`text-sm ${problem === null ? 'text-muted-foreground' : ''}`}>
+        {status}
       </p>
       <button
         type="button"

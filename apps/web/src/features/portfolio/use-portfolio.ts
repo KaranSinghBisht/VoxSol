@@ -4,25 +4,20 @@ import { getAccessToken } from '@privy-io/react-auth';
 import { useCallback, useEffect, useState } from 'react';
 import { callApi } from '@/features/auth/api-call';
 import { ok, unavailable, type ApiOutcome } from '@/features/auth/api-outcome';
+import { useSessionReports } from '@/features/auth/session-reports';
 import { useAutomaticRetry } from '@/features/auth/use-automatic-retry';
 import type { CurrencyCode } from './currencies';
 import type { Holdings } from './holdings';
 import { readHoldingsResponse } from './holdings-response';
-
-/**
- * - loading: no answer yet for this address and currency
- * - failed: the last request got no usable answer; 'retrying' while it is asked again
- * - signed-out: the server refused the session
- * - ready: holdings to show; 'refreshing' while newer ones are on the way
- */
-export type PortfolioView =
-  | { readonly state: 'loading' | 'failed' | 'retrying' | 'signed-out' }
-  | {
-      readonly state: 'ready' | 'refreshing';
-      readonly holdings: Holdings;
-      /** When the holdings arrived, in milliseconds since the epoch. */
-      readonly updatedAt: number;
-    };
+import {
+  currentOutcome,
+  NO_ANSWERS,
+  portfolioView,
+  recordAnswer,
+  requestKey,
+  type PortfolioMemory,
+  type PortfolioView,
+} from './portfolio-view';
 
 export interface Portfolio {
   readonly view: PortfolioView;
@@ -30,30 +25,28 @@ export interface Portfolio {
   readonly refresh: () => void;
 }
 
-interface FetchResult {
-  readonly address: string;
-  readonly currency: CurrencyCode;
-  readonly attempt: number;
-  readonly outcome: ApiOutcome<Holdings>;
-  readonly updatedAt: number;
-}
-
 /**
  * The wallet's holdings in a currency, from VoxSol's server: asked for once
  * per address and currency, and again on each refresh. A new question aborts
  * the one before it, and an answer counts only for the address, currency and
  * attempt it was asked for, so a slow answer can't land on the wrong one.
+ * Every answer goes to the session reports too, so a refused session shows
+ * in the session panel, with "Sign in again".
  */
-export function usePortfolio(address: string, currency: CurrencyCode): Portfolio {
+export function usePortfolio(userId: string, address: string, currency: CurrencyCode): Portfolio {
+  const { report } = useSessionReports();
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<FetchResult | null>(null);
+  const [memory, setMemory] = useState<PortfolioMemory>(NO_ANSWERS);
 
   useEffect(() => {
     const controller = new AbortController();
+    const key = requestKey(address, currency);
     const settle = (outcome: ApiOutcome<Holdings>) => {
       // An aborted request belongs to an address, currency or attempt that has moved on.
       if (controller.signal.aborted) return;
-      setResult({ address, currency, attempt, outcome, updatedAt: Date.now() });
+      const at = Date.now();
+      setMemory((current) => recordAnswer(current, { key, attempt, outcome, at }));
+      report(userId, outcome);
     };
     fetchHoldings(address, currency, controller.signal).then(settle, () => {
       settle(unavailable());
@@ -61,35 +54,15 @@ export function usePortfolio(address: string, currency: CurrencyCode): Portfolio
     return () => {
       controller.abort();
     };
-  }, [address, currency, attempt]);
+  }, [userId, address, currency, attempt, report]);
 
   const refresh = useCallback(() => {
     setAttempt((current) => current + 1);
   }, []);
 
-  const current = result?.address === address && result.currency === currency ? result : null;
-  const latest = current?.attempt === attempt ? current.outcome : null;
-  useAutomaticRetry(`${address} ${currency}`, latest, refresh);
-  return { view: viewOf(current, attempt), refresh };
-}
-
-function viewOf(current: FetchResult | null, attempt: number): PortfolioView {
-  if (current === null) return { state: 'loading' };
-  // An answer for an earlier attempt means a newer request is under way.
-  const superseded = current.attempt !== attempt;
-  const { outcome } = current;
-  switch (outcome.kind) {
-    case 'signed-out':
-      return { state: 'signed-out' };
-    case 'unavailable':
-      return { state: superseded ? 'retrying' : 'failed' };
-    case 'ok':
-      return {
-        state: superseded ? 'refreshing' : 'ready',
-        holdings: outcome.value,
-        updatedAt: current.updatedAt,
-      };
-  }
+  const key = requestKey(address, currency);
+  useAutomaticRetry(key, currentOutcome(memory, key, attempt), refresh);
+  return { view: portfolioView(memory, key, attempt), refresh };
 }
 
 /** The holdings from GET /api/portfolio, or why there are none to show. */

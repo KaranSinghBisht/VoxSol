@@ -6,11 +6,22 @@ import {
   describeBalanceDiff,
   shortAddress,
   type BalanceDiff,
-  type Ticker,
 } from '../src/index';
-import { FEE, MUMMY, MUMMY_ADDRESS, PAPA_ADDRESS, inr, out, sendSol } from './fixtures';
+import {
+  FEE,
+  LETTERS_ONLY_ADDRESS,
+  MUMMY,
+  MUMMY_ADDRESS,
+  PAPA_ADDRESS,
+  inr,
+  out,
+  sendSol,
+} from './fixtures';
 
 const SHORT_MUMMY = '7xKX…gAsU';
+
+/** 32 base58 letters in a row: the strict scan alone takes it for an address. */
+const LONG_NAME = 'AnantharamanVenkataramanKrishnan';
 
 describe('address guard', () => {
   it('throws on an address-like string', () => {
@@ -30,9 +41,9 @@ describe('address guard', () => {
     expect(containsAddressLike(MUMMY_ADDRESS.slice(0, 31))).toBe(false);
   });
 
-  it('refuses an address smuggled in as a ticker', () => {
+  it('refuses an address smuggled in as a mint', () => {
     const diff: BalanceDiff = {
-      movements: [{ ...out('SOL', 1n, inr(1), MUMMY), symbol: MUMMY_ADDRESS as Ticker }],
+      movements: [{ ...out('SOL', 1n, inr(1), MUMMY), mint: MUMMY_ADDRESS }],
       networkFee: FEE,
     };
     for (const mode of ['text', 'speech'] as const) {
@@ -81,5 +92,61 @@ describe('address guard: short addresses', () => {
   it('accepts decimals and sentence ends, which are not abbreviations', () => {
     const text = 'Network fee: 0.000005 SOL (about ₹0.03). You receive at least 1.5 USDC.';
     expect(assertNoAddressLike(text)).toBe(text);
+  });
+});
+
+describe('address guard: recipient names', () => {
+  it('lets a long name through only when it is an allowed name', () => {
+    const text = `to ${LONG_NAME} (${SHORT_MUMMY}).`;
+    const shortAddresses = [SHORT_MUMMY];
+    expect(containsAddressLike(LONG_NAME)).toBe(true);
+    expect(() => assertNoAddressLike(text, { shortAddresses })).toThrow(AddressLikeOutputError);
+    expect(assertNoAddressLike(text, { shortAddresses, names: [LONG_NAME] })).toBe(text);
+  });
+
+  it.each([
+    ['a full address', MUMMY_ADDRESS],
+    ['a full address without digits', LETTERS_ONLY_ADDRESS],
+    ['an address spaced in fours', MUMMY_ADDRESS.replace(/(.{4})(?=.)/g, '$1 ')],
+    ['an abbreviated address', '7xKX...gAsU'],
+    ['a phone number', 'Ravi 9876543210'],
+    ['a name with outer spaces', ' Mummy '],
+    ['an empty name', ''],
+  ])('refuses to allow %s as a name', (_label, name) => {
+    expect(() => assertNoAddressLike('text', { names: [name] })).toThrow(RangeError);
+  });
+
+  it('still refuses a full address beside an allowed name, with or without digits', () => {
+    for (const address of [MUMMY_ADDRESS, LETTERS_ONLY_ADDRESS]) {
+      const text = `to ${LONG_NAME} (${address}).`;
+      expect(() => assertNoAddressLike(text, { names: [LONG_NAME] })).toThrow(
+        AddressLikeOutputError,
+      );
+    }
+  });
+
+  it('skips a name only where it stands on its own, never inside a longer run', () => {
+    const glued = `to ${LONG_NAME}abc.`;
+    expect(() => assertNoAddressLike(glued, { names: [LONG_NAME] })).toThrow(
+      AddressLikeOutputError,
+    );
+    const inside = `to ${'A'.repeat(20)}Ravi${'B'.repeat(20)}.`;
+    expect(() => assertNoAddressLike(inside, { names: ['Ravi'] })).toThrow(AddressLikeOutputError);
+  });
+
+  it('never lets an allowed name hide an abbreviated address elsewhere in the text', () => {
+    // Each name is valid alone, and blanking it out must not split "7xKX..gAsU" apart.
+    for (const names of [['gAsU'], ['7xKX'], ['7xKX', 'gAsU']]) {
+      expect(() => assertNoAddressLike('pay 7xKX..gAsU now', { names })).toThrow(
+        AddressLikeOutputError,
+      );
+    }
+  });
+
+  it('skips the longest name first, so a shorter one never splits it', () => {
+    const longer = `Ravi ${LONG_NAME}`;
+    const text = `to Ravi (${SHORT_MUMMY}) and to ${longer} (${shortAddress(PAPA_ADDRESS)}).`;
+    const shortAddresses = [SHORT_MUMMY, shortAddress(PAPA_ADDRESS)];
+    expect(assertNoAddressLike(text, { shortAddresses, names: ['Ravi', longer] })).toBe(text);
   });
 });

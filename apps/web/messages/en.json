@@ -31,17 +31,22 @@
   "Portfolio": {
     "title": "Portfolio",
     "total": "Total value",
+    "scope": "SOL, USDC and USDT",
     "changeUp": "Up {percent} in 24 hours",
     "changeDown": "Down {percent} in 24 hours",
     "changeFlat": "No change in 24 hours",
+    "changeUnavailable": "24-hour change unavailable",
     "currency": "Currency",
     "refresh": "Refresh",
     "updated": "Updated {time}",
     "loading": "Loading your balances…",
-    "empty": "No tokens yet. Add money with your address below.",
+    "empty": "No SOL, USDC or USDT yet. Add money with your address below.",
     "priceUnavailable": "Price unavailable",
+    "pricesUnavailable": "Prices are unavailable right now, so values are missing.",
     "partial": "Some prices are unavailable, so the total leaves those tokens out.",
     "error": "Couldn't load your balances. Please try again.",
+    "refreshFailed": "Couldn't refresh. Showing balances from {time}.",
+    "slowDown": "Too many refreshes. Please wait a moment.",
     "retry": "Try again"
   },
   "Receive": {

@@ -13,8 +13,30 @@ const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvw
 const BASE58_RUN = /[1-9A-HJ-NP-Za-km-z]{32,}/;
 const BASE58_RUNS = /[1-9A-HJ-NP-Za-km-z]{32,}/g;
 
+/**
+ * Base58, then a stretch of spaces and dot-like marks, then base58 again:
+ * the shape of an abbreviated address. The stretch is captured, to count
+ * its dots.
+ */
+const BASE58_AROUND_DOTS = /[1-9A-HJ-NP-Za-km-z]([\s.·•∙⋅・⋮⋯⋰⋱]+)(?=[1-9A-HJ-NP-Za-km-z])/gu;
+/** One dot of an ellipsis: a full stop, or a middle dot, bullet or dot operator standing in for one. */
+const DOT_LIKE = /[.·•∙⋅・]/gu;
+/** A whole ellipsis in one character: midline, vertical or diagonal. NFKC already spells "…" as "...". */
+const ELLIPSIS_LIKE = /[⋮⋯⋰⋱]/u;
+
 /** Everything that is not a letter or a digit in some script: spaces, punctuation, symbols, combining and invisible marks. */
 const NOT_LETTER_OR_DIGIT = /[^\p{L}\p{N}]/gu;
+
+/**
+ * A run of 20 or more characters a reader could take for part of an address:
+ * digits, Latin letters, and letters of the scripts that have Latin
+ * lookalikes. Counting all of them, not only base58, means that swapping in
+ * an "l", "0", "O" or "I" (which base58 leaves out) or a Cyrillic "х" can't
+ * break a fragment into pieces too short to notice.
+ */
+const ADDRESS_LOOKING_RUNS =
+  /[0-9\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\p{Script=Coptic}\p{Script=Lisu}]{20,}/gu;
+const ASCII_DIGIT = /[0-9]/;
 
 const ADDRESS_BYTES = 32;
 const MIN_ADDRESS_LENGTH = 32;
@@ -27,6 +49,44 @@ const MAX_ADDRESS_LENGTH = 44;
  */
 export function containsAddressLike(text: string): boolean {
   return BASE58_RUN.test(text.normalize('NFKC'));
+}
+
+/**
+ * True if `text`, after NFKC normalization, holds an abbreviated address:
+ * base58 on both sides of something that reads as an ellipsis, as in
+ * "7xKX...gAsU", "7xKX…gAsU", "7xKX ... gAsU", "7xKX···gAsU" or "7xKX⋯gAsU".
+ * Two dot-like marks make an ellipsis, with or without spaces around them;
+ * one does not, so "Prof. Sharma" and "Neha.S" pass. A contact name may hold
+ * none, and the spoken-preview guard allows only the exact short addresses of
+ * verified recipients.
+ */
+export function containsAbbreviatedAddress(text: string): boolean {
+  for (const match of text.normalize('NFKC').matchAll(BASE58_AROUND_DOTS)) {
+    if (readsAsEllipsis(match[1] ?? '')) return true;
+  }
+  return false;
+}
+
+function readsAsEllipsis(separators: string): boolean {
+  return ELLIPSIS_LIKE.test(separators) || (separators.match(DOT_LIKE)?.length ?? 0) >= 2;
+}
+
+/**
+ * True if `text` holds something a reader could take for part of an address:
+ * once every separator is removed (as in containsHiddenAddress), a run of 20
+ * or more address-looking characters with at least one digit. A fragment of
+ * a real address almost always has a digit (about 99.5% of 32-character
+ * ones), and a real name of 20 letters almost never does, so
+ * "AnantharamanVenkataramanKrishnan" passes. Without this, a contact could be
+ * saved under the first 42 characters of the address its victim expects to
+ * pay, and the confirmation would show that familiar start.
+ */
+export function containsAddressFragment(text: string): boolean {
+  const lettersAndDigits = text.normalize('NFKC').replace(NOT_LETTER_OR_DIGIT, '');
+  for (const [run] of lettersAndDigits.matchAll(ADDRESS_LOOKING_RUNS)) {
+    if (ASCII_DIGIT.test(run)) return true;
+  }
+  return false;
 }
 
 /**

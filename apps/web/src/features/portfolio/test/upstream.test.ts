@@ -70,10 +70,28 @@ describe('fetchJson', () => {
     expect(error).toMatchObject({ source: 'jupiter', failure: 'timeout' });
   });
 
-  it('turns a body that is not JSON into a body failure', async () => {
-    const fetchImpl = vi.fn<Fetch>().mockResolvedValue(new Response('<html>oops</html>'));
+  it('turns a body that is not JSON into a body failure that quotes none of it', async () => {
+    const body = '<html>upstream-private-text 4111111111111111</html>';
+    const fetchImpl = vi.fn<Fetch>().mockResolvedValue(new Response(body));
     const error = await failure(fetchJson('frankfurter', URL_WITH_KEY, {}, fetchImpl));
     expect(error).toMatchObject({ source: 'frankfurter', failure: 'body' });
+    expect(error.message).toBe('frankfurter body: not JSON');
+    for (const part of ['<html', 'upstream-private-text', '4111111111111111']) {
+      expect(String(error.stack)).not.toContain(part);
+    }
+  });
+
+  it('turns a body that stops arriving into a timeout, with a fixed detail', async () => {
+    const stalled = new ReadableStream({
+      start(controller) {
+        controller.error(
+          new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
+        );
+      },
+    });
+    const fetchImpl = vi.fn<Fetch>().mockResolvedValue(new Response(stalled));
+    const error = await failure(fetchJson('helius', URL_WITH_KEY, {}, fetchImpl));
+    expect(error.message).toBe('helius timeout: reading the body');
   });
 
   it('describes something thrown that is not an Error', async () => {

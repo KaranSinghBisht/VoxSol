@@ -7,7 +7,7 @@ export type UpstreamSource = 'helius' | 'jupiter' | 'frankfurter';
  * - timeout: no answer within UPSTREAM_TIMEOUT_MS
  * - network: the request never got an HTTP answer
  * - status: an HTTP status outside 200 to 299
- * - body: the body wasn't JSON
+ * - body: the body couldn't be read as JSON
  * - shape: the JSON wasn't the shape we expect
  * - rpc: a JSON-RPC error
  */
@@ -55,7 +55,7 @@ export type Fetch = typeof fetch;
 /**
  * Fetches JSON with a timeout. Every failure, from the network to a body
  * that isn't JSON, becomes an UpstreamError; the original error is not kept,
- * because its message or cause may quote the URL.
+ * because its message or cause may quote the URL, or the body.
  */
 export async function fetchJson(
   source: UpstreamSource,
@@ -77,8 +77,19 @@ export async function fetchJson(
   try {
     return await response.json();
   } catch (error) {
-    throw new UpstreamError(source, isTimeout(error) ? 'timeout' : 'body', describe(error));
+    throw bodyFailure(source, error);
   }
+}
+
+/**
+ * A body that couldn't be read, as a fixed category and nothing else. The
+ * parser's own message must never reach a log: a SyntaxError quotes the
+ * start of the body, which can be anything the upstream sent.
+ */
+function bodyFailure(source: UpstreamSource, error: unknown): UpstreamError {
+  if (isTimeout(error)) return new UpstreamError(source, 'timeout', 'reading the body');
+  const what = error instanceof SyntaxError ? 'not JSON' : 'unreadable';
+  return new UpstreamError(source, 'body', what);
 }
 
 /** The data if it matches the schema; otherwise a 'shape' error naming the first problem. */

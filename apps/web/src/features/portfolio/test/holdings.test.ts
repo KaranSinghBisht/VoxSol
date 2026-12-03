@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildHoldings,
+  buildUnpricedHoldings,
   toDecimalString,
   type FxQuote,
   type UsdPrice,
@@ -14,7 +15,7 @@ const USDC_MINT = TOKENS.USDC.mint;
 const USDT_MINT = TOKENS.USDT.mint;
 const BONK_MINT = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
 
-const USD: FxQuote = { currency: 'USD', rate: 1, date: '2026-12-02' };
+const USD: FxQuote = { currency: 'USD', rate: 1, date: null };
 const INR: FxQuote = { currency: 'INR', rate: 90, date: '2026-12-02' };
 
 function wallet(lamports: bigint, accounts: [string, bigint][] = []): WalletBalances {
@@ -44,6 +45,7 @@ describe('buildHoldings: amounts', () => {
       total: 0,
       change24hPct: null,
       partial: false,
+      pricesUnavailable: false,
       tokens: [{ symbol: 'SOL', amount: '0', price: 18000, value: 0, change24hPct: null }],
     });
   });
@@ -190,7 +192,7 @@ describe('buildHoldings: 24-hour change', () => {
     expect(holdings.change24hPct).toBeCloseTo((160 / 150 - 1) * 100, 10);
   });
 
-  it('counts a missing change as 0%', () => {
+  it('is unknown, never flat, when a held, priced token has no change', () => {
     const quotes = prices({
       [SOL_MINT]: { usdPrice: 120, change24hPct: 20 },
       [USDC_MINT]: { usdPrice: 1 },
@@ -198,7 +200,24 @@ describe('buildHoldings: 24-hour change', () => {
     const balances = wallet(1_000_000_000n, [[USDC_MINT, 100_000_000n]]);
     const holdings = buildHoldings(balances, quotes, USD);
     expect(holdings.tokens[1]?.change24hPct).toBeNull();
-    expect(holdings.change24hPct).toBeCloseTo((220 / 200 - 1) * 100, 10);
+    expect(holdings.change24hPct).toBeNull();
+  });
+
+  it('is unknown for a SOL balance with a price but no 24-hour change', () => {
+    const quotes = prices({ [SOL_MINT]: { usdPrice: 200 } });
+    const holdings = buildHoldings(wallet(2_000_000_000n), quotes, USD);
+    expect(holdings.tokens[0]).toMatchObject({ value: 400, change24hPct: null });
+    expect(holdings.change24hPct).toBeNull();
+  });
+
+  it("ignores the missing change of a token that isn't held", () => {
+    // SOL is always listed; at a balance of 0 its change says nothing about the wallet.
+    const quotes = prices({
+      [SOL_MINT]: { usdPrice: 200 },
+      [USDC_MINT]: { usdPrice: 1, change24hPct: 0.5 },
+    });
+    const holdings = buildHoldings(wallet(0n, [[USDC_MINT, 1_000_000n]]), quotes, USD);
+    expect(holdings.change24hPct).toBeCloseTo(0.5, 10);
   });
 
   it('is the same in any currency', () => {
@@ -220,13 +239,36 @@ describe('buildHoldings: 24-hour change', () => {
       const quotes = prices({ [SOL_MINT]: { usdPrice: 200, change24hPct: change } });
       const holdings = buildHoldings(wallet(1_000_000_000n), quotes, USD);
       expect(holdings.tokens[0]?.change24hPct).toBeNull();
-      expect(holdings.change24hPct).toBe(0);
+      expect(holdings.change24hPct).toBeNull();
     },
   );
 
   it('is null for an empty wallet, where there is nothing to compare', () => {
     const quotes = prices({ [SOL_MINT]: { usdPrice: 200, change24hPct: 4 } });
     expect(buildHoldings(wallet(0n), quotes, USD).change24hPct).toBeNull();
+  });
+});
+
+describe('buildUnpricedHoldings', () => {
+  it('keeps every balance, with no prices, values or changes, and says why', () => {
+    const balances = wallet(2_000_000_000n, [[USDC_MINT, 10_000_000n]]);
+    expect(buildUnpricedHoldings(balances, 'INR')).toEqual({
+      currency: 'INR',
+      fxDate: null,
+      total: null,
+      change24hPct: null,
+      partial: true,
+      pricesUnavailable: true,
+      tokens: [
+        { symbol: 'SOL', amount: '2', price: null, value: null, change24hPct: null },
+        { symbol: 'USDC', amount: '10', price: null, value: null, change24hPct: null },
+      ],
+    });
+  });
+
+  it('keeps an empty wallet at a total of 0', () => {
+    const holdings = buildUnpricedHoldings(wallet(0n), 'USD');
+    expect(holdings).toMatchObject({ total: 0, partial: false, pricesUnavailable: true });
   });
 });
 

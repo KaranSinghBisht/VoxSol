@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_DEADLINE_MS, callApi, type ApiCallDeps } from '../api-call';
-import { ok, SIGNED_OUT, unavailable, type ApiOutcome } from '../api-outcome';
+import { ok, SIGNED_OUT, tooManyRequests, unavailable, type ApiOutcome } from '../api-outcome';
 
 const NOW = Date.parse('2026-12-03T10:00:00Z');
 
@@ -62,6 +62,12 @@ describe('callApi: answers', () => {
     const down = new Response(null, { status: 503, headers: { 'Retry-After': '30' } });
     const { deps } = setup(() => Promise.resolve(down));
     await expect(call(deps)).resolves.toEqual(unavailable(30));
+  });
+
+  it('is rate limited on a 429, with its Retry-After', async () => {
+    const busy = new Response(null, { status: 429, headers: { 'Retry-After': '2' } });
+    const { deps } = setup(() => Promise.resolve(busy));
+    await expect(call(deps)).resolves.toEqual(tooManyRequests(2));
   });
 
   it('is unavailable when a 200 body is not JSON', async () => {

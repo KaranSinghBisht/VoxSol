@@ -1,7 +1,12 @@
-import { containsHiddenAddress, isSolanaAddress } from '@voxsol/intents/address';
-import { isTokenDecimals, MAX_TOKEN_DECIMALS, U64_MAX } from '@voxsol/intents/base-units';
+import { isSolanaAddress } from '@voxsol/intents/address';
+import { U64_MAX } from '@voxsol/intents/base-units';
+import {
+  contactNameProblem,
+  MAX_CONTACT_NAME_LENGTH,
+  type ContactNameProblem,
+} from '@voxsol/intents/contact-name';
+import { tokenForMint } from '@voxsol/intents/tokens';
 import { holdsAddressLike } from './guard';
-import { assertTicker } from './tickers';
 import {
   CURRENCIES,
   nonNegative,
@@ -18,11 +23,17 @@ import {
 
 type Fields = Readonly<Record<string, unknown>>;
 
-/** Control and format characters, the same rule as ContactName in @voxsol/intents. */
-const HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}]/u;
+const LENGTH_RULE = `must be 1 to ${String(MAX_CONTACT_NAME_LENGTH)} characters, without outer spaces.`;
 
-/** The longest contact name the intents accept. */
-const MAX_NAME_LENGTH = 64;
+/** How an error states the contact-name rule a name breaks, without repeating the name. */
+const NAME_RULES: Readonly<Record<ContactNameProblem, string>> = {
+  empty: LENGTH_RULE,
+  too_long: LENGTH_RULE,
+  hidden_character: 'must not hold control or invisible characters.',
+  address: 'must not hold an address.',
+  long_number: 'must not hold a phone or account number.',
+  not_normalized: 'must be NFKC-normalized, without outer spaces, as ContactName gives it.',
+};
 
 /** Unlike Array.isArray, this guard keeps the element type unknown instead of widening it to any. */
 function isArray(value: unknown): value is readonly unknown[] {
@@ -52,21 +63,29 @@ function assertBaseUnits(value: unknown, label: string, allowZero: boolean): voi
   }
 }
 
-/** Checks a token amount. Movements need more than zero; a lone formatted amount may be zero. */
+/**
+ * Checks a token amount, which names its token by mint alone: the symbol and
+ * decimals come from the token registry, so a caller that still passes either
+ * gets a TypeError rather than having them silently ignored. Movements need
+ * more than zero; a lone formatted amount may be zero.
+ */
 export function assertTokenAmount(
   value: unknown,
   label: string,
   allowZero: boolean,
 ): asserts value is TokenAmount {
   const fields = fieldsOf(value, label);
-  const symbol = required(fields, 'symbol', label);
-  if (typeof symbol !== 'string') throw new TypeError(`${label}.symbol must be a string.`);
-  assertTicker(symbol);
-  assertBaseUnits(required(fields, 'baseUnits', label), `${label}.baseUnits`, allowZero);
-  if (!isTokenDecimals(required(fields, 'decimals', label))) {
-    const limit = String(MAX_TOKEN_DECIMALS);
-    throw new RangeError(`${label}.decimals must be a whole number from 0 to ${limit}.`);
+  if (fields.symbol !== undefined || fields.decimals !== undefined) {
+    throw new TypeError(
+      `${label} takes a mint, not a symbol or decimals: those come from the token registry.`,
+    );
   }
+  const mint = required(fields, 'mint', label);
+  if (typeof mint !== 'string') throw new TypeError(`${label}.mint must be a string.`);
+  if (tokenForMint(mint) === null) {
+    throw new RangeError(`${label}.mint is not a token in the registry.`);
+  }
+  assertBaseUnits(required(fields, 'baseUnits', label), `${label}.baseUnits`, allowZero);
 }
 
 /** A valuation, or null when no price is known. Only a missing one is an error. */
@@ -92,30 +111,35 @@ function assertValuedTokenAmount(
   assertValuation(fieldsOf(value, label).value, `${label}.value`);
 }
 
-/** A name read out to the user: trimmed, short, and free of hidden characters and addresses. */
-function assertPlainName(value: unknown, label: string): void {
+/**
+ * A name read out to the user, checked with the one contact-name rule from
+ * @voxsol/intents: any name ContactName gives passes, and any name it refuses
+ * is refused here too.
+ */
+function assertContactName(value: unknown, label: string): asserts value is string {
   if (typeof value !== 'string') throw new TypeError(`${label} must be a string.`);
-  if (value === '' || value !== value.trim() || value.length > MAX_NAME_LENGTH) {
-    const limit = String(MAX_NAME_LENGTH);
-    throw new RangeError(`${label} must be 1 to ${limit} characters, without outer spaces.`);
-  }
-  if (HIDDEN_CHARACTER.test(value)) {
-    throw new RangeError(`${label} must not hold control or invisible characters.`);
-  }
-  if (containsHiddenAddress(value) || holdsAddressLike(value)) {
-    throw new RangeError(`${label} must not hold an address.`);
-  }
+  const problem = contactNameProblem(value);
+  if (problem !== null) throw new RangeError(`${label} ${NAME_RULES[problem]}`);
+}
+
+/**
+ * A swap venue, which code picks: it meets the contact-name rule and, since
+ * the output guard exempts only recipients' names, the strict output rule too.
+ */
+function assertVenue(value: unknown, label: string): void {
+  assertContactName(value, label);
+  if (holdsAddressLike(value)) throw new RangeError(`${label} must not hold an address.`);
 }
 
 function assertCounterparty(value: unknown, label: string): void {
   const fields = fieldsOf(value, label);
   const kind = required(fields, 'kind', label);
   if (kind === 'swap') {
-    assertPlainName(required(fields, 'venue', label), `${label}.venue`);
+    assertVenue(required(fields, 'venue', label), `${label}.venue`);
     return;
   }
   if (kind !== 'contact') throw new RangeError(`${label}.kind must be "contact" or "swap".`);
-  assertPlainName(required(fields, 'name', label), `${label}.name`);
+  assertContactName(required(fields, 'name', label), `${label}.name`);
   const address = required(fields, 'address', label);
   if (typeof address !== 'string' || !isSolanaAddress(address)) {
     throw new RangeError(`${label}.address must be a Solana address.`);

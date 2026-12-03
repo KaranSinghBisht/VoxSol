@@ -6,7 +6,18 @@ import {
   type Language,
   type PreviewMode,
 } from '../src/index';
-import { FEE, JUPITER, MUMMY, MUMMY_ADDRESS, SWAP, arriving, inr, out } from './fixtures';
+import {
+  FEE,
+  JUPITER,
+  MUMMY,
+  MUMMY_ADDRESS,
+  SWAP,
+  UNKNOWN_MINT,
+  arriving,
+  inr,
+  mintOf,
+  out,
+} from './fixtures';
 
 /** Builds a diff from loose parts, the way an untyped caller might. */
 const diffOf = (parts: unknown): BalanceDiff => parts as BalanceDiff;
@@ -18,17 +29,15 @@ const contactNamed = (name: string): BalanceDiff => sendWith({ counterparty: { .
 
 const feeOf = (networkFee: unknown): BalanceDiff => diffOf({ movements: [], networkFee });
 
-const routingFee = (symbol: string, baseUnits: bigint) => ({
-  symbol,
-  baseUnits,
-  decimals: 6,
-  value: null,
-});
+const routingFee = (mint: string, baseUnits: bigint) => ({ mint, baseUnits, value: null });
 
 const preview = (diff: BalanceDiff) => () => describeBalanceDiff(diff, 'en', 'text');
 
 /** Splits the address into four-character groups joined by `separator`. */
 const split = (separator: string): string => (MUMMY_ADDRESS.match(/.{1,4}/g) ?? []).join(separator);
+
+/** The USDC mint with its last character changed: a valid address, but not the registry's. */
+const ALMOST_USDC = `${mintOf('USDC').slice(0, -1)}w`;
 
 describe('validation: missing fields and wrong types', () => {
   it.each<[string, BalanceDiff, RegExp]>([
@@ -38,8 +47,10 @@ describe('validation: missing fields and wrong types', () => {
     ['a movement that is not an object', diffOf({ movements: [null], networkFee: FEE }), /object/],
     ['a number of base units', sendWith({ baseUnits: 1 }), /baseUnits must be a bigint/],
     ['missing base units', sendWith({ baseUnits: undefined }), /baseUnits is missing/],
-    ['missing decimals', sendWith({ decimals: undefined }), /decimals is missing/],
-    ['a symbol that is not a string', sendWith({ symbol: 42 }), /symbol must be a string/],
+    ['a missing mint', sendWith({ mint: undefined }), /mint is missing/],
+    ['a mint that is not a string', sendWith({ mint: 42 }), /mint must be a string/],
+    ['decimals from the caller', sendWith({ decimals: 9 }), /not a symbol or decimals/],
+    ['a symbol from the caller', sendWith({ symbol: 'USDC' }), /not a symbol or decimals/],
     ['a missing valuation', sendWith({ value: undefined }), /value is missing/],
     [
       'a valuation that is not a number',
@@ -63,13 +74,13 @@ describe('validation: missing fields and wrong types', () => {
 
 describe('validation: values out of range', () => {
   it.each<[string, BalanceDiff, RegExp]>([
-    ['an unknown ticker', sendWith({ symbol: 'BONK' }), /Unknown ticker/],
+    ['a mint the registry does not know', sendWith({ mint: UNKNOWN_MINT }), /not a token in/],
+    ['a mint one character off', sendWith({ mint: ALMOST_USDC }), /not a token in/],
+    ['a lowercased mint', sendWith({ mint: mintOf('USDC').toLowerCase() }), /not a token in/],
+    ['an empty mint', sendWith({ mint: '' }), /not a token in/],
     ['zero base units', sendWith({ baseUnits: 0n }), /more than zero/],
     ['negative base units', sendWith({ baseUnits: -1n }), /more than zero/],
     ['more than a u64 holds', sendWith({ baseUnits: 2n ** 64n }), /u64 maximum/],
-    ['fractional decimals', sendWith({ decimals: 1.5 }), /decimals must be a whole number/],
-    ['negative decimals', sendWith({ decimals: -1 }), /decimals must be a whole number/],
-    ['decimals above 255', sendWith({ decimals: 256 }), /decimals must be a whole number/],
     ['an unknown direction', sendWith({ direction: 'sideways' }), /direction must be/],
     ['a negative valuation', sendWith({ value: inr(-1) }), /zero or more/],
     ['a NaN valuation', sendWith({ value: inr(Number.NaN) }), /zero or more/],
@@ -97,17 +108,17 @@ describe('validation: values out of range', () => {
     ['a fee above the u64 maximum', feeOf({ lamports: 2n ** 64n, value: null }), /u64 maximum/],
     [
       'a zero routing fee',
-      diffOf({ ...SWAP, routingFee: routingFee('USDC', 0n) }),
+      diffOf({ ...SWAP, routingFee: routingFee(mintOf('USDC'), 0n) }),
       /more than zero/,
     ],
     [
       'a routing fee in an unknown token',
-      diffOf({ ...SWAP, routingFee: routingFee('BONK', 1n) }),
-      /Unknown ticker/,
+      diffOf({ ...SWAP, routingFee: routingFee(UNKNOWN_MINT, 1n) }),
+      /routingFee\.mint is not a token in the registry/,
     ],
     [
       'a routing fee with nothing moving',
-      diffOf({ movements: [], networkFee: FEE, routingFee: routingFee('USDC', 1n) }),
+      diffOf({ movements: [], networkFee: FEE, routingFee: routingFee(mintOf('USDC'), 1n) }),
       /routingFee needs a swap/,
     ],
   ])('throws a RangeError on %s', (_label, diff, message) => {
@@ -120,10 +131,11 @@ describe('validation: values out of range', () => {
     expect(() => describeBalanceDiff(SWAP, 'en', 'html' as PreviewMode)).toThrow(RangeError);
   });
 
-  it('never echoes a name or an address in an error', () => {
-    const badName = sendWith({ counterparty: { ...MUMMY, name: 'Quux\u200B' } });
+  it('never echoes a name, an address or a mint in an error', () => {
+    const badName = sendWith({ counterparty: { ...MUMMY, name: 'Quux​' } });
     const badAddress = sendWith({ counterparty: { ...MUMMY, address: 'Xyzzy-not-an-address' } });
-    for (const diff of [badName, badAddress]) {
+    const badMint = sendWith({ mint: 'XyzzyMint' });
+    for (const diff of [badName, badAddress, badMint]) {
       expect(preview(diff)).toThrow(/^(?![\s\S]*(Quux|Xyzzy))/);
     }
   });
@@ -133,11 +145,13 @@ describe('validation: names read out to the user', () => {
   it.each([
     ['an empty name', '', /1 to 64 characters/],
     ['a name with outer spaces', ' Mummy ', /without outer spaces/],
+    ['a name NFKC would change', 'Ｍｕｍｍｙ', /NFKC-normalized/],
     ['a name over 64 characters', 'M'.repeat(65), /1 to 64 characters/],
-    ['a zero-width space', 'Mu\u200Bmmy', /invisible characters/],
-    ['a right-to-left override', '\u202EMummy', /invisible characters/],
+    ['a zero-width space', 'Mu​mmy', /invisible characters/],
+    ['a right-to-left override', '‮Mummy', /invisible characters/],
     ['an address split by dots', split('.'), /must not hold an address/],
-    ['an address split by combining marks', split('\u034F'), /must not hold an address/],
+    ['an address split by combining marks', split('͏'), /must not hold an address/],
+    ['a phone number', 'Mummy 98765 43210', /phone or account number/],
   ])('rejects %s with a RangeError', (_label, name, message) => {
     expect(preview(contactNamed(name))).toThrow(RangeError);
     expect(preview(contactNamed(name))).toThrow(message);
@@ -145,16 +159,29 @@ describe('validation: names read out to the user', () => {
 
   it.each([
     ['a short address', `Mummy ${MUMMY_ADDRESS.slice(0, 4)}…${MUMMY_ADDRESS.slice(-4)}`],
-    ['a long base58 run', MUMMY_ADDRESS.slice(0, 32)],
-  ])('refuses %s in a name as address-like, before any output', (_label, name) => {
+    ['an abbreviated address with dots', `Mummy ${MUMMY_ADDRESS.slice(0, 4)}...gAsU`],
+    ['a full address', MUMMY_ADDRESS],
+    // Address poisoning: a contact saved under the start of the address its
+    // victim expects to pay would otherwise read "to 7xKXtg2C… (9WzD…AWWM)".
+    ['the first 32 characters of an address', MUMMY_ADDRESS.slice(0, 32)],
+    ['42 of the 44 characters of an address', MUMMY_ADDRESS.slice(0, 42)],
+    ['an address with Cyrillic lookalikes', '7хКХtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU'],
+  ])('refuses %s in a name as an address, before any output', (_label, name) => {
     expect(preview(contactNamed(name))).toThrow(RangeError);
     expect(preview(contactNamed(name))).toThrow(/must not hold an address/);
     expect(preview(contactNamed(name))).not.toThrow(AddressLikeOutputError);
   });
 
-  it('checks a swap venue the same way', () => {
+  it('checks a swap venue with the same rule', () => {
     const diff = diffOf({ ...SWAP, movements: [out('SOL', 1n, null, { ...JUPITER, venue: '' })] });
     expect(preview(diff)).toThrow(/venue must be 1 to 64 characters/);
+  });
+
+  it('holds a venue to the strict output rule too, since only names are exempt', () => {
+    const venue = 'AnantharamanVenkataramanKrishnan';
+    const diff = diffOf({ ...SWAP, movements: [out('SOL', 1n, null, { ...JUPITER, venue })] });
+    expect(preview(diff)).toThrow(RangeError);
+    expect(preview(diff)).toThrow(/venue must not hold an address/);
   });
 
   it('accepts a Devanagari contact name', () => {
@@ -169,7 +196,7 @@ describe('validation: null valuations are fine', () => {
     const diff: BalanceDiff = {
       movements: [out('SOL', 1n, null, MUMMY), arriving('USDC', 1n, null)],
       networkFee: { lamports: 5000n, value: null },
-      routingFee: { symbol: 'USDC', baseUnits: 1n, decimals: 6, value: null },
+      routingFee: { mint: mintOf('USDC'), baseUnits: 1n, value: null },
     };
     for (const lang of ['en', 'hi'] as const) {
       for (const mode of ['text', 'speech'] as const) {

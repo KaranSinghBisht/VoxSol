@@ -4,13 +4,19 @@
  * - signed-out: the server refused the session (401), or the session
  *   belongs to someone else, so the user has to sign in again;
  * - unavailable: nothing usable came back, from a fault on our side or
- *   upstream, the network, or no answer within the deadline.
- *   `retryAfterSeconds` is the server's Retry-After, when it sent one.
+ *   upstream, the network, no answer within the deadline, or too many
+ *   requests (a 429, marked `rateLimited`). `retryAfterSeconds` is the
+ *   server's Retry-After, when it sent one.
  */
 export type ApiOutcome<T> =
   | { readonly kind: 'ok'; readonly value: T }
   | { readonly kind: 'signed-out' }
-  | { readonly kind: 'unavailable'; readonly retryAfterSeconds: number | null };
+  | {
+      readonly kind: 'unavailable';
+      readonly retryAfterSeconds: number | null;
+      /** True for a 429: nothing is broken, the user asked too often and only has to wait. */
+      readonly rateLimited: boolean;
+    };
 
 export const SIGNED_OUT: ApiOutcome<never> = { kind: 'signed-out' };
 
@@ -19,14 +25,20 @@ export function ok<T>(value: T): ApiOutcome<T> {
 }
 
 export function unavailable(retryAfterSeconds: number | null = null): ApiOutcome<never> {
-  return { kind: 'unavailable', retryAfterSeconds };
+  return { kind: 'unavailable', retryAfterSeconds, rateLimited: false };
+}
+
+/** A 429: the user's request budget is spent for the moment. */
+export function tooManyRequests(retryAfterSeconds: number | null): ApiOutcome<never> {
+  return { kind: 'unavailable', retryAfterSeconds, rateLimited: true };
 }
 
 /**
  * The outcome of an answer outside 200 to 299. Only a 401 means the
- * session was refused (our routes send it with WWW-Authenticate). The rest
- * are unavailable: a 5xx or a 429 can pass, and a user can do nothing about
- * any other 4xx except try again.
+ * session was refused (our routes send it with WWW-Authenticate). A 429
+ * means too many requests, which a short wait cures. The rest are
+ * unavailable: a 5xx can pass, and a user can do nothing about any other
+ * 4xx except try again.
  */
 export function outcomeOfStatus(
   status: number,
@@ -34,7 +46,8 @@ export function outcomeOfStatus(
   now: number,
 ): ApiOutcome<never> {
   if (status === 401) return SIGNED_OUT;
-  return unavailable(parseRetryAfter(retryAfter, now));
+  const seconds = parseRetryAfter(retryAfter, now);
+  return status === 429 ? tooManyRequests(seconds) : unavailable(seconds);
 }
 
 const DELAY_SECONDS = /^\d+$/;

@@ -1,0 +1,66 @@
+import 'server-only';
+
+export interface TtlCacheOptions {
+  /** How long an answer is reused, counted from when it arrived. */
+  readonly freshForMs: number;
+  /** Keys kept at once; past it, the oldest are dropped. */
+  readonly maxEntries: number;
+  /** The clock, in milliseconds. Tests move it. */
+  readonly now?: () => number;
+}
+
+/** Answers `key` from the cache, or by calling `load` and keeping its answer. */
+export type TtlCache<V> = (key: string, load: () => Promise<V>) => Promise<V>;
+
+interface Entry<V> {
+  readonly answer: Promise<V>;
+  /** When the answer stops being reused: never, while the call still runs. */
+  readonly expiresAt: number;
+}
+
+/**
+ * Keeps each key's answer for `freshForMs`, and shares one call between
+ * requests that ask for the same key while it runs, so a burst of identical
+ * requests makes one upstream call. A failure is not kept: the next request
+ * asks again.
+ *
+ * A request that stops waiting never cancels the call, because others may be
+ * waiting on it too: it ends on its own timeout (UPSTREAM_TIMEOUT_MS), and
+ * its answer still fills the cache.
+ *
+ * In memory, so per server instance: instances don't share it and a cold
+ * start empties it. For balances and prices that costs at most an extra
+ * upstream call now and then.
+ */
+export function createTtlCache<V>(options: TtlCacheOptions): TtlCache<V> {
+  const now = options.now ?? Date.now;
+  const entries = new Map<string, Entry<V>>();
+
+  return (key, load) => {
+    const cached = entries.get(key);
+    if (cached !== undefined && now() < cached.expiresAt) return cached.answer;
+
+    const answer = load();
+    entries.delete(key);
+    entries.set(key, { answer, expiresAt: Number.POSITIVE_INFINITY });
+    dropOldest(entries, options.maxEntries);
+    answer.then(
+      () => {
+        if (entries.get(key)?.answer !== answer) return;
+        entries.set(key, { answer, expiresAt: now() + options.freshForMs });
+      },
+      () => {
+        if (entries.get(key)?.answer === answer) entries.delete(key);
+      },
+    );
+    return answer;
+  };
+}
+
+/** A Map iterates in insertion order, so the first keys are the oldest. */
+function dropOldest<V>(entries: Map<string, Entry<V>>, maxEntries: number): void {
+  for (const key of entries.keys()) {
+    if (entries.size <= maxEntries) return;
+    entries.delete(key);
+  }
+}

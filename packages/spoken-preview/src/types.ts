@@ -1,5 +1,3 @@
-import type { Ticker } from './tickers';
-
 export const LANGUAGES = ['en', 'hi'] as const;
 
 export type Language = (typeof LANGUAGES)[number];
@@ -31,12 +29,16 @@ export interface Valuation {
   readonly currency: Currency;
 }
 
-/** An exact token amount in integer base units: lamports for SOL, the smallest unit of an SPL token. */
+/**
+ * An exact token amount in integer base units: lamports for SOL, the smallest
+ * unit of an SPL token. The token is named by its mint alone. The preview
+ * reads the symbol and decimals from the token registry in @voxsol/intents,
+ * so no caller's metadata can make a payment sound 1,000 times smaller.
+ */
 export interface TokenAmount {
-  readonly symbol: Ticker;
+  /** A mint from the token registry. SOL, native or wrapped, uses the wrapped SOL mint. */
+  readonly mint: string;
   readonly baseUnits: bigint;
-  /** The mint's decimals: 9 for SOL, 6 for USDC and USDT. */
-  readonly decimals: number;
 }
 
 /** A token amount and what it is worth, or null when no price is available. */

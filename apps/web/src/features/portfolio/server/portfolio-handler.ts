@@ -9,10 +9,11 @@ import {
   RETRY_AFTER_SECONDS,
   unavailable,
 } from '@/features/auth/server/request-auth';
-import { logServerError, type ServerLog } from '@/observability/server-log';
+import { logServerError, type LogValue, type ServerLog } from '@/observability/server-log';
 import { isSupportedCurrency, type CurrencyCode } from '../currencies';
 import {
   buildHoldings,
+  buildUnpricedHoldings,
   type FxQuote,
   type Holdings,
   type UsdPrices,
@@ -20,32 +21,29 @@ import {
 } from '../holdings';
 import { TOKENS } from '../tokens';
 import { readPortfolioKeys, type PortfolioKeys } from './env';
-import { getUsdRates, type UsdRates } from './fx';
-import { fetchWalletBalances } from './helius';
-import { fetchUsdPrices } from './jupiter';
+import { createRequestBudget, type RequestBudget } from './request-budget';
+import { LIVE_SOURCES, type PortfolioSources } from './sources';
 import { UpstreamError } from './upstream';
-
-/** Where the portfolio's data comes from. Tests pass stand-ins, so no test touches the network. */
-export interface PortfolioSources {
-  readonly balances: (address: Address, heliusApiKey: string) => Promise<WalletBalances>;
-  readonly usdPrices: (mints: readonly string[], jupiterApiKey: string) => Promise<UsdPrices>;
-  readonly usdRates: () => Promise<UsdRates>;
-}
 
 export interface PortfolioRequestDeps {
   /** `process.env` in the route, a plain object in tests. */
   readonly env: EnvSource;
   /** Builds the verifier for an app ID. Defaults to Privy's published keys. */
   readonly verifierFor?: (appId: string) => AccessTokenVerifier;
+  /** Defaults to the live, cached sources (sources.ts). */
   readonly sources?: PortfolioSources;
+  /** Each user's request budget. Defaults to this server instance's own. */
+  readonly budget?: RequestBudget;
   readonly log?: ServerLog;
 }
 
-const LIVE_SOURCES: PortfolioSources = {
-  balances: (address, apiKey) => fetchWalletBalances(address, { apiKey }),
-  usdPrices: (mints, apiKey) => fetchUsdPrices(mints, { apiKey }),
-  usdRates: getUsdRates,
-};
+/**
+ * Each signed-in user may make 10 requests back to back, then 30 a minute:
+ * far more than loading, refreshing and switching currency need. It lives in
+ * this server instance's memory (see request-budget.ts), so production needs
+ * a shared store (Upstash) before a public rollout.
+ */
+const BUDGET = createRequestBudget({ burst: 10, perMinute: 30 });
 
 /** The mint that prices each supported token; SOL's is wrapped SOL. */
 const PRICE_MINTS = TOKEN_SYMBOLS.map((symbol) => TOKENS[symbol].mint);
@@ -58,12 +56,17 @@ interface PortfolioQuery {
 /**
  * GET /api/portfolio?address=<base58>&currency=<code>: a wallet's balances,
  * valued in one of the supported currencies. Signed-in users only, checked
- * exactly as /api/me checks them. Never cached; upstream faults are logged
- * without URLs or keys and answered with a 502.
+ * exactly as /api/me checks them, and each within a request budget (429
+ * with Retry-After once it is spent). Never cached by the browser; upstream
+ * faults are logged without URLs, keys or bodies.
+ *
+ * Only a balance failure fails the request (502). Without prices or an
+ * exchange rate the balances still come back, unvalued, with
+ * `pricesUnavailable` set. USD never asks for exchange rates.
  *
  * Balances are public chain data, so for now any signed-in user may ask
  * about any valid address. With the users table, this gets bound to the
- * user's own wallet, and a per-user rate limit comes with Upstash.
+ * user's own wallet.
  */
 export async function handlePortfolioRequest(
   request: Request,
@@ -72,6 +75,9 @@ export async function handlePortfolioRequest(
   const log = deps.log ?? logServerError;
   const auth = await authenticateRequest(request, { ...deps, log });
   if (!auth.ok) return auth.response;
+
+  const budget = (deps.budget ?? BUDGET)(auth.userId);
+  if (!budget.ok) return tooManyRequests(budget.retryAfterSeconds);
 
   const query = readQuery(new URL(request.url).searchParams);
   if (query === null) {
@@ -84,19 +90,10 @@ export async function handlePortfolioRequest(
     return unavailable();
   }
 
-  try {
-    const holdings = await loadHoldings(query, keys.keys, deps.sources ?? LIVE_SOURCES);
-    return Response.json(holdings, { headers: NO_STORE });
-  } catch (error) {
-    if (!(error instanceof UpstreamError)) throw error;
-    // The message is built to be safe to log: no URL, key or address.
-    log('portfolio.upstream_unavailable', {
-      source: error.source,
-      failure: error.failure,
-      detail: error.message,
-    });
-    return upstreamUnavailable();
-  }
+  // The browser may have left while the token was checked: then start nothing.
+  if (request.signal.aborted) return browserGone();
+  const holdings = loadHoldings(query, keys.keys, deps.sources ?? LIVE_SOURCES, log);
+  return respond(holdings, request.signal);
 }
 
 /** One valid Solana address and one supported currency code, each given exactly once. */
@@ -113,25 +110,129 @@ function onlyValue(params: URLSearchParams, name: string): string | null {
   return values.length === 1 ? (values[0] ?? null) : null;
 }
 
+/**
+ * The holdings as a response, or a 502 when the balances failed. When the
+ * browser aborts its request first (a newer one replaced it), this stops
+ * waiting at once. The upstream calls run on: another request may be
+ * waiting on the same ones, and their answers fill the cache.
+ */
+async function respond(holdings: Promise<Holdings>, signal: AbortSignal): Promise<Response> {
+  try {
+    const answer = await untilAborted(holdings, signal);
+    if (answer === ABORTED) return browserGone();
+    return Response.json(answer, { headers: NO_STORE });
+  } catch (error) {
+    if (!(error instanceof UpstreamError)) throw error;
+    return upstreamUnavailable();
+  }
+}
+
 async function loadHoldings(
   { address, currency }: PortfolioQuery,
   keys: PortfolioKeys,
   sources: PortfolioSources,
+  log: ServerLog,
 ): Promise<Holdings> {
-  const [balances, prices, usdRates] = await Promise.all([
-    sources.balances(address, keys.helius),
-    sources.usdPrices(PRICE_MINTS, keys.jupiter),
-    sources.usdRates(),
+  const [balances, valuation] = await Promise.all([
+    loadBalances(address, keys.helius, sources, log),
+    loadValuation(currency, keys.jupiter, sources, log),
   ]);
-  return buildHoldings(balances, prices, fxQuote(usdRates, currency));
+  return valuation === null
+    ? buildUnpricedHoldings(balances, currency)
+    : buildHoldings(balances, valuation.prices, valuation.fx);
 }
 
-function fxQuote(usdRates: UsdRates, currency: CurrencyCode): FxQuote {
-  const rate = currency === 'USD' ? 1 : usdRates.rates[currency];
+/** The balances, which the answer can't do without: a failure is logged and fails the request. */
+async function loadBalances(
+  address: Address,
+  heliusKey: string,
+  sources: PortfolioSources,
+  log: ServerLog,
+): Promise<WalletBalances> {
+  try {
+    return await sources.balances(address, heliusKey);
+  } catch (error) {
+    if (error instanceof UpstreamError) log('portfolio.upstream_unavailable', logFields(error));
+    throw error;
+  }
+}
+
+interface Valuation {
+  readonly prices: UsdPrices;
+  readonly fx: FxQuote;
+}
+
+/**
+ * Prices and the exchange rate, or null when either is unavailable: the
+ * balances are still worth showing without values. The failure is logged.
+ */
+async function loadValuation(
+  currency: CurrencyCode,
+  jupiterKey: string,
+  sources: PortfolioSources,
+  log: ServerLog,
+): Promise<Valuation | null> {
+  try {
+    const [prices, fx] = await Promise.all([
+      sources.usdPrices(PRICE_MINTS, jupiterKey),
+      fxQuote(currency, sources),
+    ]);
+    return { prices, fx };
+  } catch (error) {
+    if (!(error instanceof UpstreamError)) throw error;
+    log('portfolio.prices_unavailable', logFields(error));
+    return null;
+  }
+}
+
+/** A dollar is a dollar: USD needs no rate table, so an exchange-rate outage can't touch it. */
+async function fxQuote(currency: CurrencyCode, sources: PortfolioSources): Promise<FxQuote> {
+  if (currency === 'USD') return { currency, rate: 1, date: null };
+  const usdRates = await sources.usdRates();
+  const rate = usdRates.rates[currency];
   if (rate === undefined) {
     throw new UpstreamError('frankfurter', 'shape', `no rate for ${currency}`);
   }
   return { currency, rate, date: usdRates.date };
+}
+
+/** The message is built to be safe to log: no URL, key, address or response body. */
+function logFields(error: UpstreamError): Record<string, LogValue> {
+  return { source: error.source, failure: error.failure, detail: error.message };
+}
+
+const ABORTED = Symbol('aborted');
+
+/** `work`'s result, or ABORTED as soon as `signal` aborts. The work itself carries on. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T | typeof ABORTED> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      resolve(ABORTED);
+    };
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener('abort', onAbort, { once: true });
+    void work.then(resolve, reject).finally(() => {
+      signal.removeEventListener('abort', onAbort);
+    });
+  });
+}
+
+/**
+ * The browser gave up on the request, so nobody reads this answer. 499 is
+ * the usual "client closed request" status, so the logs say what happened.
+ */
+function browserGone(): Response {
+  return new Response(null, { status: 499, headers: NO_STORE });
+}
+
+function tooManyRequests(retryAfterSeconds: number): Response {
+  return Response.json(
+    { error: 'rate_limited' },
+    { status: 429, headers: { ...NO_STORE, 'Retry-After': String(retryAfterSeconds) } },
+  );
 }
 
 function upstreamUnavailable(): Response {
