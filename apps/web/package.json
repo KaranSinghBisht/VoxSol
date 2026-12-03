@@ -8,10 +8,17 @@
     "build": "next build",
     "start": "next start",
     "typegen": "next typegen",
-    "typecheck": "next typegen && tsc --noEmit"
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
+    "@privy-io/react-auth": "catalog:",
+    "@solana-program/memo": "catalog:",
+    "@solana-program/system": "catalog:",
+    "@solana-program/token": "catalog:",
+    "@solana/kit": "catalog:",
     "@voxsol/intents": "workspace:*",
+    "jose": "catalog:",
     "next": "catalog:",
     "next-intl": "catalog:",
     "react": "catalog:",
@@ -23,6 +30,8 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "tailwindcss": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
   }
 }

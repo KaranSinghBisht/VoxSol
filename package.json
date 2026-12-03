@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "pnpm --filter @voxsol/web dev",
     "typecheck": "pnpm -r --if-present run typecheck",
     "lint": "pnpm --filter @voxsol/web run typegen && eslint . --max-warnings 0",
     "test": "pnpm -r --if-present run test",

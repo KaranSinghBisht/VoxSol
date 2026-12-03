@@ -1,0 +1,21 @@
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  // Tests never read .env files: they behave the same as CI, and the
+  // secrets in .env.local stay out of the test process.
+  envDir: false,
+  resolve: {
+    alias: [
+      // The app's "@/..." imports, as tsconfig.json's paths map them.
+      { find: /^@\//, replacement: fileURLToPath(new URL('./src/', import.meta.url)) },
+      // Next.js resolves 'server-only' itself (see next/types/global.d.ts).
+      // Tests run as server code, so they get the empty module Next gives server bundles.
+      { find: 'server-only', replacement: 'next/dist/compiled/server-only/empty.js' },
+    ],
+  },
+  test: {
+    environment: 'node',
+    include: ['src/**/*.test.ts'],
+  },
+});

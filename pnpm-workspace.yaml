@@ -4,8 +4,11 @@ packages:
 
 # Dependency install scripts stay off unless listed here as true.
 # next-intl's optional extractor pulls these in; both ship prebuilt binaries.
+# Privy's WalletConnect dependency pulls in @reown/appkit, whose script only
+# prints a version-mismatch warning.
 allowBuilds:
   '@parcel/watcher': false
+  '@reown/appkit': false
   '@swc/core': false
 
 # Every external version is pinned exactly, once, here. Workspace packages
@@ -18,6 +21,15 @@ catalog:
   react-dom: 19.3.1
   tailwindcss: 4.3.5
   '@tailwindcss/postcss': 4.3.5
+  # Auth. 3.52.1, not 3.52.2: 3.52.2 came out on 2 Dec 2026, too new to trust.
+  '@privy-io/react-auth': 3.52.1
+  jose: 6.2.19
+  # Privy's optional Solana peers, which its install guide adds for Solana
+  # wallets. Their peer range is @solana/kit ^8.5.0.
+  '@solana/kit': 8.6.0
+  '@solana-program/memo': 0.16.0
+  '@solana-program/system': 0.16.0
+  '@solana-program/token': 0.18.0
   # Packages
   zod: 4.6.7
   to-words: 7.5.1

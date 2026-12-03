@@ -6,6 +6,22 @@
     "tagline": "Bolo. Suno. Phir bhejo.",
     "description": "Talk to your Solana wallet in Hindi, English or Hinglish, and hear what will happen in rupees before you send."
   },
+  "Auth": {
+    "signInHint": "Sign in with Google, email or a passkey.",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "loading": "Loading…",
+    "walletLabel": "Your Solana wallet",
+    "walletPending": "Creating your wallet…",
+    "copyAddress": "Copy address",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy. Select the address above and copy it yourself.",
+    "signInFailed": "Sign-in didn't complete. Please try again.",
+    "signOutFailed": "Sign-out didn't complete. Please try again.",
+    "serverError": "Couldn't reach VoxSol. Please try again.",
+    "retry": "Try again",
+    "checking": "Checking…"
+  },
   "LanguageSwitch": {
     "label": "Language"
   },

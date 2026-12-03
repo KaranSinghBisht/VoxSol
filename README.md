@@ -25,16 +25,22 @@ Status: the foundation is in place; the wallet features come next. See [PROGRESS
 | `packages/spoken-preview` | Turns a simulated balance change into a sentence in Hindi or English, in rupees, for screens and for speech |
 | `packages/solana`         | Placeholder for the Solana Kit helpers, the Jupiter client, the Swig adapter and the transaction checker    |
 
-## Setup
+## Run it locally
 
 You need Node 22 (see `.nvmrc`) and pnpm, which corepack provides at the version pinned in `package.json`.
 
-```bash
-corepack enable
-pnpm install
-cp apps/web/.env.example apps/web/.env.local   # nothing needs a value yet
-pnpm --filter @voxsol/web dev
-```
+1. Install the dependencies:
+
+   ```bash
+   corepack enable
+   pnpm install
+   ```
+
+2. Copy the environment template: `cp apps/web/.env.example apps/web/.env.local`
+3. In `apps/web/.env.local`, set `NEXT_PUBLIC_PRIVY_APP_ID` to your app ID from the [Privy dashboard](https://dashboard.privy.io). `NEXT_PUBLIC_PRIVY_CLIENT_ID` is optional, and nothing else needs a value yet.
+4. Run `pnpm dev` and open http://localhost:3000.
+
+To try it on a phone, reach the dev server through an HTTPS tunnel and add the tunnel's origin to the Privy app's allowed origins. Privy's embedded wallet refuses plain `http` everywhere except `localhost`, so a LAN address such as `http://192.168.1.5:3000` won't work.
 
 The same checks CI runs:
 
