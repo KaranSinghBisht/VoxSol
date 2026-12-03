@@ -128,10 +128,11 @@ describe('containsHiddenAddress: real names', () => {
     expect(containsHiddenAddress(ADDRESS.slice(0, 42))).toBe(false);
   });
 
-  it('passes a 44-character run with no digit, even one that decodes to 32 bytes', () => {
+  it('flags a real address that has no digit, written out or spaced in fours', () => {
     // About 1 in 1,700 random addresses has no digit; this one was generated that way.
     const lettersOnly = 'BXGQhCvADukRpFEpiiHrokgdBxpboywetaRmjriAgFAX';
     expect(decodeBase58(lettersOnly)).toHaveLength(32);
-    expect(containsHiddenAddress(lettersOnly)).toBe(false);
+    expect(containsHiddenAddress(lettersOnly)).toBe(true);
+    expect(containsHiddenAddress(`Mom ${lettersOnly.replace(/(.{4})/g, '$1 ')}`)).toBe(true);
   });
 });

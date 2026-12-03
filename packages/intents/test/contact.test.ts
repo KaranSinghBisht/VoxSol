@@ -25,7 +25,7 @@ describe('ContactName: valid names', () => {
     'Batch 2019 Rohan',
     'Neha.S',
     'Mom ❤️',
-    // 34 base58 letters once the spaces go, but no digit and no 32-byte decoding.
+    // 34 base58 letters once the spaces go: too short to decode to 32 bytes.
     'Papa ji Ravi Kumar Sharma Pune Chacha Tau',
   ])('accepts %s', (name) => {
     expect(accepts(name)).toBe(true);

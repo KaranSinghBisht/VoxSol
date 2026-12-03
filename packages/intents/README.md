@@ -35,7 +35,7 @@ These live in `@voxsol/intents/base-units` too, which has no dependencies.
 
 ## Contact names
 
-`ContactName` is an input-quality filter, not proof that a contact exists: only the lookup in the user's signed address book can establish that. Its address check, `containsHiddenAddress`, removes every character that is not a letter or a digit (spaces, dots, underscores, slashes, commas, invisible marks such as U+034F and U+FE0F), then flags a stretch of base58 only if it has at least one digit and decodes to exactly 32 bytes. Long real names such as "Papa ji Ravi Kumar Sharma Pune Chacha Tau" pass. About 1 in 1,700 addresses has no digit at all, which this filter lets through; the address-book lookup still rejects it.
+`ContactName` is an input-quality filter, not proof that a contact exists: only the lookup in the user's signed address book can establish that. Its address check, `containsHiddenAddress`, removes every character that is not a letter or a digit (spaces, dots, underscores, slashes, commas, invisible marks such as U+034F and U+FE0F), then flags any stretch of base58 that decodes to exactly 32 bytes, digits or not. Long real names such as "Papa ji Ravi Kumar Sharma Pune Chacha Tau" pass, because only a run of 43 or more base58 characters can decode to 32 bytes; the address-book lookup stays the authoritative check.
 
 ## One source of truth
 

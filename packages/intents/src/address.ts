@@ -61,21 +61,20 @@ function decodesTo32Bytes(value: bigint, leadingOnes: number): boolean {
 }
 
 /**
- * True if some prefix of `chars`, 32 to 44 characters long, has a digit and
- * decodes to exactly 32 bytes. `chars` holds only base58 characters.
+ * True if some prefix of `chars`, 32 to 44 characters long, decodes to
+ * exactly 32 bytes. `chars` holds only base58 characters. There is no digit
+ * requirement: a 32-byte value without leading zero bytes is always 43 or 44
+ * characters, and any shorter address starts with '1', so exempting runs
+ * without a digit would only ever let complete digit-free addresses through.
  */
 function startsWithAddress(chars: string): boolean {
   let value = 0n;
   let leadingOnes = 0;
-  let hasDigit = false;
   for (let length = 1; length <= chars.length; length += 1) {
     const char = chars.charAt(length - 1);
     value = value * 58n + BigInt(BASE58_ALPHABET.indexOf(char));
     if (char === '1' && value === 0n) leadingOnes += 1;
-    if (char >= '1' && char <= '9') hasDigit = true;
-    if (length >= MIN_ADDRESS_LENGTH && hasDigit && decodesTo32Bytes(value, leadingOnes)) {
-      return true;
-    }
+    if (length >= MIN_ADDRESS_LENGTH && decodesTo32Bytes(value, leadingOnes)) return true;
   }
   return false;
 }
@@ -92,9 +91,11 @@ function runHoldsAddress(run: string): boolean {
  * True if `text` hides a Solana address. After NFKC normalization, every
  * character that is not a letter or a digit is removed, so no separator
  * (spaces, dots, underscores, slashes, commas, invisible marks) can split an
- * address up. A stretch of base58 then counts only if it has at least one
- * digit and decodes to exactly 32 bytes, so long real names such as
- * "Papa ji Ravi Kumar Sharma Pune Chacha Tau" pass.
+ * address up. A stretch of base58 then counts only if it decodes to exactly
+ * 32 bytes, so long real names such as "Papa ji Ravi Kumar Sharma Pune Chacha
+ * Tau" pass. Only a run of 43 or more base58 characters (or a shorter one
+ * starting with 1) can decode to 32 bytes, so a real name is flagged only if it
+ * is that long without a single 0, O, I or l; the error asks for a shorter one.
  */
 export function containsHiddenAddress(text: string): boolean {
   const lettersAndDigits = text.normalize('NFKC').replace(NOT_LETTER_OR_DIGIT, '');
