@@ -50,7 +50,10 @@ export function createRequestBudget(options: RequestBudgetOptions): RequestBudge
     const at = now();
     const bucket = buckets.get(userId);
     const refilled =
-      bucket === undefined ? options.burst : bucket.tokens + (at - bucket.at) * perMs;
+      bucket === undefined
+        ? options.burst
+        : // A clock that steps backwards refills nothing, never a negative amount.
+          bucket.tokens + Math.max(0, at - bucket.at) * perMs;
     const tokens = Math.min(options.burst, refilled);
     if (tokens < 1) {
       return { ok: false, retryAfterSeconds: Math.ceil((1 - tokens) / perMs / 1000) };

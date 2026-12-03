@@ -18,6 +18,19 @@ export function formatTokenAmount(
   return new Intl.NumberFormat(uiLocale, { maximumFractionDigits: decimals }).format(amount);
 }
 
+/**
+ * When balances were read, for "Updated {time}": the time alone if that was
+ * today, and the date with it otherwise, so balances left on screen
+ * overnight can't pass for today's.
+ */
+export function formatReadTime(readAt: number, now: number, uiLocale: Locale): string {
+  const sameDay = new Date(readAt).toDateString() === new Date(now).toDateString();
+  const style: Intl.DateTimeFormatOptions = sameDay
+    ? { timeStyle: 'short' }
+    : { dateStyle: 'medium', timeStyle: 'short' };
+  return new Intl.DateTimeFormat(uiLocale, style).format(readAt);
+}
+
 export type ChangeDirection = 'up' | 'down' | 'flat';
 
 export interface ChangeSummary {

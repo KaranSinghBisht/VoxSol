@@ -38,6 +38,7 @@ export function cachedSources(
   sources: PortfolioSources,
   options: CachedSourcesOptions = {},
 ): PortfolioSources {
+  const now = options.now ?? Date.now;
   const balances = createTtlCache<WalletBalances>({
     freshForMs: BALANCES_FRESH_MS,
     maxEntries: MAX_ADDRESSES,
@@ -49,7 +50,12 @@ export function cachedSources(
     now: options.now,
   });
   return {
-    balances: (address, apiKey) => balances(address, () => sources.balances(address, apiKey)),
+    // Stamped when read, so a reused answer says how old it is, not "just now".
+    balances: (address, apiKey) =>
+      balances(address, async () => ({
+        ...(await sources.balances(address, apiKey)),
+        fetchedAt: now(),
+      })),
     usdPrices: (mints, apiKey) =>
       pricesPerMint(prices, mints, () => sources.usdPrices(mints, apiKey)),
     usdRates: sources.usdRates,

@@ -14,6 +14,8 @@ export type TtlCache<V> = (key: string, load: () => Promise<V>) => Promise<V>;
 
 interface Entry<V> {
   readonly answer: Promise<V>;
+  /** When the answer arrived: the start of time, while the call still runs. */
+  readonly since: number;
   /** When the answer stops being reused: never, while the call still runs. */
   readonly expiresAt: number;
 }
@@ -38,16 +40,24 @@ export function createTtlCache<V>(options: TtlCacheOptions): TtlCache<V> {
 
   return (key, load) => {
     const cached = entries.get(key);
-    if (cached !== undefined && now() < cached.expiresAt) return cached.answer;
+    const at = now();
+    // A clock that stepped back to before the answer arrived can't say how
+    // old it is, so it is asked for again rather than reused for too long.
+    if (cached !== undefined && at >= cached.since && at < cached.expiresAt) return cached.answer;
 
     const answer = load();
     entries.delete(key);
-    entries.set(key, { answer, expiresAt: Number.POSITIVE_INFINITY });
+    entries.set(key, {
+      answer,
+      since: Number.NEGATIVE_INFINITY,
+      expiresAt: Number.POSITIVE_INFINITY,
+    });
     dropOldest(entries, options.maxEntries);
     answer.then(
       () => {
         if (entries.get(key)?.answer !== answer) return;
-        entries.set(key, { answer, expiresAt: now() + options.freshForMs });
+        const arrived = now();
+        entries.set(key, { answer, since: arrived, expiresAt: arrived + options.freshForMs });
       },
       () => {
         if (entries.get(key)?.answer === answer) entries.delete(key);

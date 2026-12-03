@@ -14,6 +14,11 @@ export interface WalletBalances {
   readonly lamports: bigint;
   /** Every token account the wallet owns under the classic Token program. */
   readonly tokenAccounts: readonly TokenAccountBalance[];
+  /**
+   * When the chain was read, in milliseconds since the epoch. The cache sets
+   * it (sources.ts), so balances it reuses keep their real age.
+   */
+  readonly fetchedAt?: number;
 }
 
 export interface UsdPrice {

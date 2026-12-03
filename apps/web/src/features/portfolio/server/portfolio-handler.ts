@@ -48,6 +48,13 @@ const BUDGET = createRequestBudget({ burst: 10, perMinute: 30 });
 /** The mint that prices each supported token; SOL's is wrapped SOL. */
 const PRICE_MINTS = TOKEN_SYMBOLS.map((symbol) => TOKENS[symbol].mint);
 
+/**
+ * The response body: the holdings, and when their balances were read from
+ * the chain (ISO 8601). Balances are reused for a few seconds, so this can
+ * be earlier than the request, and the screen shows it as "Updated".
+ */
+type PortfolioAnswer = Holdings & { readonly asOf: string };
+
 interface PortfolioQuery {
   readonly address: Address;
   readonly currency: CurrencyCode;
@@ -93,7 +100,7 @@ export async function handlePortfolioRequest(
   // The browser may have left while the token was checked: then start nothing.
   if (request.signal.aborted) return browserGone();
   const holdings = loadHoldings(query, keys.keys, deps.sources ?? LIVE_SOURCES, log);
-  return respond(holdings, request.signal);
+  return respond(holdings, request.signal, log);
 }
 
 /** One valid Solana address and one supported currency code, each given exactly once. */
@@ -116,10 +123,17 @@ function onlyValue(params: URLSearchParams, name: string): string | null {
  * waiting at once. The upstream calls run on: another request may be
  * waiting on the same ones, and their answers fill the cache.
  */
-async function respond(holdings: Promise<Holdings>, signal: AbortSignal): Promise<Response> {
+async function respond(
+  holdings: Promise<PortfolioAnswer>,
+  signal: AbortSignal,
+  log: ServerLog,
+): Promise<Response> {
   try {
     const answer = await untilAborted(holdings, signal);
-    if (answer === ABORTED) return browserGone();
+    if (answer === ABORTED) {
+      logAbandonedFailure(holdings, log);
+      return browserGone();
+    }
     return Response.json(answer, { headers: NO_STORE });
   } catch (error) {
     if (!(error instanceof UpstreamError)) throw error;
@@ -132,14 +146,17 @@ async function loadHoldings(
   keys: PortfolioKeys,
   sources: PortfolioSources,
   log: ServerLog,
-): Promise<Holdings> {
+): Promise<PortfolioAnswer> {
   const [balances, valuation] = await Promise.all([
     loadBalances(address, keys.helius, sources, log),
     loadValuation(currency, keys.jupiter, sources, log),
   ]);
-  return valuation === null
-    ? buildUnpricedHoldings(balances, currency)
-    : buildHoldings(balances, valuation.prices, valuation.fx);
+  const holdings =
+    valuation === null
+      ? buildUnpricedHoldings(balances, currency)
+      : buildHoldings(balances, valuation.prices, valuation.fx);
+  // Cached balances carry the time they were read; anything else was read just now.
+  return { ...holdings, asOf: new Date(balances.fetchedAt ?? Date.now()).toISOString() };
 }
 
 /** The balances, which the answer can't do without: a failure is logged and fails the request. */
@@ -199,6 +216,20 @@ async function fxQuote(currency: CurrencyCode, sources: PortfolioSources): Promi
 /** The message is built to be safe to log: no URL, key, address or response body. */
 function logFields(error: UpstreamError): Record<string, LogValue> {
   return { source: error.source, failure: error.failure, detail: error.message };
+}
+
+/**
+ * Nobody waits for abandoned work any more, but a bug in it must still reach
+ * the logs. Upstream faults are logged where they happen, so only anything
+ * else is logged here, by its name alone.
+ */
+function logAbandonedFailure(work: Promise<unknown>, log: ServerLog): void {
+  work.catch((error: unknown) => {
+    if (error instanceof UpstreamError) return;
+    log('portfolio.abandoned_request_failed', {
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+  });
 }
 
 const ABORTED = Symbol('aborted');

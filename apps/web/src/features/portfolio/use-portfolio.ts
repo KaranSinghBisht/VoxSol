@@ -8,7 +8,7 @@ import { useSessionReports } from '@/features/auth/session-reports';
 import { useAutomaticRetry } from '@/features/auth/use-automatic-retry';
 import type { CurrencyCode } from './currencies';
 import type { Holdings } from './holdings';
-import { readHoldingsResponse } from './holdings-response';
+import { readAsOf, readHoldingsResponse } from './holdings-response';
 import {
   currentOutcome,
   NO_ANSWERS,
@@ -35,51 +35,69 @@ export interface Portfolio {
  */
 export function usePortfolio(userId: string, address: string, currency: CurrencyCode): Portfolio {
   const { report } = useSessionReports();
-  const [attempt, setAttempt] = useState(0);
+  const key = requestKey(address, currency);
+  const [question, setQuestion] = useState({ key, attempt: 0 });
   const [memory, setMemory] = useState<PortfolioMemory>(NO_ANSWERS);
+
+  // A new address or currency is a new question with its own attempt number.
+  // Otherwise, after switching away and back before the answer arrives, the
+  // old answer for this key would pass for the answer to the new request.
+  const attempt = question.key === key ? question.attempt : question.attempt + 1;
+  if (question.key !== key) setQuestion({ key, attempt });
 
   useEffect(() => {
     const controller = new AbortController();
-    const key = requestKey(address, currency);
-    const settle = (outcome: ApiOutcome<Holdings>) => {
+    const settle = ({ outcome, asOf }: FetchedHoldings) => {
       // An aborted request belongs to an address, currency or attempt that has moved on.
       if (controller.signal.aborted) return;
-      const at = Date.now();
+      // The time the balances were read, which is earlier than now when the
+      // server reused them; never later than this device's own clock.
+      const at = Math.min(asOf ?? Date.now(), Date.now());
       setMemory((current) => recordAnswer(current, { key, attempt, outcome, at }));
       report(userId, outcome);
     };
     fetchHoldings(address, currency, controller.signal).then(settle, () => {
-      settle(unavailable());
+      settle({ outcome: unavailable(), asOf: null });
     });
     return () => {
       controller.abort();
     };
-  }, [userId, address, currency, attempt, report]);
+  }, [userId, address, currency, key, attempt, report]);
 
   const refresh = useCallback(() => {
-    setAttempt((current) => current + 1);
+    setQuestion((current) => ({ ...current, attempt: current.attempt + 1 }));
   }, []);
 
-  const key = requestKey(address, currency);
   useAutomaticRetry(key, currentOutcome(memory, key, attempt), refresh);
   return { view: portfolioView(memory, key, attempt), refresh };
 }
 
+interface FetchedHoldings {
+  readonly outcome: ApiOutcome<Holdings>;
+  /** When the balances were read from the chain, if the server said. */
+  readonly asOf: number | null;
+}
+
 /** The holdings from GET /api/portfolio, or why there are none to show. */
-function fetchHoldings(
+async function fetchHoldings(
   address: string,
   currency: CurrencyCode,
   signal: AbortSignal,
-): Promise<ApiOutcome<Holdings>> {
+): Promise<FetchedHoldings> {
   const query = new URLSearchParams({ address, currency });
-  return callApi(
+  let asOf: number | null = null;
+  const outcome = await callApi(
     {
       path: `/api/portfolio?${query.toString()}`,
       signal,
-      read: (body) => holdingsOutcome(body, currency),
+      read: (body) => {
+        asOf = readAsOf(body);
+        return holdingsOutcome(body, currency);
+      },
     },
     { getToken: getAccessToken },
   );
+  return { outcome, asOf };
 }
 
 /** A body that isn't holdings in the currency asked for shows the error state, not a broken page. */

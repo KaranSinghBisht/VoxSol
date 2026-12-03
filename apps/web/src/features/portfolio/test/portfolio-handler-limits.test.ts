@@ -60,10 +60,12 @@ function setup(overrides: Partial<PortfolioRequestDeps> = {}) {
 /** A promise the test settles by hand. */
 function deferred<T>() {
   let resolve: (value: T) => void = () => undefined;
-  const promise = new Promise<T>((settle) => {
+  let reject: (reason: Error) => void = () => undefined;
+  const promise = new Promise<T>((settle, fail) => {
     resolve = settle;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 /** Lets every pending promise callback run, as far as each can get. */
@@ -133,6 +135,23 @@ describe('handlePortfolioRequest: a browser that leaves', () => {
     expect(await answer.json()).toMatchObject({ total: 18000 });
     expect(upstream.balances).toHaveBeenCalledTimes(1);
     expect(upstream.usdPrices).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a bug in abandoned work, which nobody is waiting for any more', async () => {
+    const balances = deferred<WalletBalances>();
+    const upstream = stubSources();
+    vi.mocked(upstream.balances).mockReturnValue(balances.promise);
+    const { deps, log } = setup({ sources: upstream });
+
+    const browser = new AbortController();
+    const abandoned = handlePortfolioRequest(get(VALID, browser.signal), deps);
+    await settleCallbacks();
+    browser.abort();
+    expect((await abandoned).status).toBe(499);
+
+    balances.reject(new TypeError('a bug, not an upstream fault'));
+    await settleCallbacks();
+    expect(log).toHaveBeenCalledWith('portfolio.abandoned_request_failed', { error: 'TypeError' });
   });
 
   it('reuses the balances and prices for a currency switch', async () => {

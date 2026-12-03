@@ -40,6 +40,18 @@ describe('createTtlCache', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it('asks again when the clock steps back to before the answer arrived', async () => {
+    const time = clock();
+    time.advance(10_000);
+    const cache = createTtlCache<string>({ freshForMs: 1000, maxEntries: 10, now: time.now });
+    const load = answering('first', 'second');
+    await cache('k', load);
+    // An hour back: the answer's age is unknowable, so it isn't reused for an hour.
+    time.advance(-3_600_000);
+    await expect(cache('k', load)).resolves.toBe('second');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps sharing a call that is still running, however long it takes', async () => {
     const time = clock();
     const cache = createTtlCache<string>({ freshForMs: 1000, maxEntries: 10, now: time.now });

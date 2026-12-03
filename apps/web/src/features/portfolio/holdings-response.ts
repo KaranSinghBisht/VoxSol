@@ -21,6 +21,16 @@ export function readHoldingsResponse(body: unknown, currency: CurrencyCode): Hol
   return { currency, fxDate, total, change24hPct, partial, pricesUnavailable, tokens };
 }
 
+/**
+ * When the balances in a GET /api/portfolio body were read from the chain,
+ * in milliseconds since the epoch, or null when the body doesn't say.
+ */
+export function readAsOf(body: unknown): number | null {
+  if (!isRecord(body) || typeof body.asOf !== 'string') return null;
+  const time = Date.parse(body.asOf);
+  return Number.isFinite(time) ? time : null;
+}
+
 function readTokens(value: unknown): TokenHolding[] | null {
   if (!Array.isArray(value)) return null;
   const items: readonly unknown[] = value;

@@ -23,11 +23,15 @@ function get(query: string, authorization: string | null = `Bearer ${TOKEN}`): R
   return new Request(`http://localhost:3000/api/portfolio${query}`, { headers });
 }
 
+/** When the stand-in balances were read from the chain. */
+const READ_AT = Date.parse('2026-12-03T10:00:00.000Z');
+
 function liveLikeSources(): PortfolioSources {
   return {
     balances: vi.fn<PortfolioSources['balances']>().mockResolvedValue({
       lamports: 2_000_000_000n,
       tokenAccounts: [{ mint: TOKENS.USDC.mint, amount: 10_000_000n }],
+      fetchedAt: READ_AT,
     }),
     usdPrices: vi.fn<PortfolioSources['usdPrices']>().mockResolvedValue(
       new Map([
@@ -140,6 +144,8 @@ describe('handlePortfolioRequest: answers', () => {
         { symbol: 'SOL', amount: '2', price: 18000, value: 36000, change24hPct: 5 },
         { symbol: 'USDC', amount: '10', price: 90, value: 900, change24hPct: 0 },
       ],
+      // When the balances were read, not when this request was answered.
+      asOf: '2026-12-03T10:00:00.000Z',
     });
     expect(sources.balances).toHaveBeenCalledWith(WALLET, HELIUS_KEY);
     expect(sources.usdPrices).toHaveBeenCalledWith(
@@ -245,6 +251,7 @@ describe('handlePortfolioRequest: server faults', () => {
           { symbol: 'SOL', amount: '2', price: null, value: null, change24hPct: null },
           { symbol: 'USDC', amount: '10', price: null, value: null, change24hPct: null },
         ],
+        asOf: '2026-12-03T10:00:00.000Z',
       });
       expect(log).toHaveBeenCalledWith('portfolio.prices_unavailable', {
         source: fault.source,

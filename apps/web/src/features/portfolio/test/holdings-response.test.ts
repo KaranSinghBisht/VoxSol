@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Holdings } from '../holdings';
-import { readHoldingsResponse } from '../holdings-response';
+import { readAsOf, readHoldingsResponse } from '../holdings-response';
 
 const HOLDINGS: Holdings = {
   currency: 'INR',
@@ -18,6 +18,22 @@ const HOLDINGS: Holdings = {
 
 /** What the server sends, as the client receives it. */
 const body = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
+
+describe('readAsOf', () => {
+  it('reads when the balances were read from the chain', () => {
+    const asOf = '2026-12-03T10:00:00.000Z';
+    expect(readAsOf(body({ ...HOLDINGS, asOf }))).toBe(Date.parse(asOf));
+  });
+
+  it.each([
+    ['a body without it', HOLDINGS],
+    ['a time that is not a date', { ...HOLDINGS, asOf: 'soon' }],
+    ['a number', { ...HOLDINGS, asOf: 1_764_756_000_000 }],
+    ['a body that is not an object', 'nope'],
+  ])('is null for %s', (_label, value) => {
+    expect(readAsOf(body(value))).toBeNull();
+  });
+});
 
 describe('readHoldingsResponse', () => {
   it('reads holdings in the currency asked for', () => {

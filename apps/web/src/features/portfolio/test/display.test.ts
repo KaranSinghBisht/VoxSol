@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { describeChange, formatTokenAmount } from '../display';
+import { describeChange, formatReadTime, formatTokenAmount } from '../display';
+
+describe('formatReadTime', () => {
+  const noon = new Date(2026, 11, 3, 12, 0).getTime();
+
+  it('shows the time alone for balances read today', () => {
+    const readAt = new Date(2026, 11, 3, 9, 5).getTime();
+    expect(formatReadTime(readAt, noon, 'en')).toBe(
+      new Intl.DateTimeFormat('en', { timeStyle: 'short' }).format(readAt),
+    );
+    expect(formatReadTime(readAt, noon, 'en')).not.toContain('2026');
+  });
+
+  it('adds the date for balances read on another day, so they cannot pass for today', () => {
+    const yesterday = new Date(2026, 11, 2, 23, 50).getTime();
+    expect(formatReadTime(yesterday, noon, 'en')).toContain('Dec 2, 2026');
+    expect(formatReadTime(yesterday, noon, 'hi')).toContain('2026');
+  });
+});
 
 describe('formatTokenAmount', () => {
   it('groups digits for the UI language', () => {

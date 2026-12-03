@@ -56,6 +56,18 @@ describe('cachedSources: balances', () => {
     expect(raw.balances).toHaveBeenCalledTimes(2);
   });
 
+  it('stamps balances with when they were read, and a reused answer keeps that time', async () => {
+    const time = clock();
+    time.advance(1_000);
+    const sources = cachedSources(upstream(), { now: time.now });
+    expect(await sources.balances(WALLET, KEY)).toEqual({ ...BALANCES, fetchedAt: 1_000 });
+    time.advance(BALANCES_FRESH_MS - 1);
+    // Reused 15 seconds later: still read at 1,000, so the screen can't call it fresh.
+    expect((await sources.balances(WALLET, KEY)).fetchedAt).toBe(1_000);
+    time.advance(1);
+    expect((await sources.balances(WALLET, KEY)).fetchedAt).toBe(1_000 + BALANCES_FRESH_MS);
+  });
+
   it('keeps each address apart', async () => {
     const raw = upstream();
     const sources = cachedSources(raw, { now: clock().now });

@@ -19,7 +19,7 @@ export type PortfolioView =
   | {
       readonly state: 'ready' | 'refreshing';
       readonly holdings: Holdings;
-      /** When these holdings arrived, in milliseconds since the epoch. */
+      /** When these balances were read from the chain, in milliseconds since the epoch. */
       readonly updatedAt: number;
       readonly problem: PortfolioProblem | null;
     };
@@ -30,7 +30,7 @@ export interface PortfolioAnswer {
   readonly key: string;
   readonly attempt: number;
   readonly outcome: ApiOutcome<Holdings>;
-  /** When it arrived, in milliseconds since the epoch. */
+  /** When its balances were read from the chain, in milliseconds since the epoch. */
   readonly at: number;
 }
 

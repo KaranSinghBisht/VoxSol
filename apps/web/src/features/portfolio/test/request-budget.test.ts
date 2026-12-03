@@ -23,6 +23,15 @@ describe('createRequestBudget', () => {
     expect(take('alice')).toEqual({ ok: false, retryAfterSeconds: 2 });
   });
 
+  it('refills nothing when the clock steps backwards, and still names a short wait', () => {
+    const time = clock();
+    time.advance(3_600_000);
+    const take = createRequestBudget({ burst: 10, perMinute: 30, now: time.now });
+    spend(take, 'alice', 10);
+    time.advance(-3_600_000);
+    expect(take('alice')).toEqual({ ok: false, retryAfterSeconds: 2 });
+  });
+
   it('gives back one request every 2 seconds at 30 a minute', () => {
     const time = clock();
     const take = createRequestBudget({ burst: 10, perMinute: 30, now: time.now });
@@ -68,6 +77,7 @@ describe('createRequestBudget', () => {
     expect(take('bob').ok).toBe(false);
     take('carol');
     // Alice was forgotten, so she starts over; Bob, more recent, was kept.
+    expect(take('bob').ok).toBe(false);
     expect(take('alice').ok).toBe(true);
     expect(take('carol').ok).toBe(false);
   });

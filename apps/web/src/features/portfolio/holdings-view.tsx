@@ -1,9 +1,10 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import { useEffect, useState } from 'react';
 import { SECONDARY_BUTTON } from '@/ui/styles';
 import { formatMoney, type CurrencyCode } from './currencies';
-import { describeChange, formatTokenAmount, type ChangeDirection } from './display';
+import { describeChange, formatReadTime, formatTokenAmount, type ChangeDirection } from './display';
 import type { Holdings, TokenHolding } from './holdings';
 import type { PortfolioProblem } from './portfolio-view';
 import { TOKENS } from './tokens';
@@ -134,6 +135,27 @@ function TokenRow({
   );
 }
 
+/** How often the clock below looks at the time: enough to notice a new day. */
+const CLOCK_TICK_MS = 60_000;
+
+/**
+ * The current time, looked at once a minute. It starts from `start`, the
+ * time of the balances on screen, so rendering never reads the clock itself;
+ * a tab left open overnight then shows yesterday's balances with their date.
+ */
+function useClock(start: number): number {
+  const [now, setNow] = useState(start);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, CLOCK_TICK_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
+  return Math.max(now, start);
+}
+
 interface RefreshRowProps {
   readonly updatedAt: number;
   readonly refreshing: boolean;
@@ -151,7 +173,7 @@ interface RefreshRowProps {
 function RefreshRow({ updatedAt, refreshing, problem, onRefresh }: RefreshRowProps) {
   const t = useTranslations('Portfolio');
   const locale = useLocale();
-  const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(updatedAt);
+  const time = formatReadTime(updatedAt, useClock(updatedAt), locale);
   let status = t('updated', { time });
   if (refreshing) status = t('loading');
   else if (problem === 'slow-down') status = t('slowDown');
