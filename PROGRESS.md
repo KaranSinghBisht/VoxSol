@@ -23,11 +23,12 @@ Notes on the VoxSol v2 build for the 2026 Solana Microgrant. A new entry lands e
 - **Sign-in.** Privy's development app is set up: Google, an email code or a passkey; outside wallets off; every new user gets a Solana wallet and no Ethereum wallet; signing asks for a passkey or an authenticator code, remembered for 2 minutes (Privy's default is 15); only `localhost` may use the development app; and no server signing keys exist, so our server can't sign for anyone.
 - **Sign-in in the app.** The home page signs you in and shows your Solana wallet address, in English and Hindi. The server checks each request's Privy token against Privy's published keys, which needs no secret, and `/api/me` answers only to a valid token. The page's Content-Security-Policy admits Privy's sign-in and nothing more.
 - **Reviewed.** An independent review approved the slice after fixes, and all four should-fix items were fixed before the commit: a failed copy now says so and the full address is shown, server-side faults are logged, outside wallets are switched off explicitly in code, and `/api/me` has its own tests. The re-check approved the fixes, and its small follow-ups are done too: the wallet shown is exactly the one Privy's signing hooks use. 327 tests pass.
+- **First real sign-in works.** On `localhost`, a test Google account signed in, Privy created its Solana wallet, the app showed the address, and the server accepted the login (`GET /api/me` 200). Privy labels the wallet a standard `privy` embedded wallet at index 0, which is what the app's wallet check expects.
 
 ### Follow-ups for the next pass
 
 - Before HttpOnly cookies go on in production, check that `getAccessToken()` still returns a token in cookie mode. If it doesn't, `/api/me` must read the `privy-token` cookie, and every route that changes state needs CSRF protection (SameSite=Strict and an Origin check).
-- At the first real sign-in, confirm how Privy labels the Solana wallet (`walletClientType`, `connectorType`); if it differs, the panel waits on "Creating your wallet…" forever. Add a timeout message either way.
+- "Creating your wallet…" has no time limit: add a message for when Privy takes too long, so a failed wallet creation can't leave the screen waiting forever.
 - Before the first route that changes state: a signed-out session's token still works until it expires (up to an hour), so decide whether to check the session ID against Privy.
 - Treat a 401 from VoxSol's API as "sign in again".
 - Send CSP violation reports to Sentry once it is set up.
