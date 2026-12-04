@@ -47,13 +47,17 @@ export function connectUpstash(config: UpstashConfig, timeoutMs: number): Redis 
  * seconds. Its answer's `reset` is when the next token arrives.
  *
  * The library's own timeout is off (timeout: 0), because on a timeout it
- * answers "allowed": an outage must never lift the limit. shared-budget.ts
- * times the call out instead and falls back to the in-memory budget.
+ * answers "allowed" after 5 seconds. shared-budget.ts times the call out
+ * itself after half a second and counts the request in memory instead.
  *
- * Its in-memory cache of refused users stays on (the default): a refused
- * user is refused again until their next token without a Redis call, which
- * saves commands when a client keeps retrying. It never refuses longer than
- * Redis would.
+ * Its in-memory cache of refused users is off (ephemeralCache: false). It
+ * would keep a refused user's reset time and refuse them from memory until
+ * then, but it stores whatever Redis answered: one malformed reply leaves a
+ * reset time that never passes, so that user would never reach Redis again
+ * on this instance. It also never forgets anyone. The in-memory budget,
+ * charged before Redis is asked (shared-budget.ts), already bounds a client
+ * that keeps retrying: once its own burst is spent, its requests are
+ * refused without a Redis call.
  */
 export function createUpstashStore(redis: Redis, limits: BudgetLimits): BudgetStore {
   const refillEvery = `${String(60_000 / limits.perMinute)} ms` as Duration;
@@ -62,6 +66,7 @@ export function createUpstashStore(redis: Redis, limits: BudgetLimits): BudgetSt
     limiter: Ratelimit.tokenBucket(1, refillEvery, limits.burst),
     prefix: BUDGET_KEY_PREFIX,
     timeout: 0,
+    ephemeralCache: false,
     analytics: false,
     enableTelemetry: false,
   });

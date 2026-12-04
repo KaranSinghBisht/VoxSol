@@ -50,7 +50,7 @@ export function createBudgetSelector(deps: BudgetSelectorDeps): BudgetSelector {
     }
     if (shared === null || shared.url !== config.url || shared.token !== config.token) {
       const store = deps.connect({ url: config.url, token: config.token });
-      const budget = createSharedBudget({ store, fallback: deps.memory, log: deps.log });
+      const budget = createSharedBudget({ store, memory: deps.memory, log: deps.log });
       shared = { url: config.url, token: config.token, budget };
     }
     return shared.budget;

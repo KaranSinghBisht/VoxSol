@@ -40,16 +40,18 @@ const DEFAULT_MAX_USERS = 10_000;
  * IN MEMORY, SO PER SERVER INSTANCE. Every serverless instance keeps its own
  * buckets and a cold start empties them, so a user spread over several
  * instances gets several budgets. So this budget is used alone only while
- * Upstash isn't configured (local development, CI); once it is, the shared
- * budget (shared-budget.ts) holds across instances and falls back to this
- * one for any request Upstash can't answer in time.
+ * Upstash isn't configured (local development, CI). Once it is, this one is
+ * still charged first on every request, and the shared budget
+ * (shared-budget.ts) is asked after it, so one holds across instances and
+ * this one still holds when Upstash can't answer.
  *
  * Forgetting a user (past `maxUsers`) hands them a full bucket again. The
  * forgotten are those who asked least recently, whose buckets have almost
  * always refilled by then, so this bounds memory without loosening the limit.
  */
 export function createRequestBudget(options: RequestBudgetOptions): MemoryBudget {
-  const now = options.now ?? Date.now;
+  // Date.now is looked up on each call, not kept, so a test can fake the clock.
+  const now = options.now ?? (() => Date.now());
   const perMs = options.perMinute / 60_000;
   const maxUsers = options.maxUsers ?? DEFAULT_MAX_USERS;
   const buckets = new Map<string, Bucket>();

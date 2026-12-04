@@ -1,4 +1,4 @@
-import { Redis, type Requester, type UpstashRequest } from '@upstash/redis';
+import { errors, Redis, type Requester, type UpstashRequest } from '@upstash/redis';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BUDGET_KEY_PREFIX, connectUpstash, createUpstashStore } from '../server/upstash-store';
 import { jsonBodyOf, urlOf } from './upstream-helpers';
@@ -25,6 +25,7 @@ function redisAnswering(answer: (request: UpstashRequest) => { result?: unknown;
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('createUpstashStore', () => {
@@ -51,18 +52,51 @@ describe('createUpstashStore', () => {
     });
   });
 
-  it('refuses a refused key again until its next token without asking Redis', async () => {
+  it('asks Redis again after a refusal, keeping no cache of refused users', async () => {
     const next = Date.now() + 2000;
     const { redis, requests } = redisAnswering(() => ({ result: [-1, next, 10] }));
     const store = createUpstashStore(redis, LIMITS);
     await store(KEY);
-    await expect(store(KEY)).resolves.toEqual({ allowed: false, resetAt: next });
-    expect(requests).toHaveLength(1);
+    await store(KEY);
+    expect(requests).toHaveLength(2);
   });
 
-  it('rejects when Upstash answers with an error', async () => {
+  it('still asks Redis after one malformed reply', async () => {
+    let replies = 0;
+    const { redis, requests } = redisAnswering(() => {
+      replies += 1;
+      return replies === 1 ? { result: [] } : { result: [9, 1_800_000_002_000, 10] };
+    });
+    const store = createUpstashStore(redis, LIMITS);
+    // No usable time: shared-budget.ts counts that as the store failing.
+    await expect(store(KEY)).resolves.toMatchObject({ resetAt: undefined });
+    await expect(store(KEY)).resolves.toEqual({ allowed: true, resetAt: 1_800_000_002_000 });
+    expect(requests).toHaveLength(2);
+  });
+
+  it('rejects with an UpstashError when Upstash answers with an error', async () => {
     const { redis } = redisAnswering(() => ({ error: 'ERR something went wrong' }));
-    await expect(createUpstashStore(redis, LIMITS)(KEY)).rejects.toThrow();
+    await expect(createUpstashStore(redis, LIMITS)(KEY)).rejects.toBeInstanceOf(
+      errors.UpstashError,
+    );
+  });
+
+  it('never answers on its own while Redis is slow, not even after 5 seconds', async () => {
+    // With the library's default timeout (5 seconds) it would answer "allowed"
+    // by then. timeout: 0 leaves the call to Redis, and shared-budget.ts gives
+    // up on it after half a second. This fails if timeout: 0 is removed.
+    vi.useFakeTimers();
+    const silent: Requester = { request: () => new Promise(() => undefined) };
+    let settled = false;
+    void createUpstashStore(
+      new Redis(silent),
+      LIMITS,
+    )(KEY).then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(settled).toBe(false);
   });
 });
 
@@ -100,10 +134,15 @@ describe('connectUpstash', () => {
     expect(second).not.toBe(first);
   });
 
-  it('tries a failing call once, with no retries', async () => {
+  it('tries a failing call once, with no retries, and its error holds no token', async () => {
     const fetchImpl = stubFetch(() => Promise.reject(new TypeError('fetch failed')));
     const store = createUpstashStore(connectUpstash(CONFIG, 500), LIMITS);
-    await expect(store(KEY)).rejects.toThrow();
+    const error: unknown = await store(KEY).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(TypeError);
+    expect(String((error as Error).stack)).not.toContain(CONFIG.token);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 

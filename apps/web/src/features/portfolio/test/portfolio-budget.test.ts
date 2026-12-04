@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AccessTokenVerifier } from '@/features/auth/server/access-token';
 import type { ServerLog } from '@/observability/server-log';
 import {
@@ -43,7 +43,7 @@ describe('createBudgetSelector', () => {
     expect(deps.log).not.toHaveBeenCalled();
   });
 
-  it('uses the shared budget when both are set, connecting once', async () => {
+  it('uses the shared budget when both are set, connecting once and charging memory too', async () => {
     const { deps, store, select } = setup();
     const budget = select(UPSTASH);
     expect(select(UPSTASH)).toBe(budget);
@@ -51,7 +51,7 @@ describe('createBudgetSelector', () => {
     expect(deps.connect).toHaveBeenCalledTimes(1);
     expect(deps.connect).toHaveBeenCalledWith({ url: URL_VALUE, token: TOKEN_VALUE });
     expect(store).toHaveBeenCalledTimes(1);
-    expect(deps.memory).not.toHaveBeenCalled();
+    expect(deps.memory).toHaveBeenCalledTimes(1);
   });
 
   it('connects again when the configuration changes', () => {
@@ -91,7 +91,13 @@ describe('createBudgetSelector', () => {
 });
 
 describe('handlePortfolioRequest without Upstash configured', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("spends this instance's own budget: 10 back to back, then 429", async () => {
+    // Only Date is faked: the clock stands still until the test moves it.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-04T10:00:00.000Z') });
     const sources: PortfolioSources = {
       balances: () => Promise.resolve({ lamports: 0n, tokenAccounts: [] }),
       usdPrices: () => Promise.resolve(new Map()),
@@ -116,10 +122,18 @@ describe('handlePortfolioRequest without Upstash configured', () => {
         { headers: { authorization: 'Bearer token-1' } },
       );
     const statuses: number[] = [];
-    for (let i = 0; i < 11; i += 1) {
+    for (let i = 0; i < 10; i += 1) {
       statuses.push((await handlePortfolioRequest(request(), deps)).status);
     }
-    expect(statuses).toEqual([...Array<number>(10).fill(200), 429]);
+    expect(statuses).toEqual(Array<number>(10).fill(200));
+
+    const refused = await handlePortfolioRequest(request(), deps);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('2');
+    vi.advanceTimersByTime(1999);
+    expect((await handlePortfolioRequest(request(), deps)).status).toBe(429);
+    vi.advanceTimersByTime(1);
+    expect((await handlePortfolioRequest(request(), deps)).status).toBe(200);
     expect(deps.log).not.toHaveBeenCalled();
   });
 });
