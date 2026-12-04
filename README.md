@@ -14,7 +14,7 @@ The Solana wallet you can talk to in English, Hindi or Hinglish, and safely hand
 - AI agents can only spend from an allowance whose limits the blockchain enforces.
 - The model never produces addresses or raw transactions. It returns a typed intent, and code builds the transaction.
 
-Status: sign-in, account safety, the portfolio and the receive screen work, and the invite-only beta is live at [voxsol.app](https://voxsol.app); trading, voice and the AI allowance come next. See [PROGRESS.md](PROGRESS.md).
+Status: sign-in, account safety, the portfolio and the receive screen work, and the invite-only beta is live at [voxsol.app](https://voxsol.app), where the home page plays an example of a spoken preview; sending, trading, voice and the AI allowance come next. See [PROGRESS.md](PROGRESS.md).
 
 ## Monorepo layout
 
