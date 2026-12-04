@@ -107,7 +107,22 @@ async function callRpc<T>(
     await fetchJson('helius', new URL(HELIUS_MAINNET_RPC), init, options.fetch),
   );
   if (envelope.error) {
-    throw new UpstreamError('helius', 'rpc', `${method} error ${String(envelope.error.code)}`);
+    throw new UpstreamError('helius', 'rpc', `${method} error ${rpcCode(envelope.error.code)}`);
   }
   return parseShape('helius', schema, envelope.result);
+}
+
+/** The codes JSON-RPC reserves for its own errors, where Solana's RPC errors also live. */
+const RPC_CODE_MIN = -32768;
+const RPC_CODE_MAX = -32000;
+
+/**
+ * The error code, for the log. It comes from the response, so it is logged
+ * only as a whole number in the range JSON-RPC reserves: a number from a
+ * fixed range of 769 can't carry a name or a message. Any other value is
+ * logged as "outside the JSON-RPC range". `method` is our own constant.
+ */
+function rpcCode(code: number): string {
+  const known = Number.isInteger(code) && code >= RPC_CODE_MIN && code <= RPC_CODE_MAX;
+  return known ? String(code) : 'outside the JSON-RPC range';
 }

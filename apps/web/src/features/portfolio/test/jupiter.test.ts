@@ -63,6 +63,24 @@ describe('fetchUsdPrices', () => {
     expect(error.failure).toBe('shape');
   });
 
+  it("fails on a provider-named key without putting that name in the error (the audit's fixture)", async () => {
+    const fetchImpl = answering({
+      [TOKENS.SOL.mint]: entry(200),
+      example_provider_message: { message: 'provider-private-text' },
+    });
+    const error = await failure(fetchUsdPrices(MINTS, { apiKey: KEY, fetch: fetchImpl }));
+    expect(error.message).toBe('jupiter shape: *.* (depth 2): invalid_type');
+    for (const part of ['example_provider_message', 'provider-private-text', TOKENS.SOL.mint]) {
+      expect(String(error.stack)).not.toContain(part);
+    }
+  });
+
+  it('never names the mint whose entry is malformed, since a key comes from the response', async () => {
+    const fetchImpl = answering({ [TOKENS.SOL.mint]: entry('200') });
+    const error = await failure(fetchUsdPrices(MINTS, { apiKey: KEY, fetch: fetchImpl }));
+    expect(error.message).toBe('jupiter shape: *.* (depth 2): invalid_type');
+  });
+
   it('fails on a body that is not an object of prices', async () => {
     const error = await failure(fetchUsdPrices(MINTS, { apiKey: KEY, fetch: answering([]) }));
     expect(error.failure).toBe('shape');

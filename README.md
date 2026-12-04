@@ -37,7 +37,7 @@ You need Node 22 (see `.nvmrc`) and pnpm, which corepack provides at the version
    ```
 
 2. Copy the environment template: `cp apps/web/.env.example apps/web/.env.local`
-3. In `apps/web/.env.local`, set `NEXT_PUBLIC_PRIVY_APP_ID` to your app ID from the [Privy dashboard](https://dashboard.privy.io). The portfolio also needs `HELIUS_API_KEY` and `JUPITER_API_KEY`; without them it shows an error. `NEXT_PUBLIC_PRIVY_CLIENT_ID` is optional, and nothing else needs a value yet.
+3. In `apps/web/.env.local`, set `NEXT_PUBLIC_PRIVY_APP_ID` to your app ID from the [Privy dashboard](https://dashboard.privy.io). The portfolio also needs `HELIUS_API_KEY`; without it, it shows an error. With `JUPITER_API_KEY` it shows prices too; without it, it shows your balances without prices. `NEXT_PUBLIC_PRIVY_CLIENT_ID` is optional, and nothing else needs a value yet.
 4. Run `pnpm dev` and open http://localhost:3000.
 
 To try it on a phone, reach the dev server through an HTTPS tunnel and add the tunnel's origin to the Privy app's allowed origins. Privy's embedded wallet refuses plain `http` everywhere except `localhost`, so a LAN address such as `http://192.168.1.5:3000` won't work.

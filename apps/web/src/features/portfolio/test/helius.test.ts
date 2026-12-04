@@ -149,6 +149,19 @@ describe('fetchWalletBalances: refusals', () => {
   });
 
   it.each([
+    ['a code outside the range JSON-RPC reserves', 123_456_789],
+    ['a code that is not whole', -32000.5],
+  ])('reports %s without the number', async (_label, code) => {
+    const fetchImpl = vi.fn<Fetch>(() =>
+      Promise.resolve(Response.json({ jsonrpc: '2.0', id: 1, error: { code } })),
+    );
+    const error = await failure(fetchWalletBalances(WALLET, { apiKey: KEY, fetch: fetchImpl }));
+    expect(error.message).toMatch(
+      /^helius rpc: (getBalance|getTokenAccountsByOwner) error outside the JSON-RPC range$/,
+    );
+  });
+
+  it.each([
     ['a fractional balance', { ...SLOT, value: 1.5 }, undefined],
     ['a negative balance', { ...SLOT, value: -1 }, undefined],
     [

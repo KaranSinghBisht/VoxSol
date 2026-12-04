@@ -20,10 +20,11 @@ import {
   type WalletBalances,
 } from '../holdings';
 import { TOKENS } from '../tokens';
+import { reportConfigProblem } from './config-report';
 import { readPortfolioKeys, type PortfolioKeys } from './env';
 import { createRequestBudget, type RequestBudget } from './request-budget';
 import { LIVE_SOURCES, type PortfolioSources } from './sources';
-import { UpstreamError } from './upstream';
+import { errorName, UpstreamError } from './upstream';
 
 export interface PortfolioRequestDeps {
   /** `process.env` in the route, a plain object in tests. */
@@ -67,9 +68,10 @@ interface PortfolioQuery {
  * with Retry-After once it is spent). Never cached by the browser; upstream
  * faults are logged without URLs, keys or bodies.
  *
- * Only a balance failure fails the request (502). Without prices or an
- * exchange rate the balances still come back, unvalued, with
- * `pricesUnavailable` set. USD never asks for exchange rates.
+ * Only a balance failure fails the request (502), and only a missing or
+ * malformed Helius key is "not configured" (503). Without prices, an
+ * exchange rate or a usable Jupiter key, the balances still come back,
+ * unvalued, with `pricesUnavailable` set. USD never asks for exchange rates.
  *
  * Balances are public chain data, so for now any signed-in user may ask
  * about any valid address. With the users table, this gets bound to the
@@ -95,6 +97,9 @@ export async function handlePortfolioRequest(
   if (!keys.ok) {
     log('portfolio.keys_unavailable', { helius: keys.helius, jupiter: keys.jupiter });
     return unavailable();
+  }
+  if (keys.jupiter !== 'ok') {
+    reportConfigProblem(log, 'portfolio.prices_key_unavailable', { jupiter: keys.jupiter });
   }
 
   // The browser may have left while the token was checked: then start nothing.
@@ -182,13 +187,17 @@ interface Valuation {
 /**
  * Prices and the exchange rate, or null when either is unavailable: the
  * balances are still worth showing without values. The failure is logged.
+ * Without a pricing key nothing is asked for, not even an exchange rate,
+ * since there would be nothing to convert; that problem was logged when the
+ * keys were read.
  */
 async function loadValuation(
   currency: CurrencyCode,
-  jupiterKey: string,
+  jupiterKey: string | null,
   sources: PortfolioSources,
   log: ServerLog,
 ): Promise<Valuation | null> {
+  if (jupiterKey === null) return null;
   try {
     const [prices, fx] = await Promise.all([
       sources.usdPrices(PRICE_MINTS, jupiterKey),
@@ -208,6 +217,7 @@ async function fxQuote(currency: CurrencyCode, sources: PortfolioSources): Promi
   const usdRates = await sources.usdRates();
   const rate = usdRates.rates[currency];
   if (rate === undefined) {
+    // `currency` is one of our own supported codes (readQuery checked it), not text from the table.
     throw new UpstreamError('frankfurter', 'shape', `no rate for ${currency}`);
   }
   return { currency, rate, date: usdRates.date };
@@ -227,7 +237,7 @@ function logAbandonedFailure(work: Promise<unknown>, log: ServerLog): void {
   work.catch((error: unknown) => {
     if (error instanceof UpstreamError) return;
     log('portfolio.abandoned_request_failed', {
-      error: error instanceof Error ? error.name : 'unknown',
+      error: error instanceof Error ? errorName(error) : 'unknown',
     });
   });
 }

@@ -36,6 +36,10 @@ export function redactSecrets(text: string): string {
  * An upstream call failed. The message is made only from the source, the
  * kind of failure and a redacted, shortened detail: never a URL, a key, a
  * wallet address or a response body, so it is safe to log.
+ *
+ * Every caller builds `detail` from its own fixed words, names and numbers,
+ * never from text the upstream sent, property names included. The redaction
+ * here is only a backstop.
  */
 export class UpstreamError extends Error {
   override readonly name = 'UpstreamError';
@@ -72,6 +76,7 @@ export async function fetchJson(
   }
   if (!response.ok) {
     discardBody(response);
+    // The status code alone: a number, never the status text or the body.
     throw new UpstreamError(source, 'status', `HTTP ${String(response.status)}`);
   }
   try {
@@ -92,28 +97,60 @@ function bodyFailure(source: UpstreamSource, error: unknown): UpstreamError {
   return new UpstreamError(source, 'body', what);
 }
 
-/** The data if it matches the schema; otherwise a 'shape' error naming the first problem. */
+/**
+ * The data if it matches the schema; otherwise a 'shape' error naming the
+ * first problem by zod's issue code and where it was, such as
+ * "*.0.* (depth 3): invalid_type".
+ *
+ * Every property name in that path is written as `*`. Under a record, such
+ * as Jupiter's price map or Frankfurter's rate table, a property name is
+ * whatever the provider sent, so none may reach a log. Array indexes are
+ * kept: they are positions, not text. The issue code is zod's own word.
+ */
 export function parseShape<T>(source: UpstreamSource, schema: z.ZodType<T>, data: unknown): T {
   const result = schema.safeParse(data);
   if (result.success) return result.data;
   const issue = result.error.issues[0];
-  const where = issue === undefined || issue.path.length === 0 ? '(root)' : issue.path.join('.');
+  const where = issue === undefined ? '(root)' : describePath(issue.path);
   throw new UpstreamError(source, 'shape', `${where}: ${issue?.code ?? 'invalid'}`);
+}
+
+function describePath(path: readonly PropertyKey[]): string {
+  if (path.length === 0) return '(root)';
+  const masked = path.map((segment) => (typeof segment === 'number' ? String(segment) : '*'));
+  return `${masked.join('.')} (depth ${String(path.length)})`;
 }
 
 function isTimeout(error: unknown): boolean {
   return error instanceof Error && error.name === 'TimeoutError';
 }
 
-/** "TypeError: fetch failed (ECONNRESET)": the error's name, message and cause code. */
+/** An error class name, such as TypeError: letters and digits only. */
+const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+/** A system error code, such as ECONNRESET or UND_ERR_SOCKET. */
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/**
+ * An error's class name, for a log line. Classes set their own names, but
+ * anything that isn't a plain identifier is logged as "Error" instead.
+ */
+export function errorName(error: Error): string {
+  return ERROR_NAME.test(error.name) ? error.name : 'Error';
+}
+
+/**
+ * "TypeError (ECONNRESET)": the error's class name and its cause's system
+ * error code, each only when it has the shape of one. The message is left
+ * out: fetch's own is always "fetch failed", and anything else that rejects
+ * could quote a URL, a header or text it received.
+ */
 function describe(error: unknown): string {
   if (!(error instanceof Error)) return 'non-error thrown';
   const cause: unknown = error.cause;
   const code =
-    typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string'
-      ? ` (${cause.code})`
-      : '';
-  return `${error.name}: ${error.message}${code}`;
+    typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined;
+  const suffix = typeof code === 'string' && ERROR_CODE.test(code) ? ` (${code})` : '';
+  return `${errorName(error)}${suffix}`;
 }
 
 /** Frees the connection an unread error body holds. */

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
+  errorName,
   fetchJson,
   parseShape,
   redactSecrets,
@@ -98,6 +99,29 @@ describe('fetchJson', () => {
     const error = await failure(fetchJson('helius', URL_WITH_KEY, {}, rejectingWith('nope')));
     expect(error.message).toBe('helius network: non-error thrown');
   });
+
+  it('leaves out the message of a rejection, which could quote anything', async () => {
+    const thrown = new TypeError('upstream said: provider-private-text', {
+      cause: { code: 'ECONNRESET' },
+    });
+    const error = await failure(fetchJson('jupiter', URL_WITH_KEY, {}, rejectingWith(thrown)));
+    expect(error.message).toBe('jupiter network: TypeError (ECONNRESET)');
+  });
+
+  it('leaves out a name or a cause code that is not an identifier', async () => {
+    const thrown = Object.assign(new Error('x', { cause: { code: 'ECONN <provider text>' } }), {
+      name: 'provider text',
+    });
+    const error = await failure(fetchJson('helius', URL_WITH_KEY, {}, rejectingWith(thrown)));
+    expect(error.message).toBe('helius network: Error');
+  });
+});
+
+describe('errorName', () => {
+  it('gives a class name, or "Error" for anything that is not an identifier', () => {
+    expect(errorName(new RangeError('x'))).toBe('RangeError');
+    expect(errorName(Object.assign(new Error('x'), { name: 'a name: with text' }))).toBe('Error');
+  });
 });
 
 describe('parseShape', () => {
@@ -109,9 +133,9 @@ describe('parseShape', () => {
     });
   });
 
-  it('names where the data went wrong and how, never the value itself', () => {
+  it('says how deep the data went wrong and how, with no property name or value', () => {
     const run = () => parseShape('helius', Schema, { value: [{ amount: KEY.length, x: KEY }] });
-    expect(run).toThrow(new UpstreamError('helius', 'shape', 'value.0.amount: invalid_type'));
+    expect(run).toThrow(new UpstreamError('helius', 'shape', '*.0.* (depth 3): invalid_type'));
   });
 
   it('names the root when the whole body is wrong', () => {
@@ -119,7 +143,28 @@ describe('parseShape', () => {
       new UpstreamError('jupiter', 'shape', '(root): invalid_type'),
     );
   });
+
+  it('never names a property the provider chose, such as a key of a record', () => {
+    // The audit's fixture: valid JSON whose unexpected key is named by the provider.
+    const Prices = z.record(z.string(), z.object({ usdPrice: z.number() }));
+    const body = { example_provider_message: { message: 'provider-private-text' } };
+    const error = thrownBy(() => parseShape('jupiter', Prices, body));
+    expect(error.message).toBe('jupiter shape: *.* (depth 2): invalid_type');
+    for (const part of ['example_provider_message', 'provider-private-text']) {
+      expect(String(error.stack)).not.toContain(part);
+    }
+  });
 });
+
+/** The error `run` throws; fails the test if it throws none, or something else. */
+function thrownBy(run: () => unknown): Error {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof Error) return error;
+  }
+  throw new Error('Expected an Error to be thrown');
+}
 
 describe('UpstreamError', () => {
   it('shortens a long detail and redacts it', () => {

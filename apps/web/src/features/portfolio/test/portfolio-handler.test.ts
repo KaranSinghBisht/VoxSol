@@ -191,6 +191,11 @@ describe('handlePortfolioRequest: server faults', () => {
   it.each([
     ['both keys missing', {}, { helius: 'missing', jupiter: 'missing' }],
     [
+      'the Helius key missing',
+      { JUPITER_API_KEY: JUPITER_KEY },
+      { helius: 'missing', jupiter: 'ok' },
+    ],
+    [
       'a malformed Helius key',
       { HELIUS_API_KEY: `${HELIUS_KEY} `, JUPITER_API_KEY: JUPITER_KEY },
       { helius: 'malformed', jupiter: 'ok' },
@@ -272,6 +277,65 @@ describe('handlePortfolioRequest: server faults', () => {
       failure: 'shape',
       detail: 'frankfurter shape: no rate for INR',
     });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['missing', ''],
+    ['malformed', 'jup/not-a-key/0123456789'],
+  ] as const)(
+    'shows the balances, unvalued, when the Jupiter key is %s (%j)',
+    async (state, jupiterKey) => {
+      const { deps, log, sources } = setup();
+      const env = { NEXT_PUBLIC_PRIVY_APP_ID: APP_ID, HELIUS_API_KEY: HELIUS_KEY };
+      const response = await handlePortfolioRequest(get(VALID), {
+        ...deps,
+        env: jupiterKey === undefined ? env : { ...env, JUPITER_API_KEY: jupiterKey },
+      });
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        currency: 'INR',
+        fxDate: null,
+        total: null,
+        change24hPct: null,
+        partial: true,
+        pricesUnavailable: true,
+        tokens: [
+          { symbol: 'SOL', amount: '2', price: null, value: null, change24hPct: null },
+          { symbol: 'USDC', amount: '10', price: null, value: null, change24hPct: null },
+        ],
+        asOf: '2026-12-03T10:00:00.000Z',
+      });
+      expect(sources.balances).toHaveBeenCalledWith(WALLET, HELIUS_KEY);
+      // Nothing to price with, so neither prices nor an exchange rate are asked for.
+      expect(sources.usdPrices).not.toHaveBeenCalled();
+      expect(sources.usdRates).not.toHaveBeenCalled();
+      expect(log.mock.calls).toEqual([['portfolio.prices_key_unavailable', { jupiter: state }]]);
+      if (jupiterKey) expect(JSON.stringify(log.mock.calls)).not.toContain(jupiterKey);
+    },
+  );
+
+  it('logs a missing Jupiter key once, not on every request', async () => {
+    const { deps, log } = setup();
+    const env = { NEXT_PUBLIC_PRIVY_APP_ID: APP_ID, HELIUS_API_KEY: HELIUS_KEY };
+    for (let request = 0; request < 3; request += 1) {
+      const response = await handlePortfolioRequest(get(VALID), { ...deps, env });
+      expect(response.status).toBe(200);
+    }
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers in US dollars without the Jupiter key too, asking for no exchange rate', async () => {
+    const { deps, sources } = setup();
+    const env = { NEXT_PUBLIC_PRIVY_APP_ID: APP_ID, HELIUS_API_KEY: HELIUS_KEY };
+    const response = await handlePortfolioRequest(get(`?address=${WALLET}&currency=USD`), {
+      ...deps,
+      env,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ currency: 'USD', pricesUnavailable: true });
+    expect(sources.usdRates).not.toHaveBeenCalled();
   });
 
   it.each(['balances', 'usdPrices'] as const)(

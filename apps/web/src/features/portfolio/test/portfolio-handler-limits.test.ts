@@ -193,4 +193,31 @@ describe('handlePortfolioRequest: response bodies in logs', () => {
       expect(logged).not.toContain(part);
     }
   });
+
+  it("never logs a property name the provider chose (the audit's fixture)", async () => {
+    // Valid JSON with an unexpected key, named by the provider.
+    const prices = {
+      [TOKENS.SOL.mint]: { usdPrice: 200, priceChange24h: 1 },
+      example_provider_message: { message: 'provider-private-text' },
+    };
+    const jupiter = vi.fn<Fetch>(() => Promise.resolve(Response.json(prices)));
+    const sources: PortfolioSources = {
+      ...stubSources(),
+      usdPrices: (mints, apiKey) => fetchUsdPrices(mints, { apiKey, fetch: jupiter }),
+    };
+    const { deps, log } = setup({ sources });
+    const response = await handlePortfolioRequest(get(), deps);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ pricesUnavailable: true });
+    expect(log).toHaveBeenCalledWith('portfolio.prices_unavailable', {
+      source: 'jupiter',
+      failure: 'shape',
+      detail: 'jupiter shape: *.* (depth 2): invalid_type',
+    });
+    const logged = JSON.stringify(log.mock.calls);
+    for (const part of ['example_provider_message', 'provider-private-text']) {
+      expect(logged).not.toContain(part);
+    }
+  });
 });
