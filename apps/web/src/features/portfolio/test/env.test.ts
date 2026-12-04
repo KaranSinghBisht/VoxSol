@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readPortfolioKeys } from '../server/env';
+import { readPortfolioKeys, readUpstashConfig } from '../server/env';
 
 /** Placeholders in the right shapes. Neither is a real key. */
 const HELIUS = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -69,5 +69,50 @@ describe('readPortfolioKeys', () => {
       const result = readPortfolioKeys({ HELIUS_API_KEY: HELIUS, JUPITER_API_KEY: value });
       expect(result).toEqual({ ok: true, keys: { helius: HELIUS, jupiter: value }, jupiter: 'ok' });
     }
+  });
+});
+
+describe('readUpstashConfig', () => {
+  /** Placeholders in the right shapes. Neither reaches a real database. */
+  const URL_VALUE = 'https://example-db-12345.upstash.io';
+  const TOKEN = 'AXexampleTokenForTests0123456789abcdefghij=';
+
+  function read(url: string | undefined, token: string | undefined) {
+    return readUpstashConfig({ UPSTASH_REDIS_REST_URL: url, UPSTASH_REDIS_REST_TOKEN: token });
+  }
+
+  it('is absent when neither is set, blank counting as unset', () => {
+    expect(readUpstashConfig({})).toEqual({ state: 'absent' });
+    expect(read('', '')).toEqual({ state: 'absent' });
+  });
+
+  it('reads both, with or without a trailing slash on the URL', () => {
+    expect(read(URL_VALUE, TOKEN)).toEqual({ state: 'ok', url: URL_VALUE, token: TOKEN });
+    expect(read(`${URL_VALUE}/`, TOKEN)).toMatchObject({ state: 'ok' });
+  });
+
+  it('reports one set without the other as invalid, saying which is missing', () => {
+    expect(read(URL_VALUE, undefined)).toEqual({ state: 'invalid', url: 'ok', token: 'missing' });
+    expect(read(undefined, TOKEN)).toEqual({ state: 'invalid', url: 'missing', token: 'ok' });
+  });
+
+  it.each([
+    ['plain http', 'http://example-db-12345.upstash.io'],
+    ['a path', `${URL_VALUE}/pipeline`],
+    ['a query', `${URL_VALUE}/?_token=${TOKEN}`],
+    ['credentials', 'https://user:pass@example-db-12345.upstash.io'],
+    ['a stray space', ` ${URL_VALUE}`],
+    ['no scheme', 'example-db-12345.upstash.io'],
+  ])('reports a URL with %s as malformed', (_label, url) => {
+    expect(read(url, TOKEN)).toEqual({ state: 'invalid', url: 'malformed', token: 'ok' });
+  });
+
+  it.each([
+    ['a stray space', `${TOKEN} `],
+    ['a line break', `${TOKEN}\n`],
+    ['19 characters', 'A'.repeat(19)],
+    ['a quote', `${TOKEN}"`],
+  ])('reports a token with %s as malformed', (_label, token) => {
+    expect(read(URL_VALUE, token)).toEqual({ state: 'invalid', url: 'ok', token: 'malformed' });
   });
 });

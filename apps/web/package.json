@@ -18,6 +18,8 @@
     "@solana-program/system": "catalog:",
     "@solana-program/token": "catalog:",
     "@solana/kit": "catalog:",
+    "@upstash/ratelimit": "catalog:",
+    "@upstash/redis": "catalog:",
     "@voxsol/intents": "workspace:*",
     "jose": "catalog:",
     "next": "catalog:",

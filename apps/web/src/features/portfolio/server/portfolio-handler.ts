@@ -22,7 +22,8 @@ import {
 import { TOKENS } from '../tokens';
 import { reportConfigProblem } from './config-report';
 import { readPortfolioKeys, type PortfolioKeys } from './env';
-import { createRequestBudget, type RequestBudget } from './request-budget';
+import { portfolioBudget } from './portfolio-budget';
+import type { RequestBudget } from './request-budget';
 import { LIVE_SOURCES, type PortfolioSources } from './sources';
 import { errorName, UpstreamError } from './upstream';
 
@@ -33,18 +34,13 @@ export interface PortfolioRequestDeps {
   readonly verifierFor?: (appId: string) => AccessTokenVerifier;
   /** Defaults to the live, cached sources (sources.ts). */
   readonly sources?: PortfolioSources;
-  /** Each user's request budget. Defaults to this server instance's own. */
+  /**
+   * Each user's request budget. Defaults to portfolio-budget.ts: shared
+   * through Upstash once it is configured, else this server instance's own.
+   */
   readonly budget?: RequestBudget;
   readonly log?: ServerLog;
 }
-
-/**
- * Each signed-in user may make 10 requests back to back, then 30 a minute:
- * far more than loading, refreshing and switching currency need. It lives in
- * this server instance's memory (see request-budget.ts), so production needs
- * a shared store (Upstash) before a public rollout.
- */
-const BUDGET = createRequestBudget({ burst: 10, perMinute: 30 });
 
 /** The mint that prices each supported token; SOL's is wrapped SOL. */
 const PRICE_MINTS = TOKEN_SYMBOLS.map((symbol) => TOKENS[symbol].mint);
@@ -85,7 +81,7 @@ export async function handlePortfolioRequest(
   const auth = await authenticateRequest(request, { ...deps, log });
   if (!auth.ok) return auth.response;
 
-  const budget = (deps.budget ?? BUDGET)(auth.userId);
+  const budget = await (deps.budget ?? portfolioBudget(deps.env))(auth.userId);
   if (!budget.ok) return tooManyRequests(budget.retryAfterSeconds);
 
   const query = readQuery(new URL(request.url).searchParams);

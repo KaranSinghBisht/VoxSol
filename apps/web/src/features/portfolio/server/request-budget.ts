@@ -14,8 +14,15 @@ export interface RequestBudgetOptions {
 export type BudgetDecision =
   { readonly ok: true } | { readonly ok: false; readonly retryAfterSeconds: number };
 
-/** Spends one request from a user's budget, or says how long until one is free. */
-export type RequestBudget = (userId: string) => BudgetDecision;
+/**
+ * Spends one request from a user's budget, or says how long until one is
+ * free. The in-memory budget answers at once; the shared one
+ * (shared-budget.ts) asks Upstash first.
+ */
+export type RequestBudget = (userId: string) => BudgetDecision | Promise<BudgetDecision>;
+
+/** The in-memory budget, which answers at once. */
+export type MemoryBudget = (userId: string) => BudgetDecision;
 
 interface Bucket {
   readonly tokens: number;
@@ -32,15 +39,16 @@ const DEFAULT_MAX_USERS = 10_000;
  *
  * IN MEMORY, SO PER SERVER INSTANCE. Every serverless instance keeps its own
  * buckets and a cold start empties them, so a user spread over several
- * instances gets several budgets. That is enough for the invite-only beta;
- * before a public rollout the budget must move to a shared store (Upstash
- * Redis) so it holds across instances.
+ * instances gets several budgets. So this budget is used alone only while
+ * Upstash isn't configured (local development, CI); once it is, the shared
+ * budget (shared-budget.ts) holds across instances and falls back to this
+ * one for any request Upstash can't answer in time.
  *
  * Forgetting a user (past `maxUsers`) hands them a full bucket again. The
  * forgotten are those who asked least recently, whose buckets have almost
  * always refilled by then, so this bounds memory without loosening the limit.
  */
-export function createRequestBudget(options: RequestBudgetOptions): RequestBudget {
+export function createRequestBudget(options: RequestBudgetOptions): MemoryBudget {
   const now = options.now ?? Date.now;
   const perMs = options.perMinute / 60_000;
   const maxUsers = options.maxUsers ?? DEFAULT_MAX_USERS;

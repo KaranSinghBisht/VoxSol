@@ -56,6 +56,12 @@ catalog:
   '@solana-program/memo': 0.16.0
   '@solana-program/system': 0.16.0
   '@solana-program/token': 0.18.0
+  # The shared per-user request budget, used once UPSTASH_REDIS_REST_URL and
+  # UPSTASH_REDIS_REST_TOKEN are set. Ratelimit 2.2.4 (30 Nov 2026) needs
+  # @upstash/redis 1.41.1 or later (24 Nov 2026). Neither has an install
+  # script. Checked on npm on 4 Dec 2026.
+  '@upstash/ratelimit': 2.2.4
+  '@upstash/redis': 1.41.1
   # Packages
   zod: 4.6.7
   to-words: 7.5.1
