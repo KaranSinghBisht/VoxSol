@@ -189,6 +189,39 @@ function file(path: string, type: string): Check {
   };
 }
 
+const DAY_MS = 86_400_000;
+/**
+ * security.txt gets its expiry date when the site is built (security-txt.ts).
+ * A deployment with less than this left has not been rebuilt in 11 months.
+ */
+const SECURITY_TXT_MIN_DAYS = 30;
+
+/** security.txt: served as text, with a contact, and not about to expire. */
+function securityTxt(): Check {
+  const path = '/.well-known/security.txt';
+  return {
+    name: `GET ${path}`,
+    run: async (origin) => {
+      const response = await fetch(origin + path, { redirect: 'manual' });
+      const text = await response.text();
+      // RFC 9116 wants an RFC 3339 date; Date.parse alone would take "Dec 2027".
+      const expires = /^Expires: (\d{4}-\d{2}-\d{2}T[\d:.]+Z)$/m.exec(text)?.[1];
+      const daysLeft =
+        expires === undefined ? Number.NaN : (Date.parse(expires) - Date.now()) / DAY_MS;
+      const problems = [
+        ...expectStatus(response, 200),
+        ...expectType(response, 'text/plain'),
+        ...(/^Contact: \S/m.test(text) ? [] : ['no Contact line']),
+        ...(daysLeft > SECURITY_TXT_MIN_DAYS
+          ? []
+          : [`Expires is missing or under ${String(SECURITY_TXT_MIN_DAYS)} days away: redeploy`]),
+      ];
+      const detail = `${String(response.status)}, expires in ${String(Math.floor(daysLeft))} days`;
+      return { detail, problems };
+    },
+  };
+}
+
 function expectStatus(response: Response, status: number): string[] {
   return response.status === status
     ? []
@@ -219,6 +252,7 @@ const CHECKS: readonly Check[] = [
   file('/manifest.webmanifest', 'application/manifest+json'),
   file('/icon.svg', 'image/svg+xml'),
   file('/apple-icon.png', 'image/png'),
+  securityTxt(),
 ];
 
 async function freePort(): Promise<number> {
