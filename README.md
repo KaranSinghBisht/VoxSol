@@ -8,13 +8,13 @@ The Solana wallet you can talk to in English, Hindi or Hinglish, and safely hand
 
 ## What v2 is
 
-- Sign in with Google and get a self-custody Solana wallet, with your portfolio in rupees.
+- Sign in with Google and get a self-custody Solana wallet, with your portfolio in your own currency.
 - Swap and send by voice, by typing, or from Claude through MCP.
 - Before anything moves, VoxSol simulates the transaction and reads the result back in your language and your currency. A passkey approves it.
 - AI agents can only spend from an allowance whose limits the blockchain enforces.
 - The model never produces addresses or raw transactions. It returns a typed intent, and code builds the transaction.
 
-Status: sign-in, account safety, the portfolio and the receive screen work; trading, voice and the AI allowance come next. See [PROGRESS.md](PROGRESS.md).
+Status: sign-in, account safety, the portfolio and the receive screen work, and the invite-only beta is live at [voxsol.app](https://voxsol.app); trading, voice and the AI allowance come next. See [PROGRESS.md](PROGRESS.md).
 
 ## Monorepo layout
 
@@ -52,6 +52,21 @@ pnpm build
 ```
 
 `pnpm format` formats everything with Prettier.
+
+## Deployment
+
+The beta runs at https://voxsol.app and is invite-only: an allowlist in Privy decides who can sign up.
+
+- **Hosting.** Vercel builds `apps/web` from the `v2` branch (`main` after launch). A production build goes live only after the CI job on GitHub has passed for the same commit. Functions run in Mumbai (`bom1`) on Node 22.
+- **Environment.** Production has four variables, set in Vercel and nowhere else: `NEXT_PUBLIC_PRIVY_APP_ID` (the production Privy app, separate from the development one) and the secrets `PRIVY_APP_SECRET`, `HELIUS_API_KEY` and `JUPITER_API_KEY`. Preview builds have none, so they show a setup notice and sign nobody in.
+- **One address.** `www.voxsol.app` and the project's `vercel.app` address redirect to `https://voxsol.app`, the only origin the production Privy app accepts.
+- **Search engines** are asked not to index the site until sign-ups open.
+
+To check a deployment, run the HTTP smoke test against it. It only reads:
+
+```bash
+pnpm smoke https://voxsol.app
+```
 
 ## Security
 
