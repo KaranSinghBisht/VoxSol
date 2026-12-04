@@ -17,15 +17,19 @@ const NOT_ON_ALLOWLIST = 'allowlist_rejected' satisfies `${PrivyErrorCode}`;
 /** What the signed-out view says under "Sign in" after Privy's login reports an error. */
 export type SignInProblem = 'none' | 'failed' | 'not-invited';
 
+/** A tap on "Sign in", or an error code from Privy's login. */
+export type SignInEvent =
+  { readonly kind: 'tap' } | { readonly kind: 'error'; readonly code: string };
+
 /**
- * The problem to show after Privy's login reports `code`. Closing the sheet
- * is no failure, and it clears an earlier one, but it keeps a refusal: most
- * visitors leave Privy's "no access" screen by closing it, and the reason
- * must still be on the page after they do. A new tap on "Sign in" starts
- * again from 'none'.
+ * The problem to show after `event`. A tap starts a new attempt with none.
+ * Closing the sheet keeps what is there: Privy reports a failure while its
+ * own error screen is open, over our page, so the message can only be read
+ * once the visitor closes that screen.
  */
-export function signInProblemAfter(current: SignInProblem, code: string): SignInProblem {
-  if (code === NOT_ON_ALLOWLIST) return 'not-invited';
-  if (code === USER_CLOSED_SHEET) return current === 'not-invited' ? current : 'none';
+export function signInProblemAfter(current: SignInProblem, event: SignInEvent): SignInProblem {
+  if (event.kind === 'tap') return 'none';
+  if (event.code === NOT_ON_ALLOWLIST) return 'not-invited';
+  if (event.code === USER_CLOSED_SHEET) return current;
   return 'failed';
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { SUPPORT_EMAIL } from './support-email';
+import { SUPPORT_EMAIL, supportLink } from './support-email';
 
 /**
  * Above "Sign in": access is by invitation, what works today, and how to ask
@@ -19,17 +19,7 @@ export function BetaNotice() {
       </p>
       <p>{t('betaToday')}</p>
       <p className="text-muted-foreground">
-        {t.rich('betaInvite', {
-          email: SUPPORT_EMAIL,
-          link: (chunks) => (
-            <a
-              href={`mailto:${SUPPORT_EMAIL}`}
-              className="rounded-sm font-medium text-foreground underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              {chunks}
-            </a>
-          ),
-        })}
+        {t.rich('betaInvite', { email: SUPPORT_EMAIL, link: supportLink })}
       </p>
     </div>
   );

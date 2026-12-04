@@ -9,7 +9,10 @@ export const PRIVY_LOGIN_MESSAGE_MAX = 100;
 
 /** The words on Privy's sign-in sheet, in the page's language. */
 export interface PrivySheetText {
-  /** Replaces Privy's "Log in or sign up": access is by invitation. Privy ellipsizes past about 35 characters. */
+  /**
+   * Replaces Privy's "Log in or sign up": access is by invitation. Privy
+   * recommends 35 characters or fewer and ellipsizes one wider than the sheet.
+   */
   readonly landingHeader: string;
   /**
    * Under the header: an invite-only beta, so use the invited account. On

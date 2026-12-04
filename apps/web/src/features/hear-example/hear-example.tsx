@@ -10,7 +10,7 @@ const TERM = 'text-sm font-medium text-muted-foreground';
 /**
  * "Hear an example" for signed-out visitors: a spoken command, the preview
  * VoxSol would show for it, and the words it would say, with a button that
- * speaks them in the device's own voice. A server component: the preview
+ * speaks them in the browser's voice. A server component: the preview
  * comes from @voxsol/spoken-preview here, and only its sentences reach the
  * browser.
  */

@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '@/i18n/messages';
 import { buildPrivyConfig, PRIVY_LOGIN_MESSAGE_MAX } from '../privy-config';
 
-/** Privy ellipsizes a longer header; its types recommend 35 characters or fewer. */
-const LANDING_HEADER_MAX = 35;
+/**
+ * Privy's types recommend a header of 35 characters or fewer. It is advice,
+ * not a limit: Privy ellipsizes a header only when it is wider than the sheet.
+ */
+const LANDING_HEADER_RECOMMENDED = 35;
 
 describe('buildPrivyConfig', () => {
   const sheet = { landingHeader: 'Header', loginMessage: 'Message' };
@@ -53,10 +56,19 @@ describe('buildPrivyConfig', () => {
 });
 
 describe('the sign-in sheet text', () => {
-  it.each(Object.entries(MESSAGES))('fits what Privy shows in full (%s)', (_, catalog) => {
-    expect(catalog.PrivySheet.message.length).toBeLessThanOrEqual(PRIVY_LOGIN_MESSAGE_MAX);
-    expect(catalog.PrivySheet.header.length).toBeLessThanOrEqual(LANDING_HEADER_MAX);
-  });
+  it.each(Object.entries(MESSAGES))(
+    'keeps the message within the 100 characters Privy shows (%s)',
+    (_, catalog) => {
+      expect(catalog.PrivySheet.message.length).toBeLessThanOrEqual(PRIVY_LOGIN_MESSAGE_MAX);
+    },
+  );
+
+  it.each(Object.entries(MESSAGES))(
+    "keeps the header within Privy's recommended 35 characters (%s)",
+    (_, catalog) => {
+      expect(catalog.PrivySheet.header.length).toBeLessThanOrEqual(LANDING_HEADER_RECOMMENDED);
+    },
+  );
 
   it('says what to tap on Hindi pages, where the guide beside "Sign in" is covered', () => {
     const { message } = MESSAGES.hi.PrivySheet;

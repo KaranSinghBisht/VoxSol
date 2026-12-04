@@ -8,16 +8,15 @@
   },
   "HearExample": {
     "title": "Hear an example",
-    "label": "An example with illustrative figures. Nothing is sent and no wallet is used.",
+    "label": "An example with illustrative figures. No money moves and no wallet is used.",
     "youSay": "You say",
     "command": "Send 1.5 USDC to Mummy",
     "shows": "VoxSol shows",
     "says": "And says",
     "play": "Hear it",
     "stop": "Stop",
-    "speaking": "Speaking the example",
-    "noVoice": "This device has no English voice to read this out, but the words are shown above.",
-    "deviceVoice": "Spoken by your device's own voice. VoxSol's own voice comes with the voice feature."
+    "noVoice": "This browser has no English voice to read this out, but the words are shown above.",
+    "browserVoice": "Spoken by your browser's voice. VoxSol's own voice comes with the voice feature."
   },
   "Auth": {
     "betaLabel": "Invite-only beta",
@@ -32,7 +31,7 @@
     "copied": "Copied",
     "copyFailed": "Couldn't copy. Select the address above and copy it yourself.",
     "signInFailed": "Sign-in didn't complete. Please try again.",
-    "notInvited": "This account isn't invited to the beta. Sign in with the account that was invited, or write to {email}.",
+    "notInvited": "This account isn't invited to the beta. Sign in with the account that was invited, or write to <link>{email}</link>.",
     "signOutFailed": "Sign-out didn't complete. Please try again.",
     "serverError": "Couldn't reach VoxSol. Please try again.",
     "retry": "Try again",
@@ -74,7 +73,7 @@
     "networkNote": "Only send on the Solana network. Tokens sent on another network can be lost.",
     "betaNote": "You can't send money out of VoxSol yet. Sending is the next feature we ship. Until then, anything you add stays in this wallet, so add only a small amount to try it.",
     "safetyFirst": "Before you add money, set up the three items under “{safety}” below.",
-    "feeNote": "Why 0.05 SOL? Every Solana transaction pays a small fee in SOL, usually far less than 0.001 SOL. And the first time a wallet holds a token, about 0.0015 SOL is set aside for that token's account. So 0.05 SOL lasts a long time.",
+    "feeNote": "Why 0.05 SOL? Each transaction you make pays a small fee in SOL, usually far less than 0.001 SOL. And when your transaction creates a token account (the first time you swap into a token, or send one to someone who has never held it), about 0.0015 SOL is set aside for it. So 0.05 SOL lasts a long time.",
     "exchangeNote": "Sending USDC from an exchange? Send at least 0.05 SOL with it."
   },
   "Safety": {
@@ -98,7 +97,7 @@
     "actionFailed": "That didn't finish. Please try again.",
     "manage": "Manage",
     "changeBackupEmail": "Change backup email",
-    "googleBackupNote": "To change your backup Google account, contact support@voxsol.app."
+    "googleBackupNote": "To change your backup Google account, contact <link>{email}</link>."
   },
   "PrivyGuide": {
     "title": "The next screen is in English",

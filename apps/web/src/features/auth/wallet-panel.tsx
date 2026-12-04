@@ -24,7 +24,7 @@ export function WalletPanel({ user }: { readonly user: User | null }) {
     case 'ready':
       return (
         <>
-          <ReceiveBetaNote />
+          <ReceiveBetaNote user={user} />
           <WalletAddress address={status.wallet.address} />
           <ReceiveQr address={status.wallet.address} />
         </>

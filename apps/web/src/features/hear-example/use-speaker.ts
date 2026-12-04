@@ -1,6 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createSpeechController,
+  type SpeechController,
+  type UtteranceRequest,
+} from './speech-controller';
 import { deviceSpeech } from './use-device-voice';
 
 export interface Speaker {
@@ -11,78 +16,52 @@ export interface Speaker {
 }
 
 /**
- * Speaks with the browser's own voice: no request of ours, no key, no cost.
- * Starting cancels any speech in progress, and so do hiding the page and
- * leaving it. Each start or stop begins a new run, and events from an older
- * run are ignored: cancelling makes queued utterances report an error a
- * moment later, which must not end the run that follows.
+ * Speaks with the browser's voice: no request of ours, no key, no cost. The
+ * controller (speech-controller.ts) holds the logic; this connects it to
+ * the browser, to React state, and to the page being hidden or left.
  */
 export function useSpeaker(): Speaker {
   const [speaking, setSpeaking] = useState(false);
-  const run = useRef(0);
-  // Chrome can drop an utterance's end event when nothing holds the utterance.
-  const queued = useRef<readonly SpeechSynthesisUtterance[]>([]);
+  // Made on the first tap: there is no speech engine on the server.
+  const controller = useRef<SpeechController | null>(null);
 
-  const stop = useCallback(() => {
-    run.current += 1;
-    const speech = deviceSpeech();
-    // Speech in progress ends here, so a new run never overlaps an old one.
-    if (speech && (queued.current.length > 0 || speech.speaking || speech.pending)) {
-      speech.cancel();
-    }
-    queued.current = [];
-    setSpeaking(false);
+  const start = useCallback((sentences: readonly string[], voiceURI: string, tag: string) => {
+    const engine = deviceSpeech();
+    if (engine === null) return;
+    controller.current ??= createSpeechController({
+      engine,
+      createUtterance: browserUtterance,
+      onSpeakingChange: setSpeaking,
+    });
+    controller.current.start(sentences, voiceURI, tag);
   }, []);
 
-  const start = useCallback(
-    (sentences: readonly string[], voiceURI: string, tag: string) => {
-      const speech = deviceSpeech();
-      if (speech === null) return;
-      stop();
-      const current = run.current;
-      const voice = speech.getVoices().find((candidate) => candidate.voiceURI === voiceURI);
-      const queue = utterances(sentences, voice ?? null, tag, () => {
-        if (run.current === current) stop();
-      });
-      queued.current = queue;
-      // Before speak(): a refused utterance (no user gesture) can report its
-      // error during the call, and the stop that follows must win.
-      setSpeaking(true);
-      for (const utterance of queue) {
-        if (run.current !== current) break;
-        speech.speak(utterance);
-      }
-    },
-    [stop],
-  );
+  const stop = useCallback(() => {
+    controller.current?.stop();
+  }, []);
+
+  const pageVisibility = useCallback(() => {
+    controller.current?.onVisibilityChange(document.hidden);
+  }, []);
 
   useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) stop();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('visibilitychange', pageVisibility);
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('visibilitychange', pageVisibility);
       stop();
     };
-  }, [stop]);
+  }, [pageVisibility, stop]);
 
   return { speaking, start, stop };
 }
 
-/** One utterance per sentence. `onDone` runs after the last one ends, or when any fails or is cancelled. */
-function utterances(
-  sentences: readonly string[],
-  voice: SpeechSynthesisVoice | null,
-  tag: string,
-  onDone: () => void,
-): SpeechSynthesisUtterance[] {
-  return sentences.map((sentence, index) => {
-    const utterance = new SpeechSynthesisUtterance(sentence);
-    utterance.lang = tag;
-    utterance.voice = voice;
-    utterance.onerror = onDone;
-    if (index === sentences.length - 1) utterance.onend = onDone;
-    return utterance;
-  });
+function browserUtterance(
+  request: UtteranceRequest<SpeechSynthesisVoice>,
+): SpeechSynthesisUtterance {
+  const utterance = new SpeechSynthesisUtterance(request.text);
+  utterance.lang = request.lang;
+  utterance.voice = request.voice;
+  utterance.onerror = request.onError;
+  utterance.onend = request.onEnd;
+  return utterance;
 }

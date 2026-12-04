@@ -5,7 +5,11 @@ import { pickVoice } from './speech';
 
 /**
  * Chrome lists its voices a moment after the page loads and says so with
- * `voiceschanged`. A browser still listing none after this long has none.
+ * `voiceschanged`. A browser still listing none after this long most likely
+ * has none, so the card says so rather than holding an empty space. If
+ * voices do arrive later (a slow remote list), the button replaces that
+ * line: deliberate, because the line is a plain muted statement, not an
+ * error, and the late button is still the better outcome.
  */
 const VOICE_WAIT_MS = 3000;
 

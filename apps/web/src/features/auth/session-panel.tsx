@@ -8,7 +8,7 @@ import { RetryNotice } from './retry-notice';
 import { SessionEnded } from './session-ended';
 import { signInProblemAfter, type SignInProblem } from './sign-in-error';
 import { SignInPrompt } from './sign-in-prompt';
-import { SUPPORT_EMAIL } from './support-email';
+import { SUPPORT_EMAIL, supportLink } from './support-email';
 import { useServerSession, type ServerSession } from './use-server-session';
 import { WalletPanel } from './wallet-panel';
 
@@ -83,8 +83,8 @@ function SignedOut({ hadSession, autoOpen, onAutoOpened }: SignedOutProps) {
   const [problem, setProblem] = useState<SignInProblem>('none');
   const signInButton = useRef<HTMLButtonElement>(null);
   const { login } = useLogin({
-    onError: (error) => {
-      setProblem((current) => signInProblemAfter(current, error));
+    onError: (code) => {
+      setProblem((current) => signInProblemAfter(current, { kind: 'error', code }));
     },
   });
 
@@ -112,12 +112,14 @@ function SignedOut({ hadSession, autoOpen, onAutoOpened }: SignedOutProps) {
     <SignInPrompt
       buttonRef={signInButton}
       onSignIn={() => {
-        setProblem('none');
+        setProblem((current) => signInProblemAfter(current, { kind: 'tap' }));
         login();
       }}
     >
       {problem === 'failed' && <p role="alert">{t('signInFailed')}</p>}
-      {problem === 'not-invited' && <p role="alert">{t('notInvited', { email: SUPPORT_EMAIL })}</p>}
+      {problem === 'not-invited' && (
+        <p role="alert">{t.rich('notInvited', { email: SUPPORT_EMAIL, link: supportLink })}</p>
+      )}
     </SignInPrompt>
   );
 }

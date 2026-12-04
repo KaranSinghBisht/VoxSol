@@ -16,39 +16,39 @@ interface SpeakExampleProps {
 
 /**
  * "Hear it", which becomes "Stop" while speaking, and a note that the voice
- * is the device's own, for a device with a voice for the page's language.
+ * is the browser's, for a browser with a voice for the page's language.
  * Without one, a line says so instead of a button that does nothing; the
- * words are on screen either way. The button's height is held while the
- * voices are still loading.
+ * words are on screen either way. The button stays while speech is in
+ * progress, even if the voice list changes, so speech can always be
+ * stopped. Its new label is what a screen reader announces: a separate
+ * status line would talk over the speech. The button's height is held
+ * while the voices are still loading.
  */
 export function SpeakExample({ sentences, tag }: SpeakExampleProps) {
   const t = useTranslations('HearExample');
   const voice = useDeviceVoice(tag);
   const speaker = useSpeaker();
 
-  if (voice.status === 'none') {
+  if (voice.status === 'none' && !speaker.speaking) {
     return <p className={NOTE}>{t('noVoice')}</p>;
   }
   return (
     <div className="flex min-h-11 flex-col gap-2">
-      {voice.status === 'ready' && (
+      {(voice.status === 'ready' || speaker.speaking) && (
         <>
           <button
             type="button"
             className={`${SECONDARY_BUTTON} self-start`}
             onClick={() => {
               if (speaker.speaking) speaker.stop();
-              else speaker.start(sentences, voice.voiceURI, tag);
+              else if (voice.status === 'ready') speaker.start(sentences, voice.voiceURI, tag);
             }}
           >
             {speaker.speaking ? t('stop') : t('play')}
           </button>
-          <p className={NOTE}>{t('deviceVoice')}</p>
+          <p className={NOTE}>{t('browserVoice')}</p>
         </>
       )}
-      <p role="status" className="sr-only">
-        {speaker.speaking ? t('speaking') : ''}
-      </p>
     </div>
   );
 }

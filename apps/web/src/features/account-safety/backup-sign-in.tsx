@@ -5,6 +5,7 @@ import { useUpdateEmail } from '@privy-io/react-auth/ui';
 import { useTranslations } from 'next-intl';
 import { useEffect, useReducer, useRef, type Dispatch, type RefObject } from 'react';
 import { PrivyGuide } from '@/features/auth/privy-guide';
+import { SUPPORT_EMAIL, supportLink } from '@/features/auth/support-email';
 import { SECONDARY_BUTTON } from '@/ui/styles';
 import {
   BACKUP_LINK_IDLE,
@@ -118,7 +119,9 @@ function BackupAction({
       return backup.method === 'email' ? (
         <EmailAction label={t('changeBackupEmail')} onClick={actions.changeEmail} />
       ) : (
-        <p className="text-sm">{t('googleBackupNote')}</p>
+        <p className="text-sm">
+          {t.rich('googleBackupNote', { email: SUPPORT_EMAIL, link: supportLink })}
+        </p>
       );
     case 'add-email':
       return <EmailAction label={t('addEmail')} onClick={actions.addEmail} />;
