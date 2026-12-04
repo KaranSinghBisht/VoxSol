@@ -1,11 +1,9 @@
 'use client';
 
 import { PrivyProvider } from '@privy-io/react-auth';
-import type { ReactNode } from 'react';
+import { useTranslations } from 'next-intl';
+import { useMemo, type ReactNode } from 'react';
 import { buildPrivyConfig } from './privy-config';
-
-// One object for the app's lifetime, so Privy never sees a "new" config on a re-render.
-const PRIVY_CONFIG = buildPrivyConfig();
 
 interface AuthProviderProps {
   readonly appId: string;
@@ -19,8 +17,16 @@ interface AuthProviderProps {
  * loads only when Privy is needed.
  */
 export function AuthProvider({ appId, clientId, children }: AuthProviderProps) {
+  const t = useTranslations('PrivySheet');
+  const landingHeader = t('header');
+  const loginMessage = t('message');
+  // One object per language, so Privy never sees a "new" config on a re-render.
+  const config = useMemo(
+    () => buildPrivyConfig({ landingHeader, loginMessage }),
+    [landingHeader, loginMessage],
+  );
   return (
-    <PrivyProvider appId={appId} clientId={clientId} config={PRIVY_CONFIG}>
+    <PrivyProvider appId={appId} clientId={clientId} config={config}>
       {children}
     </PrivyProvider>
   );

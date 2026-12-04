@@ -1,6 +1,25 @@
 import type { PrivyClientConfig } from '@privy-io/react-auth';
 
 /**
+ * Privy's login cuts `loginMessage` to its first 100 characters (UTF-16 code
+ * units, so each Devanagari letter and sign counts as one), per its types and
+ * its 3.52.1 source. Tests keep every language's message within it.
+ */
+export const PRIVY_LOGIN_MESSAGE_MAX = 100;
+
+/** The words on Privy's sign-in sheet, in the page's language. */
+export interface PrivySheetText {
+  /** Replaces Privy's "Log in or sign up": access is by invitation. Privy ellipsizes past about 35 characters. */
+  readonly landingHeader: string;
+  /**
+   * Under the header: an invite-only beta, so use the invited account. On
+   * Hindi pages it also says what to tap, because Privy's sheet is English
+   * only and covers the guide shown beside "Sign in".
+   */
+  readonly loginMessage: string;
+}
+
+/**
  * The `config` for PrivyProvider. Sign-in is Google, email or a passkey, and
  * every user gets one embedded Solana wallet and no Ethereum wallet. Privy's
  * Solana RPC settings (`solana.rpcs`) come with its signing screens, not before.
@@ -14,11 +33,18 @@ import type { PrivyClientConfig } from '@privy-io/react-auth';
  * - an empty `walletList`: Privy fetches WalletConnect's wallet directory on
  *   startup whenever this list names an outside wallet, and its default list
  *   does. The CSP blocks that host, so the request would only log an error.
+ *
+ * `sheet` is the sign-in sheet's header and message in the page's language.
  */
-export function buildPrivyConfig(): PrivyClientConfig {
+export function buildPrivyConfig(sheet: PrivySheetText): PrivyClientConfig {
   return {
     loginMethods: ['google', 'email', 'passkey'],
-    appearance: { walletChainType: 'solana-only', walletList: [] },
+    appearance: {
+      walletChainType: 'solana-only',
+      walletList: [],
+      landingHeader: sheet.landingHeader,
+      loginMessage: sheet.loginMessage,
+    },
     embeddedWallets: {
       solana: { createOnLogin: 'users-without-wallets' },
       ethereum: { createOnLogin: 'off' },

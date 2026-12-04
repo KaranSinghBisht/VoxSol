@@ -7,7 +7,10 @@
     "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear what will happen in your own currency before you send."
   },
   "Auth": {
-    "signInHint": "Sign in with Google, email or a passkey.",
+    "betaLabel": "Invite-only beta",
+    "betaToday": "Working today: your portfolio and receiving money. Voice, sending and swaps come next.",
+    "betaInvite": "No invitation yet? Write to <link>{email}</link>.",
+    "signInHint": "Invited? Sign in with Google, email or a passkey.",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "loading": "Loading…",
@@ -16,6 +19,7 @@
     "copied": "Copied",
     "copyFailed": "Couldn't copy. Select the address above and copy it yourself.",
     "signInFailed": "Sign-in didn't complete. Please try again.",
+    "notInvited": "This account isn't invited to the beta. Sign in with the account that was invited, or write to {email}.",
     "signOutFailed": "Sign-out didn't complete. Please try again.",
     "serverError": "Couldn't reach VoxSol. Please try again.",
     "retry": "Try again",
@@ -85,6 +89,10 @@
     "signIn": "Choose Google, use your passkey, or type your email and enter the 6-digit code we send you.",
     "mfa": "Pick Passkey and confirm with your fingerprint or screen lock, or pick Authenticator app and scan the QR code.",
     "email": "Type the email, then enter the 6-digit code sent to it."
+  },
+  "PrivySheet": {
+    "header": "Sign in to VoxSol",
+    "message": "VoxSol is an invite-only beta. Sign in with the account that was invited."
   },
   "LanguageSwitch": {
     "label": "Language"

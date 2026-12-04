@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import type { ReactNode, Ref } from 'react';
 import { PRIMARY_BUTTON } from '@/ui/styles';
+import { BetaNotice } from './beta-notice';
 import { PrivyGuide } from './privy-guide';
 
 interface SignInPromptProps {
@@ -18,8 +19,8 @@ interface SignInPromptProps {
 }
 
 /**
- * "Sign in" and its hint. Both signed-out views use it: the one shown before
- * Privy loads, and Privy's own once it has.
+ * The invite-only notice, then "Sign in" and its hint. Both signed-out views
+ * use it: the one shown before Privy loads, and Privy's own once it has.
  */
 export function SignInPrompt({
   onSignIn,
@@ -30,6 +31,7 @@ export function SignInPrompt({
   const t = useTranslations('Auth');
   return (
     <>
+      <BetaNotice />
       <p className="text-muted-foreground">{t('signInHint')}</p>
       <PrivyGuide screen="signIn">
         {(describedBy) => (

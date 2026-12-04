@@ -1,21 +1,16 @@
 'use client';
 
-import { useLogin, usePrivy, type PrivyErrorCode } from '@privy-io/react-auth';
+import { useLogin, usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import { RetryNotice } from './retry-notice';
 import { SessionEnded } from './session-ended';
+import { signInProblemAfter, type SignInProblem } from './sign-in-error';
 import { SignInPrompt } from './sign-in-prompt';
+import { SUPPORT_EMAIL } from './support-email';
 import { useServerSession, type ServerSession } from './use-server-session';
 import { WalletPanel } from './wallet-panel';
-
-/**
- * PrivyErrorCode.USER_EXITED_AUTH_FLOW: the user closed the sign-in modal.
- * Privy declares that enum in its types but doesn't export it at runtime, so
- * this compares the string, and `satisfies` breaks the build if Privy drops it.
- */
-const USER_CLOSED_MODAL = 'exited_auth_flow' satisfies `${PrivyErrorCode}`;
 
 export interface SessionPanelProps {
   /**
@@ -85,12 +80,11 @@ interface SignedOutProps {
 
 function SignedOut({ hadSession, autoOpen, onAutoOpened }: SignedOutProps) {
   const t = useTranslations('Auth');
-  const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState<SignInProblem>('none');
   const signInButton = useRef<HTMLButtonElement>(null);
   const { login } = useLogin({
     onError: (error) => {
-      const code: string = error;
-      setFailed(code !== USER_CLOSED_MODAL);
+      setProblem((current) => signInProblemAfter(current, error));
     },
   });
 
@@ -118,11 +112,12 @@ function SignedOut({ hadSession, autoOpen, onAutoOpened }: SignedOutProps) {
     <SignInPrompt
       buttonRef={signInButton}
       onSignIn={() => {
-        setFailed(false);
+        setProblem('none');
         login();
       }}
     >
-      {failed && <p role="alert">{t('signInFailed')}</p>}
+      {problem === 'failed' && <p role="alert">{t('signInFailed')}</p>}
+      {problem === 'not-invited' && <p role="alert">{t('notInvited', { email: SUPPORT_EMAIL })}</p>}
     </SignInPrompt>
   );
 }
