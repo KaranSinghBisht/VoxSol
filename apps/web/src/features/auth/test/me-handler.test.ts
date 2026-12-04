@@ -1,5 +1,6 @@
 import {
   createLocalJWKSet,
+  errors,
   exportJWK,
   generateKeyPair,
   SignJWT,
@@ -117,10 +118,29 @@ describe('handleMeRequest: server faults', () => {
     expect(response.headers.get('retry-after')).toBe('30');
     const body = await response.text();
     expect(JSON.parse(body)).toEqual({ error: 'unavailable' });
-    expect(log).toHaveBeenCalledWith('auth.privy_keys_unavailable', {
-      detail: 'TypeError: fetch failed',
-    });
+    expect(log).toHaveBeenCalledWith('auth.privy_keys_unavailable', { detail: 'TypeError' });
     expect(JSON.stringify(log.mock.calls)).not.toContain(sent);
     expect(body).not.toContain(sent);
+  });
+
+  it("logs the cause's class and code, never response text its message carries", async () => {
+    const responseText = '<html>Bad gateway from edge-7: user@example.com</html>';
+    const unreachable = (appId: string) =>
+      createAccessTokenVerifier({
+        appId,
+        jwks: () =>
+          Promise.reject(new errors.JOSEError(responseText, { cause: new Error(responseText) })),
+      });
+    const { deps, log } = setup({ verifierFor: unreachable });
+    const response = await handleMeRequest(get(`Bearer ${await token()}`), deps);
+
+    expect(response.status).toBe(503);
+    expect(log.mock.calls).toEqual([
+      ['auth.privy_keys_unavailable', { detail: 'JOSEError (ERR_JOSE_GENERIC)' }],
+    ]);
+    const logged = JSON.stringify(log.mock.calls);
+    for (const part of [responseText, 'Bad gateway', 'edge-7', 'user@example.com']) {
+      expect(logged).not.toContain(part);
+    }
   });
 });

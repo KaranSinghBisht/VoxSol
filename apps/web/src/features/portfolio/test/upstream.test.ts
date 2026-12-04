@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
-  errorName,
   fetchJson,
   parseShape,
   redactSecrets,
@@ -114,13 +113,6 @@ describe('fetchJson', () => {
     });
     const error = await failure(fetchJson('helius', URL_WITH_KEY, {}, rejectingWith(thrown)));
     expect(error.message).toBe('helius network: Error');
-  });
-});
-
-describe('errorName', () => {
-  it('gives a class name, or "Error" for anything that is not an identifier', () => {
-    expect(errorName(new RangeError('x'))).toBe('RangeError');
-    expect(errorName(Object.assign(new Error('x'), { name: 'a name: with text' }))).toBe('Error');
   });
 });
 

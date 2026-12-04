@@ -200,28 +200,31 @@ describe('createAccessTokenVerifier: malformed and oversized tokens', () => {
 
 describe('createAccessTokenVerifier: key source failures', () => {
   it.each([
-    ['a network error', new TypeError('fetch failed')],
-    ['a timeout', new errors.JWKSTimeout()],
-    ['a malformed key set', new errors.JWKSInvalid()],
-    ['a non-200 response', new errors.JOSEError('Expected 200 OK')],
-  ])('reports %s as unavailable, naming the cause', async (_label, error) => {
+    ['a network error', new TypeError('fetch failed'), 'TypeError'],
+    [
+      'a network error with a system code',
+      new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }),
+      'TypeError (ECONNRESET)',
+    ],
+    ['a timeout', new errors.JWKSTimeout(), 'JWKSTimeout (ERR_JWKS_TIMEOUT)'],
+    ['a malformed key set', new errors.JWKSInvalid(), 'JWKSInvalid (ERR_JWKS_INVALID)'],
+    ['a non-200 response', new errors.JOSEError('Expected 200 OK'), 'JOSEError (ERR_JOSE_GENERIC)'],
+  ])('reports %s as unavailable, naming the cause', async (_label, error, detail) => {
     const verifyWith = createAccessTokenVerifier({ appId: APP_ID, jwks: rejected(error) });
-    expect(await verifyWith(await sign())).toEqual({
-      ok: false,
-      reason: 'unavailable',
-      detail: `${error.name}: ${error.message}`,
-    });
+    expect(await verifyWith(await sign())).toEqual({ ok: false, reason: 'unavailable', detail });
   });
 
-  it('keeps the cause short', async () => {
-    const error = new TypeError('x'.repeat(1000));
+  it("never puts the cause's message in the detail", async () => {
+    const body = '<html>502 from upstream: user@example.com eyJleaked</html>';
+    const error = new errors.JOSEError(body, { cause: new SyntaxError(body) });
     const verifyWith = createAccessTokenVerifier({ appId: APP_ID, jwks: rejected(error) });
-    // "TypeError: " is 11 characters, so 289 of the message fit in 300.
-    expect(await verifyWith(await sign())).toEqual({
+    const result = await verifyWith(await sign());
+    expect(result).toEqual({
       ok: false,
       reason: 'unavailable',
-      detail: `TypeError: ${'x'.repeat(289)}`,
+      detail: 'JOSEError (ERR_JOSE_GENERIC)',
     });
+    expect(JSON.stringify(result)).not.toContain('upstream');
   });
 
   it('rejects a token when the key set has two keys under its kid', async () => {
@@ -273,7 +276,7 @@ describe("createAccessTokenVerifier: Privy's JWKS, the default key source", () =
     const appId = 'remote0000000000000000002';
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('fetch failed')));
     const result = await createAccessTokenVerifier({ appId })(await sign(claims({ aud: appId })));
-    expect(result).toEqual({ ok: false, reason: 'unavailable', detail: 'TypeError: fetch failed' });
+    expect(result).toEqual({ ok: false, reason: 'unavailable', detail: 'TypeError' });
   });
 
   it('reports an error response as unavailable', async () => {
@@ -328,7 +331,7 @@ describe("createAccessTokenVerifier: how long Privy's keys are cached", () => {
     expect(await verifyRemote(await sign(claims({ aud: appId })))).toEqual({
       ok: false,
       reason: 'unavailable',
-      detail: 'TypeError: fetch failed',
+      detail: 'TypeError',
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

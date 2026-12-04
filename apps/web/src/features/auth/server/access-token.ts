@@ -1,5 +1,6 @@
 import 'server-only';
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
+import { describeError } from '@/observability/error-detail';
 
 /** Privy access tokens are well under 1 KB. Anything over this is refused before parsing. */
 export const MAX_TOKEN_LENGTH = 4096;
@@ -10,8 +11,6 @@ const PRIVY_DID_PREFIX = 'did:privy:';
 const CLOCK_TOLERANCE_SECONDS = 5;
 /** RFC 6750: "Bearer" in any case, one or more spaces, then exactly one b64token. */
 const BEARER_HEADER = /^Bearer +([A-Za-z0-9\-._~+/]+=*)$/i;
-/** Enough of a key-source error to diagnose it in the logs. */
-const MAX_DETAIL_LENGTH = 300;
 /**
  * Privy's own server SDK caches the key set for 60 minutes and refetches for
  * an unknown kid at most every 10 minutes (@privy-io/node 0.42.0,
@@ -107,15 +106,17 @@ function failure(reason: 'missing' | 'invalid' | 'expired'): AccessTokenResult {
 
 /**
  * The keys could not be fetched, so a good token can't be told from a bad one.
- * `detail` names the cause for the logs; it never contains the token.
+ * `detail` names the cause for the logs by its class name and fixed codes
+ * alone, such as "JWKSTimeout (ERR_JWKS_TIMEOUT)" or "TypeError
+ * (ECONNRESET)" (see describeError). Never its message, which could quote
+ * the token or text Privy's server sent back.
  */
 class KeySourceUnavailable extends Error {
   readonly detail: string;
 
   constructor(cause: unknown) {
     super('Privy verification keys are unavailable', { cause });
-    const text = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause);
-    this.detail = text.slice(0, MAX_DETAIL_LENGTH);
+    this.detail = describeError(cause);
   }
 }
 

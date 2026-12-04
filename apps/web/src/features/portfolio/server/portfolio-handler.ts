@@ -9,6 +9,7 @@ import {
   RETRY_AFTER_SECONDS,
   unavailable,
 } from '@/features/auth/server/request-auth';
+import { errorName } from '@/observability/error-detail';
 import { logServerError, type LogValue, type ServerLog } from '@/observability/server-log';
 import { isSupportedCurrency, type CurrencyCode } from '../currencies';
 import {
@@ -25,7 +26,7 @@ import { readPortfolioKeys, type PortfolioKeys } from './env';
 import { portfolioBudget } from './portfolio-budget';
 import type { RequestBudget } from './request-budget';
 import { LIVE_SOURCES, type PortfolioSources } from './sources';
-import { errorName, UpstreamError } from './upstream';
+import { UpstreamError } from './upstream';
 
 export interface PortfolioRequestDeps {
   /** `process.env` in the route, a plain object in tests. */

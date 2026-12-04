@@ -1,5 +1,6 @@
 import 'server-only';
 import type { z } from 'zod';
+import { describeError } from '@/observability/error-detail';
 
 export type UpstreamSource = 'helius' | 'jupiter' | 'frankfurter';
 
@@ -72,7 +73,8 @@ export async function fetchJson(
     const signal = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
     response = await fetchImpl(url, { ...init, cache: 'no-store', signal });
   } catch (error) {
-    throw new UpstreamError(source, isTimeout(error) ? 'timeout' : 'network', describe(error));
+    const failure = isTimeout(error) ? 'timeout' : 'network';
+    throw new UpstreamError(source, failure, describeError(error));
   }
   if (!response.ok) {
     discardBody(response);
@@ -123,34 +125,6 @@ function describePath(path: readonly PropertyKey[]): string {
 
 function isTimeout(error: unknown): boolean {
   return error instanceof Error && error.name === 'TimeoutError';
-}
-
-/** An error class name, such as TypeError: letters and digits only. */
-const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
-/** A system error code, such as ECONNRESET or UND_ERR_SOCKET. */
-const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
-
-/**
- * An error's class name, for a log line. Classes set their own names, but
- * anything that isn't a plain identifier is logged as "Error" instead.
- */
-export function errorName(error: Error): string {
-  return ERROR_NAME.test(error.name) ? error.name : 'Error';
-}
-
-/**
- * "TypeError (ECONNRESET)": the error's class name and its cause's system
- * error code, each only when it has the shape of one. The message is left
- * out: fetch's own is always "fetch failed", and anything else that rejects
- * could quote a URL, a header or text it received.
- */
-function describe(error: unknown): string {
-  if (!(error instanceof Error)) return 'non-error thrown';
-  const cause: unknown = error.cause;
-  const code =
-    typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined;
-  const suffix = typeof code === 'string' && ERROR_CODE.test(code) ? ` (${code})` : '';
-  return `${errorName(error)}${suffix}`;
 }
 
 /** Frees the connection an unread error body holds. */
