@@ -326,6 +326,9 @@ importers:
       '@voxsol/intents':
         specifier: workspace:*
         version: link:../../packages/intents
+      '@voxsol/spoken-preview':
+        specifier: workspace:*
+        version: link:../../packages/spoken-preview
       jose:
         specifier: 'catalog:'
         version: 6.2.19

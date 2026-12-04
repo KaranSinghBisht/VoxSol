@@ -21,6 +21,7 @@
     "@upstash/ratelimit": "catalog:",
     "@upstash/redis": "catalog:",
     "@voxsol/intents": "workspace:*",
+    "@voxsol/spoken-preview": "workspace:*",
     "jose": "catalog:",
     "next": "catalog:",
     "next-intl": "catalog:",

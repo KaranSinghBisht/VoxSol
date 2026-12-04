@@ -1,0 +1,54 @@
+'use client';
+
+import { useTranslations } from 'next-intl';
+import { SECONDARY_BUTTON } from '@/ui/styles';
+import { useDeviceVoice } from './use-device-voice';
+import { useSpeaker } from './use-speaker';
+
+const NOTE = 'text-sm text-muted-foreground';
+
+interface SpeakExampleProps {
+  /** The example's speech, one sentence each, as the server split it. */
+  readonly sentences: readonly string[];
+  /** The page's speech language, hi-IN or en-IN. */
+  readonly tag: string;
+}
+
+/**
+ * "Hear it", which becomes "Stop" while speaking, and a note that the voice
+ * is the device's own, for a device with a voice for the page's language.
+ * Without one, a line says so instead of a button that does nothing; the
+ * words are on screen either way. The button's height is held while the
+ * voices are still loading.
+ */
+export function SpeakExample({ sentences, tag }: SpeakExampleProps) {
+  const t = useTranslations('HearExample');
+  const voice = useDeviceVoice(tag);
+  const speaker = useSpeaker();
+
+  if (voice.status === 'none') {
+    return <p className={NOTE}>{t('noVoice')}</p>;
+  }
+  return (
+    <div className="flex min-h-11 flex-col gap-2">
+      {voice.status === 'ready' && (
+        <>
+          <button
+            type="button"
+            className={`${SECONDARY_BUTTON} self-start`}
+            onClick={() => {
+              if (speaker.speaking) speaker.stop();
+              else speaker.start(sentences, voice.voiceURI, tag);
+            }}
+          >
+            {speaker.speaking ? t('stop') : t('play')}
+          </button>
+          <p className={NOTE}>{t('deviceVoice')}</p>
+        </>
+      )}
+      <p role="status" className="sr-only">
+        {speaker.speaking ? t('speaking') : ''}
+      </p>
+    </div>
+  );
+}

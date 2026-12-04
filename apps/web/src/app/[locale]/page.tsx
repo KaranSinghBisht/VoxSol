@@ -1,6 +1,7 @@
 import { getTranslations } from 'next-intl/server';
 import { HomeAccount } from '@/features/auth/home-account';
 import { readPrivyPublicEnv } from '@/features/auth/public-env';
+import { HearExample } from '@/features/hear-example/hear-example';
 import { LanguageSwitch } from '@/i18n/language-switch';
 
 export default async function HomePage() {
@@ -18,8 +19,14 @@ export default async function HomePage() {
         <h1 className="text-5xl font-bold tracking-tight">VoxSol</h1>
         <p className="text-2xl font-semibold">{t('tagline')}</p>
         <p className="text-lg text-muted-foreground">{t('description')}</p>
-        {/* Signed out: "Sign in". Signed in: balances, the wallet with receive and sign-out, then safety. */}
-        {privy && <HomeAccount appId={privy.appId} clientId={privy.clientId} />}
+        {/* Signed out: "Sign in", then the spoken example. Signed in: balances, the wallet with receive and sign-out, then safety. */}
+        {privy && (
+          <HomeAccount
+            appId={privy.appId}
+            clientId={privy.clientId}
+            signedOutContent={<HearExample />}
+          />
+        )}
       </main>
     </div>
   );

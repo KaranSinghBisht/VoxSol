@@ -1,9 +1,10 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { CARD } from '@/ui/styles';
 import { RetryNotice } from './retry-notice';
+import { showsSignedOutContent } from './signed-out-content';
 import { readSignedInFlag } from './signed-in-flag';
 import { SignInPrompt } from './sign-in-prompt';
 import { usePrivyAccount, type PrivyAccountLoad } from './use-privy-account';
@@ -11,6 +12,12 @@ import { usePrivyAccount, type PrivyAccountLoad } from './use-privy-account';
 export interface HomeAccountProps {
   readonly appId: string;
   readonly clientId?: string;
+  /**
+   * Shown under the account card to signed-out visitors only, such as the
+   * spoken example. The page renders it on the server and passes it in, so
+   * whatever it imports stays out of the browser's bundle.
+   */
+  readonly signedOutContent?: ReactNode;
 }
 
 /**
@@ -19,28 +26,41 @@ export interface HomeAccountProps {
  * chunks of its own, when that is tapped, and its login opens as soon as it
  * is ready. A device that signed in before loads Privy at once, to show the
  * wallet without a tap. Nothing here imports Privy.
+ *
+ * The signed-out content keeps one place in the tree, after the account,
+ * so it stays mounted (and keeps speaking) while Privy takes over the card.
  */
-export function HomeAccount({ appId, clientId }: HomeAccountProps) {
+export function HomeAccount({ appId, clientId, signedOutContent }: HomeAccountProps) {
   // Null on the server and while hydrating: only the browser knows.
   const signedInBefore = useSyncExternalStore(subscribeToNothing, readSignedInFlag, unknown);
   const [requested, setRequested] = useState(false);
+  const [privySignedIn, setPrivySignedIn] = useState<boolean | null>(null);
   const privy = usePrivyAccount(signedInBefore === true || requested);
+  const signedOut = showsSignedOutContent({ signedInBefore, requested, privySignedIn });
 
-  if (privy.status === 'ready') {
-    const { Account } = privy;
-    return <Account appId={appId} clientId={clientId} openLogin={requested} />;
-  }
   return (
-    <section className={CARD}>
-      <BeforePrivy
-        signedInBefore={signedInBefore}
-        requested={requested}
-        privy={privy}
-        onSignIn={() => {
-          setRequested(true);
-        }}
-      />
-    </section>
+    <>
+      {privy.status === 'ready' ? (
+        <privy.Account
+          appId={appId}
+          clientId={clientId}
+          openLogin={requested}
+          onSignedInChange={setPrivySignedIn}
+        />
+      ) : (
+        <section className={CARD}>
+          <BeforePrivy
+            signedInBefore={signedInBefore}
+            requested={requested}
+            privy={privy}
+            onSignIn={() => {
+              setRequested(true);
+            }}
+          />
+        </section>
+      )}
+      {signedOut && signedOutContent}
+    </>
   );
 }
 

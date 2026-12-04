@@ -6,6 +6,19 @@
     "tagline": "Say it. Hear it. Then send.",
     "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear what will happen in your own currency before you send."
   },
+  "HearExample": {
+    "title": "Hear an example",
+    "label": "An example with illustrative figures. Nothing is sent and no wallet is used.",
+    "youSay": "You say",
+    "command": "Send 1.5 USDC to Mummy",
+    "shows": "VoxSol shows",
+    "says": "And says",
+    "play": "Hear it",
+    "stop": "Stop",
+    "speaking": "Speaking the example",
+    "noVoice": "This device has no English voice to read this out, but the words are shown above.",
+    "deviceVoice": "Spoken by your device's own voice. VoxSol's own voice comes with the voice feature."
+  },
   "Auth": {
     "betaLabel": "Invite-only beta",
     "betaToday": "Working today: your portfolio and receiving money. Voice, sending and swaps come next.",

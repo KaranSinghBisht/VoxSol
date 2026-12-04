@@ -14,6 +14,8 @@ export interface PrivyAccountProps {
   readonly clientId?: string;
   /** Open Privy's login as soon as it is ready: "Sign in" was tapped before it loaded. */
   readonly openLogin: boolean;
+  /** Told whether someone is signed in, each time Privy's answer is new. */
+  readonly onSignedInChange: (signedIn: boolean) => void;
 }
 
 /**
@@ -21,15 +23,18 @@ export interface PrivyAccountProps {
  * and the safety checklist. Only use-privy-account.ts imports this, with a
  * dynamic import, so none of it is in the page's first download.
  */
-export function PrivyAccount({ appId, clientId, openLogin }: PrivyAccountProps) {
+export function PrivyAccount({ appId, clientId, openLogin, onSignedInChange }: PrivyAccountProps) {
   return (
     <AuthProvider appId={appId} clientId={clientId}>
-      <Account openLogin={openLogin} />
+      <Account openLogin={openLogin} onSignedInChange={onSignedInChange} />
     </AuthProvider>
   );
 }
 
-function Account({ openLogin }: { readonly openLogin: boolean }) {
+function Account({
+  openLogin,
+  onSignedInChange,
+}: Pick<PrivyAccountProps, 'openLogin' | 'onSignedInChange'>) {
   const { ready, authenticated, user, logout } = usePrivy();
   const [loginPending, setLoginPending] = useState(openLogin);
   // Privy also reports here a user who was already signed in when it
@@ -46,8 +51,10 @@ function Account({ openLogin }: { readonly openLogin: boolean }) {
   useLogin(loginEvents);
 
   useEffect(() => {
-    if (ready) rememberSignedIn(authenticated);
-  }, [ready, authenticated]);
+    if (!ready) return;
+    rememberSignedIn(authenticated);
+    onSignedInChange(authenticated);
+  }, [ready, authenticated, onSignedInChange]);
 
   const loginOpened = useCallback(() => {
     setLoginPending(false);
