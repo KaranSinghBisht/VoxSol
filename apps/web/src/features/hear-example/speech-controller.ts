@@ -1,7 +1,9 @@
 /**
- * After this long, speech that the engine reports neither speaking nor
- * pending has stalled: iOS can accept utterances for a voice that isn't
- * downloaded and then never start or end them.
+ * After this long, a run the engine reports neither speaking nor pending
+ * has been dropped: the engine silently discarded its queue without an end
+ * or error event. It cannot catch an engine that claims to be speaking over
+ * silence (Safari may report `speaking` for a voice that isn't downloaded);
+ * there, tapping "Stop" still recovers.
  */
 export const STALL_CHECK_MS = 2000;
 
@@ -42,8 +44,9 @@ export interface SpeechController {
  * in progress, and so do stopping and a hidden page. Each start or stop
  * begins a new run, and events from an older run are ignored: cancelling
  * makes queued utterances report an error a moment later, which must not
- * end the run that follows. A run whose engine throws, or that has not
- * started after STALL_CHECK_MS, stops, so "Stop" never stays over silence.
+ * end the run that follows. A run stops if the engine throws, or if after
+ * STALL_CHECK_MS the engine has dropped it (neither speaking nor pending),
+ * so "Stop" doesn't stay over a queue that no longer exists.
  */
 export function createSpeechController<U, V extends { readonly voiceURI: string }>(
   options: SpeechControllerOptions<U, V>,

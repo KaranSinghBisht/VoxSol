@@ -41,13 +41,6 @@ class FakeEngine implements SpeechEngine<UtteranceRequest<Voice>, Voice> {
   play(): void {
     this.speaking = true;
   }
-
-  /** Every queued utterance ends in order, as the engine would after playing them. */
-  finishAll(): void {
-    for (const utterance of this.spoken) utterance.onEnd?.();
-    this.speaking = false;
-    this.pending = false;
-  }
 }
 
 function setup() {
@@ -81,11 +74,13 @@ describe('createSpeechController', () => {
     expect(speaking()).toBe(true);
   });
 
-  it('ends when the last sentence ends', () => {
+  it('ends when the last sentence ends, not the first', () => {
     const { engine, controller, speaking } = setup();
     controller.start(SENTENCES, 'Lekha', 'hi-IN');
     engine.play();
-    engine.finishAll();
+    engine.spoken[0]?.onEnd?.();
+    expect(speaking()).toBe(true);
+    engine.spoken[1]?.onEnd?.();
     expect(speaking()).toBe(false);
   });
 
@@ -95,6 +90,23 @@ describe('createSpeechController', () => {
     controller.stop();
     expect(engine.cancels).toBe(1);
     expect(speaking()).toBe(false);
+  });
+
+  it('leaves no stall check behind once a run ends', () => {
+    const { engine, controller } = setup();
+    controller.start(SENTENCES, 'Lekha', 'hi-IN');
+    expect(vi.getTimerCount()).toBe(1);
+    controller.stop();
+    expect(vi.getTimerCount()).toBe(0);
+
+    // The page hidden, and the hook's unmount, which calls stop().
+    controller.start(SENTENCES, 'Lekha', 'hi-IN');
+    controller.onVisibilityChange(true);
+    expect(vi.getTimerCount()).toBe(0);
+
+    controller.start(SENTENCES, 'Lekha', 'hi-IN');
+    engine.spoken.at(-1)?.onEnd?.();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('starts afresh on a second start, cancelling the first run', () => {
@@ -156,12 +168,15 @@ describe('createSpeechController', () => {
 
   it('does not let an old stall check end a newer run', () => {
     const { engine, controller, speaking } = setup();
-    controller.start(SENTENCES, 'Lekha', 'hi-IN');
+    controller.start(SENTENCES, 'Lekha', 'hi-IN'); // its check would run at 2,000 ms
     vi.advanceTimersByTime(STALL_CHECK_MS / 2);
-    controller.start(SENTENCES, 'Lekha', 'hi-IN');
-    engine.play();
-    vi.advanceTimersByTime(STALL_CHECK_MS / 2);
+    controller.start(SENTENCES, 'Lekha', 'hi-IN'); // its check runs at 3,000 ms
+    // Idle when the first run's check would run: only the run guard keeps this run going.
     engine.speaking = false;
+    engine.pending = false;
+    vi.advanceTimersByTime(STALL_CHECK_MS / 2);
+    expect(speaking()).toBe(true);
+    // Queued again by the time this run's own check runs, so it keeps going.
     engine.pending = true;
     vi.advanceTimersByTime(STALL_CHECK_MS / 2);
     expect(speaking()).toBe(true);
