@@ -3,3 +3,4 @@ pnpm-lock.yaml
 coverage/
 next-env.d.ts
 .omc/
+.claude/

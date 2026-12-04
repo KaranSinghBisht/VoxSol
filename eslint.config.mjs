@@ -14,6 +14,7 @@ export default defineConfig([
     '**/coverage/',
     '**/next-env.d.ts',
     '.omc/',
+    '.claude/',
   ]),
 
   js.configs.recommended,
