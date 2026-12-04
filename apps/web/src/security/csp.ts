@@ -1,3 +1,6 @@
+// scripts/smoke.ts imports this file and runs under plain Node, which knows
+// nothing of the "@/" alias: keep this file free of imports, or use relative ones.
+
 /** 128 random bits, base64. A fresh one for every request. */
 export function createNonce(): string {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64');

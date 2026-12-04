@@ -5,11 +5,12 @@
  *   pnpm --filter @voxsol/web smoke https://voxsol.app
  *
  * Without an origin it starts `next start` on a free local port. Either way
- * it checks what a browser gets back. Every HTML page must carry a Content-Security-Policy whose nonce is on
- * every <script> tag; the CSP unit tests read the policy string only, so this
- * is what proves the pages receive it. API paths must answer in JSON and never
- * be cached, locale redirects must still work, and public files must be
- * served as they are.
+ * it checks what a browser gets back. Every HTML page must carry the
+ * Content-Security-Policy that csp.ts builds, with a nonce that is new for
+ * each request and present on every <script> tag; the CSP unit tests read the
+ * policy string only, so this is what proves the pages receive it. API paths
+ * must answer in JSON and never be cached, locale redirects must stay on this
+ * site, and public files must be served as they are.
  *
  * In production, pages fail closed without a Privy app ID (see
  * features/auth/setup-notice.tsx), and CI has none. This run gives the server
@@ -21,6 +22,8 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+// Node runs this file as it is, so the import names the .ts file.
+import { buildContentSecurityPolicy } from '../src/security/csp.ts';
 
 const APP_DIR = fileURLToPath(new URL('..', import.meta.url));
 const NEXT_BIN = fileURLToPath(import.meta.resolve('next/dist/bin/next'));
@@ -45,14 +48,18 @@ function cspNonce(csp: string | null): string | undefined {
   return /'nonce-([^']+)'/.exec(scriptSrc ?? '')?.[1];
 }
 
-/** An HTML page: its status, a CSP, and that CSP's nonce on every script tag. */
+/**
+ * An HTML page: its status, the exact production policy csp.ts builds (so a
+ * deployment that loosens it fails here), and its nonce on every script tag.
+ */
 function page(path: string, status: number): Check {
   return {
     name: `GET ${path}`,
     run: async (origin) => {
       const response = await fetch(origin + path, { redirect: 'manual' });
       const html = await response.text();
-      const nonce = cspNonce(response.headers.get('content-security-policy'));
+      const csp = response.headers.get('content-security-policy');
+      const nonce = cspNonce(csp);
       const scripts = html.match(/<script\b[^>]*>/gi) ?? [];
       const tagged = scripts.filter(
         (tag) => nonce !== undefined && tag.includes(`nonce="${nonce}"`),
@@ -61,6 +68,9 @@ function page(path: string, status: number): Check {
         ...expectStatus(response, status),
         ...expectType(response, 'text/html'),
         ...(nonce === undefined ? ['no Content-Security-Policy with a script nonce'] : []),
+        ...(nonce !== undefined && csp !== buildContentSecurityPolicy(nonce, false)
+          ? ['the Content-Security-Policy is not the one csp.ts builds for production']
+          : []),
         ...(scripts.length === 0 ? ['no <script> tags, so the page did not render'] : []),
         ...(tagged.length < scripts.length
           ? [`${String(scripts.length - tagged.length)} <script> tags lack the CSP nonce`]
@@ -79,6 +89,27 @@ const EXPECTED_HEADERS: Readonly<Record<string, string>> = {
   'x-frame-options': 'DENY',
   'referrer-policy': 'strict-origin-when-cross-origin',
 };
+
+/** Two requests for a page must get two different nonces: a reused nonce protects nothing. */
+function freshNonce(path: string): Check {
+  return {
+    name: `GET ${path} (twice)`,
+    run: async (origin) => {
+      const nonces: (string | undefined)[] = [];
+      for (let request = 0; request < 2; request += 1) {
+        const response = await fetch(origin + path, { redirect: 'manual' });
+        await response.arrayBuffer();
+        nonces.push(cspNonce(response.headers.get('content-security-policy')));
+      }
+      const [first, second] = nonces;
+      const fresh = first !== undefined && second !== undefined && first !== second;
+      return {
+        detail: fresh ? 'a new nonce each time' : 'the nonce repeats or is missing',
+        problems: fresh ? [] : ['two requests did not get two different nonces'],
+      };
+    },
+  };
+}
 
 /** The security headers, and that the invite-only beta asks search engines to stay away. */
 function hardening(path: string): Check {
@@ -122,7 +153,7 @@ function api(method: string, path: string, status: number, error: string): Check
   };
 }
 
-/** A locale redirect, which only the proxy makes, so it also gets the CSP. */
+/** A locale redirect, which only the proxy makes, so it also gets the CSP. It must stay on this site. */
 function redirect(path: string, to: string): Check {
   return {
     name: `GET ${path}`,
@@ -130,14 +161,16 @@ function redirect(path: string, to: string): Check {
       const response = await fetch(origin + path, { redirect: 'manual' });
       await response.arrayBuffer();
       const location = response.headers.get('location');
-      const target = location === null ? null : new URL(location, origin).pathname;
+      const readable = location !== null && URL.canParse(location, origin);
+      const target = readable ? new URL(location, origin) : null;
+      const arrives = target?.origin === origin && target.pathname === to;
       const hasCsp = response.headers.has('content-security-policy');
       const problems = [
         ...expectStatus(response, 307),
-        ...(target === to ? [] : [`redirects to ${String(target)}, expected ${to}`]),
+        ...(arrives ? [] : [`redirects to ${String(location)}, expected ${to} on this site`]),
         ...(hasCsp ? [] : ['no Content-Security-Policy']),
       ];
-      const detail = `${String(response.status)} to ${String(target)}, ${hasCsp ? 'with' : 'no'} CSP`;
+      const detail = `${String(response.status)} to ${String(location)}, ${hasCsp ? 'with' : 'no'} CSP`;
       return { detail, problems };
     },
   };
@@ -174,6 +207,7 @@ const CHECKS: readonly Check[] = [
   page('/en/missing.txt', 404),
   page('/missing.txt', 404),
   hardening('/en'),
+  freshNonce('/en'),
   api('GET', '/api/me', 401, 'unauthorized'),
   api('GET', '/api/portfolio', 401, 'unauthorized'),
   api('GET', '/api', 404, 'not_found'),
