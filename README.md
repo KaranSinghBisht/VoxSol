@@ -58,7 +58,7 @@ pnpm build
 The beta runs at https://voxsol.app and is invite-only: an allowlist in Privy decides who can sign up.
 
 - **Hosting.** Vercel builds `apps/web` from the `v2` branch (`main` after launch). A production build goes live only after the CI job on GitHub has passed for the same commit. Functions run in Mumbai (`bom1`) on Node 22.
-- **Environment.** Production has four variables, set in Vercel and nowhere else: `NEXT_PUBLIC_PRIVY_APP_ID` (the production Privy app, separate from the development one) and the secrets `PRIVY_APP_SECRET`, `HELIUS_API_KEY` and `JUPITER_API_KEY`. Preview builds have none, so they show a setup notice and sign nobody in.
+- **Environment.** Production has three variables, set in Vercel and nowhere else: `NEXT_PUBLIC_PRIVY_APP_ID` (the production Privy app, separate from the development one) and the secrets `HELIUS_API_KEY` and `JUPITER_API_KEY`. The Privy app secret is deliberately not set: the server checks sign-ins against Privy's public keys and needs no secret. Preview builds have none, so they show a setup notice and sign nobody in.
 - **One address.** `www.voxsol.app` and the project's `vercel.app` address redirect to `https://voxsol.app`, the only origin the production Privy app accepts.
 - **Search engines** are asked not to index the site until sign-ups open.
 
