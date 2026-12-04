@@ -4,6 +4,7 @@ import { useUser, type User } from '@privy-io/react-auth';
 import { useCreateWallet } from '@privy-io/react-auth/solana';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
+import { ReceiveBetaNote } from '@/features/receive/receive-beta-note';
 import { ReceiveQr } from '@/features/receive/receive-qr';
 import { SECONDARY_BUTTON } from '@/ui/styles';
 import { WalletAddress } from './wallet-address';
@@ -23,6 +24,7 @@ export function WalletPanel({ user }: { readonly user: User | null }) {
     case 'ready':
       return (
         <>
+          <ReceiveBetaNote />
           <WalletAddress address={status.wallet.address} />
           <ReceiveQr address={status.wallet.address} />
         </>

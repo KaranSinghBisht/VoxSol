@@ -72,7 +72,10 @@
     "hideQr": "Hide QR code",
     "qrLabel": "QR code of your Solana wallet address",
     "networkNote": "Only send on the Solana network. Tokens sent on another network can be lost.",
-    "feeNote": "Sending USDC from an exchange? Send at least 0.05 SOL too: every transaction needs a little SOL for its fee."
+    "betaNote": "You can't send money out of VoxSol yet. Sending is the next feature we ship. Until then, anything you add stays in this wallet, so add only a small amount to try it.",
+    "safetyFirst": "Before you add money, set up the three items under “{safety}” below.",
+    "feeNote": "Why 0.05 SOL? Every Solana transaction pays a small fee in SOL, usually far less than 0.001 SOL. And the first time a wallet holds a token, about 0.0015 SOL is set aside for that token's account. So 0.05 SOL lasts a long time.",
+    "exchangeNote": "Sending USDC from an exchange? Send at least 0.05 SOL with it."
   },
   "Safety": {
     "title": "Keep your wallet safe",
