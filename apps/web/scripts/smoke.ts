@@ -1,9 +1,11 @@
 /**
  * HTTP smoke test of the production build. Run it after `next build`:
  *   pnpm --filter @voxsol/web smoke
+ * or against a deployment, which it only reads from:
+ *   pnpm --filter @voxsol/web smoke https://voxsol.app
  *
- * It starts `next start` on a free local port and checks what a browser gets
- * back. Every HTML page must carry a Content-Security-Policy whose nonce is on
+ * Without an origin it starts `next start` on a free local port. Either way
+ * it checks what a browser gets back. Every HTML page must carry a Content-Security-Policy whose nonce is on
  * every <script> tag; the CSP unit tests read the policy string only, so this
  * is what proves the pages receive it. API paths must answer in JSON and never
  * be cached, locale redirects must still work, and public files must be
@@ -65,6 +67,37 @@ function page(path: string, status: number): Check {
           : []),
       ];
       const detail = `${String(response.status)}, CSP nonce on ${String(tagged.length)} of ${String(scripts.length)} scripts`;
+      return { detail, problems };
+    },
+  };
+}
+
+/** What every response carries (next.config.ts), checked on a page. */
+const EXPECTED_HEADERS: Readonly<Record<string, string>> = {
+  'strict-transport-security': 'max-age=63072000; includeSubDomains',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+};
+
+/** The security headers, and that the invite-only beta asks search engines to stay away. */
+function hardening(path: string): Check {
+  return {
+    name: `GET ${path} (headers)`,
+    run: async (origin) => {
+      const response = await fetch(origin + path, { redirect: 'manual' });
+      const html = await response.text();
+      const wrong = Object.entries(EXPECTED_HEADERS).filter(
+        ([name, value]) => response.headers.get(name) !== value,
+      );
+      const noindex = /<meta name="robots" content="noindex, nofollow"/.test(html);
+      const problems = [
+        ...wrong.map(([name]) => `${name} is ${String(response.headers.get(name))}`),
+        ...(response.headers.has('x-powered-by') ? ['X-Powered-By is sent'] : []),
+        ...(noindex ? [] : ['no robots meta tag with noindex, nofollow']),
+      ];
+      const sent = Object.keys(EXPECTED_HEADERS).length - wrong.length;
+      const detail = `${String(sent)} of ${String(Object.keys(EXPECTED_HEADERS).length)} headers, ${noindex ? 'noindex' : 'indexable'}`;
       return { detail, problems };
     },
   };
@@ -140,6 +173,7 @@ const CHECKS: readonly Check[] = [
   page('/en/no-such-page', 404),
   page('/en/missing.txt', 404),
   page('/missing.txt', 404),
+  hardening('/en'),
   api('GET', '/api/me', 401, 'unauthorized'),
   api('GET', '/api/portfolio', 401, 'unauthorized'),
   api('GET', '/api', 404, 'not_found'),
@@ -224,7 +258,21 @@ async function runChecks(origin: string): Promise<number> {
   return failed === 0 ? 0 : 1;
 }
 
+/** The deployment to test in place of a local server, when one is named. */
+function deployedOrigin(argument: string | undefined): string | null {
+  if (argument === undefined) return null;
+  if (!URL.canParse(argument)) throw new Error(`${argument} is not a URL.`);
+  const url = new URL(argument);
+  if (url.protocol !== 'https:') throw new Error('A deployment is tested over https only.');
+  return url.origin;
+}
+
 async function main(): Promise<number> {
+  const deployed = deployedOrigin(process.argv[2]);
+  if (deployed !== null) {
+    process.stdout.write(`Smoke test against the deployment at ${deployed}\n\n`);
+    return await runChecks(deployed);
+  }
   const port = await freePort();
   const origin = `http://127.0.0.1:${String(port)}`;
   const server = startServer(port);

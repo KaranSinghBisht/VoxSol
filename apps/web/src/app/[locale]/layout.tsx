@@ -24,6 +24,9 @@ export async function generateMetadata(): Promise<Metadata> {
     description: t('description'),
     applicationName: 'VoxSol',
     appleWebApp: { title: 'VoxSol', statusBarStyle: 'default' },
+    // The invite-only beta stays out of search results. Remove this when
+    // sign-ups open; the smoke test checks for it until then.
+    robots: { index: false, follow: false },
   };
 }
 
