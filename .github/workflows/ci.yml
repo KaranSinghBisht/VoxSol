@@ -62,6 +62,10 @@ jobs:
       # every HTML page carries the CSP and its nonce (apps/web/scripts/smoke.ts).
       - run: pnpm smoke
 
+      # The same checks with error reporting switched on: a fake DSN, and every
+      # outbound request blocked, so nothing reaches Sentry.
+      - run: pnpm smoke --reporting
+
       # Fails on any high or critical advisory in production dependencies,
       # except the ones pnpm-workspace.yaml ignores, each explained in SECURITY.md.
       # Last, so a newly published advisory doesn't hide the results above.
