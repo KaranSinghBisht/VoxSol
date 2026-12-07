@@ -11,6 +11,7 @@ export {
   type CheckDependencies,
   type CheckedTransaction,
 } from './check-transaction';
+export { confirmSignedTransaction } from './signed';
 export { verifySendOutcome } from './send';
 export { sendAccountsOf, verifySendInstructions, type SendAccounts } from './send-instructions';
 export { verifySwapOutcome } from './swap';

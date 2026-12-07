@@ -10,14 +10,14 @@ Everything here is plain TypeScript that runs in the browser and in Node 22, wit
 
 Import a subpath, so the browser bundle holds only what it uses.
 
-| Import                   | What it gives you                                                                                                                                                                                                                                 |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@voxsol/solana/verify`  | `checkTransaction(wire, approval, { loadLookupTables, rpc })`: the whole check in one call. `validateApproval`, `verifySendOutcome`, `verifySwapOutcome`, and `toBalanceDiff`, which turns a passed check into the `@voxsol/spoken-preview` input |
-| `@voxsol/solana/decode`  | `decodeTransaction(wire, loadLookupTables)`: a base64 legacy or v0 transaction as its fee payer, signers (and which have signed), accounts and instructions. `createLookupTableLoader(rpc)`                                                       |
-| `@voxsol/solana/check`   | `checkInstructions(decoded, 'send' \| 'swap')` (the allowlist and the compute budget), `checkSigners(decoded, { wallet, counterparties })`, `confirmSignedTransaction(checked, signed, wallet)`, the program addresses                            |
-| `@voxsol/solana/observe` | `observeTransaction(request, rpc)` and its pure core `observeChange`: what a simulation says changes for the user. `createObservationRpc(rpc)`, `userTokenAccountsOf(wallet)`, `associatedTokenAddress(owner, mint)`                              |
-| `@voxsol/solana/send`    | `buildSolTransfer(request)` and `buildTokenTransfer({ ...request, token })`: unsigned sends from the wallet. `checkRecipient`                                                                                                                     |
-| `@voxsol/solana`         | All of the above, for the server                                                                                                                                                                                                                  |
+| Import                   | What it gives you                                                                                                                                                                                                                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@voxsol/solana/verify`  | `checkTransaction(wire, approval, { loadLookupTables, rpc })`: the whole check in one call. `confirmSignedTransaction(checked, signedWire)` after signing. `validateApproval`, `verifySendOutcome`, `verifySwapOutcome`, and `toBalanceDiff`, which turns a passed check into the `@voxsol/spoken-preview` input |
+| `@voxsol/solana/decode`  | `decodeTransaction(wire, loadLookupTables)`: a base64 legacy or v0 transaction as its fee payer, signers (and which have signed), accounts and instructions. `createLookupTableLoader(rpc)`                                                                                                                      |
+| `@voxsol/solana/check`   | `checkInstructions(decoded, 'send' \| 'swap')` (the allowlist and the compute budget), `checkSigners(decoded, { wallet, counterparties })`, the program addresses                                                                                                                                                |
+| `@voxsol/solana/observe` | `observeTransaction(request, rpc)` and its pure core `observeChange`: what a simulation says changes for the user. `createObservationRpc(rpc)`, `userTokenAccountsOf(wallet)`, `associatedTokenAddress(owner, mint)`                                                                                             |
+| `@voxsol/solana/send`    | `buildSolTransfer(request)` and `buildTokenTransfer({ ...request, token })`: unsigned sends from the wallet. `checkRecipient`                                                                                                                                                                                    |
+| `@voxsol/solana`         | All of the above, for the server                                                                                                                                                                                                                                                                                 |
 
 Every step answers `{ ok: true, value }` or `{ ok: false, reason }`, with `reason` from `REFUSAL_REASONS` (below). Nothing throws for a bad transaction, and no refusal carries free text, an address or an RPC's message.
 
@@ -42,7 +42,7 @@ Every step answers `{ ok: true, value }` or `{ ok: false, reason }`, with `reaso
    ```
 
 3. **The user hears and sees the preview** (`describeBalanceDiff(diff, lang, mode)`) and approves with the passkey.
-4. **After signing, before sending**, `confirmSignedTransaction(wire, signedWire, wallet)` confirms the signer returned the same message with only the wallet's signature slot filled in.
+4. **After signing, before sending**, `confirmSignedTransaction(checked.value, signedWire)` takes the object `checkTransaction` returned (nothing else is accepted) and confirms the signer returned the same message, the wallet's slot was empty when checked, only that slot changed, and it now holds the wallet's valid Ed25519 signature over the exact message bytes (WebCrypto, in browsers and Node 22).
 
 The approval says what the user heard. A send: `{ kind: 'send', wallet, token, amount, recipient, maxNetworkFee, accountDeposit }`, where `recipient` comes from the signed address book and `accountDeposit` is 0 unless the recipient has no account for the token yet. A swap: `{ kind: 'swap', wallet, input: { token, maxAmount }, output: { token, minAmount }, maxFeesAndTips, maxAccountDeposit, maxRoutingFeeBps }`. Who else may sign a swap is never taken from the server: the check reads it from the transaction itself (see "Signers" below).
 
@@ -98,7 +98,9 @@ Newer nodes also return `fee`, `preBalances`, `preTokenBalances` and `loadedAddr
 | `unexpected_signer`          | check   | A required signer the approval doesn't name                                                       |
 | `signed_message_changed`     | signed  | The signed transaction's message differs from the checked one                                     |
 | `signature_missing`          | signed  | The wallet's slot is still empty after signing                                                    |
-| `unexpected_signature`       | signed  | Another slot changed during signing                                                               |
+| `unexpected_signature`       | signed  | Another slot changed during signing, or the wallet's slot was already filled when checked         |
+| `signature_invalid`          | signed  | The wallet's slot doesn't hold the wallet's signature over the exact message                      |
+| `transaction_not_checked`    | signed  | The object given was not one `checkTransaction` passed                                            |
 | `simulation_failed`          | observe | The simulation reported an error                                                                  |
 | `simulation_unavailable`     | observe | The RPC failed or answered badly                                                                  |
 | `observation_incomplete`     | observe | The observation leaves out the wallet or a writable account                                       |
@@ -176,7 +178,7 @@ A simulation shows one possible outcome. What protects the user at landing is th
 - **Inner instructions.** It checks top-level instructions and what happens to the accounts it observes. It trusts the allowlisted Jupiter programs to invoke only what they should, and doesn't inspect their CPIs. Accounts the user controls through something other than token ownership are not observed: a Swig wallet whose root is the user's wallet, a stake account, another program's account naming the wallet as authority. PLAN.md section 2's rule that a Swig authority being added must be this device's own key is not enforced here: Swig instructions are refused outright today.
 - **Races.** State can change between the simulation and the landing. A swap's minimum is enforced on chain by Jupiter's slippage threshold, which this check doesn't decode; it checks the simulated output against the approved minimum.
 - **Signatures it can't see.** A market maker's signature is added during `/execute`. A signature can't change what a message does, so the check is still sound; the simulation runs with `sigVerify: false`.
-- **What Privy returns.** Privy's embedded wallet signs through Privy's API, which returns the whole transaction. Call `confirmSignedTransaction` on what comes back; it does not verify the signature itself (the network does).
+- **What Privy returns.** Privy's embedded wallet signs through Privy's API, which returns the whole transaction. Call `confirmSignedTransaction` on what comes back; it verifies the wallet's signature and that nothing else changed.
 - **Small drains inside the caps.** A swap's fee-and-tip cap can't tell a tip from any other SOL leaving, so it bounds both.
 - **Prices.** Values in the preview come from the caller's `valueOf`; the check never reads a price.
 - **The address book.** A send binds the recipient the approval names. That the contact is the right person is the signed address book's job.

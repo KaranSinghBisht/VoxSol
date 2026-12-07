@@ -1,9 +1,9 @@
-import { AccountRole, getBase64Encoder, type Address, type Instruction } from '@solana/kit';
+import { AccountRole, type Address, type Instruction } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
-import { checkSigners, confirmSignedTransaction, type SignerPolicy } from '../src/check/index';
+import { checkSigners, type SignerPolicy } from '../src/check/index';
 import { decodeTransaction } from '../src/decode/index';
 import { ATTACKER, FRIEND, WALLET, transferSol } from './helpers/instructions';
-import { NO_TABLES, addressOf, base64, wireBytes, wireOf } from './helpers/transactions';
+import { NO_TABLES, addressOf, wireOf } from './helpers/transactions';
 
 const MAKER = addressOf(70);
 const SPONSOR = addressOf(71);
@@ -82,89 +82,5 @@ describe('checkSigners', () => {
     const policy = { wallet: WALLET, counterparties: [{ address: MAKER, mayPayFee: false }] };
     expect(await signersReason(MAKER, transferSol(), policy)).toBe('unexpected_fee_payer');
     expect(await signersReason(WALLET, withSigners([MAKER]), policy)).toBe('passes');
-  });
-});
-
-/** Wire bytes for `wire` with the signature slots replaced. */
-function withSignatures(wire: string, signatures: readonly (number | null)[]): string {
-  const bytes = Uint8Array.from(getBase64Encoder().encode(wire));
-  const messageBytes = bytes.slice(1 + 64 * signatures.length);
-  const filled = signatures.map((fill) => new Uint8Array(64).fill(fill ?? 0));
-  return base64(wireBytes(filled, messageBytes));
-}
-
-describe('confirmSignedTransaction', () => {
-  const checked = wireOf(WALLET, [transferSol()]);
-
-  it('passes when only the wallet’s slot was filled in', () => {
-    expect(confirmSignedTransaction(checked, withSignatures(checked, [7]), WALLET)).toEqual({
-      ok: true,
-      value: null,
-    });
-  });
-
-  it('passes an RFQ transaction whose market maker slot stays empty', () => {
-    const rfq = wireOf(MAKER, [transferSol()]);
-    expect(confirmSignedTransaction(rfq, withSignatures(rfq, [null, 7]), WALLET).ok).toBe(true);
-  });
-
-  it.each([
-    ['a changed blockhash', () => changedBlockhash(checked)],
-    ['a changed fee payer', () => withSignatures(wireOf(MAKER, [transferSol()]), [null, 7])],
-    [
-      'an extra instruction',
-      () => withSignatures(wireOf(WALLET, [transferSol(), transferSol(ATTACKER)]), [7]),
-    ],
-    ['bytes that do not decode', () => 'not a transaction'],
-  ])('refuses %s', (_label, signed) => {
-    expect(confirmSignedTransaction(checked, signed(), WALLET)).toEqual({
-      ok: false,
-      reason: 'signed_message_changed',
-    });
-  });
-
-  it('refuses a signature in someone else’s slot', () => {
-    const rfq = wireOf(MAKER, [transferSol()]);
-    expect(confirmSignedTransaction(rfq, withSignatures(rfq, [9, 7]), WALLET)).toEqual({
-      ok: false,
-      reason: 'unexpected_signature',
-    });
-  });
-
-  it('refuses when the wallet’s slot is still empty', () => {
-    expect(confirmSignedTransaction(checked, checked, WALLET)).toEqual({
-      ok: false,
-      reason: 'signature_missing',
-    });
-  });
-
-  it('refuses a signer the transaction does not need', () => {
-    expect(confirmSignedTransaction(checked, withSignatures(checked, [7]), ATTACKER)).toEqual({
-      ok: false,
-      reason: 'unexpected_signature',
-    });
-  });
-});
-
-/** The same transaction, signed, with one byte of its blockhash changed. */
-function changedBlockhash(wire: string): string {
-  const bytes = Uint8Array.from(getBase64Encoder().encode(withSignatures(wire, [7])));
-  // v0: signature count, signature, version, header (3), 3 accounts of 32 bytes, then the blockhash.
-  const at = 1 + 64 + 1 + 3 + 1 + 3 * 32;
-  bytes[at] = (bytes[at] ?? 0) ^ 0xff;
-  return base64(bytes);
-}
-
-describe('the changed-blockhash fixture', () => {
-  it('changes the blockhash and nothing else', async () => {
-    const original = await decodeTransaction(wireOf(WALLET, [transferSol()]), NO_TABLES);
-    const changed = await decodeTransaction(
-      changedBlockhash(wireOf(WALLET, [transferSol()])),
-      NO_TABLES,
-    );
-    if (!original.ok || !changed.ok) throw new Error('fixture does not decode');
-    expect(changed.value.lifetimeToken).not.toBe(original.value.lifetimeToken);
-    expect(changed.value.instructions).toEqual(original.value.instructions);
-    expect(changed.value.feePayer).toBe(original.value.feePayer);
   });
 });

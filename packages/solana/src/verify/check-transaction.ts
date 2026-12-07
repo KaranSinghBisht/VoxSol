@@ -26,8 +26,21 @@ export interface CheckDependencies {
 
 /** A transaction that passed, with what it does, for the preview. */
 export interface CheckedTransaction {
+  readonly wallet: Address;
   readonly transaction: DecodedTransaction;
   readonly observed: ObservedChange;
+}
+
+/**
+ * Every result checkTransaction has passed, so confirmSignedTransaction can
+ * refuse anything else: an object built by hand looks the same but was never
+ * checked.
+ */
+const ISSUED = new WeakSet<CheckedTransaction>();
+
+/** True only for an object checkTransaction itself returned as passing. */
+export function wasIssuedByCheck(value: CheckedTransaction): boolean {
+  return ISSUED.has(value);
 }
 
 async function observe(
@@ -136,5 +149,11 @@ export async function checkTransaction(
       ? await checkSend(transaction, allowed.value, approval.value, dependencies.rpc)
       : await checkSwap(transaction, allowed.value, approval.value, dependencies.rpc);
   if (!observed.ok) return observed;
-  return passes({ transaction, observed: observed.value });
+  const checked = Object.freeze({
+    wallet: approval.value.wallet,
+    transaction,
+    observed: observed.value,
+  });
+  ISSUED.add(checked);
+  return passes(checked);
 }

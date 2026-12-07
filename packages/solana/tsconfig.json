@@ -1,4 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // WebCrypto's CryptoKey, which Kit's signature check takes; browsers and Node 22 both have it.
+    "lib": ["ES2023", "DOM"]
+  },
   "include": ["src", "test"]
 }

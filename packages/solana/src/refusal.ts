@@ -34,13 +34,17 @@ export const REFUSAL_REASONS = [
   /** A required signer other than the wallet and the named counterparties. */
   'unexpected_signer',
 
-  // After signing (@voxsol/solana/check)
+  // After signing (@voxsol/solana/verify)
   /** The signed transaction's message differs from the checked one, or doesn't decode. */
   'signed_message_changed',
   /** The wallet's signature slot is still empty after signing. */
   'signature_missing',
   /** A signature slot other than the wallet's changed during signing. */
   'unexpected_signature',
+  /** The wallet's slot doesn't hold the wallet's signature over the exact message. */
+  'signature_invalid',
+  /** confirmSignedTransaction was given something checkTransaction never passed. */
+  'transaction_not_checked',
 
   // Simulation (@voxsol/solana/observe)
   /** The simulation reported an error (an expired blockhash, a failing instruction). */
