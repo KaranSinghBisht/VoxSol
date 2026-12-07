@@ -60,6 +60,13 @@ export interface UserCall<Input, Params, Code extends string> {
   readonly transaction: (
     work: (tx: Tx) => Promise<HandlerAnswer<Code>>,
   ) => Promise<HandlerAnswer<Code>>;
+  /**
+   * Runs `work` in a transaction of its own that records a refusal (its
+   * audit entry) and commits. It never stands for the route's answer: on
+   * an idempotent route nothing is stored under the key, so a retry is
+   * checked afresh. A failure at BEGIN or COMMIT is 503.
+   */
+  readonly recordRefusal: (work: (tx: Tx) => Promise<void>) => Promise<void>;
   /** Appends to this user's audit chain inside `tx` (audit-trail.ts). */
   readonly audit: AuditWriter;
 }
@@ -100,6 +107,21 @@ class Refused<Code extends string> extends Error {
   }
 }
 
+/**
+ * A bug in an idempotent route: it stored a second answer, or answered
+ * with something other than the one it stored, or answered ok without
+ * storing. A retry would then replay the wrong thing, so the kit answers
+ * internal_error and reports it instead.
+ */
+class IdempotencyMisuse extends Error {
+  override readonly name = 'IdempotencyMisuse';
+}
+
+/** The answer an idempotent request stored under its key, once it has. */
+interface StoredAnswer {
+  answer: HandlerAnswer<string> | null;
+}
+
 /** The kit's error log and info log, from the deps or the server's own. */
 function logsOf(deps: RouteDeps) {
   return { log: deps.log ?? logServerError, info: deps.logInfo ?? logServerInfo };
@@ -128,13 +150,17 @@ function transactionFor<Code extends string>(
   db: Db,
   user: User,
   idempotency: IdempotencyLookup | null,
+  stored: StoredAnswer,
 ): UserCall<unknown, unknown, Code>['transaction'] {
   return async (work) => {
     try {
       return await transaction(db, async (tx) => {
         const answer = await work(tx);
         if (!answer.ok) throw new Refused(answer);
-        if (idempotency !== null) await saveAnswer(tx, user.id, idempotency, answer);
+        if (idempotency === null) return answer;
+        if (stored.answer !== null) throw new IdempotencyMisuse('a second stored answer');
+        await saveAnswer(tx, user.id, idempotency, answer);
+        stored.answer = answer;
         return answer;
       });
     } catch (error) {
@@ -144,10 +170,28 @@ function transactionFor<Code extends string>(
   };
 }
 
+/** On an idempotent route, the handler's answer must be exactly the one it stored. */
+function checkStored<Code extends string>(
+  parsed: Parsed<unknown, unknown>,
+  stored: StoredAnswer,
+  answer: HandlerAnswer<Code>,
+): void {
+  if (parsed.idempotency === null) return;
+  if (stored.answer !== null && stored.answer !== answer) {
+    throw new IdempotencyMisuse('answered other than it stored');
+  }
+  if (stored.answer === null && answer.ok) throw new IdempotencyMisuse('answered ok unstored');
+}
+
 function callFor<Input, Params, Code extends string>(
   spec: CallSpec<Input, Params, Code>,
   parsed: Parsed<Input, Params>,
-  context: { readonly user: User; readonly db: Db; readonly signal: AbortSignal },
+  context: {
+    readonly user: User;
+    readonly db: Db;
+    readonly signal: AbortSignal;
+    readonly stored: StoredAnswer;
+  },
   deps: RouteDeps,
 ): UserCall<Input, Params, Code> {
   const screen: ScreenAddresses = deps.screen ?? screenWithStoredList;
@@ -161,7 +205,8 @@ function callFor<Input, Params, Code extends string>(
     now: deps.now ?? Date.now,
     log: logsOf(deps).log,
     screen: async (addresses) => screeningOutcome(spec.screening, await screen(addresses)),
-    transaction: transactionFor<Code>(db, user, parsed.idempotency),
+    transaction: transactionFor<Code>(db, user, parsed.idempotency, context.stored),
+    recordRefusal: (work) => transaction(db, work),
     audit: auditWriterFor(user.id, logsOf(deps).info),
   };
 }
@@ -210,8 +255,11 @@ export async function serveUser<Input, Params, Code extends string>(
     }
     const earlier = await earlierAnswer(spec, deps, context.db, user, parsed.idempotency);
     if (earlier !== null) return earlier;
-    const call = callFor(spec, parsed, { user, db: context.db, signal }, deps);
-    return answerWith(spec, deps, await spec.handle(call));
+    const stored: StoredAnswer = { answer: null };
+    const call = callFor(spec, parsed, { user, db: context.db, signal, stored }, deps);
+    const answer = await spec.handle(call);
+    checkStored(parsed, stored, answer);
+    return answerWith(spec, deps, answer);
   } catch (error) {
     return failed(spec, parsed, { ...context, timeout }, deps, error);
   }

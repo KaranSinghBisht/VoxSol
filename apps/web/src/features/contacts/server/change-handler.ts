@@ -66,10 +66,8 @@ export async function applyChange(call: Call, deps: ChangeDeps): Promise<Answer>
   if (problem !== null) return refuse(problem);
   const screened = call.input.action === 'add' ? await call.screen([call.input.address]) : null;
   if (screened !== null && !screened.ok) {
-    await call.transaction(async (tx) => {
-      await auditChange(call, tx, screened.verdict, 'refused');
-      return answerOk({});
-    });
+    // Recorded in a transaction of its own, which never stands for the answer.
+    await call.recordRefusal((tx) => auditChange(call, tx, screened.verdict, 'refused'));
     return refuse(screened.error);
   }
   return call.transaction((tx) => storeChange(call, tx, screened?.verdict ?? null));

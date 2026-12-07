@@ -1,5 +1,5 @@
 import 'server-only';
-import { DbError, recordFirstUse, type Queryable } from '@voxsol/db';
+import { DbError, getUser, recordFirstUse, type Queryable } from '@voxsol/db';
 import type { IdentityResult } from '@/features/auth/server/identity-token';
 import type { ScreeningVerdict } from '@/features/screening/screen';
 import { answerOk, refuse } from '@/server/route-answers';
@@ -60,11 +60,9 @@ export async function confirmFirstUse(call: Call, deps: FirstUseDeps): Promise<A
   if (problem !== null) return refuse(problem);
   const screened = await call.screen([call.input.wallet]);
   if (!screened.ok) {
-    // The refusal is recorded too: a listed wallet tried to start.
-    await call.transaction(async (tx) => {
-      await auditFirstUse(call, tx, screened.verdict, 'refused');
-      return answerOk({});
-    });
+    // The refusal is recorded too (a listed wallet tried to start), in a
+    // transaction of its own that never stands for the route's answer.
+    await call.recordRefusal((tx) => auditFirstUse(call, tx, screened.verdict, 'refused'));
     return refuse(screened.error);
   }
   if (onboardingStateOf(call.user) === 'done') return DONE;
@@ -75,17 +73,27 @@ export async function confirmFirstUse(call: Call, deps: FirstUseDeps): Promise<A
       return DONE;
     });
   } catch (error) {
-    // The same statement, sent twice at once: the other request stored it.
-    if (error instanceof DbError && error.code === 'first_use_replayed') return DONE;
+    if (error instanceof DbError && error.code === 'first_use_replayed') return replayed(call);
     throw error;
   }
+}
+
+/**
+ * This exact statement is already stored. Sent twice at once, the other
+ * request stored it and first use is done. Otherwise it is an old statement
+ * used again (the user went back to `required` since): a signed statement
+ * counts once, so the user signs a new one.
+ */
+async function replayed(call: Call): Promise<Answer> {
+  const user = await getUser(call.db, call.user.id);
+  return user !== null && onboardingStateOf(user) === 'done' ? DONE : refuse('signature_invalid');
 }
 
 /**
  * The checks before anything is stored, in order: the statement is for
  * this session's user, for today's documents, signed recently, for the
  * wallet already bound to the user if there is one; Privy's identity token
- * names this user and lists the wallet as their embedded Solana wallet; and
+ * names this user and lists the wallet as their one embedded Solana wallet; and
  * the signature verifies over the bytes rebuilt from the fields.
  */
 async function statementProblem(call: Call, deps: FirstUseDeps): Promise<OnboardingError | null> {
@@ -101,7 +109,12 @@ async function statementProblem(call: Call, deps: FirstUseDeps): Promise<Onboard
   return signed ? null : 'signature_invalid';
 }
 
-/** Whether Privy says this wallet is this user's own embedded Solana wallet. */
+/**
+ * Whether Privy says this wallet is this user's one embedded Solana wallet.
+ * Exactly one: a Privy account has a single embedded Solana wallet, and a
+ * second entry claiming to be one (a wallet linked with an access token
+ * alone, sending a client-chosen wallet type) must not be bindable.
+ */
 async function identityProblem(call: Call, deps: FirstUseDeps): Promise<OnboardingError | null> {
   const identity = await deps.verifyIdentity(call.input.identityToken);
   if (!identity.ok && identity.reason === 'unavailable') {
@@ -109,7 +122,8 @@ async function identityProblem(call: Call, deps: FirstUseDeps): Promise<Onboardi
     return 'unavailable';
   }
   if (!identity.ok || identity.userId !== call.user.privyUserId) return 'identity_unverified';
-  return identity.solanaWallets.includes(call.input.wallet) ? null : 'identity_unverified';
+  const [only, ...others] = identity.solanaWallets;
+  return only === call.input.wallet && others.length === 0 ? null : 'identity_unverified';
 }
 
 function statementOf(input: OnboardingRequest) {

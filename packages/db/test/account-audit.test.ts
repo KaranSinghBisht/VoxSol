@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from 'vitest';
 import { appendAudit, verifyAuditChain } from '../src/audit/audit-log.ts';
-import type { NewAuditEntry } from '../src/audit/audit-entry.ts';
+import { AUDIT_KINDS, type AuditKind, type NewAuditEntry } from '../src/audit/audit-entry.ts';
 import { toDbError } from '../src/errors.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import { address, newUser, signature } from './support/fixtures.ts';
@@ -79,28 +79,21 @@ describe('account entries in the audit chain', () => {
     }
   });
 
-  it('keeps the kinds the table takes to the eight it lists', async () => {
+  it('takes exactly AUDIT_KINDS: the check in the database, the list and the union agree', async () => {
     const user = await newUser(database.app);
     const other = () =>
       database.app`insert into voxsol.audit_log (user_id, kind, data) values (${user.id}, 'login', '{}')`;
     expect(await outcome(other)).toBe('invalid_input');
-    const kinds = await database.asOwner(
+    const rows = await database.asOwner(
       (sql) => sql<{ definition: string }[]>`
         select pg_get_constraintdef(oid) as definition from pg_constraint
         where conname = 'audit_log_kind_check'
       `,
     );
-    for (const kind of [
-      'intent',
-      'simulation',
-      'approval',
-      'signature',
-      'transcript',
-      'outcome',
-      'first_use',
-      'contact_change',
-    ]) {
-      expect(kinds[0]?.definition).toContain(`'${kind}'`);
-    }
+    const listed = [...(rows[0]?.definition ?? '').matchAll(/'([a-z_]+)'::text/g)].map(
+      (match) => match[1],
+    );
+    expect([...listed].sort()).toEqual([...AUDIT_KINDS].sort());
+    expectTypeOf<(typeof AUDIT_KINDS)[number]>().toEqualTypeOf<AuditKind>();
   });
 });

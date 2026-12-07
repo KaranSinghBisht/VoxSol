@@ -1,20 +1,23 @@
 import 'server-only';
-import { expireAllOverdueProposals, pruneAppLogs, type Db } from '@voxsol/db';
+import { expireAllOverdueProposals, pruneAppLogs, pruneIdempotencyKeys, type Db } from '@voxsol/db';
 import type { EnvSource } from '@/features/auth/public-env';
 import { getDb, type DbAccess } from '@/server/db';
 import { failureOf, type Job, type JobOutcome } from './job-handler';
 
-/** Both steps are @voxsol/db functions: they throw DbError only, so an outage is a 503. */
+/** Every step is a @voxsol/db function: they throw DbError only, so an outage is a 503. */
 export interface HousekeepingDeps {
   readonly access: (env: EnvSource) => DbAccess;
   readonly expire: (db: Db) => Promise<number>;
   readonly prune: (db: Db) => Promise<number>;
+  /** Deletes idempotency keys older than a day (the route kit keeps a write's answer that long). */
+  readonly pruneKeys: (db: Db) => Promise<number>;
 }
 
 const DEFAULTS: HousekeepingDeps = {
   access: getDb,
   expire: expireAllOverdueProposals,
   prune: pruneAppLogs,
+  pruneKeys: pruneIdempotencyKeys,
 };
 
 /** One step's result: a count, or why it failed, in fixed words. */
@@ -31,10 +34,17 @@ async function step(work: () => Promise<number>): Promise<Step> {
   }
 }
 
+/** The three steps' results. */
+export interface HousekeepingSteps {
+  readonly expired: Step;
+  readonly pruned: Step;
+  readonly prunedKeys: Step;
+}
+
 /**
- * Expires overdue proposals and deletes app logs past 180 days. Each step
- * runs even if the other failed, and both are safe to repeat: a second run
- * finds nothing left to do.
+ * Expires overdue proposals, deletes app logs past 180 days and idempotency
+ * keys past a day. Each step runs even if another failed, and all are safe
+ * to repeat: a second run finds nothing left to do.
  */
 export function housekeepingJob(deps: HousekeepingDeps = DEFAULTS): Job {
   return {
@@ -45,28 +55,45 @@ export function housekeepingJob(deps: HousekeepingDeps = DEFAULTS): Job {
       if (!access.ok) return { kind: 'not_configured', reason: access.reason };
       const expired = await step(() => deps.expire(access.db));
       const pruned = await step(() => deps.prune(access.db));
-      return housekeepingOutcome(expired, pruned);
+      const prunedKeys = await step(() => deps.pruneKeys(access.db));
+      return housekeepingOutcome({ expired, pruned, prunedKeys });
     },
   };
 }
 
-/** Done when both steps ran; an alert naming each step that failed. */
-export function housekeepingOutcome(expired: Step, pruned: Step): JobOutcome {
-  const summary = {
-    expiredProposals: expired.ok ? expired.count : null,
-    prunedLogs: pruned.ok ? pruned.count : null,
-  };
-  const log = {
-    ...summary,
-    expireFailure: expired.ok ? null : expired.failure,
-    pruneFailure: pruned.ok ? null : pruned.failure,
-  };
-  if (expired.ok && pruned.ok) return { kind: 'done', summary, log };
-  const failures = [expired, pruned].filter((result) => !result.ok);
-  const reasons = [
-    ...(expired.ok ? [] : ['expire_failed', expired.failure]),
-    ...(pruned.ok ? [] : ['prune_failed', pruned.failure]),
-  ];
-  const status = failures.every((result) => result.outage) ? 503 : 500;
+/** Each step's name in the summary and the log, and the reason an alert gives for it. */
+const STEPS = [
+  { step: 'expired', count: 'expiredProposals', failure: 'expireFailure', reason: 'expire_failed' },
+  { step: 'pruned', count: 'prunedLogs', failure: 'pruneFailure', reason: 'prune_failed' },
+  {
+    step: 'prunedKeys',
+    count: 'prunedIdempotencyKeys',
+    failure: 'pruneKeysFailure',
+    reason: 'prune_keys_failed',
+  },
+] as const;
+
+/** Done when every step ran; an alert naming each step that failed. */
+export function housekeepingOutcome(steps: HousekeepingSteps): JobOutcome {
+  const summary = Object.fromEntries(
+    STEPS.map((each) => {
+      const result = steps[each.step];
+      return [each.count, result.ok ? result.count : null];
+    }),
+  );
+  const failures = Object.fromEntries(
+    STEPS.map((each) => {
+      const result = steps[each.step];
+      return [each.failure, result.ok ? null : result.failure];
+    }),
+  );
+  const failed = STEPS.flatMap((each) => {
+    const result = steps[each.step];
+    return result.ok ? [] : [{ reason: each.reason, result }];
+  });
+  const log = { ...summary, ...failures };
+  if (failed.length === 0) return { kind: 'done', summary, log };
+  const reasons = failed.flatMap(({ reason, result }) => [reason, result.failure]);
+  const status = failed.every(({ result }) => result.outage) ? 503 : 500;
   return { kind: 'alert', reasons, status, summary, log };
 }

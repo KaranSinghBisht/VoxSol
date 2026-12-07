@@ -1,4 +1,4 @@
--- 0011: the signed first-use statement, account facts in the audit chain,
+-- 0010: the signed first-use statement, account facts in the audit chain,
 -- and idempotency keys for writes.
 --
 -- 1. first_use_statements keeps every first-use statement a user signed:
@@ -11,8 +11,7 @@
 --    immutability trigger lets that through while the user is being erased,
 --    so erase_user itself needn't change.
 -- 2. audit_log takes two account kinds: first_use and contact_change. The
---    check is replaced whole: a later migration that adds kinds must list
---    these too (test/audit.test.ts pins the list).
+--    check is replaced whole (see the statement below).
 -- 3. idempotency_keys remembers the answer a write gave under a key the
 --    client chose, so a retry after a commit of unknown outcome gets the
 --    same answer instead of storing a second record. Written in the
@@ -55,6 +54,11 @@ grant insert (
   user_id, wallet_address, terms_version, privacy_version, signed_at, signature
 ) on table voxsol.first_use_statements to voxsol_app;
 
+-- REPLACED WHOLE. Any later migration that adds a kind must drop this check
+-- and add it again listing ALL the kinds below as well as its own, or the
+-- kinds it leaves out stop being accepted. The list must match AUDIT_KINDS
+-- in src/audit/audit-entry.ts; test/account-audit.test.ts reads this check
+-- back from the database and compares the two.
 alter table voxsol.audit_log drop constraint audit_log_kind_check;
 alter table voxsol.audit_log add constraint audit_log_kind_check check (
   kind in (

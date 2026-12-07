@@ -242,4 +242,58 @@ describe('idempotency keys', () => {
     ]);
     expect(await auditOf(database.app, users[0] ?? '')).toHaveLength(1);
   });
+
+  it('records a refusal in a transaction of its own that is never stored under the key', async () => {
+    const runs = vi.fn();
+    const users: string[] = [];
+    const write = route(
+      async (call) => {
+        runs();
+        users.push(call.user.id);
+        await call.recordRefusal(async (tx) => {
+          await call.audit(tx, ENTRY);
+        });
+        return refuse('nope');
+      },
+      { idempotency: 'required' },
+    );
+    const [key, privyUserId] = [randomUUID(), newPrivyUserId()];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const answer = await send(write, { word: 'a' }, { key, privyUserId });
+      expect([answer.status, answer.headers.get('idempotent-replayed')]).toEqual([409, null]);
+    }
+    expect(runs).toHaveBeenCalledTimes(2);
+    expect(await auditOf(database.app, users[0] ?? '')).toHaveLength(2);
+    const keys = await database.app<{ n: number }[]>`
+      select count(*)::int as n from voxsol.idempotency_keys where key = ${key}
+    `;
+    expect(keys[0]?.n).toBe(0);
+  });
+
+  it.each([
+    [
+      'answers other than the success it stored',
+      async (call: Call) => {
+        await call.transaction(() => Promise.resolve(answerOk({ stored: 'x' })));
+        return refuse<Code>('nope');
+      },
+    ],
+    ['answers ok without storing anything', () => Promise.resolve(answerOk<Code>({ ok: 1 }))],
+    [
+      'stores a second answer',
+      async (call: Call) => {
+        await call.transaction(() => Promise.resolve(answerOk({ first: 1 })));
+        return call.transaction(() => Promise.resolve(answerOk({ second: 2 })));
+      },
+    ],
+  ])('answers 500 and reports a route that %s', async (_label, handle) => {
+    const report = vi.fn(() => Promise.resolve());
+    const write = route(handle, { idempotency: 'required' });
+    const answer = await send(write, { word: 'a' }, { key: randomUUID(), deps: { report } });
+    expect(await read(answer)).toEqual([500, { error: 'internal_error' }, 'no-store']);
+    expect(report).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'IdempotencyMisuse' }),
+      expect.anything(),
+    );
+  });
 });

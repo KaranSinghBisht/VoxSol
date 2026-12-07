@@ -57,6 +57,9 @@ export async function testPrivy() {
     tokenFor: (userId: string) => sign({ sub: userId, sid: 'session-1' }),
     identityTokenFor: (userId: string, accounts: readonly LinkedAccount[], lifetime?: number) =>
       sign({ sub: userId, linked_accounts: JSON.stringify(accounts) }, lifetime),
+    /** An identity token with these claims over the usual ones (another `aud` or `iss`, say). */
+    identityTokenWith: (userId: string, accounts: readonly LinkedAccount[], claims: object) =>
+      sign({ sub: userId, linked_accounts: JSON.stringify(accounts), ...claims }),
   };
 }
 

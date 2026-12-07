@@ -156,6 +156,23 @@ export const NewAuditEntry = z.discriminatedUnion('kind', [
 export type NewAuditEntry = z.input<typeof NewAuditEntry>;
 export type AuditKind = NewAuditEntry['kind'] | 'transcript';
 
+/**
+ * Every kind the audit_log table takes, in one place: the check in
+ * migrations/0010_first_use_and_idempotency.sql must list exactly these
+ * (test/account-audit.test.ts compares them, and the AuditKind union).
+ * A migration that adds a kind replaces that check whole, listing all.
+ */
+export const AUDIT_KINDS = [
+  'intent',
+  'simulation',
+  'approval',
+  'signature',
+  'transcript',
+  'outcome',
+  'first_use',
+  'contact_change',
+] as const satisfies readonly AuditKind[];
+
 /** A transcript to record: its text is hashed with the user's key and never stored. */
 export const NewTranscript = z.strictObject({
   proposalId: RowId.nullable(),

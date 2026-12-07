@@ -113,6 +113,7 @@ export {
   verifyAuditChain,
   type AuditAppend,
 } from './audit/audit-log.ts';
+export { AUDIT_KINDS } from './audit/audit-entry.ts';
 export type { AuditKind, NewAuditEntry, NewTranscript } from './audit/audit-entry.ts';
 export { auditHash, auditMessage, GENESIS_HASH, type AuditLink } from './audit/audit-hash.ts';
 export { canonicalJson } from './audit/canonical-json.ts';
