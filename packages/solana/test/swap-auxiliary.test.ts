@@ -28,8 +28,6 @@ const signer = createNoopSigner(WALLET);
 const CAP = 1_000_000n;
 /** One signature (5,000) and 300,000 units at 1,000 micro-lamports (300). */
 const FEE = 5_300n;
-/** What the cap leaves for transfers after the fee. */
-const ALLOWANCE = CAP - FEE;
 
 type Token = SwapApproval['input']['token'];
 
@@ -75,7 +73,7 @@ async function accountsOf(direction: Direction) {
  * outcome the simulation reports: the input leaves, the minimum arrives,
  * and `paidOut` more SOL leaves the wallet.
  */
-async function check(direction: Direction, extra: readonly Instruction[], paidOut = 0n) {
+async function check(direction: Direction, extra: readonly Instruction[], paidOut = 0n, cap = CAP) {
   const a = await accountsOf(direction);
   const route = routeV2(
     {
@@ -114,7 +112,8 @@ async function check(direction: Direction, extra: readonly Instruction[], paidOu
       after: tokenAccount({ mint, owner: WALLET, amount: direction.out }),
     });
   }
-  const result = await checkTransaction(wireOf(WALLET, instructions), approvalFor(direction), {
+  const approval = { ...approvalFor(direction), maxFeesAndTips: cap };
+  const result = await checkTransaction(wireOf(WALLET, instructions), approval, {
     loadLookupTables: NO_TABLES,
     rpc: scriptedRpc(changes),
   });
@@ -124,20 +123,18 @@ async function check(direction: Direction, extra: readonly Instruction[], paidOu
 const toSponsor = (amount: bigint) =>
   getTransferSolInstruction({ source: signer, destination: JUPITER_GAS_SPONSOR, amount });
 
-describe('a swap’s transfers to anyone else stay under the fee-and-tip cap', () => {
+describe('a swap sends SOL to no one, and its fee stays under the cap', () => {
   describe.each(DIRECTIONS)('with $name', (direction) => {
     it('passes the route alone', async () => {
       expect(await check(direction, [])).toBe('passes');
     });
 
-    it('passes a transfer to Jupiter’s gas sponsor up to the cap less the fee', async () => {
-      expect(await check(direction, [toSponsor(ALLOWANCE)], ALLOWANCE)).toBe('passes');
+    it('refuses a transfer to Jupiter’s gas sponsor, which its docs never ask for', async () => {
+      expect(await check(direction, [toSponsor(1n)], 1n)).toBe('unexpected_movement');
     });
 
-    it('refuses one lamport more', async () => {
-      expect(await check(direction, [toSponsor(ALLOWANCE + 1n)], ALLOWANCE + 1n)).toBe(
-        'fee_too_high',
-      );
+    it('refuses a network fee above the cap', async () => {
+      expect(await check(direction, [], 0n, FEE - 1n)).toBe('fee_too_high');
     });
 
     it('refuses a transfer to an attacker, however small', async () => {

@@ -16,29 +16,28 @@ function sameAccounts(instruction: IdentifiedInstruction, expected: readonly Add
 }
 
 /**
- * A System transfer in a swap goes from the wallet either into the wallet's
- * own wrapped SOL account, when SOL is the input (wrapping it), or to
- * Jupiter's gas sponsor (repaying a gasless order). Returns the lamports
- * that leave the user for good.
+ * A System transfer in a swap only wraps SOL: from the wallet into its own
+ * wrapped SOL account, when SOL is the input. Nothing else. In particular no
+ * transfer to Jupiter's gas sponsor: Jupiter's gasless docs say the sponsor's
+ * cost is recovered by a higher swap fee and describe no transfer from the
+ * user, so such a transfer would pay the sponsor for nothing.
  */
-function transferOut(
+function checkTransfer(
   instruction: IdentifiedInstruction,
   approval: SwapApproval,
   accounts: SwapAccounts,
-): Checked<bigint> {
+): Checked<null> {
   const [from, to] = addresses(instruction);
   if (from !== approval.wallet) return refuse('unexpected_movement');
-  if (to === accounts.wrappedSol && approval.input.token === 'SOL') return passes(0n);
-  if (to !== JUPITER_GAS_SPONSOR) return refuse('unexpected_movement');
-  const view = new DataView(
-    instruction.data.buffer,
-    instruction.data.byteOffset,
-    instruction.data.byteLength,
-  );
-  return passes(view.getBigUint64(4, true));
+  const wrapping = to === accounts.wrappedSol && approval.input.token === 'SOL';
+  return wrapping ? passes(null) : refuse('unexpected_movement');
 }
 
-/** CreateIdempotent only for the wallet's own account for the input or output token. */
+/**
+ * CreateIdempotent only for the wallet's own account for the input or output
+ * token, paid by the wallet or by Jupiter's gas sponsor, which the gasless
+ * docs say "can pay the rent to create" a taker's output account.
+ */
 function checkCreate(
   instruction: IdentifiedInstruction,
   approval: SwapApproval,
@@ -66,37 +65,33 @@ function checkOne(
   instruction: IdentifiedInstruction,
   approval: SwapApproval,
   accounts: SwapAccounts,
-): Checked<bigint> {
+): Checked<null> {
   const { wallet } = approval;
   switch (instruction.kind) {
     case 'system.transfer':
-      return transferOut(instruction, approval, accounts);
+      return checkTransfer(instruction, approval, accounts);
     case 'token.close_account':
       return sameAccounts(instruction, [accounts.wrappedSol, wallet, wallet])
-        ? passes(0n)
+        ? passes(null)
         : refuse('account_closed');
     case 'token.sync_native':
       return addresses(instruction)[0] === accounts.wrappedSol
-        ? passes(0n)
+        ? passes(null)
         : refuse('instruction_not_allowed');
-    case 'associated_token.create_idempotent': {
-      const created = checkCreate(instruction, approval, accounts);
-      return created.ok ? passes(0n) : created;
-    }
+    case 'associated_token.create_idempotent':
+      return checkCreate(instruction, approval, accounts);
     default:
-      return passes(0n);
+      return passes(null);
   }
 }
 
 /**
  * Pins every instruction around a swap's route to its only honest shape: a
- * System transfer from the wallet into its own wrapped SOL account (SOL in)
- * or to Jupiter's gas sponsor; CloseAccount of the wallet's wrapped SOL
- * account, to and by the wallet; SyncNative of that account; CreateIdempotent
- * of the wallet's own account for the input or output token, paid by the
- * wallet or the sponsor. Transfers to the sponsor must stay within what is
- * left of the fee-and-tip cap after the network fee the user pays, in every
- * direction of swap (`fee_too_high`).
+ * System transfer from the wallet into its own wrapped SOL account (SOL in);
+ * CloseAccount of that account, to and by the wallet; SyncNative of that
+ * account; CreateIdempotent of the wallet's own account for the input or
+ * output token, paid by the wallet or the sponsor. The network fee the wallet
+ * pays must stay under the fee-and-tip cap (`fee_too_high`).
  */
 export function verifySwapAuxiliary(
   instructions: readonly IdentifiedInstruction[],
@@ -104,11 +99,9 @@ export function verifySwapAuxiliary(
   accounts: SwapAccounts,
   feePaidByUser: bigint,
 ): Checked<null> {
-  let leaving = 0n;
   for (const instruction of instructions) {
     const each = checkOne(instruction, approval, accounts);
     if (!each.ok) return each;
-    leaving += each.value;
   }
-  return leaving + feePaidByUser > approval.maxFeesAndTips ? refuse('fee_too_high') : passes(null);
+  return feePaidByUser > approval.maxFeesAndTips ? refuse('fee_too_high') : passes(null);
 }
