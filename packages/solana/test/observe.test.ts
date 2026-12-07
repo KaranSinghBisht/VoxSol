@@ -375,6 +375,11 @@ describe('observeChange: the RPC’s extras must agree with the check’s own re
     ['other starting lamports', { preBalances: [ONE_SOL - 1n, RENT, 1n] }, 'state_changed'],
     ['a starting balance list of the wrong length', { preBalances: [ONE_SOL] }, 'state_changed'],
     [
+      'a starting balance list with one entry too many',
+      { preBalances: [ONE_SOL, RENT, 1n, 0n] },
+      'state_changed',
+    ],
+    [
       'another starting token amount',
       { preTokenBalances: [{ accountIndex: 1, amount: 4n }] },
       'state_changed',

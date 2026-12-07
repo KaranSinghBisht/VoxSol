@@ -1,5 +1,7 @@
 import {
   AccountRole,
+  getAddressDecoder,
+  getAddressEncoder,
   compressTransactionMessageUsingAddressLookupTables,
   compileTransaction,
   getBase64EncodedWireTransaction,
@@ -252,6 +254,36 @@ describe('decodeTransaction: refusals', () => {
     expect(await reasonFor(wireOfCompiled(tampered))).toBe('malformed_transaction');
   });
 
+  it('refuses a header with more read-only accounts than there are non-signers', async () => {
+    const compiled = compiledOf(WALLET, [transfer(WALLET, FRIEND)]);
+    // Three static accounts, one signer: at most two can be read-only non-signers.
+    const tampered = {
+      ...compiled,
+      header: { ...compiled.header, numReadonlyNonSignerAccounts: 3 },
+    };
+    expect(await reasonFor(wireOfCompiled(tampered))).toBe('malformed_transaction');
+  });
+
+  it('refuses more than 256 accounts in all, counting those from lookup tables', async () => {
+    // Distinct addresses: byte 0 counts, the rest is a pattern no other test address has.
+    const distinct = (index: number) =>
+      getAddressDecoder().decode(
+        Uint8Array.from({ length: 32 }, (_, at) => (at === 0 ? index : at === 1 ? 200 : 77)),
+      );
+    const table = Array.from({ length: 254 }, (_, index) => distinct(index));
+    const loader = tablesLoader({ [TABLE]: table });
+    const at = (count: number) =>
+      wireOfCompiled(
+        withLookup(
+          compiledOf(WALLET, [transfer(WALLET, FRIEND)]),
+          Array.from({ length: count }, (_, i) => i),
+          [],
+        ),
+      );
+    expect(await reasonFor(at(253), loader)).toBe('decoded');
+    expect(await reasonFor(at(254), loader)).toBe('malformed_transaction');
+  });
+
   it('refuses the same static account twice', async () => {
     const compiled = compiledOf(WALLET, [transfer(WALLET, FRIEND)]);
     const tampered = { ...compiled, staticAccounts: [WALLET, WALLET, SYSTEM] };
@@ -284,30 +316,53 @@ describe('decodeTransaction: canonical encoding', () => {
 });
 
 describe('createLookupTableLoader', () => {
-  it('reads tables with one jsonParsed getMultipleAccounts call at confirmed', async () => {
-    const calls: unknown[] = [];
-    const table = {
-      data: {
-        parsed: { info: { addresses: [FRIEND, ATTACKER] }, type: 'lookupTable' },
-        program: 'address-lookup-table',
-        space: 120n,
-      },
+  const LUT_PROGRAM = 'AddressLookupTab1e1111111111111111111111111';
+
+  /** A lookup table account: the 56-byte header (tag 1), then the addresses. */
+  function tableData(addresses: readonly Address[], tag = 1): Uint8Array {
+    const header = new Uint8Array(56);
+    header[0] = tag;
+    const encoder = getAddressEncoder();
+    return Uint8Array.from([...header, ...addresses.flatMap((each) => [...encoder.encode(each)])]);
+  }
+
+  function rpcAnswering(owner: string, data: Uint8Array, calls: unknown[] = []) {
+    const account = {
+      data: [base64(data), 'base64'],
       executable: false,
       lamports: 1n,
-      owner: 'AddressLookupTab1e1111111111111111111111111',
-      space: 120n,
+      owner,
+      space: BigInt(data.length),
     };
-    const rpc = {
+    return {
       getMultipleAccounts: (addresses: readonly Address[], config: unknown) => {
         calls.push({ addresses, config });
-        return { send: () => Promise.resolve({ context: { slot: 1n }, value: [table] }) };
+        return { send: () => Promise.resolve({ context: { slot: 1n }, value: [account] }) };
       },
     } as unknown as Parameters<typeof createLookupTableLoader>[0];
-    const tables = await createLookupTableLoader(rpc)([TABLE]);
+  }
+
+  it('reads tables with one base64 getMultipleAccounts call at confirmed', async () => {
+    const calls: unknown[] = [];
+    const tables = await createLookupTableLoader(
+      rpcAnswering(LUT_PROGRAM, tableData([FRIEND, ATTACKER]), calls),
+    )([TABLE]);
     expect(tables).toEqual({ [TABLE]: [FRIEND, ATTACKER] });
     expect(calls).toEqual([
-      { addresses: [TABLE], config: { commitment: 'confirmed', encoding: 'jsonParsed' } },
+      { addresses: [TABLE], config: { commitment: 'confirmed', encoding: 'base64' } },
     ]);
+  });
+
+  it.each([
+    ['an account another program owns', SYSTEM, tableData([FRIEND])],
+    ['an account whose tag is not a lookup table', LUT_PROGRAM, tableData([FRIEND], 0)],
+    ['data that is not whole addresses', LUT_PROGRAM, Uint8Array.from([...tableData([FRIEND]), 1])],
+    ['data shorter than the header', LUT_PROGRAM, new Uint8Array(40)],
+  ])('leaves out %s, which the decoder then refuses', async (_label, owner, data) => {
+    const loader = createLookupTableLoader(rpcAnswering(owner, data));
+    expect(await loader([TABLE])).toEqual({});
+    const wire = wireWithTable([transfer(WALLET, FRIEND)], [FRIEND]);
+    expect(await reasonFor(wire, loader)).toBe('lookup_table_unavailable');
   });
 });
 

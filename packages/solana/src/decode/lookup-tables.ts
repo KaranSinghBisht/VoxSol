@@ -1,5 +1,6 @@
 import {
-  fetchAddressesForLookupTables,
+  getAddressDecoder,
+  getBase64Encoder,
   isAddress,
   type Address,
   type GetMultipleAccountsApi,
@@ -18,12 +19,54 @@ export type LookupTableLoader = (
   tables: readonly Address[],
 ) => Promise<Readonly<Record<Address, readonly Address[]>>>;
 
+/** The address lookup table program: a table must be an account it owns. */
+export const ADDRESS_LOOKUP_TABLE_PROGRAM =
+  'AddressLookupTab1e1111111111111111111111111' as Address;
+
 /**
- * A loader on Kit's `fetchAddressesForLookupTables`, which reads the tables
- * with one `getMultipleAccounts` call (`jsonParsed`) at `confirmed`.
+ * A table's account data: a 56-byte header (a u32 tag, 1 for a lookup table,
+ * then the deactivation slot, the last extended slot and its start index, the
+ * optional authority and padding), then the addresses, 32 bytes each.
+ */
+const TABLE_HEADER_LENGTH = 56;
+const LOOKUP_TABLE_TAG = 1;
+
+/** The addresses a lookup table account holds, or null if it is not one. */
+export function parseLookupTable(owner: string, data: Uint8Array): Address[] | null {
+  if (owner !== ADDRESS_LOOKUP_TABLE_PROGRAM || data.length < TABLE_HEADER_LENGTH) return null;
+  if ((data.length - TABLE_HEADER_LENGTH) % 32 !== 0) return null;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (view.getUint32(0, true) !== LOOKUP_TABLE_TAG) return null;
+  const decoder = getAddressDecoder();
+  const addresses: Address[] = [];
+  for (let at = TABLE_HEADER_LENGTH; at < data.length; at += 32) {
+    addresses.push(decoder.decode(data.subarray(at, at + 32)));
+  }
+  return addresses;
+}
+
+/**
+ * A loader that reads the tables itself with one `getMultipleAccounts` call
+ * (base64, `confirmed`) and refuses any account the address lookup table
+ * program does not own. Kit's `fetchAddressesForLookupTables` does not check
+ * the owner, so it is not used. A missing or foreign account leaves the table
+ * out, which the decoder refuses as `lookup_table_unavailable`.
  */
 export function createLookupTableLoader(rpc: Rpc<GetMultipleAccountsApi>): LookupTableLoader {
-  return (tables) => fetchAddressesForLookupTables([...tables], rpc, { commitment: 'confirmed' });
+  return async (tables) => {
+    const response = await rpc
+      .getMultipleAccounts([...tables], { commitment: 'confirmed', encoding: 'base64' })
+      .send();
+    const loaded: Record<Address, readonly Address[]> = {};
+    response.value.forEach((account, index) => {
+      const table = tables[index];
+      if (account === null || table === undefined) return;
+      const data = Uint8Array.from(getBase64Encoder().encode(account.data[0]));
+      const addresses = parseLookupTable(account.owner, data);
+      if (addresses !== null) loaded[table] = addresses;
+    });
+    return loaded;
+  };
 }
 
 /** The addresses a v0 message loads, writable ones first, as the runtime orders them. */
