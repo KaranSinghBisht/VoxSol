@@ -1,4 +1,5 @@
 export { MAX_MESSAGE_BYTES } from './envelope';
+export { isContactNameLine, isDocumentVersion, isIsoTime, isPrivyUserId } from './fields';
 export {
   type ContactRecord,
   type FirstUseStatement,

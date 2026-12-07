@@ -1,0 +1,87 @@
+import { generateKeyPair, getAddressFromPublicKey, signBytes } from '@solana/kit';
+import { buildSignedMessage, verifySignedMessage } from '@voxsol/solana/message';
+import { describe, expect, it } from 'vitest';
+import { base58Of, signatureBytesOf } from '@/features/signing/wire-fields';
+import {
+  CURRENT_PRIVACY_VERSION,
+  CURRENT_TERMS_VERSION,
+  MeResponse,
+  ONBOARDING_ERRORS,
+  OnboardingErrorBody,
+  OnboardingRequest,
+  firstUseStatementOf,
+} from '../contract';
+
+const USER = 'did:privy:example000000000000000000';
+
+async function signedRequest() {
+  const keys = await generateKeyPair();
+  const wallet = await getAddressFromPublicKey(keys.publicKey);
+  const statement = {
+    kind: 'first_use',
+    wallet,
+    userId: USER,
+    termsVersion: CURRENT_TERMS_VERSION,
+    privacyVersion: CURRENT_PRIVACY_VERSION,
+    signedAt: '2026-12-07T10:15:30.000Z',
+  } as const;
+  const built = buildSignedMessage(statement);
+  if (!built.ok) throw new Error(built.problem);
+  const signature = await signBytes(keys.privateKey, built.value);
+  const { userId, termsVersion, privacyVersion, signedAt } = statement;
+  const fields = { wallet, userId, termsVersion, privacyVersion, signedAt };
+  return { wallet, body: { ...fields, signature: base58Of(signature) } };
+}
+
+describe('GET /api/me', () => {
+  it('reads an answer without the onboarding field, as today’s server sends', () => {
+    expect(MeResponse.parse({ userId: USER })).toEqual({ userId: USER });
+  });
+
+  it.each(['required', 'done'] as const)('reads onboarding: %s', (onboarding) => {
+    expect(MeResponse.parse({ userId: USER, onboarding })).toEqual({ userId: USER, onboarding });
+  });
+
+  it('refuses an onboarding state it does not know, and a user ID that is no Privy DID', () => {
+    expect(MeResponse.safeParse({ userId: USER, onboarding: 'maybe' }).success).toBe(false);
+    expect(MeResponse.safeParse({ userId: 'someone' }).success).toBe(false);
+  });
+});
+
+describe('POST /api/onboarding', () => {
+  it('lets the server rebuild exactly the bytes the wallet signed, and verify them', async () => {
+    const { wallet, body } = await signedRequest();
+    const request = OnboardingRequest.parse(JSON.parse(JSON.stringify(body)));
+    const rebuilt = buildSignedMessage(firstUseStatementOf(request));
+    if (!rebuilt.ok) throw new Error(rebuilt.problem);
+    const verified = await verifySignedMessage(rebuilt.value, signatureBytesOf(request.signature), {
+      kind: 'first_use',
+      wallet,
+    });
+    expect(verified.ok).toBe(true);
+  });
+
+  it.each([
+    ['an extra field', { extra: 1 }],
+    ['a wallet that is no address', { wallet: 'not-an-address' }],
+    ['a signature that is not 64 bytes', { signature: '3mJr7AoUXx2Wqd' }],
+    ['a time with an offset', { signedAt: '2026-12-07T15:45:30.000+05:30' }],
+    ['a version with a line break', { termsVersion: '2026-12-02\nWallet: x' }],
+    ['another user ID shape', { userId: 'did:privy:abc def' }],
+  ])('refuses %s', async (_case, change) => {
+    const { body } = await signedRequest();
+    expect(OnboardingRequest.safeParse({ ...body, ...change }).success).toBe(false);
+  });
+
+  it('names a status for every fixed error code, and reads only those codes', () => {
+    for (const [code, status] of Object.entries(ONBOARDING_ERRORS)) {
+      expect(status).toBeGreaterThanOrEqual(400);
+      expect(OnboardingErrorBody.parse({ error: code })).toEqual({ error: code });
+    }
+    expect(OnboardingErrorBody.safeParse({ error: 'Database exploded' }).success).toBe(false);
+  });
+
+  it('pins the versions to the 2 December 2026 beta drafts', () => {
+    expect([CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION]).toEqual(['2026-12-02', '2026-12-02']);
+  });
+});
