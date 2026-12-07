@@ -33,9 +33,10 @@ function checkSolOutcome(observed: ObservedChange, approval: SendApproval): Chec
 }
 
 /**
- * The only account opened is the recipient's, owned by the recipient, for
- * the approved token, holding no more than the deposit the user heard.
- * Returns the deposit it holds.
+ * The only account opened is the recipient's derived one, holding no more
+ * than the deposit the user heard. Returns the deposit it holds. That
+ * account's owner and mint are checked once, in checkRecipientAccount: it is
+ * the same account, read from the same state.
  */
 function checkOpened(
   observed: ObservedChange,
@@ -45,9 +46,6 @@ function checkOpened(
   let deposit = 0n;
   for (const opened of observed.deposits.openedForOthers) {
     if (opened.address !== destination) return refuse('unexpected_movement');
-    if (opened.owner !== approval.recipient || opened.mint !== mintOf(approval.token)) {
-      return refuse('wrong_recipient');
-    }
     if (opened.lamports > approval.accountDeposit) return refuse('deposit_too_high');
     deposit += opened.lamports;
   }

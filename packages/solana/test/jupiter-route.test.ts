@@ -226,7 +226,9 @@ describe('parseRouteArgs: route plans with every shape the schema uses', () => {
   });
 
   it('refuses an option tag that is neither 0 nor 1', () => {
+    // Followed by an empty RemainingAccountsInfo, so tag 2 read as "some" would parse to the end.
     expect(parses(withPlan([47, 0, 0]))).toBe(true);
-    expect(parses(withPlan([47, 0, 2]))).toBe(false);
+    expect(parses(withPlan([47, 0, 1, 0, 0, 0, 0]))).toBe(true);
+    expect(parses(withPlan([47, 0, 2, 0, 0, 0, 0]))).toBe(false);
   });
 });
