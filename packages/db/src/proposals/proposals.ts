@@ -85,6 +85,17 @@ export async function expireOverdueProposals(db: Queryable, userId: string): Pro
   return guard(() => expireOverdue(db, id));
 }
 
+/**
+ * The same for every user at once, in one statement (migration 0009), for
+ * the daily housekeeping job. Returns how many.
+ */
+export async function expireAllOverdueProposals(db: Queryable): Promise<number> {
+  return guard(async () => {
+    const rows = await db`select voxsol.expire_all_overdue_proposals() as expired`;
+    return Number(parseRow(z.object({ expired: z.string().regex(/^\d{1,18}$/) }), rows[0]).expired);
+  });
+}
+
 /** The user's proposal with this ID, in any status, or null. */
 export async function getProposal(
   db: Queryable,

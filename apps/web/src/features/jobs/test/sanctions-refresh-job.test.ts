@@ -1,6 +1,6 @@
 import type { Db } from '@voxsol/db';
-import { describe, expect, it, vi } from 'vitest';
-import type { WarningsMemory } from '@/features/screening/server/postgres-store';
+import { describe, expect, it } from 'vitest';
+import type { ListWriteResult, WarningsMemory } from '@/features/screening/sanctions-list';
 import type { RefreshOutcome, RefreshWarning } from '@/features/screening/server/refresh';
 import {
   DAY,
@@ -16,145 +16,137 @@ import {
   refreshAlert,
   refreshJobOutcome,
   sanctionsRefreshJob,
-  type MemoryAnswer,
   type SanctionsRefreshDeps,
 } from '../server/sanctions-refresh-job';
 
 const POOL = { fake: true } as unknown as Db;
+const DELISTED = '11111111111111111111111111111111';
 
-type Note = NonNullable<SanctionsRefreshDeps['note']>;
-
-function setup(overrides: Partial<SanctionsRefreshDeps> & { stored?: unknown } = {}) {
-  const store = memoryStore(overrides.stored ?? null);
-  const note = vi.fn<Note>(() => Promise.resolve('clear'));
+function setup(stored: unknown = null, answer?: ListWriteResult, fetchStatus = 200) {
+  const store = memoryStore(stored, answer);
   const deps: SanctionsRefreshDeps = {
     access: () => ({ ok: true, db: POOL }),
     now: () => NOW,
-    fetch: serving(FULL_ZIP),
+    fetch: serving(FULL_ZIP, fetchStatus),
     store: () => store,
-    note,
-    ...overrides,
   };
-  return { job: sanctionsRefreshJob(deps), store, note };
+  return { job: sanctionsRefreshJob(deps), store };
 }
 
 describe('the sanctions refresh job', () => {
   it('says what is missing when the database is not set up, and fetches nothing', async () => {
     const fetchImpl = serving(FULL_ZIP);
-    const { job } = setup({
+    const job = sanctionsRefreshJob({
       access: () => ({ ok: false, reason: 'url_missing' }),
+      now: () => NOW,
       fetch: fetchImpl,
     });
     expect(await job.run({})).toEqual({ kind: 'not_configured', reason: 'url_missing' });
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it('stores a clean list, clears the warnings memory, and raises nothing', async () => {
-    const { job, store, note } = setup();
-    const outcome = await job.run({});
-    expect(outcome).toMatchObject({
+  it('stores a clean list and raises nothing', async () => {
+    const { job, store } = setup();
+    expect(await job.run({})).toMatchObject({
       kind: 'done',
-      summary: {
-        status: 'updated',
-        publishedOn: '2026-12-02',
-        solanaAddresses: 4,
-        keysRemoved: 0,
-        warnings: '',
-        memory: 'clear',
-      },
+      summary: { status: 'updated', solanaAddresses: 4, warnings: '', memory: 'clear' },
     });
     expect(store.current()).toEqual(fullList(NOW));
-    expect(note).toHaveBeenCalledWith(POOL, []);
   });
 
   it('is safe to run twice in a row: the second run confirms the same list', async () => {
-    const { job, store } = setup({ stored: fullList(NOW - DAY) });
+    const { job, store } = setup(fullList(NOW - DAY));
     expect(await job.run({})).toMatchObject({ kind: 'done', summary: { status: 'unchanged' } });
     expect(await job.run({})).toMatchObject({ kind: 'done', summary: { status: 'unchanged' } });
     expect(store.current()).toEqual(fullList(NOW));
   });
 
-  it('raises every run that kept the last good list, without touching the memory', async () => {
-    const { job, note } = setup({ stored: fullList(NOW - DAY), fetch: serving(FULL_ZIP, 503) });
+  it('raises every run that kept the last good list', async () => {
+    const { job } = setup(fullList(NOW - DAY), undefined, 503);
     for (let run = 0; run < 2; run += 1) {
-      const outcome = await job.run({});
-      expect(outcome).toMatchObject({
+      expect(await job.run({})).toMatchObject({
         kind: 'alert',
         reasons: ['kept_last_good', 'download_status'],
         summary: { status: 'kept_last_good', problem: 'download_status' },
       });
     }
-    expect(note).not.toHaveBeenCalled();
   });
 
-  it('raises a new warning once, then stays quiet while the memory says repeat', async () => {
-    const delisted = '11111111111111111111111111111111';
-    const stored = { ...fullList(NOW - DAY), solanaAddresses: [...LISTED_SOLANA, delisted].sort() };
-    const answers: WarningsMemory[] = ['new', 'repeat'];
-    const note = vi.fn<Note>(() => Promise.resolve(answers.shift() ?? 'repeat'));
-    const { job } = setup({ stored, note });
-    const first = await job.run({});
-    expect(first).toMatchObject({
-      kind: 'alert',
-      reasons: ['warnings', 'keys_removed', 'new'],
-      summary: { keysRemoved: 1, warnings: 'keys_removed', memory: 'new' },
-    });
-    expect(note).toHaveBeenCalledWith(POOL, ['keys_removed']);
-    expect(JSON.stringify(first)).not.toContain(delisted);
-  });
-
-  it('raises the warnings when their memory cannot be reached, naming why in the log', async () => {
-    const delisted = '11111111111111111111111111111111';
-    const stored = { ...fullList(NOW - DAY), solanaAddresses: [...LISTED_SOLANA, delisted].sort() };
-    const note = vi.fn<Note>(() => Promise.reject(new TypeError('socket hang up')));
-    const outcome = await setup({ stored, note }).job.run({});
+  it('raises keys_removed on a new list even when the store calls it a repeat', async () => {
+    const stored = { ...fullList(NOW - DAY), solanaAddresses: [...LISTED_SOLANA, DELISTED].sort() };
+    const { job } = setup(stored, { written: true, memory: 'repeat' });
+    const outcome = await job.run({});
     expect(outcome).toMatchObject({
       kind: 'alert',
-      log: { memory: 'unavailable', memoryFailure: 'TypeError' },
+      reasons: ['updated', 'warnings', 'keys_removed', 'repeat'],
+      summary: { keysRemoved: 1, warnings: 'keys_removed' },
+    });
+    expect(JSON.stringify(outcome)).not.toContain(DELISTED);
+  });
+
+  it('answers done when another refresh stored a newer list meanwhile', async () => {
+    const { job } = setup(fullList(NOW - DAY), { written: false });
+    expect(await job.run({})).toMatchObject({
+      kind: 'done',
+      summary: { status: 'superseded', publishedOn: '2026-12-02' },
     });
   });
 });
 
-function stored(warnings: RefreshWarning[]): RefreshOutcome {
+function stored(
+  status: 'updated' | 'unchanged',
+  warnings: RefreshWarning[],
+  memory: WarningsMemory,
+): RefreshOutcome {
   const list = fullList(NOW);
-  return { status: 'unchanged', list, listedMints: [], keysRemoved: 0, warnings, download: STAMP };
+  return { status, list, listedMints: [], keysRemoved: 0, warnings, memory, download: STAMP };
 }
 
 describe('refreshAlert', () => {
-  const kept: RefreshOutcome = {
-    status: 'kept_last_good',
-    problem: 'download_timeout',
-    lastGood: fullList(NOW - DAY),
-    download: null,
-  };
-
   it('always raises a kept list: the 72 hours are running out', () => {
-    for (const memory of ['not_noted', 'repeat'] as MemoryAnswer[]) {
-      expect(refreshAlert(kept, memory)).toBe(true);
+    const kept: RefreshOutcome = {
+      status: 'kept_last_good',
+      problem: 'download_timeout',
+      lastGood: fullList(NOW - DAY),
+      download: null,
+    };
+    expect(refreshAlert(kept)).toBe(true);
+  });
+
+  it('never raises a list without warnings, or a superseded one', () => {
+    expect(refreshAlert(stored('updated', [], 'clear'))).toBe(false);
+    expect(refreshAlert(stored('unchanged', [], 'clear'))).toBe(false);
+    const superseded: RefreshOutcome = {
+      status: 'superseded',
+      list: fullList(NOW),
+      download: STAMP,
+    };
+    expect(refreshAlert(superseded)).toBe(false);
+  });
+
+  it('always raises warnings on a new list, whatever the memory says', () => {
+    for (const memory of ['new', 'repeat', 'reminder'] as WarningsMemory[]) {
+      expect(refreshAlert(stored('updated', ['listed_mint'], memory))).toBe(true);
     }
   });
 
-  it('never raises a list without warnings', () => {
-    expect(refreshAlert(stored([]), 'clear')).toBe(false);
-    expect(refreshAlert(stored([]), 'unavailable')).toBe(false);
-  });
-
-  it('raises warnings unless the same ones were raised less than a week ago', () => {
-    const warned = stored(['keys_differ']);
-    const raised = (['new', 'reminder', 'no_list', 'unavailable'] as MemoryAnswer[]).map((memory) =>
-      refreshAlert(warned, memory),
+  it('deduplicates an unchanged list only while the same warnings were raised within the week', () => {
+    const raised = (['new', 'reminder', 'no_list'] as WarningsMemory[]).map((memory) =>
+      refreshAlert(stored('unchanged', ['keys_differ'], memory)),
     );
-    expect(raised).toEqual([true, true, true, true]);
-    expect(refreshAlert(warned, 'repeat')).toBe(false);
+    expect(raised).toEqual([true, true, true]);
+    expect(refreshAlert(stored('unchanged', ['keys_differ'], 'repeat'))).toBe(false);
   });
 });
 
 describe('refreshJobOutcome', () => {
-  it('answers with counts and fixed words, and logs the file stamp only in the log', () => {
-    const outcome = refreshJobOutcome(stored(['listed_mint', 'keys_differ']), 'reminder');
+  it('answers with counts and fixed words, and keeps the file stamp to the log', () => {
+    const outcome = refreshJobOutcome(
+      stored('unchanged', ['listed_mint', 'keys_differ'], 'reminder'),
+    );
     expect(outcome).toMatchObject({
       kind: 'alert',
-      reasons: ['warnings', 'keys_differ,listed_mint', 'reminder'],
+      reasons: ['unchanged', 'warnings', 'keys_differ,listed_mint', 'reminder'],
       log: { downloadEtag: STAMP.etag, memory: 'reminder' },
     });
     if (outcome.kind !== 'alert') throw new Error('expected an alert');

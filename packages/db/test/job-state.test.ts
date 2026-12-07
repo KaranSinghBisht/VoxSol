@@ -1,15 +1,24 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { toDbError } from '../src/errors.ts';
-import { createProposal, getProposal } from '../src/proposals/proposals.ts';
-import { readSanctionsList, writeSanctionsList } from '../src/sanctions/sanctions-list.ts';
+import {
+  createProposal,
+  expireAllOverdueProposals,
+  getProposal,
+} from '../src/proposals/proposals.ts';
+import { recordSanctionsList, type SanctionsListWrite } from '../src/sanctions/record-list.ts';
+import {
+  readSanctionsList,
+  type SanctionsDownload,
+  type SanctionsListRecord,
+} from '../src/sanctions/sanctions-list.ts';
 import { ageProposal } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
-import { address, newUser, swapProposal } from './support/fixtures.ts';
+import { address, expectDbError, newUser, swapProposal } from './support/fixtures.ts';
 
 /**
- * Migration 0009, which apps/web's scheduled jobs call by name: the
- * sanctions refresh's memory of the warnings it raised, and the expiry of
- * every user's overdue proposals at once.
+ * Migration 0009 and the functions apps/web's scheduled jobs call: storing
+ * an accepted sanctions list with its warnings in one transaction, never
+ * over a newer one, and expiring every user's overdue proposals at once.
  */
 
 let database: TestDatabase;
@@ -22,19 +31,34 @@ afterAll(async () => {
   await database.stop();
 });
 
-async function note(warnings: string): Promise<string> {
-  const rows = await database.app<{ memory: string }[]>`
-    select voxsol.note_sanctions_warnings(${warnings}) as memory
-  `;
-  return rows[0]?.memory ?? 'no answer';
+const DAY = 24 * 60 * 60 * 1000;
+const T0 = Date.UTC(2026, 11, 7, 2, 10);
+const [A = '', B = '', C = ''] = [address('sdn-a'), address('sdn-b'), address('sdn-c')].sort();
+
+function list(publishedOn: string, fetchedAt: number, keys: string[]): SanctionsListRecord {
+  return {
+    publishedOn,
+    fetchedAt,
+    recordCount: 18_210,
+    digitalCurrencyAddressCount: 1_204,
+    solanaAddresses: [...keys].sort(),
+  };
 }
 
-/** The DbError code a call fails with, or 'succeeded'. */
-async function failureOf(run: () => Promise<unknown>): Promise<string> {
-  return run().then(
-    () => 'succeeded',
-    (error: unknown) => toDbError(error).code,
-  );
+const NO_HEADERS: SanctionsDownload = { lastModified: null, etag: null };
+
+function record(
+  stored: SanctionsListRecord,
+  warnings: string[] = [],
+  download: SanctionsDownload = NO_HEADERS,
+) {
+  const write: SanctionsListWrite = { download, warnings };
+  return recordSanctionsList(database.app, stored, write);
+}
+
+async function storedPublication(): Promise<string | null> {
+  const stored = await readSanctionsList(database.app);
+  return stored.status === 'ok' ? stored.list.publishedOn : stored.status;
 }
 
 /** Moves the last alert `days` into the past, as the owner: every time is the database's. */
@@ -47,57 +71,76 @@ async function ageAlert(days: number): Promise<void> {
   });
 }
 
-const LIST = {
-  publishedOn: '2026-12-04',
-  fetchedAt: Date.UTC(2026, 11, 7, 3, 17),
-  recordCount: 18_210,
-  digitalCurrencyAddressCount: 1_204,
-  solanaAddresses: [address('sdn-a'), address('sdn-b')].sort(),
-};
+/** The DbError code a call fails with, or 'succeeded'. */
+async function failureOf(run: () => Promise<unknown>): Promise<string> {
+  return run().then(
+    () => 'succeeded',
+    (error: unknown) => toDbError(error).code,
+  );
+}
 
-describe('voxsol.note_sanctions_warnings', () => {
-  it('raises warnings it has nowhere to remember, and clears quietly, before any list', async () => {
-    expect(await note('keys_differ')).toBe('no_list');
-    expect(await note('')).toBe('clear');
+describe('recordSanctionsList: the warnings memory', () => {
+  const first = list('2026-12-04', T0, [A, B]);
+
+  it('stores the first list with its download headers, and raises its warning', async () => {
+    const headers = { lastModified: '2026-12-04T21:05:11.000Z', etag: '"5f-abc"' };
+    expect(await record(first, ['listed_mint:USDT'], headers)).toEqual({
+      written: true,
+      memory: 'new',
+    });
+    expect(await readSanctionsList(database.app)).toMatchObject({
+      status: 'ok',
+      list: first,
+      download: headers,
+    });
   });
 
-  it('raises a warning once, then stays quiet while it stands', async () => {
-    await writeSanctionsList(database.app, LIST);
-    expect(await note('keys_differ')).toBe('new');
-    expect(await note('keys_differ')).toBe('repeat');
-    expect(await note('keys_differ')).toBe('repeat');
+  it('stays quiet when the same list comes back with the same warning', async () => {
+    expect(await record({ ...first, fetchedAt: T0 + 1000 }, ['listed_mint:USDT'])).toEqual({
+      written: true,
+      memory: 'repeat',
+    });
   });
 
-  it('raises again as soon as the set of warnings changes, either way', async () => {
-    expect(await note('keys_differ,listed_mint')).toBe('new');
-    expect(await note('keys_differ,listed_mint')).toBe('repeat');
-    expect(await note('keys_differ')).toBe('new');
+  it('raises a second listed mint on the same list as new, though the name is the same', async () => {
+    const both = ['listed_mint:USDC+USDT'];
+    expect(await record({ ...first, fetchedAt: T0 + 2000 }, both)).toMatchObject({ memory: 'new' });
+    expect(await record({ ...first, fetchedAt: T0 + 3000 }, both)).toMatchObject({
+      memory: 'repeat',
+    });
   });
 
-  it('reminds once a week while the same warnings stand, by the database clock', async () => {
+  it('reminds once a week while the same warning stands on the same list', async () => {
+    const both = ['listed_mint:USDC+USDT'];
     await ageAlert(6);
-    expect(await note('keys_differ')).toBe('repeat');
+    expect(await record({ ...first, fetchedAt: T0 + 4000 }, both)).toMatchObject({
+      memory: 'repeat',
+    });
     await ageAlert(1);
-    expect(await note('keys_differ')).toBe('reminder');
-    expect(await note('keys_differ')).toBe('repeat');
+    expect(await record({ ...first, fetchedAt: T0 + 5000 }, both)).toMatchObject({
+      memory: 'reminder',
+    });
   });
 
-  it('forgets the warnings after a clean run, so their return is new', async () => {
-    expect(await note('')).toBe('clear');
-    expect(await note('')).toBe('clear');
-    expect(await note('keys_differ')).toBe('new');
+  it('starts afresh whenever the content changes: keys_removed twice in a row is new twice', async () => {
+    const fewer = list('2026-12-05', T0 + DAY, [A]);
+    expect(await record(fewer, ['keys_removed:1'])).toMatchObject({ memory: 'new' });
+    const fewerStill = list('2026-12-06', T0 + 2 * DAY, []);
+    expect(await record(fewerStill, ['keys_removed:1'])).toMatchObject({ memory: 'new' });
   });
 
-  it('keeps its memory when the list is replaced, and stays out of its checksum', async () => {
-    await writeSanctionsList(database.app, { ...LIST, publishedOn: '2026-12-05' });
-    expect((await readSanctionsList(database.app)).status).toBe('ok');
-    expect(await note('keys_differ')).toBe('repeat');
+  it('clears the memory after a clean run, so a returning warning is new', async () => {
+    const same = list('2026-12-06', T0 + 3 * DAY, []);
+    expect(await record(same, [])).toMatchObject({ memory: 'clear' });
+    expect(await record({ ...same, fetchedAt: T0 + 4 * DAY }, ['keys_differ'])).toMatchObject({
+      memory: 'new',
+    });
   });
 
-  it('refuses anything but sorted-looking warning names', async () => {
-    const bad = ['Keys_Differ', 'keys differ', 'keys_differ,', ',keys_differ', 'x'.repeat(65)];
-    for (const warnings of bad) {
-      expect(await failureOf(() => note(warnings))).toBe('invalid_input');
+  it('refuses a warning that is not a name with short details', async () => {
+    const same = list('2026-12-06', T0 + 5 * DAY, []);
+    for (const warnings of [['Keys_Differ'], ['keys differ'], ['listed_mint:'], ['a:b:c:d']]) {
+      await expectDbError(record(same, warnings), 'invalid_input');
     }
   });
 
@@ -111,7 +154,52 @@ describe('voxsol.note_sanctions_warnings', () => {
   });
 });
 
-describe('voxsol.expire_all_overdue_proposals', () => {
+describe('recordSanctionsList: order and atomicity', () => {
+  const stored = list('2026-12-06', T0 + 10 * DAY, [C]);
+
+  it('never replaces a newer publication with an older one, fetched later or not', async () => {
+    await record(stored);
+    const older = list('2026-12-05', T0 + 11 * DAY, [B, C]);
+    expect(await record(older)).toEqual({ written: false });
+    expect(await storedPublication()).toBe('2026-12-06');
+  });
+
+  it('never replaces the same publication with an earlier fetch of it', async () => {
+    expect(await record({ ...stored, fetchedAt: T0 + 9 * DAY })).toEqual({ written: false });
+    expect(await record({ ...stored, fetchedAt: T0 + 12 * DAY })).toMatchObject({ written: true });
+  });
+
+  it('replaces a damaged row whatever date it claims', async () => {
+    await database.asOwner(
+      (sql) => sql`update voxsol.sanctions_list set published_on = '2099-01-01'`,
+    );
+    expect((await readSanctionsList(database.app)).status).toBe('damaged');
+    expect(await record(list('2026-12-07', T0 + 13 * DAY, [C]), ['keys_differ'])).toEqual({
+      written: true,
+      memory: 'new',
+    });
+    expect(await storedPublication()).toBe('2026-12-07');
+  });
+
+  it('stores the list and its warnings together, or neither', async () => {
+    await database.asOwner(
+      (sql) =>
+        sql`revoke execute on function voxsol.note_sanctions_warnings(text, boolean) from voxsol_app`,
+    );
+    try {
+      const newer = list('2026-12-08', T0 + 14 * DAY, [B, C]);
+      await expectDbError(record(newer, ['keys_differ']), 'permission_denied');
+      expect(await storedPublication()).toBe('2026-12-07');
+    } finally {
+      await database.asOwner(
+        (sql) =>
+          sql`grant execute on function voxsol.note_sanctions_warnings(text, boolean) to voxsol_app`,
+      );
+    }
+  });
+});
+
+describe('expireAllOverdueProposals', () => {
   it("expires every user's overdue pending proposals, and only those", async () => {
     const [alice, bob] = [await newUser(database.app), await newUser(database.app)];
     const aliceOld = await createProposal(database.app, alice.id, swapProposal());
@@ -119,19 +207,13 @@ describe('voxsol.expire_all_overdue_proposals', () => {
     const bobFresh = await createProposal(database.app, bob.id, swapProposal());
     await ageProposal(database, aliceOld.id, 11);
     await ageProposal(database, bobOld.id, 11);
-    const rows = await database.app<{ expired: string }[]>`
-      select voxsol.expire_all_overdue_proposals() as expired
-    `;
-    expect(rows[0]?.expired).toBe('2');
+    expect(await expireAllOverdueProposals(database.app)).toBe(2);
     expect((await getProposal(database.app, alice.id, aliceOld.id))?.status).toBe('expired');
     expect((await getProposal(database.app, bob.id, bobOld.id))?.status).toBe('expired');
     expect((await getProposal(database.app, bob.id, bobFresh.id))?.status).toBe('pending');
   });
 
   it('finds nothing left to do when run again at once', async () => {
-    const rows = await database.app<{ expired: string }[]>`
-      select voxsol.expire_all_overdue_proposals() as expired
-    `;
-    expect(rows[0]?.expired).toBe('0');
+    expect(await expireAllOverdueProposals(database.app)).toBe(0);
   });
 });

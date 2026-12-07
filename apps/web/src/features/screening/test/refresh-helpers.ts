@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { SanctionsList, SanctionsListStore } from '../sanctions-list';
+import type { ListWriteResult, SanctionsList, SanctionsListStore } from '../sanctions-list';
 import type { Fetch } from '../server/download';
 import { refreshSanctionsList, type RefreshOutcome } from '../server/refresh';
 import { FULL_ADDRESS_COUNT, FULL_SIZE, grownSdn, LISTED_SOLANA } from './sdn-fixture';
@@ -36,13 +36,23 @@ export function serving(body: Uint8Array, status = 200) {
   );
 }
 
-export function memoryStore(initial: unknown = null) {
+/**
+ * A store in memory. It writes every list it is given and answers its
+ * warnings as new (or clear without any), like a store whose memory is
+ * empty; `answer` replaces that, to play a store that holds a newer list or
+ * remembers the warnings.
+ */
+export function memoryStore(initial: unknown = null, answer?: ListWriteResult) {
   let stored = initial;
   return {
     read: vi.fn<SanctionsListStore['read']>(() => Promise.resolve(stored)),
-    write: vi.fn<SanctionsListStore['write']>((list) => {
-      stored = list;
-      return Promise.resolve();
+    write: vi.fn<SanctionsListStore['write']>((list, details) => {
+      const result: ListWriteResult = answer ?? {
+        written: true,
+        memory: details.warnings.length > 0 ? 'new' : 'clear',
+      };
+      if (result.written) stored = list;
+      return Promise.resolve(result);
     }),
     current: () => stored,
   };

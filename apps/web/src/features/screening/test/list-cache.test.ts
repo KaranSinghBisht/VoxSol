@@ -25,6 +25,27 @@ describe('createListCache', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it('says "cannot say" when the list can no longer be read after its minute, never the old list', async () => {
+    const time = clock();
+    const load = vi.fn<() => Promise<ListLoad>>().mockResolvedValueOnce(GOOD);
+    load.mockResolvedValue({ ok: false, reason: 'list_unavailable' });
+    const cached = createListCache({ load, now: time.now });
+    expect(await cached()).toBe(GOOD);
+    time.advance(LIST_CACHE_MS);
+    expect(await cached()).toEqual({ ok: false, reason: 'list_unavailable' });
+    expect(await cached()).toEqual({ ok: false, reason: 'list_unavailable' });
+    const throwing = createListCache({
+      load: vi
+        .fn<() => Promise<ListLoad>>()
+        .mockResolvedValueOnce(GOOD)
+        .mockRejectedValue(new Error('down')),
+      now: time.now,
+    });
+    await throwing();
+    time.advance(LIST_CACHE_MS);
+    expect(await throwing()).toEqual({ ok: false, reason: 'list_unavailable' });
+  });
+
   it('never keeps a failure: the next screening asks again', async () => {
     const load = vi.fn<() => Promise<ListLoad>>().mockResolvedValueOnce(NONE);
     load.mockResolvedValue(GOOD);

@@ -1,10 +1,6 @@
-import { DbError, type Db, type Queryable } from '@voxsol/db';
+import { DbError, expireAllOverdueProposals, pruneAppLogs, type Db } from '@voxsol/db';
 import { describe, expect, it, vi } from 'vitest';
-import {
-  expireAllOverdueProposals,
-  housekeepingJob,
-  type HousekeepingDeps,
-} from '../server/housekeeping-job';
+import { housekeepingJob, type HousekeepingDeps } from '../server/housekeeping-job';
 
 const POOL = { fake: true } as unknown as Db;
 
@@ -79,22 +75,23 @@ describe('the housekeeping job', () => {
   });
 });
 
-describe('expireAllOverdueProposals', () => {
-  function answering(rows: unknown[]): Queryable {
-    return vi.fn(() => Promise.resolve(rows)) as unknown as Queryable;
-  }
-
-  it("calls migration 0009's function and reads its count", async () => {
-    const db = vi.fn((strings: TemplateStringsArray) => {
-      expect(strings.join('?')).toContain('voxsol.expire_all_overdue_proposals()');
-      return Promise.resolve([{ expired: '7' }]);
+describe('the housekeeping job with the real @voxsol/db functions', () => {
+  it('answers 503 when the connection times out: the package turns it into an outage', async () => {
+    const timeout = Object.assign(new Error('write CONNECT_TIMEOUT host:6543'), {
+      code: 'CONNECT_TIMEOUT',
     });
-    expect(await expireAllOverdueProposals(db as unknown as Queryable)).toBe(7);
-    expect(db).toHaveBeenCalledTimes(1);
-  });
-
-  it('throws on an answer that is not a count', async () => {
-    await expect(expireAllOverdueProposals(answering([{ expired: '-1' }]))).rejects.toThrow();
-    await expect(expireAllOverdueProposals(answering([]))).rejects.toThrow();
+    const db = vi.fn(() => Promise.reject(timeout)) as unknown as Db;
+    const job = housekeepingJob({
+      access: () => ({ ok: true, db }),
+      expire: (pool) => expireAllOverdueProposals(pool),
+      prune: (pool) => pruneAppLogs(pool),
+    });
+    const outcome = await job.run({});
+    expect(outcome).toMatchObject({
+      kind: 'alert',
+      status: 503,
+      reasons: ['expire_failed', 'db_unavailable', 'prune_failed', 'db_unavailable'],
+    });
+    expect(JSON.stringify(outcome)).not.toContain('6543');
   });
 });

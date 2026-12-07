@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { pruneAppLogs, writeAppLog } from '../src/app-logs/app-logs.ts';
+import { pruneAppLogs, writeAppLog, writeAppLogs } from '../src/app-logs/app-logs.ts';
 import { ageAppLogs } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import { address, expectDbError, signature } from './support/fixtures.ts';
@@ -61,6 +61,41 @@ describe('writeAppLog', () => {
       values ('2000-01-01', 'info', 'x', '{}')
     `;
     await expect(backdated).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('writeAppLogs', () => {
+  it('writes a batch in one statement, in order, with the same checks', async () => {
+    const before = (await loggedEvents()).length;
+    await writeAppLogs(database.app, [
+      { level: 'info', event: 'batch.first', fields: { count: 1 } },
+      { level: 'warn', event: 'batch.second', fields: { detail: 'TypeError', ok: false } },
+      { level: 'error', event: 'batch.third' },
+    ]);
+    const rows = await database.asOwner(
+      (sql) => sql<{ level: string; event: string; fields: unknown }[]>`
+        select level, event, fields from voxsol.app_logs where event like 'batch.%' order by id
+      `,
+    );
+    expect(rows).toEqual([
+      { level: 'info', event: 'batch.first', fields: { count: 1 } },
+      { level: 'warn', event: 'batch.second', fields: { detail: 'TypeError', ok: false } },
+      { level: 'error', event: 'batch.third', fields: {} },
+    ]);
+    expect((await loggedEvents()).length).toBe(before + 3);
+  });
+
+  it('refuses the whole batch for one bad line, and takes an empty one as nothing', async () => {
+    const before = (await loggedEvents()).length;
+    const bad = [
+      { level: 'info', event: 'batch.fine' },
+      { level: 'info', event: 'batch.leak', fields: { to: address('someone') } },
+    ] as const;
+    await expectDbError(writeAppLogs(database.app, bad), 'invalid_input');
+    await writeAppLogs(database.app, []);
+    expect((await loggedEvents()).length).toBe(before);
+    const tooMany = Array.from({ length: 101 }, () => ({ level: 'info', event: 'x' }) as const);
+    await expectDbError(writeAppLogs(database.app, tooMany), 'invalid_input');
   });
 });
 

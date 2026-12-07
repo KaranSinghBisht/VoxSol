@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { canonicalJson } from '../audit/canonical-json.ts';
-import type { Queryable } from '../client.ts';
+import type { Queryable, Tx } from '../client.ts';
 import { guard } from '../errors.ts';
 import { parseInput, parseRow, SolanaAddress, StorableText } from '../schemas.ts';
 
@@ -9,7 +9,7 @@ import { parseInput, parseRow, SolanaAddress, StorableText } from '../schemas.ts
  * The accepted sanctions list, in the shape apps/web/src/features/
  * screening/sanctions-list.ts calls SanctionsList. Not about any user.
  */
-const SanctionsListRecord = z.strictObject({
+export const SanctionsListRecord = z.strictObject({
   /** OFAC's publication date, YYYY-MM-DD. */
   publishedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   /** When the refresh fetched it, in milliseconds since the epoch (the refresh's clock). */
@@ -31,8 +31,8 @@ export interface SanctionsListRecord {
   readonly solanaAddresses: readonly string[];
 }
 
-/** The download's caching headers, for the next refresh to send back. */
-const SanctionsDownload = z.strictObject({
+/** The download's caching headers, kept with the list. */
+export const SanctionsDownload = z.strictObject({
   lastModified: StorableText.max(64).nullable(),
   etag: StorableText.max(256).nullable(),
 });
@@ -41,7 +41,7 @@ export type SanctionsDownload = z.output<typeof SanctionsDownload>;
 
 export type StoredSanctionsList =
   | { readonly status: 'none' }
-  /** The row doesn't match its checksum: something other than writeSanctionsList changed it. */
+  /** The row doesn't match its checksum: something other than this module changed it. */
   | { readonly status: 'damaged' }
   | {
       readonly status: 'ok';
@@ -63,9 +63,27 @@ const ListRow = z.object({
 });
 
 /** SHA-256 over the canonical JSON of everything the row stores, version 1. */
-function checksumOf(list: SanctionsListRecord, download: SanctionsDownload): Buffer {
+export function checksumOf(list: SanctionsListRecord, download: SanctionsDownload): Buffer {
   const content = canonicalJson({ v: 1, ...list, ...download });
   return createHash('sha256').update(content, 'utf8').digest();
+}
+
+/** A row as read, checked against its checksum. */
+function storedFrom(raw: unknown): StoredSanctionsList {
+  if (raw === undefined) return { status: 'none' };
+  const row = parseRow(ListRow, raw);
+  const list = SanctionsListRecord.safeParse({
+    publishedOn: row.published_on,
+    fetchedAt: row.fetched_at.getTime(),
+    recordCount: row.record_count,
+    digitalCurrencyAddressCount: row.digital_currency_address_count,
+    solanaAddresses: row.solana_addresses,
+  });
+  const download = { lastModified: row.last_modified, etag: row.etag };
+  if (!list.success || !checksumOf(list.data, download).equals(row.checksum)) {
+    return { status: 'damaged' };
+  }
+  return { status: 'ok', list: list.data, download, storedAt: row.stored_at };
 }
 
 /** The stored list, checked against its checksum. */
@@ -76,24 +94,25 @@ export async function readSanctionsList(db: Queryable): Promise<StoredSanctionsL
         digital_currency_address_count, solana_addresses, last_modified, etag, checksum, stored_at
       from voxsol.sanctions_list
     `;
-    if (rows[0] === undefined) return { status: 'none' } as const;
-    const row = parseRow(ListRow, rows[0]);
-    const list = SanctionsListRecord.safeParse({
-      publishedOn: row.published_on,
-      fetchedAt: row.fetched_at.getTime(),
-      recordCount: row.record_count,
-      digitalCurrencyAddressCount: row.digital_currency_address_count,
-      solanaAddresses: row.solana_addresses,
-    });
-    const download = { lastModified: row.last_modified, etag: row.etag };
-    if (!list.success || !checksumOf(list.data, download).equals(row.checksum)) {
-      return { status: 'damaged' } as const;
-    }
-    return { status: 'ok', list: list.data, download, storedAt: row.stored_at } as const;
+    return storedFrom(rows[0]);
   });
 }
 
-/** Replaces the stored list, with a checksum over all of it. */
+/** The stored list, locked until the transaction ends, so no other write lands in between. */
+export async function lockSanctionsList(tx: Tx): Promise<StoredSanctionsList> {
+  const rows = await tx`
+    select published_on::text as published_on, fetched_at, record_count,
+      digital_currency_address_count, solana_addresses, last_modified, etag, checksum, stored_at
+    from voxsol.sanctions_list where id = 1 for update
+  `;
+  return storedFrom(rows[0]);
+}
+
+/**
+ * Replaces the stored list unconditionally, with a checksum over all of it.
+ * For an operator's script and tests; the screening refresh stores through
+ * recordSanctionsList, which never replaces a newer list with an older one.
+ */
 export async function writeSanctionsList(
   db: Queryable,
   list: SanctionsListRecord,
@@ -120,23 +139,4 @@ export async function writeSanctionsList(
         etag = excluded.etag, checksum = excluded.checksum, stored_at = voxsol.clock()
     `;
   });
-}
-
-/**
- * The store the screening refresh takes (its SanctionsListStore). `read`
- * gives the list, null when there is none, or `{ damaged: true }`, which
- * the screening code's parseStoredList refuses, so a damaged row reads as
- * "cannot say" and the next good refresh replaces it.
- */
-export function sanctionsListStore(db: Queryable) {
-  return {
-    async read(): Promise<unknown> {
-      const stored = await readSanctionsList(db);
-      if (stored.status === 'none') return null;
-      return stored.status === 'ok' ? stored.list : { damaged: true };
-    },
-    write(list: SanctionsListRecord, download?: SanctionsDownload): Promise<void> {
-      return writeSanctionsList(db, list, download);
-    },
-  };
 }

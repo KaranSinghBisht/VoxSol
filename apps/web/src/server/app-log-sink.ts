@@ -1,9 +1,10 @@
 import 'server-only';
-import { DbError, writeAppLog, type Db, type NewAppLog } from '@voxsol/db';
+import { DbError, MAX_APP_LOG_BATCH, writeAppLogs, type Db, type NewAppLog } from '@voxsol/db';
 import { containsAddressLike } from '@voxsol/intents/address';
 import { after } from 'next/server';
 import { describeError } from '@/observability/error-detail';
 import type { LogLevel, LogValue } from '@/observability/server-log';
+import { createLogBudget } from './app-log-budget';
 import { getDb, type DbAccess } from './db';
 
 /** One line of the server log: what observability/server-log.ts writes to the console. */
@@ -14,7 +15,7 @@ export interface AppLogLine {
 }
 
 /**
- * Where a line about a failed write goes: the console transport alone,
+ * Where a line about the sink itself goes: the console transport alone,
  * never the server log, so a write that fails can't log a line that is
  * written again, and fail again.
  */
@@ -28,9 +29,96 @@ export interface AppLogSinkDeps {
   readonly access: () => DbAccess;
   /** Runs `task` after the response is sent: Next.js's `after` in production. May throw outside a request. */
   readonly schedule: (task: () => Promise<void>) => void;
-  readonly write: (db: Db, line: NewAppLog) => Promise<void>;
+  readonly write: (db: Db, lines: readonly NewAppLog[]) => Promise<void>;
   /** True while `next build` runs, when nothing may reach the database. */
   readonly building: () => boolean;
+  /** The clock, in milliseconds, for the per-minute budget. */
+  readonly now: () => number;
+}
+
+/** Keeps one line, or does nothing. Never throws: a logger runs inside catch blocks. */
+export type AppLogSink = (line: AppLogLine, onFailure: ConsoleTransport) => void;
+
+/**
+ * A sink that keeps server log lines in the database's app_logs table for
+ * 180 days (Vercel's free plan keeps runtime logs for an hour):
+ * - after the response is sent, so the request neither waits for the write
+ *   nor fails with it; the lines of one request (and any others logged
+ *   before the write starts) go in one statement
+ * - at most 60 lines a minute per instance (app-log-budget.ts); the first
+ *   line of the next minute is preceded by one `observability.app_log_dropped`
+ *   line with the count
+ * - never during a build, never without a configured database
+ * Whatever goes wrong is reported on the console transport only.
+ */
+export function createAppLogSink(deps: AppLogSinkDeps): AppLogSink {
+  const budget = createLogBudget();
+  let pending: NewAppLog[] = [];
+  let scheduled = false;
+
+  const flush = async (db: Db, onFailure: ConsoleTransport): Promise<void> => {
+    scheduled = false;
+    while (pending.length > 0) {
+      const lines = pending.splice(0, MAX_APP_LOG_BATCH);
+      try {
+        await deps.write(db, lines);
+      } catch (error) {
+        onFailure(
+          'error',
+          'observability.app_log_write_failed',
+          failureFields(lines.length, error),
+        );
+      }
+    }
+  };
+
+  const enqueue = (db: Db, lines: NewAppLog[], onFailure: ConsoleTransport): void => {
+    pending.push(...lines);
+    if (scheduled) return;
+    try {
+      deps.schedule(() => flush(db, onFailure));
+      scheduled = true;
+    } catch (error) {
+      // Outside a request there is nothing to run the write after. The
+      // console already has the lines; only their 180-day copies are lost.
+      const lost = pending.length;
+      pending = [];
+      onFailure('warn', 'observability.app_log_skipped', failureFields(lost, error));
+    }
+  };
+
+  return (line, onFailure) => {
+    try {
+      if (deps.building()) return;
+      const access = deps.access();
+      if (!access.ok) return;
+      const answer = budget(deps.now());
+      const lines = answer.droppedBefore > 0 ? [droppedLine(answer.droppedBefore, onFailure)] : [];
+      if (answer.keep) lines.push(entryOf(line));
+      if (lines.length > 0) enqueue(access.db, lines, onFailure);
+    } catch (error) {
+      onFailure('error', 'observability.app_log_skipped', failureFields(1, error));
+    }
+  };
+}
+
+/** The line that says how many were dropped, on the console now and in the database next. */
+function droppedLine(dropped: number, onFailure: ConsoleTransport): NewAppLog {
+  const fields = { dropped };
+  onFailure('warn', 'observability.app_log_dropped', fields);
+  return { level: 'warn', event: 'observability.app_log_dropped', fields };
+}
+
+function entryOf(line: AppLogLine): NewAppLog {
+  return { level: line.level, event: line.event, fields: storableFields(line.fields) };
+}
+
+function failureFields(lines: number, error: unknown): Record<string, LogValue> {
+  return {
+    lines,
+    dbError: error instanceof DbError ? error.code : null,
+    failure: describeError(error),
+  };
 }
 
 /**
@@ -44,53 +132,13 @@ const DEFAULT_DEPS: AppLogSinkDeps = {
   schedule: (task) => {
     after(task);
   },
-  write: writeAppLog,
+  write: writeAppLogs,
   building: () => process.env.NEXT_PHASE === 'phase-production-build',
+  now: Date.now,
 };
 
-/**
- * Keeps one server log line in the database's app_logs table for 180 days
- * (Vercel's free plan keeps runtime logs for an hour), once the response it
- * belongs to has been sent, so the request neither waits for the write nor
- * fails with it. Does nothing without a configured database or during a
- * build. A failed write is reported on the console only (`onFailure`).
- */
-export function keepInDatabase(
-  line: AppLogLine,
-  onFailure: ConsoleTransport,
-  deps: AppLogSinkDeps = DEFAULT_DEPS,
-): void {
-  if (deps.building()) return;
-  const access = deps.access();
-  if (!access.ok) return;
-  const entry: NewAppLog = {
-    level: line.level,
-    event: line.event,
-    fields: storableFields(line.fields),
-  };
-  const task = async (): Promise<void> => {
-    try {
-      await deps.write(access.db, entry);
-    } catch (error) {
-      onFailure('error', 'observability.app_log_write_failed', failureFields(line, error));
-    }
-  };
-  try {
-    deps.schedule(task);
-  } catch (error) {
-    // Outside a request there is nothing to run the write after. The
-    // console already has the line; only the 180-day copy is missing.
-    onFailure('warn', 'observability.app_log_skipped', failureFields(line, error));
-  }
-}
-
-function failureFields(line: AppLogLine, error: unknown): Record<string, LogValue> {
-  return {
-    event: line.event,
-    dbError: error instanceof DbError ? error.code : null,
-    failure: describeError(error),
-  };
-}
+/** This server instance's sink: the server log hands it every line. */
+export const keepInDatabase: AppLogSink = createAppLogSink(DEFAULT_DEPS);
 
 /** What app_logs takes per field (packages/db, app-logs.ts). */
 const MAX_FIELDS = 16;

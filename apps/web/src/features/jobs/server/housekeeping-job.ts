@@ -1,23 +1,10 @@
 import 'server-only';
-import { pruneAppLogs, type Db, type Queryable } from '@voxsol/db';
-import { z } from 'zod';
+import { expireAllOverdueProposals, pruneAppLogs, type Db } from '@voxsol/db';
 import type { EnvSource } from '@/features/auth/public-env';
 import { getDb, type DbAccess } from '@/server/db';
 import { failureOf, type Job, type JobOutcome } from './job-handler';
 
-const ExpiredRow = z.object({ expired: z.string().regex(/^\d{1,18}$/) });
-
-/**
- * Marks every user's pending proposals whose 10 minutes are up as expired,
- * by the database's clock (migration 0009), and returns how many.
- * @voxsol/db's expireOverdueProposals does the same for one user; this is
- * the same rule for all of them in one statement.
- */
-export async function expireAllOverdueProposals(db: Queryable): Promise<number> {
-  const rows = await db`select voxsol.expire_all_overdue_proposals() as expired`;
-  return Number(ExpiredRow.parse(rows[0]).expired);
-}
-
+/** Both steps are @voxsol/db functions: they throw DbError only, so an outage is a 503. */
 export interface HousekeepingDeps {
   readonly access: (env: EnvSource) => DbAccess;
   readonly expire: (db: Db) => Promise<number>;

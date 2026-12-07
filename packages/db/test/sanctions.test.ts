@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sanctionsListStore } from '../src/sanctions/record-list.ts';
 import {
   readSanctionsList,
-  sanctionsListStore,
   writeSanctionsList,
   type SanctionsListRecord,
 } from '../src/sanctions/sanctions-list.ts';
@@ -31,16 +31,28 @@ function list(count: number, publishedOn = '2026-12-04'): SanctionsListRecord {
   };
 }
 
-/** apps/web/src/features/screening/sanctions-list.ts's SanctionsListStore, as of 7 Dec 2026. */
+/** apps/web/src/features/screening/sanctions-list.ts's SanctionsListStore, as of 8 Dec 2026. */
 interface ScreeningStore {
   read(): Promise<unknown>;
-  write(list: {
-    readonly publishedOn: string;
-    readonly fetchedAt: number;
-    readonly recordCount: number;
-    readonly digitalCurrencyAddressCount: number;
-    readonly solanaAddresses: readonly string[];
-  }): Promise<void>;
+  write(
+    list: {
+      readonly publishedOn: string;
+      readonly fetchedAt: number;
+      readonly recordCount: number;
+      readonly digitalCurrencyAddressCount: number;
+      readonly solanaAddresses: readonly string[];
+    },
+    write: {
+      readonly download: { readonly lastModified: string | null; readonly etag: string | null };
+      readonly warnings: readonly string[];
+    },
+  ): Promise<
+    | { readonly written: false }
+    | {
+        readonly written: true;
+        readonly memory: 'clear' | 'new' | 'reminder' | 'repeat' | 'no_list';
+      }
+  >;
 }
 
 describe('the sanctions list store', () => {
@@ -52,7 +64,11 @@ describe('the sanctions list store', () => {
   it('reads null before the first list, then exactly the list it was given', async () => {
     const store = sanctionsListStore(database.app);
     expect(await store.read()).toBeNull();
-    await store.write(list(3), { lastModified: 'Thu, 04 Dec 2026 21:05:11 GMT', etag: '"5f-abc"' });
+    const download = { lastModified: 'Thu, 04 Dec 2026 21:05:11 GMT', etag: '"5f-abc"' };
+    expect(await store.write(list(3), { download, warnings: [] })).toEqual({
+      written: true,
+      memory: 'clear',
+    });
     expect(await store.read()).toEqual(list(3));
     const stored = await readSanctionsList(database.app);
     expect(stored).toMatchObject({

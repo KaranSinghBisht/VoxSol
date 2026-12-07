@@ -1,7 +1,13 @@
 import 'server-only';
 import { TOKEN_SYMBOLS, TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
 import type { LogValue } from '@/observability/server-log';
-import { parseStoredList, type SanctionsList, type SanctionsListStore } from '../sanctions-list';
+import {
+  parseStoredList,
+  type ListWriteResult,
+  type SanctionsList,
+  type SanctionsListStore,
+  type WarningsMemory,
+} from '../sanctions-list';
 import { judgeDownload, type AcceptanceProblem } from './acceptance';
 import { unionOfKeys } from './document-keys';
 import type { DownloadStamp, Fetch } from './download';
@@ -13,6 +19,7 @@ import {
   type ReadingWarning,
 } from './fetch-list';
 import type { ParsedSdn } from './sdn-xml';
+import { warningSignature } from './warning-signature';
 
 /**
  * Why a refresh kept the last good list: the file couldn't be fetched, isn't
@@ -49,6 +56,18 @@ export type RefreshOutcome =
       /** How many addresses of the last good list this one no longer has: a count, never which. */
       readonly keysRemoved: number;
       readonly warnings: readonly RefreshWarning[];
+      /** Whether the store had already raised these same warnings about this same list. */
+      readonly memory: WarningsMemory;
+      readonly download: DownloadStamp;
+    }
+  | {
+      /**
+       * The download passed every check, but the store already holds a
+       * newer list (a later publication, or the same one fetched later):
+       * another refresh ran at the same time. Nothing was written.
+       */
+      readonly status: 'superseded';
+      readonly list: SanctionsList;
       readonly download: DownloadStamp;
     }
   | {
@@ -92,26 +111,46 @@ export async function refreshSanctionsList(deps: RefreshDeps): Promise<RefreshOu
   if (!fetched.ok) return keep(fetched.problem, lastGood, fetched.download);
   const judged = judgeDownload(keepingUnreadable(fetched.checked, lastGood), lastGood, deps.now());
   if (!judged.accept) return keep(judged.problem, lastGood, fetched.download);
+  const found = findings(judged.list, lastGood, damaged, fetched.checked.warnings);
+  const download = fetched.download;
+  let written: ListWriteResult;
   try {
-    await deps.store.write(judged.list);
+    // The list, its download stamp and its warnings land together or not at all.
+    written = await deps.store.write(judged.list, { download, warnings: found.signature });
   } catch {
-    return keep('store_write_failed', lastGood, fetched.download);
+    return keep('store_write_failed', lastGood, download);
   }
-  const mints = listedMints(judged.list);
-  const removed = keysRemoved(lastGood, judged.list);
+  if (!written.written) return { status: 'superseded', list: judged.list, download };
+  const status = judged.changed ? 'updated' : 'unchanged';
+  const { mints, removed, warnings } = found;
+  const memory = written.memory;
   return {
-    status: judged.changed ? 'updated' : 'unchanged',
+    status,
     list: judged.list,
     listedMints: mints,
     keysRemoved: removed,
-    warnings: [
-      ...fetched.checked.warnings,
-      ...(mints.length > 0 ? (['listed_mint'] as const) : []),
-      ...(damaged ? (['damaged_store_replaced'] as const) : []),
-      ...(removed > 0 ? (['keys_removed'] as const) : []),
-    ],
-    download: fetched.download,
+    warnings,
+    memory,
+    download,
   };
+}
+
+/** What a person must look at in an accepted list, and its signature for the store's memory. */
+function findings(
+  list: SanctionsList,
+  lastGood: SanctionsList | null,
+  damaged: boolean,
+  reading: readonly ReadingWarning[],
+) {
+  const mints = listedMints(list);
+  const removed = keysRemoved(lastGood, list);
+  const warnings: RefreshWarning[] = [
+    ...reading,
+    ...(mints.length > 0 ? (['listed_mint'] as const) : []),
+    ...(damaged ? (['damaged_store_replaced'] as const) : []),
+    ...(removed > 0 ? (['keys_removed'] as const) : []),
+  ];
+  return { mints, removed, warnings, signature: warningSignature(warnings, mints, removed, list) };
 }
 
 /** How many addresses of the last good list the new one lacks. None without a last good list. */
@@ -153,6 +192,7 @@ export function listedMints(list: SanctionsList): TokenSymbol[] {
  * stays usable.
  */
 export function refreshNeedsAlert(outcome: RefreshOutcome): boolean {
+  if (outcome.status === 'superseded') return false;
   return outcome.status === 'kept_last_good' || outcome.warnings.length > 0;
 }
 
@@ -163,6 +203,9 @@ export function refreshLogFields(outcome: RefreshOutcome): Record<string, LogVal
     downloadLastModified: outcome.download?.lastModified ?? null,
     downloadEtag: outcome.download?.etag ?? null,
   };
+  if (outcome.status === 'superseded') {
+    return { status: outcome.status, publishedOn: outcome.list.publishedOn, ...common };
+  }
   if (outcome.status === 'kept_last_good') {
     return {
       status: outcome.status,
@@ -182,6 +225,7 @@ export function refreshLogFields(outcome: RefreshOutcome): Record<string, LogVal
     listedMints: outcome.listedMints.join(','),
     keysRemoved: outcome.keysRemoved,
     warnings: outcome.warnings.join(','),
+    memory: outcome.memory,
     ...common,
   };
 }

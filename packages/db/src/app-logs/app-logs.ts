@@ -48,6 +48,29 @@ export async function writeAppLog(db: Queryable, line: NewAppLog): Promise<void>
   });
 }
 
+/** The most lines one writeAppLogs call takes. */
+export const MAX_APP_LOG_BATCH = 100;
+
+/**
+ * Writes several log lines in one statement, so a burst costs one round
+ * trip and one pooled connection. Every line is checked as writeAppLog
+ * checks it; one bad line refuses the whole batch (invalid_input).
+ */
+export async function writeAppLogs(db: Queryable, lines: readonly NewAppLog[]): Promise<void> {
+  const inputs = parseInput(z.array(NewAppLog).max(MAX_APP_LOG_BATCH), lines);
+  if (inputs.length === 0) return;
+  const levels = inputs.map((line) => line.level);
+  const events = inputs.map((line) => line.event);
+  const fields = inputs.map((line) => JSON.stringify(line.fields));
+  await guard(async () => {
+    await db`
+      insert into voxsol.app_logs (level, event, fields)
+      select level, event, fields::jsonb
+      from unnest(${levels}::text[], ${events}::text[], ${fields}::text[]) as t(level, event, fields)
+    `;
+  });
+}
+
 /**
  * Deletes app logs older than 180 days by the database's clock and returns
  * how many. Meant for a daily job; the README shows how to schedule it in

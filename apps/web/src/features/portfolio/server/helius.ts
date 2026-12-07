@@ -90,7 +90,13 @@ export async function fetchWalletBalances(
   };
 }
 
-async function callRpc<T>(
+/**
+ * One JSON-RPC call to Helius mainnet, its result checked against `schema`.
+ * Every failure is an UpstreamError with fixed words: the key stays in the
+ * header, and an RPC error keeps only its code. Also used by the token
+ * facts job (features/jobs/server/helius-mint-reader.ts).
+ */
+export async function callRpc<T>(
   options: HeliusOptions,
   method: string,
   params: readonly unknown[],

@@ -55,6 +55,7 @@ export { contactNameKey } from './contacts/contact-key.ts';
 
 export {
   createProposal,
+  expireAllOverdueProposals,
   expireOverdueProposals,
   getProposal,
   listPendingProposals,
@@ -109,16 +110,24 @@ export type { AuditBreak, AuditChainReport } from './audit/audit-verify.ts';
 
 export {
   APP_LOG_RETENTION_DAYS,
+  MAX_APP_LOG_BATCH,
   pruneAppLogs,
   writeAppLog,
+  writeAppLogs,
   type NewAppLog,
 } from './app-logs/app-logs.ts';
 
 export {
   readSanctionsList,
-  sanctionsListStore,
   writeSanctionsList,
   type SanctionsDownload,
   type SanctionsListRecord,
   type StoredSanctionsList,
 } from './sanctions/sanctions-list.ts';
+export {
+  recordSanctionsList,
+  sanctionsListStore,
+  type RecordedSanctionsList,
+  type SanctionsListWrite,
+  type WarningsMemory,
+} from './sanctions/record-list.ts';

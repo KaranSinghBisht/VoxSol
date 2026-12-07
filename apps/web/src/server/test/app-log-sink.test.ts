@@ -1,7 +1,7 @@
 import { DbError, type Db, type NewAppLog } from '@voxsol/db';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  keepInDatabase,
+  createAppLogSink,
   storableFields,
   WITHHELD,
   type AppLogLine,
@@ -15,11 +15,13 @@ const LINE: AppLogLine = {
   event: 'portfolio.price_unavailable',
   fields: { provider: 'jupiter', status: 503, retried: true, detail: null },
 };
+const ENTRY: NewAppLog = { level: 'error', event: LINE.event, fields: LINE.fields };
 
 /** A sink whose `after` only queues the task, so a test runs it when the "response" is done. */
 function harness(overrides: Partial<AppLogSinkDeps> = {}) {
   const queued: (() => Promise<void>)[] = [];
   const write = vi.fn<AppLogSinkDeps['write']>(() => Promise.resolve());
+  let now = Date.UTC(2026, 11, 8, 9, 0);
   const deps: AppLogSinkDeps = {
     access: () => ({ ok: true, db: POOL }),
     schedule: (task) => {
@@ -27,84 +29,134 @@ function harness(overrides: Partial<AppLogSinkDeps> = {}) {
     },
     write,
     building: () => false,
+    now: () => now,
     ...overrides,
   };
   const onFailure = vi.fn<ConsoleTransport>();
+  const sink = createAppLogSink(deps);
+  const keep = (line: AppLogLine = LINE): void => {
+    sink(line, onFailure);
+  };
   const runQueued = async (): Promise<void> => {
     for (const task of queued.splice(0)) await task();
   };
-  return { deps, write, onFailure, queued, runQueued };
+  const advance = (ms: number): void => {
+    now += ms;
+  };
+  return { keep, write, onFailure, queued, runQueued, advance };
 }
 
-describe('keepInDatabase', () => {
-  it('writes the line only after the response, so the request never waits for it', async () => {
-    const { deps, write, onFailure, queued, runQueued } = harness();
-    keepInDatabase(LINE, onFailure, deps);
+describe('the app log sink writes', () => {
+  it('only after the response, so the request never waits for it', async () => {
+    const { keep, write, onFailure, queued, runQueued } = harness();
+    keep();
     expect(write).not.toHaveBeenCalled();
     expect(queued).toHaveLength(1);
     await runQueued();
-    expect(write).toHaveBeenCalledWith(POOL, {
-      level: 'error',
-      event: 'portfolio.price_unavailable',
-      fields: LINE.fields,
-    } satisfies NewAppLog);
+    expect(write).toHaveBeenCalledWith(POOL, [ENTRY]);
     expect(onFailure).not.toHaveBeenCalled();
   });
 
-  it('does nothing without a configured database', () => {
-    const { deps, onFailure, queued } = harness({
-      access: () => ({ ok: false, reason: 'certificate_missing' }),
-    });
-    keepInDatabase(LINE, onFailure, deps);
-    expect(queued).toHaveLength(0);
-    expect(onFailure).not.toHaveBeenCalled();
+  it("a request's lines in one statement, scheduled once", async () => {
+    const { keep, write, queued, runQueued } = harness();
+    keep();
+    keep({ ...LINE, event: 'portfolio.second' });
+    expect(queued).toHaveLength(1);
+    await runQueued();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0]?.[1].map((line) => line.event)).toEqual([
+      'portfolio.price_unavailable',
+      'portfolio.second',
+    ]);
+    keep();
+    expect(queued).toHaveLength(1);
   });
 
-  it('does nothing while next build runs, even with a database configured', () => {
+  it('nothing without a configured database, or while next build runs', () => {
+    const none = harness({ access: () => ({ ok: false, reason: 'certificate_missing' }) });
+    none.keep();
+    expect(none.queued).toHaveLength(0);
     const access = vi.fn<AppLogSinkDeps['access']>(() => ({ ok: true, db: POOL }));
-    const { deps, onFailure, queued } = harness({ access, building: () => true });
-    keepInDatabase(LINE, onFailure, deps);
-    expect(queued).toHaveLength(0);
+    const building = harness({ access, building: () => true });
+    building.keep();
+    expect(building.queued).toHaveLength(0);
     expect(access).not.toHaveBeenCalled();
   });
+});
 
-  it('reports a failed write on the console transport once, never throwing or writing again', async () => {
+describe('the app log sink never throws', () => {
+  it('when the write fails: one console line, no second write', async () => {
     const write = vi.fn<AppLogSinkDeps['write']>(() => Promise.reject(new DbError('unavailable')));
-    const { deps, onFailure, runQueued } = harness({ write });
-    expect(() => {
-      keepInDatabase(LINE, onFailure, deps);
-    }).not.toThrow();
+    const { keep, onFailure, runQueued } = harness({ write });
+    keep();
     await expect(runQueued()).resolves.toBeUndefined();
     expect(write).toHaveBeenCalledTimes(1);
-    expect(onFailure).toHaveBeenCalledTimes(1);
     expect(onFailure).toHaveBeenCalledWith('error', 'observability.app_log_write_failed', {
-      event: 'portfolio.price_unavailable',
+      lines: 1,
       dbError: 'unavailable',
       failure: 'DbError',
     });
   });
 
-  it('never repeats a failure message that could carry a password', async () => {
-    const leaky = new Error('connect to postgresql://voxsol_app:s3cret@host failed');
-    const { deps, onFailure, runQueued } = harness({ write: () => Promise.reject(leaky) });
-    keepInDatabase(LINE, onFailure, deps);
-    await runQueued();
-    expect(JSON.stringify(onFailure.mock.calls)).not.toContain('s3cret');
+  it('when getting the database throws, as a logger inside a catch block would suffer', () => {
+    const { keep, onFailure } = harness({
+      access: () => {
+        throw new DbError('database_error');
+      },
+    });
+    expect(() => {
+      keep();
+    }).not.toThrow();
+    expect(onFailure).toHaveBeenCalledWith('error', 'observability.app_log_skipped', {
+      lines: 1,
+      dbError: 'database_error',
+      failure: 'DbError',
+    });
   });
 
-  it('skips the copy, saying so on the console, when called outside a request', () => {
-    const { deps, onFailure } = harness({
+  it('outside a request, skipping the copy and saying so', () => {
+    const { keep, onFailure } = harness({
       schedule: () => {
         throw new Error('`after` was called outside a request scope.');
       },
     });
     expect(() => {
-      keepInDatabase(LINE, onFailure, deps);
+      keep();
     }).not.toThrow();
     expect(onFailure).toHaveBeenCalledWith('warn', 'observability.app_log_skipped', {
-      event: 'portfolio.price_unavailable',
+      lines: 1,
       dbError: null,
       failure: 'Error',
+    });
+  });
+
+  it('and never repeats a failure message that could carry a password', async () => {
+    const leaky = new Error('connect to postgresql://voxsol_app:s3cret@host failed');
+    const { keep, onFailure, runQueued } = harness({ write: () => Promise.reject(leaky) });
+    keep();
+    await runQueued();
+    expect(JSON.stringify(onFailure.mock.calls)).not.toContain('s3cret');
+  });
+});
+
+describe('the app log sink budget', () => {
+  it('writes 60 lines a minute, then reports the dropped ones once, next minute', async () => {
+    const { keep, write, onFailure, runQueued, advance } = harness();
+    for (let i = 0; i < 75; i += 1) keep();
+    await runQueued();
+    expect(write.mock.calls.flatMap(([, lines]) => lines)).toHaveLength(60);
+    expect(onFailure).not.toHaveBeenCalled();
+    advance(60_000);
+    keep();
+    await runQueued();
+    const next = write.mock.calls.at(-1)?.[1] ?? [];
+    expect(next).toEqual([
+      { level: 'warn', event: 'observability.app_log_dropped', fields: { dropped: 15 } },
+      ENTRY,
+    ]);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(onFailure).toHaveBeenCalledWith('warn', 'observability.app_log_dropped', {
+      dropped: 15,
     });
   });
 });

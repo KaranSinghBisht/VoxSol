@@ -1,6 +1,7 @@
 import 'server-only';
 import { isSolanaAddress } from '@voxsol/intents/address';
 import { z } from 'zod';
+import type { DownloadStamp } from './server/download';
 
 /**
  * The compact form of OFAC's SDN list that VoxSol keeps: only the Solana
@@ -30,6 +31,28 @@ export interface SanctionsList {
   readonly solanaAddresses: readonly string[];
 }
 
+/** What is stored with an accepted list. */
+export interface ListWrite {
+  /** The download's Last-Modified and ETag, so a replay of an old file can be noticed. */
+  readonly download: DownloadStamp;
+  /** Its warnings, each with what it is about (server/warning-signature.ts). Never an address. */
+  readonly warnings: readonly string[];
+}
+
+/**
+ * Whether these warnings were already raised about this list:
+ * - clear: no warnings
+ * - new: different warnings, or a list whose content just changed
+ * - reminder: the same warnings on the same list, last raised a week ago or more
+ * - repeat: the same warnings on the same list, raised within the week
+ * - no_list: a store with nothing to remember them on
+ */
+export type WarningsMemory = 'clear' | 'new' | 'reminder' | 'repeat' | 'no_list';
+
+/** `written: false` when the store already holds a newer list, which it keeps. */
+export type ListWriteResult =
+  { readonly written: false } | { readonly written: true; readonly memory: WarningsMemory };
+
 /**
  * Where the last good list lives. The refresh writes it; screening reads it.
  * `read` returns what was stored, unchecked: callers validate it with
@@ -38,8 +61,12 @@ export interface SanctionsList {
 export interface SanctionsListStore {
   /** The stored list, or null when there is none yet. */
   read(): Promise<unknown>;
-  /** Replaces the stored list. Called only with a list that passed every check in refresh.ts. */
-  write(list: SanctionsList): Promise<void>;
+  /**
+   * Replaces the stored list, unless it holds a newer one, and records its
+   * warnings, both at once. Called only with a list that passed every check
+   * in refresh.ts.
+   */
+  write(list: SanctionsList, details: ListWrite): Promise<ListWriteResult>;
 }
 
 const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

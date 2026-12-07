@@ -29,6 +29,7 @@ describe('refreshSanctionsList stores a good list', () => {
       listedMints: [],
       keysRemoved: 0,
       warnings: [],
+      memory: 'clear',
       download: STAMP,
     });
     expect(store.current()).toEqual(fullList(NOW));
@@ -120,6 +121,7 @@ describe('refreshLogFields', () => {
       listedMints: [],
       keysRemoved: 0,
       warnings: ['keys_differ'],
+      memory: 'new',
       download: STAMP,
     };
     const fields = refreshLogFields(outcome);
@@ -132,6 +134,7 @@ describe('refreshLogFields', () => {
       listedMints: '',
       keysRemoved: 0,
       warnings: 'keys_differ',
+      memory: 'new',
       alert: true,
       downloadLastModified: STAMP.lastModified,
       downloadEtag: STAMP.etag,
