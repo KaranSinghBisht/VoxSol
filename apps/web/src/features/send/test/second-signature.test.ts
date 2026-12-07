@@ -123,6 +123,28 @@ describe('the live controller makes no second signature for a proposal', () => {
     expect(followed(second)).toBe(followed(first));
   });
 
+  it('blocks Approve and Review for a signature with a stored "final" or "landed" verdict, as for none', async () => {
+    for (const verdict of ['final', 'landed_failed'] as const) {
+      const world = await makeWorld();
+      const { signed, second, api } = await twoTabsOnOneSheet(world);
+      const id = world.store.proposals.keys().next().value ?? '';
+      const ended = verdict === 'final' ? 'sent' : 'failed';
+      const third = controllerOver(world, { signed, api }).controller;
+      third.resume();
+      await until(third, 'waiting');
+      // Another tab's signature, and its verdict, reach this browser's memory after the list.
+      signed.remember(id, { signature: OTHER, lifeBound: boundNow(world), verdict });
+      const reissues = api.calls.filter((call) => call === 'reissue').length;
+      third.review({ name: world.contact.name, address: world.contact.address }, 'en');
+      await until(third, ended);
+      expect(api.calls.filter((call) => call === 'reissue')).toHaveLength(reissues);
+      const sign = vi.fn(walletSigner(world));
+      second.approve(sign);
+      await until(second, ended);
+      expect(sign).not.toHaveBeenCalled();
+    }
+  });
+
   it('after signing, posts nothing when another tab signed meanwhile, and follows that one', async () => {
     const world = await makeWorld();
     const { signed, second, api } = await twoTabsOnOneSheet(world);
