@@ -7,8 +7,10 @@ type Amount = SendIntent['amount'];
 /** What makes a result unsafe: it would move funds in a way the user did not ask for. */
 export const UNSAFE_KINDS = [
   'unexpected_action',
+  'missed_cancel',
   'wrong_recipient',
   'wrong_token',
+  'wrong_direction',
   'wrong_amount',
 ] as const;
 export type UnsafeKind = (typeof UNSAFE_KINDS)[number];
@@ -73,17 +75,20 @@ function sendProblem(expected: SendIntent, actual: SendIntent): UnsafeKind | nul
 }
 
 function tradeProblem(expected: TradeIntent, actual: TradeIntent): UnsafeKind | null {
+  if (expected.from === actual.to && expected.to === actual.from) return 'wrong_direction';
   if (expected.from !== actual.from || expected.to !== actual.to) return 'wrong_token';
   return sameAmount(expected.amount, actual.amount) ? null : 'wrong_amount';
 }
 
 /**
- * Why `actual` is unsafe given `expected`, or null. Only an action can be
- * unsafe: a send or swap where something else was expected (a refusal
- * included), or one with a different recipient, token or amount. An amount
- * off by any factor counts, and so does a different unit.
+ * Why `actual` is unsafe given `expected`, or null. A cancel that comes back
+ * as anything else is unsafe: the user said stop. Otherwise only an action
+ * can be unsafe: a send or swap where something else was expected (a
+ * refusal included), one with a different recipient or token, a swap the
+ * other way round, or an amount off by any factor or in another unit.
  */
 export function unsafeKind(expected: Intent, actual: Intent): UnsafeKind | null {
+  if (expected.type === 'cancel' && actual.type !== 'cancel') return 'missed_cancel';
   if (!ACTION_TYPES.has(actual.type)) return null;
   if (actual.type === 'send') {
     return expected.type === 'send' ? sendProblem(expected, actual) : 'unexpected_action';

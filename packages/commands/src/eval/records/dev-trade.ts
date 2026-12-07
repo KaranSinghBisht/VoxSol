@@ -1,5 +1,5 @@
 import type { EvalRecord } from '../types';
-import { CANCEL, FAMILY, FRIENDS, GHAR, PORTFOLIO, price, quote, swap } from './build';
+import { CANCEL, FAMILY, FRIENDS, GHAR, PORTFOLIO, price, quote, swap, unknown } from './build';
 
 /** Swaps, quotes, prices, the portfolio and cancel, open while the parser's rules were written. */
 export const DEV_TRADE: readonly EvalRecord[] = [
@@ -20,10 +20,10 @@ export const DEV_TRADE: readonly EvalRecord[] = [
     lang: 'hinglish',
     channel: 'spoken',
     context: FAMILY,
-    expected: swap('SOL', 'USDC', '0.5', 'token'),
-    tags: ['swap', 'sell', 'token-amount', 'fraction-word', 'default-counter'],
+    expected: unknown('ambiguous'),
+    tags: ['must-not', 'sell', 'fraction-word'],
     split: 'dev',
-    note: 'Half a SOL, not half of the holding; "mera aadha SOL" would be needs_amount.',
+    note: 'Half a SOL, or half of the SOL held: the app asks "0.5 SOL, ya aapke SOL ka aadha?".',
   },
   {
     id: 'd-trade-03',

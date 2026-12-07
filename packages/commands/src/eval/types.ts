@@ -68,6 +68,22 @@ export const EVAL_TAGS = [
   'no-unit',
   'exact-out',
   'unsupported-feature',
+  // One word that changes the meaning
+  'condition',
+  'negation',
+  'question',
+  'timing',
+  'modifier',
+  'softener-do',
+  'excluded-token',
+  'token-in-name',
+  'relative',
+  'list',
+  'fiat-side',
+  'wrong-way',
+  'person-in-trade',
+  'honorific',
+  'ellipsis',
 ] as const;
 export type EvalTag = (typeof EVAL_TAGS)[number];
 

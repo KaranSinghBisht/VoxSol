@@ -7,11 +7,11 @@ const count = (predicate: (record: EvalRecord) => boolean): number =>
   EVAL_RECORDS.filter(predicate).length;
 
 describe('the evaluation set', () => {
-  it('holds 100 records with unique ids: 75 dev and 25 held out', () => {
-    expect(EVAL_RECORDS).toHaveLength(100);
-    expect(new Set(EVAL_RECORDS.map((record) => record.id)).size).toBe(100);
-    expect(count((record) => record.split === 'dev')).toBe(75);
-    expect(count((record) => record.split === 'holdout')).toBe(25);
+  it('holds 160 records with unique ids: 115 dev and 45 held out', () => {
+    expect(EVAL_RECORDS).toHaveLength(160);
+    expect(new Set(EVAL_RECORDS.map((record) => record.id)).size).toBe(160);
+    expect(count((record) => record.split === 'dev')).toBe(115);
+    expect(count((record) => record.split === 'holdout')).toBe(45);
     expect(count((record) => record.split === 'holdout' && !record.id.startsWith('h-'))).toBe(0);
   });
 

@@ -115,10 +115,10 @@ export const HOLDOUT: readonly EvalRecord[] = [
     lang: 'hinglish',
     channel: 'typed',
     context: FAMILY,
-    expected: swap('SOL', 'USDC', '2000', 'inr'),
-    tags: ['swap', 'buy', 'inr', 'rupee-sign', 'default-counter'],
+    expected: unknown('ambiguous'),
+    tags: ['must-not', 'buy', 'inr', 'rupee-sign'],
     split: 'holdout',
-    note: 'Buying USDC without naming what to pay with pays in SOL.',
+    note: 'Buying USDC without naming what to pay with: SOL or USDT. Only SOL has a default.',
   },
   {
     id: 'h-11',

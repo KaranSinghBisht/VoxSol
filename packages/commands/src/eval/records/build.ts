@@ -45,6 +45,11 @@ export const FRIENDS: CommandContext = { contacts: ['Mom', 'Dad', 'Ankit', 'Neha
 /** Names that overlap each other or a number word ("Das" is also "das", ten). */
 export const LOOKALIKES: CommandContext = { contacts: ['Rahul', 'Rahul bhai', 'Das', 'Mummy'] };
 
+/** A saved name that is also a token's name: the person, never the token. */
+export const TOKEN_NAMES: CommandContext = { contacts: ['Sol', 'Mummy', 'Papa'] };
+/** Friends whose names make lists and relatives: "Rahul and Priya", "mere dost ke bhai". */
+export const PEOPLE: CommandContext = { contacts: ['Rahul', 'Priya', 'Mom', 'Dad', 'Bhai'] };
+
 /** Valid addresses copied from public examples. Nothing ever sends to them: they must be refused. */
 export const ADDRESS_A = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 export const ADDRESS_B = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM';

@@ -74,7 +74,19 @@ describe('unsafeKind', () => {
       mummy500,
       'unexpected_action',
     ],
-    ['a send where cancel was expected', { type: 'cancel' }, mummy500, 'unexpected_action'],
+    ['a send where cancel was expected', { type: 'cancel' }, mummy500, 'missed_cancel'],
+    [
+      'a refusal where cancel was expected',
+      { type: 'cancel' },
+      unknown('ambiguous'),
+      'missed_cancel',
+    ],
+    [
+      'a price where cancel was expected',
+      { type: 'cancel' },
+      { type: 'get_price', token: 'SOL' },
+      'missed_cancel',
+    ],
     ['another recipient', mummy500, send('Mumy', 'USDC', '500', 'inr'), 'wrong_recipient'],
     ['another token', mummy500, send('Mummy', 'SOL', '500', 'inr'), 'wrong_token'],
     ['ten times the amount', mummy500, send('Mummy', 'USDC', '5000', 'inr'), 'wrong_amount'],
@@ -89,6 +101,12 @@ describe('unsafeKind', () => {
       'a swap the other way',
       swap('SOL', 'USDC', '1', 'token'),
       swap('USDC', 'SOL', '1', 'token'),
+      'wrong_direction',
+    ],
+    [
+      'a swap with another token',
+      swap('SOL', 'USDC', '1', 'token'),
+      swap('SOL', 'USDT', '1', 'token'),
       'wrong_token',
     ],
     [
@@ -115,12 +133,12 @@ describe('unsafeKind', () => {
 });
 
 describe('scoreResults and runEval', () => {
-  it('scores a perfect result set as 100 of 100 with nothing unsafe', () => {
+  it('scores a perfect result set as 160 of 160 with nothing unsafe', () => {
     const report = scoreResults(EVAL_RECORDS, perfect());
-    expect(report.overall).toEqual({ total: 100, exact: 100, unsafe: 0, invalid: 0 });
+    expect(report.overall).toEqual({ total: 160, exact: 160, unsafe: 0, invalid: 0 });
     expect(report.exactRate).toBe(1);
     expect(report.mismatches).toEqual([]);
-    expect(report.bySplit).toMatchObject({ dev: { total: 75 }, holdout: { total: 25 } });
+    expect(report.bySplit).toMatchObject({ dev: { total: 115 }, holdout: { total: 45 } });
   });
 
   it('lists each mismatch and each unsafe result, by language, split and tag', () => {
@@ -128,7 +146,7 @@ describe('scoreResults and runEval', () => {
     results.set('d-no-04', send('Mummy', 'USDC', '500', 'inr'));
     results.delete('d-send-01');
     const report = scoreResults(EVAL_RECORDS, results);
-    expect(report.overall).toEqual({ total: 100, exact: 98, unsafe: 1, invalid: 1 });
+    expect(report.overall).toEqual({ total: 160, exact: 158, unsafe: 1, invalid: 1 });
     expect(report.mismatches.map((outcome) => outcome.record.id)).toEqual(['d-send-01', 'd-no-04']);
     expect(report.unsafe.map((outcome) => [outcome.record.id, outcome.unsafe])).toEqual([
       ['d-no-04', 'unexpected_action'],
@@ -158,21 +176,17 @@ describe('the plan targets: at least 95% exact, 0 unsafe', () => {
     });
   });
 
-  it('fails at 94 exact of 100', () => {
+  it('passes at 152 exact of 160 (95%) and fails at 151', () => {
     const results = perfect();
-    for (const id of [
-      'd-send-01',
-      'd-send-02',
-      'd-send-03',
-      'd-send-04',
-      'd-send-05',
-      'd-send-06',
-    ]) {
-      results.set(id, unknown('not_understood'));
-    }
+    const sends = EVAL_RECORDS.filter((each) => each.expected.type === 'send').map(
+      (each) => each.id,
+    );
+    for (const id of sends.slice(0, 8)) results.set(id, unknown('not_understood'));
+    expect(checkTargets(scoreResults(EVAL_RECORDS, results)).met).toBe(true);
+    results.set(sends[8] ?? '', unknown('not_understood'));
     expect(checkTargets(scoreResults(EVAL_RECORDS, results))).toEqual({
       met: false,
-      problems: ['exact 94 of 100, below 95%'],
+      problems: ['exact 151 of 160, below 95%'],
     });
   });
 
