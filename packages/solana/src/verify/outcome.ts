@@ -20,14 +20,18 @@ export function checkAuthorities(observed: ObservedChange): Checked<null> {
 }
 
 /**
- * Swaps and sends never touch the last 0.005 SOL. A transaction that leaves
- * the wallet's native SOL unchanged or higher (a gasless swap, say) passes
- * even below the reserve: it doesn't touch it.
+ * The SOL reserve. SOL the user spends other than the network fee and
+ * priority fee (transfers, wraps, account deposits) must leave at least
+ * 0.005 SOL in the wallet; the network and priority fee itself may come out
+ * of the reserve, up to the fee cap. So a wallet already under the reserve
+ * can still move its tokens out, since the reserve exists to pay fees.
  */
 export function checkReserve(observed: ObservedChange): Checked<null> {
   const { lamportsBefore, lamportsAfter } = observed.wallet;
-  const touched = lamportsAfter < lamportsBefore;
-  return touched && lamportsAfter < SOL_RESERVE_LAMPORTS ? refuse('sol_reserve') : passes(null);
+  // What the wallet holds after everything but the fee.
+  const withoutFee = lamportsAfter + feePaidByUser(observed);
+  const spendsSol = withoutFee < lamportsBefore;
+  return spendsSol && withoutFee < SOL_RESERVE_LAMPORTS ? refuse('sol_reserve') : passes(null);
 }
 
 /** Only the listed mints may move at all. */
