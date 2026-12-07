@@ -86,6 +86,29 @@ describe('POST /api/sends while a send is on its way', () => {
     expect(again.ok).toBe(true);
   });
 
+  it('settles a submitted send nobody followed at the next list, so a new plan goes through', async () => {
+    const world = await makeWorld();
+    const { id } = await submitted(world);
+    world.chain.statuses = [{ state: 'finalized', slot: 4_242n, failed: false }];
+    expect((await openSends(world)).map((send) => [send.proposalId, send.status])).toEqual([
+      [id, 'submitted'],
+    ]);
+    expect(world.store.proposals.get(id)?.status).toBe('finalized');
+    expect(world.store.ledger[0]).toMatchObject({ status: 'finalized', slot: 4_242n });
+    expect(await openSends(world)).toEqual([]);
+    const input = PlanRequest.parse(sendIntent(world, { value: '0.05', unit: 'token' }, 'SOL'));
+    expect((await planSend(world.user, input, world.deps)).ok).toBe(true);
+  });
+
+  it('still lists a submitted send when the RPC gives no answer, and decides nothing', async () => {
+    const world = await makeWorld();
+    const { id } = await submitted(world);
+    world.chain.signatureStatus = () => Promise.reject(new Error('down'));
+    expect((await openSends(world)).map((send) => send.proposalId)).toEqual([id]);
+    expect(world.store.proposals.get(id)?.status).toBe('submitted');
+    expect(world.logs.map((line) => line.event)).toContain('send.settle_skipped');
+  });
+
   it('still plans while other sends are only pending', async () => {
     const world = await makeWorld();
     await planned(world);

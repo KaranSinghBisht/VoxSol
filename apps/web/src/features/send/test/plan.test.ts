@@ -63,10 +63,13 @@ describe('planSend: a SOL send', () => {
     expect(draft?.proposal.previewText).toMatch(/^You send 0\.05 SOL \(about ₹360\) to Mummy \(/u);
     expect(draft?.proposal.unsignedTransaction).toBe(result.value.transaction);
     expect(world.store.audit.map((row) => row.kind)).toEqual(['intent', 'simulation']);
+    const [issued] = world.store.issued.get(result.value.proposalId) ?? [];
     expect(world.store.audit[1]?.data).toEqual({
       changes: [{ mint: TOKENS.SOL.mint, delta: '-50000000' }],
       feeLamports: String(BASE_FEE),
+      messageHash: issued?.messageHash,
     });
+    expect(issued?.messageHash).toMatch(/^[0-9a-f]{64}$/);
     expect(world.store.issued.get(result.value.proposalId)).toHaveLength(1);
   });
 });

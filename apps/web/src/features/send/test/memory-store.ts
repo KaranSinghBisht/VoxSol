@@ -4,7 +4,9 @@ import type {
   CancelOutcome,
   ClaimOutcome,
   IssuedTransaction,
+  PlanAnswer,
   ProposalDraft,
+  ReissueOutcome,
   SaveOutcome,
   SendStore,
   ServerBook,
@@ -64,7 +66,7 @@ export class MemoryStore implements SendStore {
     return Promise.resolve(this.book);
   }
 
-  saveProposal(userId: string, draft: ProposalDraft): Promise<SaveOutcome> {
+  saveProposal(userId: string, draft: ProposalDraft, respond: PlanAnswer): Promise<SaveOutcome> {
     this.check();
     if (this.refuseSave !== null) return Promise.resolve({ ok: false, reason: this.refuseSave });
     const contact = this.book.contacts.find((each) => each.id === draft.proposal.bounds.contactId);
@@ -76,7 +78,7 @@ export class MemoryStore implements SendStore {
     this.issued.set(id, [draft.issued]);
     this.audit.push({ kind: 'intent', proposalId: id, data: draft.intent });
     this.audit.push({ kind: 'simulation', proposalId: id, data: draft.simulation });
-    return Promise.resolve({ ok: true, id, expiresAt });
+    return Promise.resolve({ ok: true, response: respond(id, expiresAt) });
   }
 
   private stored(
@@ -132,16 +134,25 @@ export class MemoryStore implements SendStore {
     return Promise.resolve(this.issued.get(proposalId) ?? []);
   }
 
+  /** As the database does: only while pending and inside its time, at most 20, each hash once. */
   recordReissue(
     _userId: string,
     proposalId: string,
     issued: IssuedTransaction,
     simulation: unknown,
-  ): Promise<void> {
+  ): Promise<ReissueOutcome> {
     this.check();
-    this.issued.get(proposalId)?.push(issued);
+    const found = this.proposals.get(proposalId);
+    const list = this.issued.get(proposalId) ?? [];
+    if (found?.status === 'expired') return Promise.resolve('expired');
+    if (found?.status !== 'pending') return Promise.resolve('not_pending');
+    if (found.expiresAt.getTime() <= this.now()) return Promise.resolve('expired');
+    if (list.length >= 20 || list.some((each) => each.messageHash === issued.messageHash)) {
+      return Promise.resolve('reissue_limit');
+    }
+    list.push(issued);
     this.audit.push({ kind: 'simulation', proposalId, data: simulation });
-    return Promise.resolve();
+    return Promise.resolve('recorded');
   }
 
   private update(proposalId: string, change: Partial<StoredSend>): void {

@@ -1,8 +1,6 @@
 import 'server-only';
 import type { Address } from '@solana/kit';
-import type { ListLoad } from '@/features/screening/sanctions-list';
 import {
-  screenAddresses,
   screeningLogFields,
   type ScreenedParty,
   type ScreeningVerdict,
@@ -10,15 +8,15 @@ import {
 import type { SendError } from '../contract';
 import type { SendServerDeps } from './deps';
 
-type ScreenDeps = Pick<SendServerDeps, 'sanctions' | 'clock' | 'log'>;
+type ScreenDeps = Pick<SendServerDeps, 'screen' | 'log'>;
 
-/** The stored list, or "list_unavailable" when the loader itself fails. */
-async function loadList(deps: ScreenDeps): Promise<ListLoad> {
+/** The verdict, or "cannot say" when the screening itself fails. */
+async function screened(deps: ScreenDeps, addresses: readonly Address[]): Promise<ScreeningVerdict> {
   try {
-    return await deps.sanctions();
+    return await deps.screen(addresses);
   } catch {
     // The loader's own error could quote a connection string: the fixed reason is enough.
-    return { ok: false, reason: 'list_unavailable' };
+    return { outcome: 'cannot_say', reason: 'list_unavailable' };
   }
 }
 
@@ -45,9 +43,7 @@ export async function screenSend(
   wallet: Address,
   credited: readonly Address[],
 ): Promise<SendError | null> {
-  const list = await loadList(deps);
-  const now = deps.clock();
-  const own = refusalOf(screenAddresses(list, [wallet], now), 'own_wallet', deps);
+  const own = refusalOf(await screened(deps, [wallet]), 'own_wallet', deps);
   if (own !== null) return own;
-  return refusalOf(screenAddresses(list, credited, now), 'recipient', deps);
+  return refusalOf(await screened(deps, credited), 'recipient', deps);
 }

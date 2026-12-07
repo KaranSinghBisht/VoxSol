@@ -2,10 +2,10 @@ import 'server-only';
 import type { Address } from '@solana/kit';
 import type { TokenSymbol } from '@voxsol/intents/tokens';
 import type { ObservationRpc } from '@voxsol/solana/observe';
-import type { ListLoad } from '@/features/screening/sanctions-list';
+import type { ScreeningVerdict } from '@/features/screening/screen';
 import type { ServerLog } from '@/observability/server-log';
 import type { PriceSnapshot } from '../amount';
-import type { SendStatus } from '../contract';
+import type { PlanResponseJson, SendStatus } from '../contract';
 import type {
   ApprovalAudit,
   IntentAudit,
@@ -113,8 +113,15 @@ export interface ProposalDraft {
   readonly issued: IssuedTransaction;
 }
 
+/**
+ * The plan's answer for a saved proposal, from its new ID and expiry. The
+ * store calls it inside the saving transaction, so a route that keeps
+ * answers under an idempotency key stores this one with the proposal.
+ */
+export type PlanAnswer = (id: string, expiresAt: Date) => PlanResponseJson;
+
 export type SaveOutcome =
-  | { readonly ok: true; readonly id: string; readonly expiresAt: Date }
+  | { readonly ok: true; readonly response: PlanResponseJson }
   /** DbError proposal_limit_pending, proposal_limit_hourly, contact_not_found. */
   | {
       readonly ok: false;
@@ -143,6 +150,8 @@ export type ClaimOutcome =
   /** DbError invalid_transition: cancelled, expired or failed before a claim. */
   | { readonly outcome: 'not_claimable' };
 
+export type ReissueOutcome = 'recorded' | 'reissue_limit' | 'not_pending' | 'expired';
+
 export type CancelOutcome =
   | { readonly outcome: 'cancelled' }
   | { readonly outcome: 'not_pending'; readonly status: SendStatus };
@@ -159,10 +168,10 @@ export interface SendStore {
   /**
    * In one transaction: createProposal(draft.proposal), then appendAudit
    * for the intent and the simulation with the new proposal's ID, then
-   * recordIssuedTransaction(draft.issued). Commit before answering. Maps
-   * the DbErrors named in SaveOutcome.
+   * recordIssuedTransaction(draft.issued), then `respond` for the answer.
+   * Commit before answering. Maps the DbErrors named in SaveOutcome.
    */
-  saveProposal(userId: string, draft: ProposalDraft): Promise<SaveOutcome>;
+  saveProposal(userId: string, draft: ProposalDraft, respond: PlanAnswer): Promise<SaveOutcome>;
   /** getProposal, read with readStoredSend; null when the user has no such send proposal. */
   findProposal(userId: string, proposalId: string): Promise<StoredSend | null>;
   /**
@@ -177,16 +186,18 @@ export interface SendStore {
   /**
    * In one transaction, committed before answering:
    * recordIssuedTransaction(issued), then appendAudit({ kind: 'simulation',
-   * ... }). Its DbErrors (conflict for the 20th or a repeated hash,
-   * invalid_transition, proposal_expired) may throw: the step answers 503,
-   * and the browser starts again.
+   * ... }). Its DbErrors are outcomes: conflict (a 21st, or a repeated
+   * hash) is `reissue_limit`, invalid_transition `not_pending`,
+   * proposal_expired `expired`. Anything else throws (at repeatable read
+   * or above a raced 21st fails to serialize): the step answers 503, and
+   * the browser starts again.
    */
   recordReissue(
     userId: string,
     proposalId: string,
     issued: IssuedTransaction,
     simulation: SimulationAudit,
-  ): Promise<void>;
+  ): Promise<ReissueOutcome>;
   /**
    * The claim, in one transaction: lock the row (select ... for update);
    * if it is pending, approveProposal (proposal_expired becomes `expired`);
@@ -217,16 +228,31 @@ export interface SendStore {
   cancel(userId: string, proposalId: string): Promise<CancelOutcome>;
 }
 
+/** A transaction that landed and was finalized: in which slot, and whether it failed. */
+export interface Landed {
+  readonly state: 'finalized';
+  readonly slot: bigint;
+  readonly failed: boolean;
+}
+
 /** Where a signature stands on chain (getSignatureStatuses with searchTransactionHistory). */
 export type SignatureState =
-  | { readonly state: 'not_found' }
+  /** No node knows it; `contextSlot` is the slot the node answered at. */
+  | { readonly state: 'not_found'; readonly contextSlot: bigint }
   /** Processed or confirmed, not yet finalized. */
   | { readonly state: 'pending' }
-  | { readonly state: 'finalized'; readonly slot: bigint; readonly failed: boolean };
+  | Landed;
+
+/** The finalized chain's tip: its block height, and the slot that height is true at. */
+export interface FinalizedPoint {
+  readonly height: bigint;
+  readonly slot: bigint;
+}
 
 /**
  * The server's own Solana RPC (Helius, with its key in a header, never the
- * URL). Every method throws on an outage or a malformed answer, with a
+ * URL): one provider for every read, never another after an unclear
+ * answer. Every method throws on an outage or a malformed answer, with a
  * fixed error class; the steps turn that into `chain_unavailable`.
  */
 export interface ServerChain {
@@ -237,8 +263,10 @@ export interface ServerChain {
     readonly blockhash: string;
     readonly lastValidBlockHeight: bigint;
   }>;
-  /** getBlockHeight at the given commitment. */
-  blockHeight(commitment: 'confirmed' | 'finalized'): Promise<bigint>;
+  /** The block height at `confirmed` (getEpochInfo): how close a blockhash is to expiring. */
+  blockHeight(commitment: 'confirmed'): Promise<bigint>;
+  /** getEpochInfo at `finalized`: the finalized block height with its slot, read together. */
+  finalizedPoint(): Promise<FinalizedPoint>;
   /**
    * sendTransaction (base64, preflight on at `confirmed`, maxRetries left to
    * the node). `rejected` only when the node refused it in preflight, so it
@@ -246,8 +274,19 @@ export interface ServerChain {
    * is `unknown`, which status.ts settles from the chain.
    */
   sendTransaction(signedWire: string): Promise<'accepted' | 'rejected' | 'unknown'>;
-  /** getSignatureStatuses([signature], { searchTransactionHistory: true }). */
+  /**
+   * getSignatureStatuses([signature], { searchTransactionHistory: true }).
+   * `finalized` only for a confirmationStatus of `finalized`; processed and
+   * confirmed are `pending`.
+   */
   signatureStatus(signature: string): Promise<SignatureState>;
+  /**
+   * getTransaction at `finalized`, from the provider's archive (complete
+   * from genesis, as Helius documents it): landed, or absent. For a
+   * signature too old for status.ts to trust "not found" from the status
+   * read alone.
+   */
+  archivedTransaction(signature: string): Promise<Landed | { readonly state: 'absent' }>;
 }
 
 /** Prices for the cap and for amounts typed in rupees or dollars, and when they were read. */
@@ -259,15 +298,19 @@ export interface PricedSnapshot extends PriceSnapshot {
 export interface SendServerDeps {
   readonly store: SendStore;
   readonly chain: ServerChain;
-  /** The stored sanctions list (screening/sanctions-list.ts loadSanctionsList over sanctionsListStore). */
-  readonly sanctions: () => Promise<ListLoad>;
+  /**
+   * Screens addresses with the stored sanctions list (screening/screen.ts):
+   * the route kit's `call.screen`, whose rule for sends is `clear_only`.
+   * The steps refuse anything but clear, each with its own code.
+   */
+  readonly screen: (addresses: readonly Address[]) => Promise<ScreeningVerdict>;
   /**
    * Jupiter Price V3 for every registry mint and Frankfurter's USD to INR,
    * through the portfolio's cached sources. A missing price is null, not a
    * throw; a throw counts as no prices at all.
    */
   readonly prices: () => Promise<PricedSnapshot>;
-  /** Epoch milliseconds: screening's list age and the valuation's time. */
+  /** Epoch milliseconds, by the database's clock: a proposal's expiry and the valuation's time. */
   readonly clock: () => number;
   /** Micro-lamports per compute unit for new sends: 0n leaves the priority fee off. */
   readonly computeUnitPrice: bigint;

@@ -115,14 +115,19 @@ export interface IntentAudit {
   readonly intent: SendIntentValue;
 }
 
-/** The simulation entry's data: each mint's change for the user (negative when it falls), and the fee. */
+/**
+ * The simulation entry's data: each mint's change for the user (negative
+ * when it falls), the fee, and the issued transaction it simulated.
+ */
 export interface SimulationAudit {
   readonly changes: readonly { readonly mint: string; readonly delta: string }[];
   readonly feeLamports: string;
+  /** SHA-256 of the issued transaction's message bytes, as issued_transactions keeps it. */
+  readonly messageHash: string;
 }
 
-/** What the server observed, as the simulation entry records it. */
-export function simulationAudit(observed: ObservedChange): SimulationAudit {
+/** What the server observed of the transaction it issued, as the simulation entry records it. */
+export function simulationAudit(observed: ObservedChange, messageHash: string): SimulationAudit {
   const { fee } = observed;
   return {
     changes: observed.movements.map((movement) => ({
@@ -130,6 +135,7 @@ export function simulationAudit(observed: ObservedChange): SimulationAudit {
       delta: (movement.arrives - movement.leaves).toString(),
     })),
     feeLamports: (fee.paidByUser ? fee.base + fee.priority : 0n).toString(),
+    messageHash,
   };
 }
 

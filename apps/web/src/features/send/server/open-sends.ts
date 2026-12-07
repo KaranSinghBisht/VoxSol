@@ -1,8 +1,17 @@
 import 'server-only';
+import { describeError } from '@/observability/error-detail';
 import { MAX_OPEN_SENDS, type OpenSendJson, type OpenSendsJson } from '../contract';
 import type { SendServerDeps, SendUser, StoredSend } from './deps';
 import { statusOf } from './proposal-status';
-import { answer, guarded, type SendResult } from './result';
+import { answer, ChainFault, guarded, type SendResult } from './result';
+import { settleSubmitted } from './status';
+
+/**
+ * At most this many submitted sends are settled by one GET /api/sends: a
+ * user has one on its way at a time (plan refuses a second), so this only
+ * bounds the RPC calls a list can cost.
+ */
+export const MAX_SETTLED_PER_LIST = 2;
 
 /** One open send as GET /api/sends lists it, or null once it is settled or past its time. */
 export function openSendOf(send: StoredSend, now: number): OpenSendJson | null {
@@ -28,20 +37,47 @@ export function inFlight(open: readonly StoredSend[]): boolean {
   return open.some((send) => send.status === 'submitted');
 }
 
+/**
+ * Settles the user's submitted sends the chain has decided (status.ts), at
+ * most MAX_SETTLED_PER_LIST. An RPC that gives no usable answer leaves a
+ * send as it is, to be settled at a later read; a database failure throws.
+ */
+async function settleListed(
+  deps: SendServerDeps,
+  userId: string,
+  open: readonly StoredSend[],
+): Promise<void> {
+  const submitted = open.filter((send) => send.status === 'submitted');
+  for (const send of submitted.slice(0, MAX_SETTLED_PER_LIST)) {
+    if (send.transactionSignature === null) continue;
+    try {
+      await settleSubmitted(deps, userId, send, send.transactionSignature);
+    } catch (error) {
+      if (!(error instanceof ChainFault)) throw error;
+      deps.log('send.settle_skipped', { step: 'open_sends', error: describeError(error.cause) });
+    }
+  }
+}
+
 async function openSends(user: SendUser, deps: SendServerDeps): Promise<SendResult<OpenSendsJson>> {
+  const open = await deps.store.openSends(user.id);
   const now = deps.clock();
-  const sends = (await deps.store.openSends(user.id))
+  const sends = open
     .map((send) => openSendOf(send, now))
     .filter((send) => send !== null)
     .slice(0, MAX_OPEN_SENDS);
+  await settleListed(deps, user.id, open);
   return answer({ sends });
 }
 
 /**
  * GET /api/sends: the user's sends not yet settled, newest first, so a page
  * that reloaded mid-send, or another tab, shows the send where it is
- * instead of offering a second one. Reads only: a submitted send is settled
- * by GET /api/sends/{id}, which the browser calls while it follows it.
+ * instead of offering a second one. They are listed as read; then each
+ * submitted one the chain has decided is settled, with its ledger entry,
+ * so a user who closed the app right after approving finds it final or
+ * failed at the next read, and can plan again. The browser follows a
+ * listed submitted send on its own RPC whatever the server records.
  */
 export function listOpenSends(
   user: SendUser,

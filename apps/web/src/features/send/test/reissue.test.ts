@@ -69,6 +69,16 @@ describe('reissueSend', () => {
     });
   });
 
+  it('answers the database’s refusal when another request got there first', async () => {
+    for (const outcome of ['reissue_limit', 'not_pending', 'expired'] as const) {
+      const world = await makeWorld();
+      const plan = await planned(world);
+      world.store.recordReissue = () => Promise.resolve(outcome);
+      const result = await reissueSend(world.user, plan.proposalId, world.deps);
+      expect(result.ok ? null : result.body).toEqual({ error: outcome });
+    }
+  });
+
   it('refuses when the contact was removed or now has another address', async () => {
     const world = await makeWorld();
     const plan = await planned(world);

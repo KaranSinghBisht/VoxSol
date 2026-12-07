@@ -7,7 +7,7 @@ import { SEND_FEE_CEILING } from '../ceilings';
 import type { PlanRequest, PlanResponseJson } from '../contract';
 import { buildSendPreview } from '../preview';
 import { recipientTokenAccountOf } from './accounts';
-import type { ProposalDraft, SendServerDeps, SendUser, ServerContact } from './deps';
+import type { PlanAnswer, ProposalDraft, SendServerDeps, SendUser, ServerContact } from './deps';
 import type { SimulatedSend } from './issue';
 import { inFlight } from './open-sends';
 import { prepareTransaction } from './prepare';
@@ -47,7 +47,7 @@ function draftOf(
       rebuild: rebuildJson({ computeUnitPrice: deps.computeUnitPrice, prices: valued.prices }),
     },
     intent: { source: 'app', intent: input.intent },
-    simulation: simulationAudit(simulated.observed),
+    simulation: simulationAudit(simulated.observed, simulated.issued.messageHash),
     issued: simulated.issued,
   };
 }
@@ -80,10 +80,10 @@ async function save(
   deps: SendServerDeps,
   user: SendUser,
   draft: ProposalDraft,
-  respond: (id: string, expiresAt: Date) => PlanResponseJson,
+  respond: PlanAnswer,
 ): Promise<SendResult<PlanResponseJson>> {
-  const saved = await deps.store.saveProposal(user.id, draft);
-  if (saved.ok) return answer(respond(saved.id, saved.expiresAt), 201);
+  const saved = await deps.store.saveProposal(user.id, draft, respond);
+  if (saved.ok) return answer(saved.response, 201);
   return refuse(saved.reason === 'contact_gone' ? 'contact_changed' : saved.reason);
 }
 

@@ -1,7 +1,7 @@
 import { getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 import { cancelSend } from '../server/cancel';
-import { sendStatus } from '../server/status';
+import { sendStatus, STATUS_HISTORY_BLOCKS } from '../server/status';
 import { submitSend } from '../server/submit';
 import { planned, plannedAndSigned } from './planned';
 import { HEIGHT, LIFETIME, makeWorld, NOW, type World } from './server-world';
@@ -75,10 +75,46 @@ describe('sendStatus: a submitted send', () => {
     const { id, signature } = await submitted(world);
     world.chain.heights.finalized = HEIGHT + LIFETIME + 1n;
     world.chain.statuses = [
-      { state: 'not_found' },
+      { state: 'not_found', contextSlot: 0n },
       { state: 'finalized', slot: 7n, failed: false },
     ];
     expect(await statusOf(world, id)).toEqual({ status: 'finalized', signature, failure: null });
+  });
+
+  it('never fails it on a "not found" from a node behind the finalized height: chain_unavailable', async () => {
+    const world = await makeWorld();
+    const { id } = await submitted(world);
+    world.chain.heights.finalized = HEIGHT + LIFETIME + 1n;
+    world.chain.statusBehind = 1n;
+    expect(await sendStatus(world.user, id, world.deps)).toEqual({
+      ok: false,
+      body: { error: 'chain_unavailable' },
+    });
+    expect(world.store.proposals.get(id)?.status).toBe('submitted');
+    expect(world.store.ledger[0]?.status).toBe('submitted');
+    world.chain.statusBehind = 0n;
+    expect((await statusOf(world, id)).failure).toBe('expired_unlanded');
+  });
+
+  it('past the history window, fails it only when the archive has no such transaction either', async () => {
+    const world = await makeWorld();
+    const { id, signature } = await submitted(world);
+    world.chain.heights.finalized = HEIGHT + LIFETIME + STATUS_HISTORY_BLOCKS + 1n;
+    world.chain.archive.set(signature, { state: 'finalized', slot: 77n, failed: false });
+    expect(await statusOf(world, id)).toEqual({ status: 'finalized', signature, failure: null });
+    expect(world.store.ledger[0]).toMatchObject({ status: 'finalized', slot: 77n });
+    const other = await makeWorld();
+    const unlanded = await submitted(other);
+    other.chain.heights.finalized = HEIGHT + LIFETIME + STATUS_HISTORY_BLOCKS + 1n;
+    expect((await statusOf(other, unlanded.id)).failure).toBe('expired_unlanded');
+  });
+
+  it('inside the history window, takes the status read alone as proof', async () => {
+    const world = await makeWorld();
+    const { id, signature } = await submitted(world);
+    world.chain.heights.finalized = HEIGHT + LIFETIME + STATUS_HISTORY_BLOCKS;
+    world.chain.archive.set(signature, { state: 'finalized', slot: 77n, failed: false });
+    expect((await statusOf(world, id)).failure).toBe('expired_unlanded');
   });
 
   it('answers chain_unavailable when the RPC fails, and changes nothing', async () => {

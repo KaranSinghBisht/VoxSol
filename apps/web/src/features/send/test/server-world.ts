@@ -1,8 +1,10 @@
 import type { Address } from '@solana/kit';
 import type { TokenSymbol } from '@voxsol/intents/tokens';
 import type { ListLoad } from '@/features/screening/sanctions-list';
+import { screenAddresses } from '@/features/screening/screen';
 import type { LogValue } from '@/observability/server-log';
 import type {
+  Landed,
   PricedSnapshot,
   SendServerDeps,
   SendUser,
@@ -44,8 +46,15 @@ export interface FakeChain extends ServerChain {
   statuses: SignatureState[];
   /** What has landed, by signature: both the server's and the browser's reads see it. */
   readonly landed: Map<string, SignatureState>;
+  /** What the archive holds, by signature (getTransaction): nothing unless a test puts it there. */
+  readonly archive: Map<string, Landed>;
+  /** Slots a "not found" answer's context is behind the finalized point's. */
+  statusBehind: bigint;
   blockhashes: number;
 }
+
+/** A slot for a block height: anything that rises with it will do here. */
+export const slotAt = (height: bigint): bigint => height + 400_000_000n;
 
 function fakeChain(rpc: ScriptedRpc): FakeChain {
   const chain: FakeChain = {
@@ -56,6 +65,8 @@ function fakeChain(rpc: ScriptedRpc): FakeChain {
     sendOutcome: 'accepted',
     statuses: [],
     landed: new Map(),
+    archive: new Map(),
+    statusBehind: 0n,
     blockhashes: 0,
     latestBlockhash: () => {
       chain.blockhashes += 1;
@@ -66,15 +77,22 @@ function fakeChain(rpc: ScriptedRpc): FakeChain {
       });
     },
     blockHeight: (commitment) => Promise.resolve(chain.heights[commitment]),
+    finalizedPoint: () => {
+      const height = chain.heights.finalized;
+      return Promise.resolve({ height, slot: slotAt(height) });
+    },
     sendTransaction: (wire) => {
       chain.sent.push(wire);
       if (chain.sendOutcome === 'throws') return Promise.reject(new Error('timeout'));
       return Promise.resolve(chain.sendOutcome);
     },
-    signatureStatus: (signature) =>
-      Promise.resolve(
-        chain.statuses.shift() ?? chain.landed.get(signature) ?? { state: 'not_found' },
-      ),
+    signatureStatus: (signature) => {
+      const contextSlot = slotAt(chain.heights.finalized) - chain.statusBehind;
+      const notFound = { state: 'not_found', contextSlot } as const;
+      return Promise.resolve(chain.statuses.shift() ?? chain.landed.get(signature) ?? notFound);
+    },
+    archivedTransaction: (signature) =>
+      Promise.resolve(chain.archive.get(signature) ?? { state: 'absent' }),
   };
   return chain;
 }
@@ -158,7 +176,8 @@ function depsOf(world: World): SendServerDeps {
   return {
     store: world.store,
     chain: world.chain,
-    sanctions: () => Promise.resolve(world.sanctions ?? sanctionsFor(world)),
+    screen: (addresses) =>
+      Promise.resolve(screenAddresses(world.sanctions ?? sanctionsFor(world), addresses, world.now)),
     prices: () =>
       world.prices === 'throws'
         ? Promise.reject(new Error('jupiter down'))

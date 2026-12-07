@@ -65,7 +65,9 @@ async function reissue(
   });
   if (!simulated.ok) return { ok: false, body: simulated.body };
   const { issued: record, observed, wire, lastValidBlockHeight, facts } = simulated.value;
-  await deps.store.recordReissue(user.id, proposalId, record, simulationAudit(observed));
+  const audit = simulationAudit(observed, record.messageHash);
+  const recorded = await deps.store.recordReissue(user.id, proposalId, record, audit);
+  if (recorded !== 'recorded') return refuse(recorded);
   return answer({
     transaction: wire,
     lastValidBlockHeight: lastValidBlockHeight.toString(),
