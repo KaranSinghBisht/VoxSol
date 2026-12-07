@@ -1,5 +1,6 @@
 import { checkInstructions, type AllowedInstructions } from '../check/allowlist';
-import { checkSigners } from '../check/signers';
+import type { Address } from '@solana/kit';
+import { checkSigners, type SignerPolicy } from '../check/signers';
 import { decodeTransaction } from '../decode/decode';
 import type { LookupTableLoader } from '../decode/lookup-tables';
 import type { DecodedTransaction } from '../decode/types';
@@ -15,6 +16,7 @@ import { verifySwapOutcome } from './swap';
 import { verifySwapAuxiliary } from '../swap/bind-auxiliary';
 import { swapAccountsOf, verifySwapRoute } from '../swap/bind-route';
 import { LAMPORTS_PER_SIGNATURE } from '../observe/observe';
+import { JUPITER_GAS_SPONSOR } from '../programs';
 
 /** What the browser check needs from the browser: its own loader and RPC connection. */
 export interface CheckDependencies {
@@ -49,6 +51,8 @@ async function checkSend(
   approval: SendApproval,
   rpc: ObservationRpc,
 ): Promise<Checked<ObservedChange>> {
+  const signers = checkSigners(transaction, { wallet: approval.wallet });
+  if (!signers.ok) return signers;
   const accounts: SendAccounts = await sendAccountsOf(approval);
   const bound = verifySendInstructions(allowed.instructions, approval, accounts);
   if (!bound.ok) return bound;
@@ -69,6 +73,23 @@ function networkFeePaidBy(
   return base + allowed.computeBudget.priorityFee;
 }
 
+/**
+ * Who may sign a swap, from the transaction's own structure, never from the
+ * server: the wallet; Jupiter's gas sponsor, pinned by its documented
+ * address, which pays a gasless order's fee and may pay a new account's
+ * rent; and the maker a JupiterZ fill names, which pays a fill's fee. A
+ * normal route therefore has the wallet as fee payer and sole signer.
+ */
+function swapSigners(wallet: Address, makers: readonly Address[]): SignerPolicy {
+  return {
+    wallet,
+    counterparties: [JUPITER_GAS_SPONSOR, ...makers].map((address) => ({
+      address,
+      mayPayFee: true,
+    })),
+  };
+}
+
 async function checkSwap(
   transaction: DecodedTransaction,
   allowed: AllowedInstructions,
@@ -78,6 +99,8 @@ async function checkSwap(
   const accounts = await swapAccountsOf(approval);
   const bound = verifySwapRoute(allowed.instructions, approval, accounts);
   if (!bound.ok) return bound;
+  const signers = checkSigners(transaction, swapSigners(approval.wallet, bound.value));
+  if (!signers.ok) return signers;
   const feePaidByUser = networkFeePaidBy(transaction, allowed, approval.wallet);
   const auxiliary = verifySwapAuxiliary(allowed.instructions, approval, accounts, feePaidByUser);
   if (!auxiliary.ok) return auxiliary;
@@ -108,9 +131,6 @@ export async function checkTransaction(
   const transaction = decoded.value;
   const allowed = checkInstructions(transaction, approval.value.kind);
   if (!allowed.ok) return allowed;
-  const counterparties = approval.value.kind === 'swap' ? approval.value.counterparties : [];
-  const signers = checkSigners(transaction, { wallet: approval.value.wallet, counterparties });
-  if (!signers.ok) return signers;
   const observed =
     approval.value.kind === 'send'
       ? await checkSend(transaction, allowed.value, approval.value, dependencies.rpc)

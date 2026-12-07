@@ -23,7 +23,6 @@ const APPROVAL: SwapApproval = {
   maxFeesAndTips: 1_000_000n,
   maxAccountDeposit: 0n,
   maxRoutingFeeBps: 0,
-  counterparties: [],
 };
 
 /** Binds the instruction directly, without the signer check that would refuse first. */

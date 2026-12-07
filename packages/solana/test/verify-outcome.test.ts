@@ -154,7 +154,6 @@ describe('verifySwapOutcome', () => {
     maxFeesAndTips: 1_000_000n,
     maxAccountDeposit: RENT,
     maxRoutingFeeBps: 0,
-    counterparties: [],
   };
   const usdcToUsdt: SwapApproval = {
     ...solToUsdc,

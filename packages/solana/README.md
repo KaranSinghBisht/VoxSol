@@ -44,7 +44,7 @@ Every step answers `{ ok: true, value }` or `{ ok: false, reason }`, with `reaso
 3. **The user hears and sees the preview** (`describeBalanceDiff(diff, lang, mode)`) and approves with the passkey.
 4. **After signing, before sending**, `confirmSignedTransaction(wire, signedWire, wallet)` confirms the signer returned the same message with only the wallet's signature slot filled in.
 
-The approval says what the user heard. A send: `{ kind: 'send', wallet, token, amount, recipient, maxNetworkFee, accountDeposit }`, where `recipient` comes from the signed address book and `accountDeposit` is 0 unless the recipient has no account for the token yet. A swap: `{ kind: 'swap', wallet, input: { token, maxAmount }, output: { token, minAmount }, maxFeesAndTips, maxAccountDeposit, maxRoutingFeeBps, counterparties }`, where `counterparties` names the market maker or gasless sponsor from the order response (`{ address, mayPayFee }`, at most two).
+The approval says what the user heard. A send: `{ kind: 'send', wallet, token, amount, recipient, maxNetworkFee, accountDeposit }`, where `recipient` comes from the signed address book and `accountDeposit` is 0 unless the recipient has no account for the token yet. A swap: `{ kind: 'swap', wallet, input: { token, maxAmount }, output: { token, minAmount }, maxFeesAndTips, maxAccountDeposit, maxRoutingFeeBps }`. Who else may sign a swap is never taken from the server: the check reads it from the transaction itself (see "Signers" below).
 
 ## The RPC calls a caller makes
 
@@ -144,6 +144,12 @@ Each top-level instruction is recognized by its program, its discriminator, its 
 Refused by name, with tests built from the official clients: Token `Approve`, `ApproveChecked`, `SetAuthority`, `Revoke`, `Burn`, unchecked `Transfer`, `Batch`, `WithdrawExcessLamports`; Associated Token `Create` (not idempotent); System `Assign`, `AssignWithSeed`, `Allocate`, `AllocateWithSeed`, `CreateAccount`, `AdvanceNonceAccount` (so durable-nonce transactions, which could be held and landed later, are refused); every Token-2022 extension instruction; every BPF loader and Loader v4 instruction (unknown programs).
 
 Left out of the swap allowlist until confirmed, so such orders are refused: Jupiter's v1 `route` and `shared_accounts_route` (their fixed arguments follow the variable-length route plan); Jupiter's exact-out, token-ledger and attestation routes (`/order` is exact-in, the ledger routes need `set_token_ledger`, the attestation routes are undocumented); every other aggregator instruction (`claim`, `close_token`, `create_token_account` and so on); Token-2022 `SyncNative`, `CloseAccount` and `TransferChecked` (an order carries them only with a `receiver` or referral fees, which VoxSol never sets); the programs the Dflow and OKX routers call (Jupiter's docs name none, so the Jupiter client should exclude those routers); Lighthouse assertions and the Ondo flash-fill programs.
+
+## Signers
+
+A send has the wallet as fee payer and sole signer. A swap may add only Jupiter's gas sponsor, `gasTzr94Pmp4Gf8vknQnqxeYxdgwFjbgdJa4msYRpnB`, which pays a gasless order's fee and may pay a new account's rent (compiled in as `JUPITER_GAS_SPONSOR` in `src/programs.ts`; the Jupiter client keeps the same address in `src/jupiter/order-signers.ts`), and the market maker a JupiterZ fill names in its own accounts, which pays a fill's fee. Anyone else signing or paying is refused.
+
+A signed transaction held by whoever else signs it, or by anyone who intercepts it, can land at any time before its blockhash expires (about a minute), and a fill until its `expire_at`. That is why the route's on-chain floor matters: it is the only thing that protects the user at that later moment.
 
 ## Jupiter's on-chain floor and fee
 

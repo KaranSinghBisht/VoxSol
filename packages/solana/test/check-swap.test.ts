@@ -7,7 +7,7 @@ import {
 import { AccountRole, createNoopSigner, type Address, type Instruction } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 import { associatedTokenAddress } from '../src/observe/index';
-import { JUPITER_ORDER_ENGINE } from '../src/programs';
+import { JUPITER_GAS_SPONSOR, JUPITER_ORDER_ENGINE } from '../src/programs';
 import { checkTransaction, type SwapApproval } from '../src/verify/index';
 import {
   ONE_SOL,
@@ -42,7 +42,6 @@ const APPROVAL: SwapApproval = {
   maxFeesAndTips: 1_000_000n,
   maxAccountDeposit: RENT,
   maxRoutingFeeBps: 10,
-  counterparties: [],
 };
 
 /** A floor of floor(41,500,000 × 9,900 / 10,000) = 41,085,000, then 10 bps off: 41,043,915. */
@@ -186,8 +185,7 @@ describe('checkTransaction: Jupiter routes are bound to the approval', () => {
       () => ({ optionalDestination: ATTACKER }),
       'wrong_recipient',
     ],
-    // The other authority must sign, so the signer check refuses it first.
-    ['another transfer authority', () => ({ authority: ATTACKER }), 'unexpected_signer'],
+    ['another transfer authority', () => ({ authority: ATTACKER }), 'unexpected_movement'],
     ['another source', (a: Accounts) => ({ source: a.usdc }), 'unexpected_movement'],
     ['another output mint', () => ({ destinationMint: SOL_MINT }), 'wrong_token'],
   ])('refuses %s', async (_label, override, reason) => {
@@ -231,15 +229,42 @@ describe('checkTransaction: Jupiter routes are bound to the approval', () => {
   });
 });
 
+describe('checkTransaction: who may sign a route comes from the transaction', () => {
+  async function routeWithPayer(feePayer: Address) {
+    const a = await accounts();
+    const wire = wireOf(feePayer, metisSwap(a, routeV2(parties(a), HONEST_ARGS)));
+    const changes = metisOutcome(a).map((change) =>
+      change.address === WALLET
+        ? { ...change, after: walletAccount(ONE_SOL - 500_000_000n - RENT) }
+        : change,
+    );
+    return reasonFor(wire, APPROVAL, changes);
+  }
+
+  it('passes a gasless route whose fee Jupiter’s documented sponsor pays', async () => {
+    expect(await routeWithPayer(JUPITER_GAS_SPONSOR)).toBe('passes');
+  });
+
+  it.each([
+    ['an attacker', ATTACKER],
+    ['a market maker no fill names', MAKER],
+  ])('refuses a route whose fee payer is %s', async (_label, payer) => {
+    expect(await routeWithPayer(payer)).toBe('unexpected_fee_payer');
+  });
+});
+
 describe('checkTransaction: JupiterZ fills are bound to the approval', () => {
   const usdcForSol: SwapApproval = {
     ...APPROVAL,
     input: { token: 'USDC', maxAmount: 50_000_000n },
     output: { token: 'SOL', minAmount: 400_000_000n },
-    counterparties: [{ address: MAKER, mayPayFee: true }],
   };
 
-  async function fillReason(amounts: { input: bigint; output: bigint }, overrides: object = {}) {
+  async function fillReason(
+    amounts: { input: bigint; output: bigint },
+    overrides: object = {},
+    feePayer: Address = MAKER,
+  ) {
     const a = await accounts();
     const fill = fillInstruction(
       {
@@ -269,8 +294,14 @@ describe('checkTransaction: JupiterZ fills are bound to the approval', () => {
         }),
       },
     ];
-    return reasonFor(wireOf(MAKER, [fill]), usdcForSol, outcome);
+    return reasonFor(wireOf(feePayer, [fill]), usdcForSol, outcome);
   }
+
+  it('refuses a fill whose fee payer is not the maker the fill names', async () => {
+    expect(await fillReason({ input: 50_000_000n, output: 410_000_000n }, {}, ATTACKER)).toBe(
+      'unexpected_fee_payer',
+    );
+  });
 
   it('passes a fill of exactly the approved amounts', async () => {
     expect(await fillReason({ input: 50_000_000n, output: 410_000_000n })).toBe('passes');
@@ -293,6 +324,6 @@ describe('checkTransaction: JupiterZ fills are bound to the approval', () => {
   it('refuses a fill with another taker', async () => {
     expect(
       await fillReason({ input: 50_000_000n, output: 410_000_000n }, { taker: ATTACKER }),
-    ).toBe('wallet_not_signer');
+    ).toBe('unexpected_movement');
   });
 });

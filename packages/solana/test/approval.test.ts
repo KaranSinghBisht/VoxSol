@@ -28,7 +28,6 @@ const SWAP: SwapApproval = {
   maxFeesAndTips: 0n,
   maxAccountDeposit: 0n,
   maxRoutingFeeBps: 0,
-  counterparties: [{ address: FRIEND, mayPayFee: true }],
 };
 
 const reasonFor = (value: unknown) => {
@@ -59,15 +58,8 @@ describe('validateApproval', () => {
     ['a swap of a token for itself', { ...SWAP, output: { token: 'SOL', minAmount: 1n } }],
     ['a zero minimum', { ...SWAP, output: { token: 'USDC', minAmount: 0n } }],
     [
-      'the wallet as a counterparty',
-      { ...SWAP, counterparties: [{ address: WALLET, mayPayFee: true }] },
-    ],
-    [
-      'three counterparties',
-      {
-        ...SWAP,
-        counterparties: [1, 2, 3].map((n) => ({ address: addressOf(80 + n), mayPayFee: false })),
-      },
+      'counterparties from the server',
+      { ...SWAP, counterparties: [{ address: FRIEND, mayPayFee: true }] },
     ],
     ['a routing fee cap above 10,000 bps', { ...SWAP, maxRoutingFeeBps: 10_001 }],
     ['a fractional routing fee cap', { ...SWAP, maxRoutingFeeBps: 1.5 }],

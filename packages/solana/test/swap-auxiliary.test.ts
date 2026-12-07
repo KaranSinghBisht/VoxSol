@@ -58,7 +58,6 @@ function approvalFor(direction: Direction): SwapApproval {
     maxFeesAndTips: CAP,
     maxAccountDeposit: 0n,
     maxRoutingFeeBps: 0,
-    counterparties: [],
   };
 }
 

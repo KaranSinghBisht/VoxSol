@@ -2,7 +2,6 @@ import { isAddress, type Address } from '@solana/kit';
 import { U64_MAX } from '@voxsol/intents/base-units';
 import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
 import { z } from 'zod';
-import type { Counterparty } from '../check/signers';
 import { passes, refuse, type Checked } from '../refusal';
 
 /**
@@ -50,8 +49,6 @@ export interface SwapApproval {
    * order's total `feeBps`. A route charging more is refused.
    */
   readonly maxRoutingFeeBps: number;
-  /** Co-signers named in the order response: a JupiterZ market maker, a gasless sponsor. */
-  readonly counterparties: readonly Counterparty[];
 }
 
 export type Approval = SendApproval | SwapApproval;
@@ -83,10 +80,8 @@ const swapApproval = z
     maxFeesAndTips: lamports,
     maxAccountDeposit: lamports,
     maxRoutingFeeBps: z.number().int().min(0).max(10_000),
-    counterparties: z.array(z.strictObject({ address, mayPayFee: z.boolean() })).max(2),
   })
-  .refine((approval) => approval.input.token !== approval.output.token)
-  .refine((approval) => approval.counterparties.every((each) => each.address !== approval.wallet));
+  .refine((approval) => approval.input.token !== approval.output.token);
 
 const approvalSchema = z.union([sendApproval, swapApproval]);
 
