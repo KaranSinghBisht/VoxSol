@@ -9,7 +9,8 @@
  * Content-Security-Policy that csp.ts builds, with a nonce that is new for
  * each request and present on every <script> tag; the CSP unit tests read the
  * policy string only, so this is what proves the pages receive it. API paths
- * must answer in JSON and never be cached, locale redirects must stay on this
+ * must answer in JSON and never be cached, the scheduled jobs' routes must
+ * refuse anyone without the cron secret, locale redirects must stay on this
  * site, and public files must be served as they are.
  *
  * Error reporting is on only where SENTRY_DSN is set, which only the server
@@ -236,6 +237,41 @@ function monitoring(path: string, contentType: string): Check {
   };
 }
 
+/** Not a real secret: a deployment must refuse it like any other wrong one. */
+const WRONG_CRON_SECRET = 'Bearer smoke-test-wrong-secret-0000000000000000';
+
+const JOB_ROUTES = [
+  '/api/jobs/sanctions-refresh',
+  '/api/jobs/token-facts',
+  '/api/jobs/housekeeping',
+];
+
+/**
+ * A scheduled job's route, asked without the cron secret or with a wrong
+ * one: it must refuse (401, JSON, never cached) in the same words either
+ * way. Safe against production: neither request can start a job.
+ */
+function jobRoute(path: string, authorization?: string): Check {
+  return {
+    name: `GET ${path}${authorization === undefined ? '' : ' (bad key)'}`,
+    run: async (origin) => {
+      const headers = authorization === undefined ? undefined : { authorization };
+      const response = await fetch(origin + path, { headers, redirect: 'manual' });
+      const body = await response.text();
+      const cacheControl = response.headers.get('cache-control');
+      const problems = [
+        ...expectStatus(response, 401),
+        ...expectType(response, 'application/json'),
+        ...(cacheControl === 'no-store' ? [] : [`Cache-Control is ${String(cacheControl)}`]),
+        ...(body === JSON.stringify({ error: 'unauthorized' })
+          ? []
+          : [`body is ${body.slice(0, 80)}`]),
+      ];
+      return { detail: `${String(response.status)}, ${body.slice(0, 40)}`, problems };
+    },
+  };
+}
+
 /** A locale redirect, which only the proxy makes, so it also gets the CSP. It must stay on this site. */
 function redirect(path: string, to: string): Check {
   return {
@@ -383,6 +419,7 @@ const CHECKS: readonly Check[] = [
   api('POST', '/api/missing', 404, 'not_found'),
   monitoring('/api/monitoring/events', 'application/x-sentry-envelope'),
   monitoring('/api/monitoring/csp', 'application/csp-report'),
+  ...JOB_ROUTES.flatMap((path) => [jobRoute(path), jobRoute(path, WRONG_CRON_SECRET)]),
   redirect('/', '/en'),
   redirect('/apiary', '/en/apiary'),
   file('/icons/icon-192.png', 'image/png'),
