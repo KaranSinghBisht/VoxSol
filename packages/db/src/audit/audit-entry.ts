@@ -85,6 +85,63 @@ const OutcomeEntry = entry(
   }),
 );
 
+/** A time as Date.prototype.toISOString writes it: the time a signed message carries. */
+const SignedTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+
+/** A version label of the Terms or the privacy notice. */
+const DocumentVersion = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/);
+
+/**
+ * How sanctions screening answered, when the route screened: the outcome,
+ * and a short fixed note (the list's publication date for clear or listed,
+ * why it couldn't say otherwise). Null for a change the route doesn't screen.
+ */
+const Screening = {
+  screening: z.enum(['clear', 'listed', 'cannot_say']).nullable(),
+  screeningNote: z
+    .string()
+    .regex(/^[a-z0-9_-]{1,32}$/)
+    .nullable(),
+};
+
+/** An entry about the user's account, not a proposal. */
+function accountEntry<K extends string, D extends z.ZodType>(kind: K, data: D) {
+  return z.strictObject({ kind: z.literal(kind), proposalId: z.null(), data });
+}
+
+/** A first-use statement: what the user signed and what the server decided. */
+const FirstUseEntry = accountEntry(
+  'first_use',
+  z.strictObject({
+    decision: z.enum(['stored', 'refused']),
+    wallet: SolanaAddress,
+    termsVersion: DocumentVersion,
+    privacyVersion: DocumentVersion,
+    signedAt: SignedTime,
+    signature: Base58Signature,
+    ...Screening,
+  }),
+);
+
+/**
+ * An address book change: its number, action, address, the book hash it
+ * signs and the signature, so the entry points at exactly one signed change.
+ * The name stays in contact_changes.
+ */
+const ContactChangeEntry = accountEntry(
+  'contact_change',
+  z.strictObject({
+    decision: z.enum(['stored', 'refused']),
+    changeNumber: z.string().regex(/^[1-9][0-9]{0,15}$/),
+    action: z.enum(['add', 'remove']),
+    address: SolanaAddress,
+    bookHash: z.string().regex(/^[0-9a-f]{64}$/),
+    signedAt: SignedTime,
+    signature: Base58Signature,
+    ...Screening,
+  }),
+);
+
 /** Every entry appendAudit takes. A transcript goes through appendTranscript instead. */
 export const NewAuditEntry = z.discriminatedUnion('kind', [
   IntentEntry,
@@ -92,6 +149,8 @@ export const NewAuditEntry = z.discriminatedUnion('kind', [
   ApprovalEntry,
   SignatureEntry,
   OutcomeEntry,
+  FirstUseEntry,
+  ContactChangeEntry,
 ]);
 
 export type NewAuditEntry = z.input<typeof NewAuditEntry>;

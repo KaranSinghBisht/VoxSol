@@ -485,6 +485,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.7
+      '@voxsol/solana':
+        specifier: workspace:*
+        version: link:../solana
       typescript:
         specifier: 'catalog:'
         version: 6.0.3

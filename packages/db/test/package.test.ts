@@ -22,11 +22,14 @@ function relative(url: URL): string {
 }
 
 describe('the package boundary', () => {
-  it("exports one entry point, and it imports 'server-only' before anything else", () => {
+  it("exports the runtime entry point, which imports 'server-only' first, and the test database", () => {
     const manifest = JSON.parse(readFileSync(new URL('package.json', ROOT), 'utf8')) as {
       exports: Record<string, string>;
     };
-    expect(manifest.exports).toEqual({ '.': './src/index.ts' });
+    expect(manifest.exports).toEqual({
+      '.': './src/index.ts',
+      './testing': './test/support/testing.ts',
+    });
     const source = readFileSync(new URL('src/index.ts', ROOT), 'utf8');
     const firstImport = /^(import|export) .*$/m.exec(source)?.[0];
     expect(firstImport).toBe("import 'server-only';");

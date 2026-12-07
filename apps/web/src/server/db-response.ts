@@ -21,6 +21,8 @@ const CONFLICTS: ReadonlySet<DbErrorCode> = new Set<DbErrorCode>([
   'contact_name_taken',
   'contact_change_out_of_order',
   'contact_change_replayed',
+  'first_use_replayed',
+  'idempotency_key_taken',
   'invite_expired',
   'invite_used_up',
   'invite_already_redeemed',

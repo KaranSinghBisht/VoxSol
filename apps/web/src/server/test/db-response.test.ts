@@ -36,6 +36,8 @@ describe('dbErrorStatus', () => {
     contact_name_taken: 409,
     contact_change_out_of_order: 409,
     contact_change_replayed: 409,
+    first_use_replayed: 409,
+    idempotency_key_taken: 409,
     proposal_not_found: 404,
     proposal_expired: 409,
     proposal_limit_pending: 429,

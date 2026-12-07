@@ -27,6 +27,12 @@ let mallory: User;
 let eve: User;
 const ids = { contact: '', pending: '', approved: '', claimed: '', invite: '' };
 const ALICE_TX = signature('alice-tx');
+const ALICE_STATEMENT = signature('alice-first-use');
+const ALICE_KEY = {
+  key: '0b6c4c1e-8a59-4a8e-9e43-7d1b2f0c9a11',
+  route: 'test.write',
+  requestHash: 'a'.repeat(64),
+};
 let before = '';
 
 /** Every row of Alice's, in every table, as the owner sees it. */
@@ -43,7 +49,9 @@ async function aliceRows(): Promise<string> {
         'ledger', (select jsonb_agg(e order by e.id) from voxsol.ledger_entries e where e.user_id = ${alice.id}),
         'movements', (select jsonb_agg(m order by m.entry_id, m.ordinal) from voxsol.ledger_movements m where m.user_id = ${alice.id}),
         'audit', (select jsonb_agg(a order by a.seq) from voxsol.audit_log a where a.user_id = ${alice.id}),
-        'keys', (select jsonb_agg(k) from voxsol.transcript_keys k where k.user_id = ${alice.id})
+        'keys', (select jsonb_agg(k) from voxsol.transcript_keys k where k.user_id = ${alice.id}),
+        'statements', (select jsonb_agg(f) from voxsol.first_use_statements f where f.user_id = ${alice.id}),
+        'idempotency', (select jsonb_agg(i) from voxsol.idempotency_keys i where i.user_id = ${alice.id})
       ) as snapshot
     `,
   );
@@ -86,6 +94,18 @@ async function buildAlicesWorld(): Promise<void> {
     language: 'hi',
     source: 'voice',
   });
+  await db.recordFirstUse(database.app, alice.id, firstUseOf(alice, ALICE_STATEMENT));
+  await db.saveIdempotentAnswer(database.app, alice.id, ALICE_KEY, { status: 201, body: { a: 1 } });
+}
+
+function firstUseOf(user: User, statementSignature: string): db.FirstUseInput {
+  return {
+    wallet: user.walletAddress ?? '',
+    termsVersion: '2026-12-02',
+    privacyVersion: '2026-12-02',
+    signedAt: new Date('2026-12-07T10:00:00.000Z'),
+    signature: statementSignature,
+  };
 }
 
 function aliceSend(): db.NewLedgerEntry {
@@ -230,6 +250,23 @@ const CASES: Record<string, () => Promise<void>> = {
       }),
     ),
   verifyAuditChain: () => sees(db.verifyAuditChain(database.app, mallory.id), EMPTY_CHAIN),
+  recordFirstUse: async () => {
+    // Alice's wallet for Mallory: refused. Alice's signed statement replayed: stored once only.
+    await refused(
+      db.recordFirstUse(database.app, mallory.id, firstUseOf(alice, signature('m-first-use'))),
+      'wallet_mismatch',
+    );
+    await refused(
+      db.recordFirstUse(database.app, mallory.id, firstUseOf(mallory, ALICE_STATEMENT)),
+      'first_use_replayed',
+    );
+  },
+  checkIdempotencyKey: () =>
+    sees(db.checkIdempotencyKey(database.app, mallory.id, ALICE_KEY), { kind: 'none' }),
+  saveIdempotentAnswer: () =>
+    expect(
+      db.saveIdempotentAnswer(database.app, mallory.id, ALICE_KEY, { status: 200, body: {} }),
+    ).resolves.toBeUndefined(),
 };
 
 async function notFound(call: Promise<unknown>): Promise<void> {

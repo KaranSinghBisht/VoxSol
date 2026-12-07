@@ -12,7 +12,7 @@ export {
 } from './client.ts';
 export { SUPABASE_ROOT_CA } from './tls/supabase-ca.ts';
 export { DB_ERROR_CODES, DbError, type DbErrorCode } from './errors.ts';
-export { inTransaction } from './transaction.ts';
+export { inTransaction, transaction } from './transaction.ts';
 export type { JsonObject, JsonValue } from './json.ts';
 
 export {
@@ -26,6 +26,7 @@ export {
   type UserPreferences,
 } from './users/users.ts';
 export type { User } from './users/user-row.ts';
+export { recordFirstUse, type FirstUseInput, type RecordedFirstUse } from './users/first-use.ts';
 export { eraseUser } from './users/erase.ts';
 
 export {
@@ -52,6 +53,15 @@ export {
   type VerifiedContactChange,
 } from './contacts/contact-change.ts';
 export { contactNameKey } from './contacts/contact-key.ts';
+
+export {
+  checkIdempotencyKey,
+  pruneIdempotencyKeys,
+  saveIdempotentAnswer,
+  type IdempotencyCheck,
+  type IdempotencyLookup,
+  type IdempotentAnswer,
+} from './idempotency/idempotency.ts';
 
 export {
   createProposal,
