@@ -1,6 +1,6 @@
 # @voxsol/solana
 
-VoxSol's Solana code on `@solana/kit` 8.6: the check the browser runs before every signature, and the builders for simple sends. Later it will also hold the Jupiter client (`./jupiter`, server only) and the Swig adapter.
+VoxSol's Solana code on `@solana/kit` 8.6: the check the browser runs before every signature, and the builders for simple sends. It also holds the Jupiter client (`@voxsol/solana/jupiter`, server only), documented in [src/jupiter/README.md](src/jupiter/README.md); the Swig adapter comes later.
 
 PLAN.md section 2, "The browser checks before it signs": before any signature, the app decodes the transaction and checks it on its own, so a hacked or wrong server cannot get a signature on something the user did not approve. The same code runs on the server, which builds the transaction and the first preview.
 
