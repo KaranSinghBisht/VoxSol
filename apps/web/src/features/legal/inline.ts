@@ -7,11 +7,12 @@ export type Inline =
 /**
  * Thrown for anything the documents are not meant to contain. A document that
  * uses a construct this renderer does not know fails the build and the tests;
- * it is never shown wrongly or dropped.
+ * it is never shown wrongly or dropped. The message names the line and the
+ * construct, and says what an editor can do.
  */
 export class MarkdownError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(construct: string, line: string) {
+    super(`Line "${line}" has ${construct}: rewrite the line or extend features/legal/inline.ts`);
     this.name = 'MarkdownError';
   }
 }
@@ -20,7 +21,15 @@ const LINK = /^\[([^[\]*`<>\\]+)\]\(([^()\s]+)\)/;
 const SAME_SITE_PATH = /^\/(?![/\\])[^\s\\]*$/;
 const MAILTO = /^mailto:[^\s@?#]+@[^\s@?#]+$/;
 /** Characters that start Markdown or HTML this renderer does not support. */
-const UNSUPPORTED = /[*_~&`<>\\[\]]/;
+const UNSUPPORTED = /[*`<>\\[\]]/;
+/**
+ * Underscore, strikethrough and entity forms. A lone "_", "~" or "&" is plain
+ * text (privacy_officer@example.com, ~₹1, Procter & Gamble, a URL with "&").
+ */
+const EMPHASIS =
+  /__|(?<![\p{L}\p{N}_])_(?=[^\s_])[^_]*[^\s_]_(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])_[^\s_]_(?![\p{L}\p{N}_])/u;
+const STRIKETHROUGH = /~~/;
+const ENTITY = /&(?:#\d+|#x[\da-f]+|\w+);/i;
 
 /** Links go to https: addresses, mailto: addresses and paths on this site. Nothing else. */
 export function assertSafeHref(href: string): void {
@@ -28,7 +37,10 @@ export function assertSafeHref(href: string): void {
   if (href.startsWith('https://') && URL.canParse(href) && new URL(href).protocol === 'https:') {
     return;
   }
-  throw new MarkdownError(`A link may only go to https:, mailto: or a path on this site: ${href}`);
+  throw new MarkdownError(
+    'a link that does not go to https:, mailto: or a path on this site',
+    href,
+  );
 }
 
 interface Read {
@@ -41,7 +53,8 @@ function readStrong(line: string, start: number): Read {
   const text = end === -1 ? '' : line.slice(start + 2, end);
   if (text === '' || text !== text.trim() || UNSUPPORTED.test(text)) {
     throw new MarkdownError(
-      `Bold text is empty, unclosed, padded inside the markers or holds other markup: ${line}`,
+      'bold text that is empty, unclosed, padded or holds other markup',
+      line,
     );
   }
   return { inline: { kind: 'strong', text }, next: end + 2 };
@@ -50,7 +63,7 @@ function readStrong(line: string, start: number): Read {
 function readLink(line: string, start: number): Read {
   const match = LINK.exec(line.slice(start));
   if (match?.[1] === undefined || match[2] === undefined) {
-    throw new MarkdownError(`Unsupported "[" in: ${line}`);
+    throw new MarkdownError('a "[" that is not a [text](address) link', line);
   }
   assertSafeHref(match[2]);
   return {
@@ -63,11 +76,18 @@ function readMarkup(line: string, index: number, plain: string): Read {
   if (line.startsWith('**', index)) return readStrong(line, index);
   // An image is "![", and this renderer has no images.
   if (line.charAt(index) === '[' && !plain.endsWith('!')) return readLink(line, index);
-  throw new MarkdownError(`Unsupported "${line.charAt(index)}" in: ${line}`);
+  throw new MarkdownError(`the unsupported character "${line.charAt(index)}"`, line);
+}
+
+function assertNoLookalikes(line: string): void {
+  if (EMPHASIS.test(line)) throw new MarkdownError('underscore emphasis', line);
+  if (STRIKETHROUGH.test(line)) throw new MarkdownError('strikethrough', line);
+  if (ENTITY.test(line)) throw new MarkdownError('an HTML entity', line);
 }
 
 /** One line of a document. */
 export function parseInline(line: string): Inline[] {
+  assertNoLookalikes(line);
   const result: Inline[] = [];
   let plain = '';
   let index = 0;

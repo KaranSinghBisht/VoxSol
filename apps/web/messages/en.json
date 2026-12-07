@@ -111,16 +111,13 @@
   },
   "Legal": {
     "home": "Back to home",
-    "noticeLead": "Beta draft.",
+    "noticeLead": "Not final.",
     "notice": "This is a beta draft dated 2 December 2026. It is still under legal review and may change. It describes VoxSol as planned for the beta: some features it covers, such as swaps, sending, voice commands and the AI allowance, are not live yet. Today you can sign in, see your portfolio and receive money.",
     "tableLabel": "Table. Scroll sideways if it is wider than the screen.",
     "termsTitle": "Terms of Service",
     "privacyTitle": "Privacy Notice",
     "disclaimerTitle": "Risk disclaimer",
-    "agreement": "By signing in you agree to the <terms>Terms</terms> and have read the <privacy>privacy notice</privacy>.",
-    "errorTitle": "Something went wrong",
-    "errorBody": "This page could not be shown. Please try again in a moment.",
-    "retry": "Try again"
+    "agreement": "By signing in you agree to the <terms>Terms</terms> and have read the <privacy>privacy notice</privacy>."
   },
   "Footer": {
     "label": "Legal",
@@ -129,6 +126,12 @@
     "disclaimer": "Risk disclaimer",
     "risk": "Crypto products and NFTs are unregulated and can be highly risky. There may be no regulatory recourse for any loss from such transactions.",
     "operator": "VoxSol is run by Karan Singh Bisht. <link>{email}</link>. Not investment, tax or legal advice."
+  },
+  "Error": {
+    "title": "Something went wrong",
+    "body": "This page could not be shown. Please try again in a moment.",
+    "retry": "Try again",
+    "home": "Back to home"
   },
   "LanguageSwitch": {
     "label": "Language"

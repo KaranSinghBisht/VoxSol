@@ -18,12 +18,12 @@ export function parseDocument(source: string): LegalDocument {
   const blocks = parseMarkdown(source);
   const first = blocks[0];
   if (first?.kind !== 'heading' || first.level !== 1) {
-    throw new MarkdownError('A document must open with a "#" heading.');
-  }
-  if (blocks.some((block, index) => index > 0 && block.kind === 'heading' && block.level === 1)) {
-    throw new MarkdownError('A document has one "#" heading.');
+    throw new MarkdownError('no "#" heading first', first === undefined ? '' : first.kind);
   }
   const title = first.content.map((inline) => inline.text).join('');
+  if (blocks.some((block, index) => index > 0 && block.kind === 'heading' && block.level === 1)) {
+    throw new MarkdownError('a second "#" heading', title);
+  }
   return { title, blocks };
 }
 

@@ -31,7 +31,7 @@ function lineAt(lines: readonly string[], index: number): string {
 
 function assertPlainLine(line: string): void {
   if (UNSUPPORTED_START.test(line) || /\s$/.test(line)) {
-    throw new MarkdownError(`Unsupported line start or trailing space: "${line}"`);
+    throw new MarkdownError('an unsupported line start or a trailing space', line);
   }
 }
 
@@ -39,11 +39,11 @@ function readHeading(line: string, index: number): Read {
   const match = HEADING.exec(line);
   const level = match?.[1]?.length;
   if (match?.[2] === undefined || (level !== 1 && level !== 2)) {
-    throw new MarkdownError(`Only "#" and "##" headings are supported: "${line}"`);
+    throw new MarkdownError('a heading that is not "#" or "##" followed by a space', line);
   }
   // Section numbers like "1. Part" are fine here, so only a trailing space is checked.
   if (/\s$/.test(match[2]) || /\s#+$/.test(match[2])) {
-    throw new MarkdownError(`A heading ends with a space or closing "#": "${line}"`);
+    throw new MarkdownError('a heading that ends with a space or a closing "#"', line);
   }
   return { block: { kind: 'heading', level, content: parseInline(match[2]) }, next: index + 1 };
 }
@@ -68,7 +68,10 @@ function readParagraph(lines: readonly string[], start: number): Read {
 /** Whatever follows a list or a table must be a blank line, so nothing is read as a lazy continuation. */
 function assertBlankAfter(lines: readonly string[], next: number, what: string): void {
   if (next < lines.length && lineAt(lines, next) !== '') {
-    throw new MarkdownError(`A ${what} must be followed by a blank line: "${lineAt(lines, next)}"`);
+    throw new MarkdownError(
+      `text straight after a ${what} (add a blank line)`,
+      lineAt(lines, next),
+    );
   }
 }
 
@@ -87,7 +90,7 @@ function readList(lines: readonly string[], start: number): Read {
 
 function splitRow(line: string): Inline[][] {
   if (!line.startsWith('|') || !line.endsWith('|') || /\s$/.test(line)) {
-    throw new MarkdownError(`A table row must start and end with "|": "${line}"`);
+    throw new MarkdownError('a table row that does not start and end with "|"', line);
   }
   return line
     .slice(1, -1)
@@ -101,17 +104,18 @@ function readTable(lines: readonly string[], start: number): Read {
   assertBlankAfter(lines, end, 'table');
   const rows = lines.slice(start, end);
   if (rows.length < 2 || !TABLE_SEPARATOR.test(lineAt(rows, 1))) {
-    throw new MarkdownError(
-      `A table needs a header row and a "|---|" separator: "${rows[0] ?? ''}"`,
-    );
+    throw new MarkdownError('a table without a header row and a "|---|" separator', rows[0] ?? '');
   }
   const header = splitRow(lineAt(rows, 0));
   if (splitRow(lineAt(rows, 1)).length !== header.length) {
-    throw new MarkdownError(`A table's separator row must have as many columns as its header`);
+    throw new MarkdownError(
+      'a separator row with another column count than the header',
+      lineAt(rows, 1),
+    );
   }
   const body = rows.slice(2).map(splitRow);
   if (body.some((row) => row.length !== header.length)) {
-    throw new MarkdownError(`A table row has a different number of cells than its header`);
+    throw new MarkdownError('a table row with another cell count than the header', lineAt(rows, 0));
   }
   return { block: { kind: 'table', header, rows: body }, next: end };
 }

@@ -7,11 +7,11 @@ import { PRIMARY_BUTTON } from '@/ui/styles';
 
 /** A render failure under a locale: a short message, a retry and a link home, never the bare 500 page. */
 export default function LocaleError({ reset }: { readonly reset: () => void }) {
-  const t = useTranslations('Legal');
+  const t = useTranslations('Error');
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-4 px-5">
-      <h1 className="text-3xl font-bold tracking-tight">{t('errorTitle')}</h1>
-      <p className="text-muted-foreground">{t('errorBody')}</p>
+      <h1 className="text-3xl font-bold tracking-tight">{t('title')}</h1>
+      <p className="text-muted-foreground">{t('body')}</p>
       <button type="button" className={`${PRIMARY_BUTTON} self-start`} onClick={reset}>
         {t('retry')}
       </button>

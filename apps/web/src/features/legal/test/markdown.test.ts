@@ -51,6 +51,25 @@ describe('parseMarkdown: what the documents use', () => {
   });
 });
 
+describe('parseInline: text that only looks like markup', () => {
+  it.each([
+    ['privacy_officer@example.com'],
+    ['Procter & Gamble'],
+    ['about ~₹1 a day'],
+    ['https://voxsol.app/a_b?x=1&y=2'],
+    ['snake_case_name and _leading only'],
+    ['a & b; c'],
+  ])('keeps "%s" as plain text', (text) => {
+    expect(parseInline(text)).toEqual([{ kind: 'text', text }]);
+  });
+
+  it('says which line and what to do', () => {
+    expect(() => parseInline('some _italic_ text')).toThrow(
+      'Line "some _italic_ text" has underscore emphasis: rewrite the line or extend features/legal/inline.ts',
+    );
+  });
+});
+
 describe('parseInline: links', () => {
   it.each([
     ['https://voxsol.app/en/terms'],
@@ -102,9 +121,11 @@ describe('parseMarkdown: constructs it does not know', () => {
     ['trailing spaces', 'a line  '],
     ['an indented line', '    indented'],
     ['underscore emphasis', 'some _italic_ text'],
+    ['underscore emphasis at the start of a line', '_italic_ text'],
     ['double underscore bold', 'some __bold__ text'],
     ['strikethrough', 'some ~~struck~~ text'],
     ['an HTML entity', 'fish &amp; chips'],
+    ['a numeric HTML entity', 'fish &#38; chips'],
     ['bold with padding inside', 'a ** spaced ** b'],
     ['a table separator with fewer columns', '| A | B |\n|---|\n| 1 | 2 |'],
     ['a table separator with more columns', '| A |\n|---|---|\n| 1 |'],
