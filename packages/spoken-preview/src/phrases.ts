@@ -26,7 +26,8 @@ export interface Phrases {
   networkFee(fee: string, mode: PreviewMode): string;
   feeOnly(fee: string, mode: PreviewMode): string;
   routingFee(fee: string, mode: PreviewMode): string;
-  accountDeposit(deposit: string, mode: PreviewMode): string;
+  /** `name` is the contact whose account opens, or null for the user's own. */
+  accountDeposit(deposit: string, token: string, name: string | null, mode: PreviewMode): string;
 }
 
 /** In speech a comma closes the valuation aside before the words that follow it. */
@@ -54,7 +55,11 @@ const ENGLISH: Phrases = {
   networkFee: (fee, mode) => `Network fee${colon(mode)} ${fee}`,
   feeOnly: (fee, mode) => `You pay only the network fee${colon(mode)} ${fee}`,
   routingFee: (fee, mode) => `Routing fee${colon(mode)} ${fee}`,
-  accountDeposit: (deposit, mode) => `Deposit to open a token account${colon(mode)} ${deposit}`,
+  // One comma before "which" serves the screen and speech alike.
+  accountDeposit: (deposit, token, name) =>
+    name === null
+      ? `Opening your ${token} account costs ${deposit}, which stays in that account`
+      : `Opening ${name}'s ${token} account costs ${deposit}, which stays in ${name}'s account`,
 };
 
 const HINDI: Phrases = {
@@ -76,7 +81,10 @@ const HINDI: Phrases = {
   networkFee: (fee, mode) => `नेटवर्क फ़ीस ${fee}${pause(mode)} लगेगी`,
   feeOnly: (fee, mode) => `आप सिर्फ़ नेटवर्क फ़ीस देंगे${colon(mode)} ${fee}`,
   routingFee: (fee, mode) => `रूटिंग फ़ीस ${fee}${pause(mode)} लगेगी`,
-  accountDeposit: (deposit, mode) => `टोकन खाता खोलने के लिए जमा राशि ${deposit}${pause(mode)} लगेगी`,
+  accountDeposit: (deposit, token, name, mode) =>
+    name === null
+      ? `आपका ${token} खाता खोलने में ${deposit}${pause(mode)} लगेंगे, जो आपके उसी खाते में रहेंगे`
+      : `${name} का ${token} खाता खोलने में ${deposit}${pause(mode)} लगेंगे, जो ${name} के खाते में ही रहेंगे`,
 };
 
 export const PHRASES: Readonly<Record<Language, Phrases>> = { en: ENGLISH, hi: HINDI };

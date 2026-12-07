@@ -13,6 +13,7 @@ export {
   CURRENCIES,
   LANGUAGES,
   type AccountDeposit,
+  type DepositHolder,
   type BalanceDiff,
   type ContactCounterparty,
   type Counterparty,

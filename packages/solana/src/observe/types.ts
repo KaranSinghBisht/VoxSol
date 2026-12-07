@@ -61,6 +61,8 @@ export interface Deposits {
   readonly refundedFromOwnAccounts: bigint;
   /** Token accounts opened for others, such as a recipient's. */
   readonly openedForOthers: readonly OpenedAccount[];
+  /** The user's own token accounts this transaction opens, with the deposit each holds. */
+  readonly openedOwnAccounts: readonly OpenedAccount[];
 }
 
 export const AUTHORITY_CHANGES = [

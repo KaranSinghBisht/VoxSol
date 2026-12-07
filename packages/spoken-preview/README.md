@@ -44,20 +44,20 @@ describeBalanceDiff(diff, 'hi', 'speech');
 
 A swap sends its outgoing tokens to `{ kind: 'swap', venue: 'Jupiter' }` and lists what arrives with `direction: 'in'`: "You swap 0.5 SOL (about ₹3,450) on Jupiter and receive at least 41.236612 USDC (about ₹3,812)." It can also carry a `routingFee` (a token amount and its value), which adds "Routing fee: 0.041234 USDC (about ₹4)." When nothing moves but the fee: "No tokens leave or arrive. You pay only the network fee: 0.000005 SOL (about ₹0.03)."
 
-A send to someone with no account for the token yet also opens one for them. The lamports that account holds are not a network fee, so `accountDeposit` states them apart: "Deposit to open a token account: 0.00148844 SOL (about ₹0.11)." In Hindi: "टोकन खाता खोलने के लिए जमा राशि 0.00148844 SOL (लगभग ₹0.11) लगेगी।" The same sentence describes a swap that opens the user's own account for what arrives.
+A send to someone with no account for the token yet also opens one for them, and the SOL that account holds stays with them: it is neither a network fee nor refunded to the sender. `accountDeposit` states it apart and says whose account it is: "Opening Mummy's USDC account costs 0.00148844 SOL (about ₹0.11), which stays in Mummy's account." In Hindi: "Mummy का USDC खाता खोलने में 0.00148844 SOL (लगभग ₹0.11) लगेंगे, जो Mummy के खाते में ही रहेंगे।" A swap that opens the user's own account for what arrives says: "Opening your USDC account costs 0.00148844 SOL (about ₹0.11), which stays in that account." (Hindi: "आपका USDC खाता खोलने में … लगेंगे, जो आपके उसी खाते में रहेंगे।")
 
 ## Input
 
-| Field                       | What it holds                                                                                       |
-| --------------------------- | --------------------------------------------------------------------------------------------------- |
-| `movements[]`               | Every token that leaves or arrives: `mint`, `baseUnits` (a `bigint`), `direction`, `value`          |
-| `mint`                      | A mint from the token registry in `@voxsol/intents`. SOL, native or wrapped, uses `TOKENS.SOL.mint` |
-| `direction: 'out'`          | Needs a `counterparty`: `{ kind: 'contact', name, address }` or `{ kind: 'swap', venue }`           |
-| `direction: 'in'`           | The minimum the transaction guarantees. Takes no counterparty                                       |
-| `value`                     | `{ amount, currency: 'INR' }`, an estimate read with "about", or `null` when no price is known      |
-| `networkFee`                | `{ lamports, value }`: the exact fee in lamports, read as SOL, and its value or `null`              |
-| `routingFee` (optional)     | `mint`, `baseUnits`, `value`                                                                        |
-| `accountDeposit` (optional) | `{ lamports, value }`: SOL that opens a token account, such as the recipient's. Needs a movement    |
+| Field                       | What it holds                                                                                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `movements[]`               | Every token that leaves or arrives: `mint`, `baseUnits` (a `bigint`), `direction`, `value`                                                                                            |
+| `mint`                      | A mint from the token registry in `@voxsol/intents`. SOL, native or wrapped, uses `TOKENS.SOL.mint`                                                                                   |
+| `direction: 'out'`          | Needs a `counterparty`: `{ kind: 'contact', name, address }` or `{ kind: 'swap', venue }`                                                                                             |
+| `direction: 'in'`           | The minimum the transaction guarantees. Takes no counterparty                                                                                                                         |
+| `value`                     | `{ amount, currency: 'INR' }`, an estimate read with "about", or `null` when no price is known                                                                                        |
+| `networkFee`                | `{ lamports, value }`: the exact fee in lamports, read as SOL, and its value or `null`                                                                                                |
+| `routingFee` (optional)     | `mint`, `baseUnits`, `value`                                                                                                                                                          |
+| `accountDeposit` (optional) | `{ lamports, value, holder, mint }`: SOL that opens a token account for `mint`. `holder` is `recipient` (the contact the tokens go to keeps it) or `you` (the user's own new account) |
 
 A token is named by its mint alone. The preview reads its symbol and decimals from the registry, so 1,000,000 base units of the USDC mint always read "1 USDC": no caller's metadata can make a payment sound 1,000 times smaller. An unknown mint is refused, and so is an amount that still carries a `symbol` or `decimals`.
 

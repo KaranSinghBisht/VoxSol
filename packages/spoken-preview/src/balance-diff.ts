@@ -1,10 +1,12 @@
-import { TOKENS } from '@voxsol/intents/tokens';
+import { TOKENS, tokenForMint } from '@voxsol/intents/tokens';
 import { amountPhrase, movementSentence, recipientNames, recipientShortAddresses } from './clauses';
 import { assertNoAddressLike } from './guard';
 import { PHRASES } from './phrases';
+import { spokenTicker } from './tickers';
 import {
   assertLanguage,
   assertMode,
+  type AccountDeposit,
   type BalanceDiff,
   type Language,
   type PreviewMode,
@@ -27,21 +29,32 @@ function networkFeeSentence(diff: BalanceDiff, voice: Voice): string {
   return phrases.networkFee(fee, voice.mode);
 }
 
+/**
+ * Whose account the deposit opens and who keeps the SOL: the contact the
+ * tokens go to in a send, the user in a swap. The token is named the way the
+ * rest of the preview names it: its symbol on screen, its spoken name aloud.
+ */
+function depositSentence(diff: BalanceDiff, deposit: AccountDeposit, voice: Voice): string {
+  const { lamports, value, holder, mint } = deposit;
+  const amount = amountPhrase(
+    { mint: TOKENS.SOL.mint, baseUnits: lamports, value },
+    'leaving',
+    voice,
+  );
+  const symbol = tokenForMint(mint) ?? 'SOL';
+  const token = voice.mode === 'text' ? symbol : spokenTicker(symbol, voice.lang);
+  const name = holder === 'recipient' ? (recipientNames(diff)[0] ?? null) : null;
+  return PHRASES[voice.lang].accountDeposit(amount, token, name, voice.mode);
+}
+
 function feeSentences(diff: BalanceDiff, voice: Voice): string[] {
   const sentences = [networkFeeSentence(diff, voice)];
   if (diff.routingFee !== undefined) {
     const fee = amountPhrase(diff.routingFee, 'leaving', voice);
     sentences.push(PHRASES[voice.lang].routingFee(fee, voice.mode));
   }
-  if (diff.accountDeposit !== undefined) {
-    const { lamports, value } = diff.accountDeposit;
-    const deposit = amountPhrase(
-      { mint: TOKENS.SOL.mint, baseUnits: lamports, value },
-      'leaving',
-      voice,
-    );
-    sentences.push(PHRASES[voice.lang].accountDeposit(deposit, voice.mode));
-  }
+  if (diff.accountDeposit !== undefined)
+    sentences.push(depositSentence(diff, diff.accountDeposit, voice));
   return sentences;
 }
 

@@ -8,7 +8,7 @@ import type {
   ValuedTokenAmount,
 } from '@voxsol/spoken-preview';
 import { mintOf } from '../derive';
-import type { Movement, ObservedChange } from '../observe/types';
+import type { Movement, ObservedChange, OpenedAccount } from '../observe/types';
 
 const SOL_MINT = mintOf('SOL');
 
@@ -30,20 +30,36 @@ export type PreviewContext =
       readonly routingFee?: ValuedTokenAmount;
     };
 
+interface Deposit {
+  readonly lamports: bigint;
+  readonly holder: AccountDeposit['holder'];
+  readonly mint: Address;
+}
+
+const total = (accounts: readonly OpenedAccount[]) =>
+  accounts.reduce((sum, each) => sum + each.lamports, 0n);
+
 /**
- * SOL that pays for an account rather than reaching someone: a send pays the
- * deposit of the recipient's new account; a swap pays the deposit of the
- * user's own new account, less any part a gasless sponsor paid.
+ * SOL that opens a token account rather than reaching someone, counted only
+ * for accounts that did not exist before: in a send, the contact's new
+ * account, which they keep; in a swap, the user's own new account, less any
+ * part a gasless sponsor paid.
  */
-function depositOf(observed: ObservedChange, context: PreviewContext): bigint {
-  const { deposits } = observed;
+function depositOf(observed: ObservedChange, context: PreviewContext): Deposit | null {
+  const { openedForOthers, openedOwnAccounts } = observed.deposits;
   if (context.kind === 'send') {
-    return deposits.openedForOthers.reduce((total, each) => total + each.lamports, 0n);
+    const [first] = openedForOthers;
+    return first
+      ? { lamports: total(openedForOthers), holder: 'recipient', mint: first.mint }
+      : null;
   }
+  const own =
+    openedOwnAccounts.find((each) => each.mint === context.output.mint) ?? openedOwnAccounts[0];
+  if (own === undefined) return null;
   const sol = observed.movements.find((each) => each.mint === SOL_MINT);
   const sponsored = context.output.mint === SOL_MINT ? 0n : (sol?.arrives ?? 0n);
-  const own = deposits.intoOwnAccounts - sponsored;
-  return own > 0n ? own : 0n;
+  const paid = total(openedOwnAccounts) - sponsored;
+  return paid > 0n ? { lamports: paid, holder: 'you', mint: own.mint } : null;
 }
 
 /** One observed movement as the preview's movements, with SOL's deposit taken out. */
@@ -105,12 +121,12 @@ export function toBalanceDiff(
 ): BalanceDiff {
   const deposit = depositOf(observed, context);
   const movements = observed.movements.flatMap((each) =>
-    previewMovements(each, context, deposit, valueOf),
+    previewMovements(each, context, deposit?.lamports ?? 0n, valueOf),
   );
   const { fee } = observed;
   const feeLamports = fee.paidByUser ? fee.base + fee.priority : 0n;
   const accountDeposit: AccountDeposit | undefined =
-    deposit > 0n ? { lamports: deposit, value: valueOf(SOL_MINT, deposit) } : undefined;
+    deposit === null ? undefined : { ...deposit, value: valueOf(SOL_MINT, deposit.lamports) };
   return {
     movements,
     networkFee: { lamports: feeLamports, value: valueOf(SOL_MINT, feeLamports) },

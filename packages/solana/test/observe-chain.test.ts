@@ -129,6 +129,7 @@ describe('observeTransaction on LiteSVM', () => {
       intoOwnAccounts: 0n,
       refundedFromOwnAccounts: 0n,
       openedForOthers: [{ address: friendUsdc, owner: FRIEND, mint: USDC_MINT, lamports: rent }],
+      openedOwnAccounts: [],
     });
     expect(rent).toBe(TOKEN_ACCOUNT_RENT);
   });

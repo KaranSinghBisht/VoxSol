@@ -76,12 +76,22 @@ function openedForOthers(others: readonly ObservedAccount[]): OpenedAccount[] {
   );
 }
 
-/** Deposits into and out of the user's token accounts, and accounts opened for others. */
+/** The user's token accounts that did not exist before, and the deposit each now holds. */
+function openedOwnAccounts(tokenAccounts: readonly ObservedAccount[]): OpenedAccount[] {
+  return tokenAccounts.flatMap(({ address, before, after }) =>
+    before === null && after?.token
+      ? [{ address, owner: after.token.owner, mint: after.token.mint, lamports: depositOf(after) }]
+      : [],
+  );
+}
+
+/** Deposits into and out of the user's token accounts, and the accounts opened. */
 export function depositsOf(input: BalanceInput): Deposits {
   const changes = depositChanges(input.tokenAccounts);
   return {
     intoOwnAccounts: sum(changes.filter((change) => change > 0n)),
     refundedFromOwnAccounts: -sum(changes.filter((change) => change < 0n)),
     openedForOthers: openedForOthers(input.others),
+    openedOwnAccounts: openedOwnAccounts(input.tokenAccounts),
   };
 }

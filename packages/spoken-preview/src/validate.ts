@@ -165,13 +165,37 @@ function assertNetworkFee(value: unknown, label: string): void {
   assertValuation(fields.value, `${label}.value`);
 }
 
-/** A deposit opens an account for tokens that move, so it needs a movement and more than zero lamports. */
-function assertAccountDeposit(value: unknown, movementCount: number): void {
-  if (movementCount === 0) throw new RangeError('accountDeposit needs tokens that move.');
+function hasContactRecipient(movements: readonly unknown[]): boolean {
+  return movements.some((movement) => {
+    const fields = fieldsOf(movement, 'movement');
+    return (
+      fields.direction === 'out' && fieldsOf(fields.counterparty, 'counterparty').kind === 'contact'
+    );
+  });
+}
+
+/**
+ * A deposit opens an account for tokens that move: it needs a movement, more
+ * than zero lamports, a registry mint, and a holder. A recipient's account
+ * needs a contact the tokens go to, whose name the sentence says.
+ */
+function assertAccountDeposit(value: unknown, movements: readonly unknown[]): void {
+  if (movements.length === 0) throw new RangeError('accountDeposit needs tokens that move.');
   const fields = fieldsOf(value, 'accountDeposit');
-  const lamports = required(fields, 'lamports', 'accountDeposit');
-  assertBaseUnits(lamports, 'accountDeposit.lamports', false);
+  assertBaseUnits(required(fields, 'lamports', 'accountDeposit'), 'accountDeposit.lamports', false);
   assertValuation(fields.value, 'accountDeposit.value');
+  const mint = required(fields, 'mint', 'accountDeposit');
+  if (typeof mint !== 'string') throw new TypeError('accountDeposit.mint must be a string.');
+  if (tokenForMint(mint) === null) {
+    throw new RangeError('accountDeposit.mint is not a token in the registry.');
+  }
+  const holder = required(fields, 'holder', 'accountDeposit');
+  if (holder !== 'recipient' && holder !== 'you') {
+    throw new RangeError('accountDeposit.holder must be "recipient" or "you".');
+  }
+  if (holder === 'recipient' && !hasContactRecipient(movements)) {
+    throw new RangeError('accountDeposit for a recipient needs tokens going to a contact.');
+  }
 }
 
 /** Throws a TypeError or RangeError on any input a preview could misstate. */
@@ -184,7 +208,7 @@ export function assertBalanceDiff(diff: unknown): asserts diff is BalanceDiff {
   }
   assertNetworkFee(required(fields, 'networkFee', 'diff'), 'networkFee');
   if (fields.accountDeposit !== undefined) {
-    assertAccountDeposit(fields.accountDeposit, movements.length);
+    assertAccountDeposit(fields.accountDeposit, movements);
   }
   if (fields.routingFee === undefined) return;
   if (movements.length === 0) {

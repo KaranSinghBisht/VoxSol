@@ -80,13 +80,20 @@ export interface NetworkFee {
   readonly value: Valuation | null;
 }
 
+/** Whose token account a deposit opens: the contact's (a send) or the user's own (a swap). */
+export type DepositHolder = 'recipient' | 'you';
+
 /**
- * SOL that opens a token account, such as the recipient's when they have no
- * account for the token yet. Not a network fee: it stays in the new account.
+ * SOL that opens a token account. Not a network fee: it stays in the new
+ * account, which belongs to the contact in a send (they keep it) and to the
+ * user in a swap (it stays in their own account).
  */
 export interface AccountDeposit {
   readonly lamports: bigint;
   readonly value: Valuation | null;
+  readonly holder: DepositHolder;
+  /** The token the new account holds: a mint from the registry. */
+  readonly mint: string;
 }
 
 /** The balance changes a transaction simulation reported for the user's wallet. */

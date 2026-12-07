@@ -74,7 +74,7 @@ describe('toBalanceDiff', () => {
     ]);
     expect(diff.accountDeposit?.lamports).toBe(RENT);
     expect(describeBalanceDiff(diff, 'en', 'text')).toBe(
-      'You send 1.5 USDC (about ₹135) to Mummy (7xKX…gAsU). Network fee: 0.000005 SOL (about ₹0.04). Deposit to open a token account: 0.00148844 SOL (about ₹10).',
+      "You send 1.5 USDC (about ₹135) to Mummy (7xKX…gAsU). Network fee: 0.000005 SOL (about ₹0.04). Opening Mummy's USDC account costs 0.00148844 SOL (about ₹10), which stays in Mummy's account.",
     );
   });
 
@@ -98,7 +98,7 @@ describe('toBalanceDiff', () => {
     };
     const text = describeBalanceDiff(toBalanceDiff(change, context, valueOf), 'en', 'text');
     expect(text).toBe(
-      'You swap 0.5 SOL (about ₹3,500) on Jupiter and receive at least 41 USDC (about ₹3,690). Network fee: 0.000005 SOL (about ₹0.04). Deposit to open a token account: 0.00148844 SOL (about ₹10).',
+      'You swap 0.5 SOL (about ₹3,500) on Jupiter and receive at least 41 USDC (about ₹3,690). Network fee: 0.000005 SOL (about ₹0.04). Opening your USDC account costs 0.00148844 SOL (about ₹10), which stays in that account.',
     );
   });
 
@@ -131,6 +131,32 @@ describe('toBalanceDiff', () => {
       [USDT_MINT, 'in'],
     ]);
     expect(describeBalanceDiff(diff, 'en', 'text')).toContain('No network fee');
+  });
+
+  it('calls nothing a deposit when lamports go into an account that already existed', async () => {
+    const before = tokenAccount({ mint: USDC_MINT, owner: WALLET, amount: 0n });
+    const change = await observed([
+      {
+        address: WALLET,
+        before: walletAccount(ONE_SOL),
+        after: walletAccount(ONE_SOL - 500_000_000n - 7n - FEE),
+      },
+      {
+        address: WALLET_USDC,
+        before,
+        after: {
+          ...tokenAccount({ mint: USDC_MINT, owner: WALLET, amount: 41_200_000n }),
+          lamports: before.lamports + 7n,
+        },
+      },
+    ]);
+    const context = {
+      kind: 'swap' as const,
+      venue: 'Jupiter',
+      output: { mint: USDC_MINT, minimum: 41_000_000n },
+    };
+    expect(change.deposits.intoOwnAccounts).toBe(7n);
+    expect(toBalanceDiff(change, context, valueOf).accountDeposit).toBeUndefined();
   });
 
   it('never states native and wrapped SOL twice', async () => {
