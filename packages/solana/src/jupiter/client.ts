@@ -7,7 +7,12 @@ import {
   type ExecuteContext,
   type ExecuteOutcome,
 } from './execute-outcome';
-import { createSubmittedOrders, prepareExecution, type ExecuteRequest } from './execute-request';
+import {
+  claimOnce,
+  createSubmittedOrders,
+  prepareExecution,
+  type ExecuteRequest,
+} from './execute-request';
 import { summarizeOrder, type Order } from './order-facts';
 import { orderQuery, type OrderRequest } from './order-request';
 import { OrderResponse } from './order-schema';
@@ -92,15 +97,12 @@ export function createJupiterClient(options: JupiterClientOptions): JupiterClien
     },
     async execute(request) {
       const prepared = prepareExecution(request);
-      const { requestId } = prepared.context;
-      if (!submitted.claim(requestId)) {
-        throw new JupiterError('already_submitted', { detail: 'one execute per order' });
-      }
+      const claimed = await claimOnce(prepared.context.requestId, request.claim, submitted);
+      // Someone already handed this order over: send nothing, look it up instead.
+      if (claimed === 'already_claimed')
+        return unansweredOutcome('already_claimed', prepared.context);
       const headers = { ...quote.headers, 'content-type': 'application/json' };
-      const outcome = await postExecute(prepared.body, headers, executeSend, prepared.context);
-      // The gateway refused before /execute saw it: the same signed bytes may be sent again.
-      if (outcome.kind === 'not_sent') submitted.release(requestId);
-      return outcome;
+      return postExecute(prepared.body, headers, executeSend, prepared.context);
     },
   };
 }

@@ -43,7 +43,7 @@ PLAN.md section 3, "Swaps": `/order`, simulate, preview, passkey, browser check,
 | 3. Simulate and preview | server, then browser | The transaction is simulated; the preview is built from the simulation and `facts` (the minimum, the routing fee, "Jupiter Ultra"), never from model text.                                                                                                                                       | Nothing.                                                             |
 | 4. Approve              | browser              | The user hears and sees the preview and approves with the passkey.                                                                                                                                                                                                                               | This exact transaction: this input, at least this minimum, this fee. |
 | 5. Check and sign       | browser              | The browser check decodes and re-simulates the same bytes on its own RPC, then the wallet signs, only if there is time left (below).                                                                                                                                                             | The signature covers exactly the approved message.                   |
-| 6. Execute              | server               | `execute({ order, signedTransaction })` checks the signed message is byte for byte the order's, then posts it once.                                                                                                                                                                              | Nothing new.                                                         |
+| 6. Execute              | server               | `execute({ order, signedTransaction, claim })` checks the signed message is byte for byte the order's, claims the order in shared storage, then posts it once.                                                                                                                                   | Nothing new.                                                         |
 | 7. Read back            | server               | On `landed`, read the balance changes from the landed transaction itself and record them.                                                                                                                                                                                                        |                                                                      |
 
 ### Timing
@@ -60,34 +60,60 @@ If the quote expires, or has under 15 seconds left, before the user signs:
 2. Simulate the new transaction and run the browser check against what the user heard.
 3. Sign without asking again only if the new `output.minimum` is at least the minimum the user approved, and the input, pair, fee payer and routing fee are no worse. Otherwise say the new number and ask for approval again.
 
-Never re-quote after `execute()` was called for an order until that order's outcome is final (next section).
+**A new order for the same swap may be requested only once the previous order is known final**: it landed, it failed with `-1005`, the gateway refused it unsent, or a lookup (below) proved its blockhash expired without it landing. An `unknown` outcome is never final, whatever its reason.
 
 ## Execute outcomes
 
-`execute()` throws only before anything is sent (`transaction_mismatch`, `not_signed`, `transaction_unreadable`, `already_submitted`). After that, every answer, or no answer, is an `ExecuteOutcome`:
+`execute({ order, signedTransaction, claim })` throws only before anything is sent (`transaction_mismatch`, `not_signed`, `transaction_unreadable`, `claim_failed`). After that, every answer, or no answer, is an `ExecuteOutcome`.
 
-| `kind`     | When                                                                                                                                                                                                                                        | Final?                | What the caller does                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `landed`   | HTTP 200, `status: "Success"`, `code: 0`, a signature (the expected one when the taker pays the fee)                                                                                                                                        | yes                   | Read the result back from the landed transaction; `amounts` are Jupiter's parse of it.                     |
-| `failed`   | Codes `-1` (order not found or expired), `-2`, `-3`, `-1002`, `-2002` (invalid transaction), `-1003` (not fully signed), `-1004` (invalid block height), `-1005` and `-2003` (expired), `-2004` (the market maker refused at last look)     | yes                   | Nothing landed. Re-quote if the user still wants the swap.                                                 |
-| `unknown`  | Codes `-1000`, `-2000` (failed to land), `-1001`, `-2001` (unknown error), any unlisted code, HTTP 5xx (its body may carry a `signature`), a body we can't read, a `Success` that contradicts itself, a timeout (60 s) or a network failure | no                    | Find out on chain (below). Do not re-quote until then.                                                     |
-| `not_sent` | HTTP 429, 401 or 403: the API gateway refused before `/execute` saw the request                                                                                                                                                             | yes, nothing was sent | The order may be executed again with the same signed bytes after `retryAtMs`, if the quote still has time. |
+### The claim
+
+`claim` is required. It records, atomically and in storage every server instance shares (the swap proposal's status in the database: "approved" to "executing" in one conditional update), that this request ID is being handed to `/execute`. Exactly one call per request ID may answer `'claimed'`; every later one answers `'already_claimed'`.
+
+- `execute()` claims in this process's memory first (a second line only), then calls `claim`, then posts. Nothing is posted unless `claim` answered `'claimed'`.
+- `'already_claimed'` (from memory or from `claim`) returns `{ kind: 'unknown', reason: 'already_claimed' }` with the lookup, and sends nothing: another call, maybe on another instance, already handed the order over.
+- If `claim` throws or answers anything else, `execute()` throws `claim_failed` and sends nothing.
+- The claim is never released. To try again after any outcome, the caller fetches a new order under the rule above.
+
+### Every `/execute` code
+
+Codes from [the error code table](https://developers.jup.ag/docs/swap/order-and-execute.md#execute-error-codes) and [the API reference](https://developers.jup.ag/docs/api-reference/swap/execute.md), read on 7 Dec 2026. An answer is final only where the docs make it certain that the transaction never landed and never will. Where they name a problem but not whether the transaction was already forwarded, it is `unknown`.
+
+| Answer                                                              | Docs say                                                                                               | Outcome                                        | Why                                                                                                     |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| HTTP 200, `status: "Success"`, `code: 0`, a signature               | "0 = success", "Transaction confirmed"                                                                 | `landed`                                       | If the taker pays the fee, the signature must be the taker's own; otherwise `unknown` (`inconsistent`). |
+| `-1005`                                                             | "Transaction expired before it landed (its blockhash expired, usually because it was signed too late)" | `failed` (`expired`)                           | An expired blockhash can never land.                                                                    |
+| `-1`                                                                | "Missing cached order (requestId not found or expired)"                                                | `unknown` (`order_not_found`)                  | Can mean the order was already used, by another instance or an earlier call.                            |
+| `-2`, `-3`                                                          | "Invalid signed transaction", "Invalid message bytes"                                                  | `unknown` (`invalid_transaction`)              | The docs don't say whether these bytes were forwarded before.                                           |
+| `-1000`, `-2000`                                                    | "Failed to land" (aggregator, RFQ)                                                                     | `unknown` (`failed_to_land`)                   | It was sent; it can still land until its blockhash expires.                                             |
+| `-1001`, `-2001`                                                    | "Unknown error"                                                                                        | `unknown` (`unknown_error`)                    |                                                                                                         |
+| `-1002`, `-2002`                                                    | "Invalid transaction", "Invalid payload"                                                               | `unknown` (`invalid_transaction`)              | Not stated as never sent.                                                                               |
+| `-1003`                                                             | "Transaction not fully signed"                                                                         | `unknown` (`not_fully_signed`)                 | Not stated as never sent.                                                                               |
+| `-1004`                                                             | "Invalid block height"                                                                                 | `unknown` (`invalid_block_height`)             | Not stated as never sent.                                                                               |
+| `-2003`                                                             | "Quote expired" (RFQ)                                                                                  | `unknown` (`quote_expired`)                    | The docs don't say the program enforces the quote expiry; only the blockhash is certain.                |
+| `-2004`                                                             | "Swap rejected" (RFQ)                                                                                  | `unknown` (`rejected_by_market_maker`)         | Not stated as never landed.                                                                             |
+| any other code, or none                                             |                                                                                                        | `unknown` (`unrecognised_code`)                |                                                                                                         |
+| HTTP 5xx                                                            | 500 body may carry `signature`                                                                         | `unknown` (`server_error`)                     | A returned signature is kept as a lead for the lookup.                                                  |
+| a body that isn't the documented shape; a timeout (60 s); no answer |                                                                                                        | `unknown` (`unreadable`, `timeout`, `network`) |                                                                                                         |
+| HTTP 429, 401, 403                                                  | Sent by the API gateway ([responses](https://developers.jup.ag/docs/portal/responses.md))              | `not_sent`                                     | Refused before `/execute` saw the request. Final: fetch a new order to try again.                       |
 
 ### Why a swap can't land twice
 
-- The client never retries `/execute`, and refuses a second `execute()` for a request ID it has already handed over (per server instance), unless the gateway refused it unsent.
-- What the user signed is one message. Solana processes a given message at most once while its blockhash is valid, and never after, so sending the same signed bytes again cannot land a second swap.
-- A second swap needs a new order and a new signature. The rule above forbids a new order until the first one is final.
+- The shared claim lets exactly one call, on any instance, post a given order. The client never retries `/execute`.
+- What the user signed is one message. Solana processes a given message at most once while its blockhash is valid, and never after.
+- A second swap needs a new order and a new signature, and a new order may be fetched only once the old one is final.
 
 ### Finding out what happened to an `unknown` outcome
 
-`outcome.lookup` holds the taker, the taker's own signature, the transaction ID when known, `lastValidBlockHeight` and `expiresAtMs`.
+`outcome.lookup` holds the taker, the taker's own signature, the transaction ID when known (`transactionId`), the message's `recentBlockhash`, Jupiter's `lastValidBlockHeight` (aggregator routes) and `expiresAtMs` (RFQ). Read everything at `finalized` commitment (PLAN.md section 4).
 
-1. **The transaction ID is known** (`lookup.transactionId`: the taker paid the fee, or Jupiter returned a signature): poll `getSignatureStatuses([id], { searchTransactionHistory: true })`. Found with no error: landed. Found with an error: failed on chain (fees were paid, nothing swapped).
-2. **The ID is unknown** (gasless and RFQ orders, where Jupiter's sponsor or the market maker pays the fee and signs at `/execute`): list the taker's recent transactions with `getSignaturesForAddress(taker)` and fetch each until one carries `lookup.takerSignature` among its signatures.
-3. **Not found**: keep looking until the chain's block height passes `lookup.lastValidBlockHeight` (or, on an RFQ order without one, until well after `expiresAtMs`; the blockhash still bounds it). Then the transaction can never land: the outcome is final, and a new order may be fetched.
+1. **Wait until the transaction can no longer land.** Poll until the finalized block height (`getBlockHeight({ commitment: 'finalized' })`) is above `lookup.lastValidBlockHeight`. Without one (RFQ orders), poll `isBlockhashValid(lookup.recentBlockhash, { commitment: 'finalized' })` until it answers false. The RFQ `expiresAtMs` alone proves nothing.
+2. **Then look for it once, at `finalized`.**
+   - With `lookup.transactionId` (the taker paid the fee, or Jupiter returned a signature): `getSignatureStatuses([id], { searchTransactionHistory: true })`.
+   - Without it (gasless and RFQ orders, where Jupiter's sponsor or the market maker pays the fee and signs at `/execute`): `getSignaturesForAddress(taker, { commitment: 'finalized' })` back to the order's time, then `getTransaction` on each until one carries `lookup.takerSignature` among its signatures.
+3. **Decide.** Found without an error: landed. Found with an error: failed on chain (fees were paid, nothing swapped). Not found: it never landed and never will. Each of these is final; only now may a new order be fetched.
 
-Use `finalized` commitment for the final answer (PLAN.md section 4).
+The lookup may also run while waiting, to show "landed" sooner, but "not found" counts only after step 1.
 
 ## Fees
 

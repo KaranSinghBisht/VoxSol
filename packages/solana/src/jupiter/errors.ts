@@ -44,8 +44,8 @@ export const JUPITER_ERROR_CODES = [
   'expiry_unreadable',
   /** /build added a tip instruction nobody asked for. */
   'tip_present',
-  /** /execute was already called for this order. */
-  'already_submitted',
+  /** The shared execute claim threw or gave no answer: nothing was sent. */
+  'claim_failed',
   /** The signed transaction is not the transaction the order returned. */
   'transaction_mismatch',
   /** The taker has not signed the transaction. */

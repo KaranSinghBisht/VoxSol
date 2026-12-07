@@ -1,7 +1,17 @@
-import { JupiterError } from './errors';
+import { JupiterError, describeThrown } from './errors';
 import type { ExecuteContext } from './execute-outcome';
 import type { Order } from './order-facts';
 import { decodeTransaction, sameMessage } from './signers';
+
+/**
+ * Records, in storage every server instance shares, that this order's
+ * request ID is being handed to /execute, atomically: exactly one caller
+ * ever gets 'claimed' for a request ID; every later one gets
+ * 'already_claimed'. In the app this is the swap proposal's status moving
+ * from "approved" to "executing" in one conditional update. It must throw
+ * if it can't tell; the client then sends nothing.
+ */
+export type ClaimExecution = (requestId: string) => Promise<'claimed' | 'already_claimed'>;
 
 /** What the caller hands back after the user approved and signed. */
 export interface ExecuteRequest {
@@ -9,6 +19,8 @@ export interface ExecuteRequest {
   readonly order: Order;
   /** The order's transaction, base64, with the taker's signature added and nothing else changed. */
   readonly signedTransaction: string;
+  /** The durable, shared claim. Required: an in-memory guard alone can't stop a second instance. */
+  readonly claim: ClaimExecution;
 }
 
 export interface PreparedExecution {
@@ -20,9 +32,9 @@ export interface PreparedExecution {
 /**
  * Checks a signed transaction before it goes to /execute: it must carry
  * exactly the order's message (Jupiter lands only the unmodified /order
- * transaction, and the user approved that one), and the taker must have
- * signed it. Throws 'transaction_mismatch', 'not_signed' or
- * 'transaction_unreadable'.
+ * transaction, and the user approved that one), and the taker's own slot,
+ * found by its account key in the message, must be signed. Throws
+ * 'transaction_mismatch', 'not_signed' or 'transaction_unreadable'.
  */
 export function prepareExecution(request: ExecuteRequest): PreparedExecution {
   const { facts } = request.order;
@@ -47,6 +59,7 @@ export function prepareExecution(request: ExecuteRequest): PreparedExecution {
       taker: facts.taker,
       takerSignature,
       expectedTransactionId: feePayer === facts.taker ? takerSignature : null,
+      recentBlockhash: signed.recentBlockhash,
       lastValidBlockHeight: facts.expiry.lastValidBlockHeight,
       expiresAtMs: facts.expiry.expiresAtMs,
     },
@@ -56,14 +69,16 @@ export function prepareExecution(request: ExecuteRequest): PreparedExecution {
 /** Request IDs remembered per client: far more than one instance sees in a quote's lifetime. */
 const MAX_REMEMBERED = 10_000;
 
-/**
- * The request IDs this client has handed to /execute. A second call for the
- * same order is refused before anything is sent.
- */
-export function createSubmittedOrders(): {
+export interface SubmittedOrders {
   claim(requestId: string): boolean;
   release(requestId: string): void;
-} {
+}
+
+/**
+ * The request IDs this client has claimed: the second line of defence, in
+ * one process's memory. The shared `ClaimExecution` is the first.
+ */
+export function createSubmittedOrders(): SubmittedOrders {
   const ids = new Set<string>();
   return {
     claim(requestId) {
@@ -80,4 +95,27 @@ export function createSubmittedOrders(): {
       ids.delete(requestId);
     },
   };
+}
+
+/**
+ * Claims the order in memory, then in shared storage. 'already_claimed'
+ * from either means nothing may be sent. A shared claim that throws or
+ * answers anything else throws 'claim_failed', and nothing is sent.
+ */
+export async function claimOnce(
+  requestId: string,
+  shared: ClaimExecution,
+  local: SubmittedOrders,
+): Promise<'claimed' | 'already_claimed'> {
+  if (!local.claim(requestId)) return 'already_claimed';
+  let answer: unknown;
+  try {
+    answer = await shared(requestId);
+  } catch (error) {
+    local.release(requestId);
+    throw new JupiterError('claim_failed', { detail: describeThrown(error) });
+  }
+  if (answer === 'claimed' || answer === 'already_claimed') return answer;
+  local.release(requestId);
+  throw new JupiterError('claim_failed', { detail: 'unexpected answer' });
 }

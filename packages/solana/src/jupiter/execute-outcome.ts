@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { retryAtFromHeaders } from './rate-limit';
 import { U64String, isSignature } from './primitives';
+import { retryAtFromHeaders } from './rate-limit';
 import type { RawResponse } from './transport';
 
 /**
@@ -8,10 +8,12 @@ import type { RawResponse } from './transport';
  * https://developers.jup.ag/docs/api-reference/swap/execute.md and
  * https://developers.jup.ag/docs/swap/order-and-execute.md#execute-error-codes
  *
- * Every answer becomes one of four outcomes. Only 'landed' and 'failed' are
- * final. 'unknown' means the transaction may still land until its blockhash
- * expires: the caller must find out on chain (README, "Execute outcomes")
- * and must not fetch a new order for the same swap until it knows.
+ * An answer is final only when the docs make it certain: 'landed', 'failed'
+ * (only code -1005, "expired before it landed") and 'not_sent' (the API
+ * gateway refused before /execute saw the request). Everything else,
+ * including "order not found", which can mean the order was already used,
+ * is 'unknown': the caller looks the transaction up on chain (README,
+ * "Execute outcomes") and fetches no new order until it knows.
  */
 export type ExecuteOutcome =
   | {
@@ -22,10 +24,10 @@ export type ExecuteOutcome =
       readonly amounts: ExecutedAmounts | null;
     }
   | {
-      /** Final: this transaction never lands. A new order may be fetched. */
+      /** Final: this transaction can never land. A new order may be fetched. */
       readonly kind: 'failed';
       readonly reason: ExecuteFailure;
-      readonly code: number | null;
+      readonly code: number;
     }
   | {
       /** Not final: look the transaction up on chain before anything else. */
@@ -35,23 +37,24 @@ export type ExecuteOutcome =
       readonly lookup: PendingLookup;
     }
   | {
-      /** The API gateway refused before the request reached /execute: nothing was sent. */
+      /** Final: the API gateway refused before the request reached /execute, so nothing was sent. */
       readonly kind: 'not_sent';
       readonly reason: 'rate_limited' | 'unauthorized';
       readonly retryAtMs: number | null;
     };
 
-export const EXECUTE_FAILURES = [
+export const EXECUTE_FAILURES = ['expired'] as const;
+export type ExecuteFailure = (typeof EXECUTE_FAILURES)[number];
+
+export const EXECUTE_UNKNOWNS = [
+  /** The order was already claimed, here or by another server instance: nothing was sent now. */
+  'already_claimed',
   'order_not_found',
   'invalid_transaction',
   'not_fully_signed',
   'invalid_block_height',
-  'expired',
+  'quote_expired',
   'rejected_by_market_maker',
-] as const;
-export type ExecuteFailure = (typeof EXECUTE_FAILURES)[number];
-
-export const EXECUTE_UNKNOWNS = [
   'failed_to_land',
   'unknown_error',
   'unrecognised_code',
@@ -79,15 +82,21 @@ export interface PendingLookup {
   readonly takerSignature: string;
   /**
    * The transaction's ID (its fee payer's signature), when known: the
-   * taker's signature when the taker pays the fee, or the one /execute
+   * taker's signature when the taker pays the fee, else one /execute
    * returned. Null on gasless and RFQ orders when /execute returned none.
    */
   readonly transactionId: string | null;
+  /** The message's blockhash: once the chain no longer accepts it, the transaction can never land. */
+  readonly recentBlockhash: string;
   readonly lastValidBlockHeight: bigint | null;
   readonly expiresAtMs: number | null;
 }
 
-/** The documented codes, each final or not. Anything unlisted is 'unknown'. */
+/**
+ * Every documented code. Only -1005 says the transaction did not land and
+ * cannot; for the rest the docs name the problem but not whether the
+ * transaction was already forwarded, so they stay 'unknown'.
+ */
 const CODE_OUTCOMES: ReadonlyMap<number, ExecuteFailure | ExecuteUnknown> = new Map<
   number,
   ExecuteFailure | ExecuteUnknown
@@ -104,14 +113,14 @@ const CODE_OUTCOMES: ReadonlyMap<number, ExecuteFailure | ExecuteUnknown> = new 
   [-2000, 'failed_to_land'],
   [-2001, 'unknown_error'],
   [-2002, 'invalid_transaction'],
-  [-2003, 'expired'],
+  [-2003, 'quote_expired'],
   [-2004, 'rejected_by_market_maker'],
 ]);
 
 const ExecuteBody = z.object({
   status: z.enum(['Success', 'Failed']).optional(),
   code: z.number().int().optional(),
-  signature: z.string().optional(),
+  signature: z.string().nullish(),
   slot: U64String.optional().catch(undefined),
 });
 
@@ -137,7 +146,8 @@ export function classifyExecute(
   context: ExecuteContext,
   nowMs: number,
 ): ExecuteOutcome {
-  // 429, 401 and 403 come from the API gateway, before /execute sees the request.
+  // 429, 401 and 403 come from the API gateway, before /execute sees the request
+  // (https://developers.jup.ag/docs/portal/responses.md).
   if (raw.status === 429) {
     const retryAtMs = retryAtFromHeaders(raw.headers, nowMs);
     return { kind: 'not_sent', reason: 'rate_limited', retryAtMs };
@@ -152,8 +162,8 @@ function classifyAnswer(raw: RawResponse, context: ExecuteContext): ExecuteOutco
   const parsed = raw.bodyProblem === null ? ExecuteBody.safeParse(raw.body) : null;
   const body = parsed?.success === true ? parsed.data : null;
   const code = body?.code ?? null;
-  const signature = body?.signature;
-  const returned = signature !== undefined && isSignature(signature) ? signature : null;
+  const signature = body?.signature ?? null;
+  const returned = signature !== null && isSignature(signature) ? signature : null;
   const unknown = (reason: ExecuteUnknown): ExecuteOutcome =>
     unknownOutcome(reason, code, context, returned);
   if (raw.status >= 500) return unknown('server_error');
@@ -163,21 +173,10 @@ function classifyAnswer(raw: RawResponse, context: ExecuteContext): ExecuteOutco
     return landed ?? unknown('inconsistent');
   }
   if (raw.status !== 200 && raw.status !== 400) return unknown('unrecognised_code');
-  return fromCode(code, unknown);
-}
-
-function fromCode(
-  code: number | null,
-  unknown: (reason: ExecuteUnknown) => ExecuteOutcome,
-): ExecuteOutcome {
   const mapped = code === null ? undefined : CODE_OUTCOMES.get(code);
-  if (mapped === undefined) return unknown('unrecognised_code');
-  if (isFailure(mapped)) return { kind: 'failed', reason: mapped, code };
+  if (code === null || mapped === undefined) return unknown('unrecognised_code');
+  if (mapped === 'expired') return { kind: 'failed', reason: mapped, code };
   return unknown(mapped);
-}
-
-function isFailure(value: ExecuteFailure | ExecuteUnknown): value is ExecuteFailure {
-  return (EXECUTE_FAILURES as readonly string[]).includes(value);
 }
 
 /** A 'Success' that says code 0 and names the expected signature; anything else is inconsistent. */
@@ -208,18 +207,27 @@ function unknownOutcome(
 ): ExecuteOutcome {
   const { expectedTransactionId, ...lookup } = context;
   // When the taker pays the fee its signature is the ID for certain; a returned one is a lead.
-  return {
-    kind: 'unknown',
-    reason,
-    code,
-    lookup: { ...lookup, transactionId: expectedTransactionId ?? returned },
-  };
+  const transactionId = expectedTransactionId ?? returned;
+  return { kind: 'unknown', reason, code, lookup: { ...lookup, transactionId } };
 }
 
-/** The outcome when the request never got a complete answer. */
+/** The outcome when the request never got a complete answer, or was never sent because the order was already claimed. */
 export function unansweredOutcome(
-  reason: 'timeout' | 'network' | 'unreadable',
+  reason: 'timeout' | 'network' | 'unreadable' | 'already_claimed',
   context: ExecuteContext,
 ): ExecuteOutcome {
   return unknownOutcome(reason, null, context, null);
+}
+
+/**
+ * An outcome in fixed words, safe to log: its kind, reason and documented
+ * code, never a signature, address or amount. Such as "unknown
+ * failed_to_land (-1000)" or "landed".
+ */
+export function describeOutcome(outcome: ExecuteOutcome): string {
+  if (outcome.kind === 'landed') return 'landed';
+  if (outcome.kind === 'not_sent') return `not_sent ${outcome.reason}`;
+  const code =
+    outcome.code !== null && CODE_OUTCOMES.has(outcome.code) ? ` (${String(outcome.code)})` : '';
+  return `${outcome.kind} ${outcome.reason}${code}`;
 }

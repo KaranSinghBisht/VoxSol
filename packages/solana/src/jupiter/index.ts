@@ -25,13 +25,14 @@ export {
 export {
   EXECUTE_FAILURES,
   EXECUTE_UNKNOWNS,
+  describeOutcome,
   type ExecuteFailure,
   type ExecuteOutcome,
   type ExecuteUnknown,
   type ExecutedAmounts,
   type PendingLookup,
 } from './execute-outcome';
-export type { ExecuteRequest } from './execute-request';
+export type { ClaimExecution, ExecuteRequest } from './execute-request';
 export { MIN_SIGNING_MARGIN_MS, blocksLeft, msLeftOnQuote, type OrderExpiry } from './order-expiry';
 export { ORDER_ENGINE_LABEL, summarizeOrder, type Order, type OrderFacts } from './order-facts';
 export type { RoutingFee } from './order-fees';

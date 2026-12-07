@@ -1,18 +1,20 @@
-import { getBase58Decoder, getBase64Encoder, getTransactionDecoder } from '@solana/kit';
+import {
+  getBase58Decoder,
+  getBase64Encoder,
+  getCompiledTransactionMessageDecoder,
+  getTransactionDecoder,
+} from '@solana/kit';
 import { JupiterError } from './errors';
 
 /**
- * Reads only the signature slots of a wire transaction: which accounts must
- * sign, in order, and whether each has signed. Instructions are left to the
- * transaction checker. This is what the order facts need to say who pays the
- * network fee and who else has signed.
+ * Reads only the signature slots and the blockhash of a wire transaction:
+ * which accounts must sign, in order, whether each has signed, and the
+ * blockhash that bounds when it can land. Instructions are left to the
+ * transaction checker.
  */
 
 /** Solana's packet limit: a v0 transaction is at most 1,232 bytes. */
 const MAX_V0_BYTES = 1232;
-
-/** The first message byte of a v0 transaction: the version flag (0x80) plus 0. */
-const V0_PREFIX = 0x80;
 
 export interface SignerSlot {
   readonly address: string;
@@ -23,9 +25,17 @@ export interface SignerSlot {
 export interface DecodedTransaction {
   /** The message every signer signs. Two transactions are the same swap only if these match. */
   readonly messageBytes: Uint8Array;
-  /** Required signers in order. The first pays the network fee. */
+  /**
+   * Required signers in slot order, each slot bound to the message's own
+   * account key at the same position. The first pays the network fee.
+   */
   readonly signers: readonly SignerSlot[];
+  /** The message's recent blockhash, base58: once it expires, the transaction can never land. */
+  readonly recentBlockhash: string;
 }
+
+type DecodedWire = ReturnType<ReturnType<typeof getTransactionDecoder>['decode']>;
+type DecodedMessage = ReturnType<ReturnType<typeof getCompiledTransactionMessageDecoder>['decode']>;
 
 /**
  * Decodes a base64 v0 transaction, or throws
@@ -33,27 +43,45 @@ export interface DecodedTransaction {
  * context can quote the bytes.
  */
 export function decodeTransaction(base64: string): DecodedTransaction {
-  let decoded: ReturnType<ReturnType<typeof getTransactionDecoder>['decode']>;
+  let wire: DecodedWire;
+  let message: DecodedMessage;
   try {
     const bytes = getBase64Encoder().encode(base64);
     if (bytes.length > MAX_V0_BYTES) throw new RangeError('too long');
-    decoded = getTransactionDecoder().decode(bytes);
+    wire = getTransactionDecoder().decode(bytes);
+    message = getCompiledTransactionMessageDecoder().decode(wire.messageBytes);
   } catch {
     throw new JupiterError('transaction_unreadable', { detail: 'not a transaction' });
   }
-  const messageBytes = Uint8Array.from(decoded.messageBytes);
-  if (messageBytes[0] !== V0_PREFIX) {
+  if (message.version !== 0) {
     throw new JupiterError('transaction_unreadable', { detail: 'not version 0' });
   }
-  const base58 = getBase58Decoder();
-  const signers = Object.entries(decoded.signatures).map(([address, signature]) => ({
-    address,
-    signature: signature === null ? null : base58.decode(signature),
-  }));
-  if (signers.length === 0) {
-    throw new JupiterError('transaction_unreadable', { detail: 'no signers' });
+  return {
+    messageBytes: Uint8Array.from(wire.messageBytes),
+    signers: signerSlots(wire, message),
+    recentBlockhash: message.lifetimeToken,
+  };
+}
+
+/**
+ * Slot i belongs to the message's account key i, for each of the
+ * `numSignerAccounts` signers. Kit's signature map must list exactly those
+ * keys in that order; anything else is refused rather than guessed at.
+ */
+function signerSlots(wire: DecodedWire, message: DecodedMessage): readonly SignerSlot[] {
+  const keys = message.staticAccounts.slice(0, message.header.numSignerAccounts);
+  const mapped = Object.keys(wire.signatures);
+  const bound = keys.length > 0 && keys.length === mapped.length;
+  if (!bound || keys.some((key, index) => mapped[index] !== key)) {
+    throw new JupiterError('transaction_unreadable', { detail: 'signatures do not match signers' });
   }
-  return { messageBytes, signers };
+  const base58 = getBase58Decoder();
+  return Object.freeze(
+    keys.map((address) => {
+      const signature = wire.signatures[address] ?? null;
+      return { address, signature: signature === null ? null : base58.decode(signature) };
+    }),
+  );
 }
 
 /** True when both transactions carry exactly the same message. */
