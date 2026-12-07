@@ -226,10 +226,12 @@ describe('building', () => {
     ['a line separator', 'Mummy\u2028Address'],
     ['a paragraph separator', 'Mummy\u2029Address'],
     ['a tab', 'Mummy\tPapa'],
-    ['an invisible filler', 'Mum\u3164my'],
     ['outer spaces', ' Mummy'],
     ['nothing', ''],
-    ['65 characters', 'x'.repeat(65)],
+    ['129 characters', 'x'.repeat(129)],
+    ['a lone high surrogate', 'Mum\uD800'],
+    ['another lone high surrogate', 'Mum\uDBFF'],
+    ['the replacement character', 'Mum\uFFFD'],
   ])('refuses a name with %s', (_case, name) => {
     expect(buildSignedMessage({ ...CONTACT, name })).toEqual({
       ok: false,

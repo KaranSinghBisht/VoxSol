@@ -45,15 +45,38 @@ describe('each signing step has a deadline', () => {
     expect(steps).toEqual([]);
   });
 
-  it('gives up on a signature that never comes back', async () => {
+  it('gives up on a signature that never comes back, exactly at the deadline', async () => {
     vi.useFakeTimers();
     const wallet = await throwawayWallet();
     const checked = await checkedSend(wallet.address);
     const { signer } = honestSigner(wallet, { signTransaction: never });
-    const result = signTransactionSteps(depsWith(signer), checked);
-    await vi.advanceTimersByTimeAsync(STEP_DEADLINE_MS);
-    expect(await result).toEqual({ ok: false, failure: 'timed_out' });
+    let settled: unknown = 'pending';
+    void signTransactionSteps(depsWith(signer), checked).then((result) => {
+      settled = result;
+    });
+    await vi.advanceTimersByTimeAsync(STEP_DEADLINE_MS - 1);
+    expect(settled).toBe('pending');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toEqual({ ok: false, failure: 'timed_out' });
     expect(signer.cancelMfa).not.toHaveBeenCalled();
+  });
+
+  it('waits the whole deadline for the signature too: one just before it is used', async () => {
+    vi.useFakeTimers();
+    const wallet = await throwawayWallet();
+    const { signer } = honestSigner(wallet);
+    const realSign = signer.signMessage;
+    const slowSign = (bytes: Uint8Array) =>
+      new Promise<Uint8Array>((resolve) => {
+        setTimeout(() => {
+          resolve(realSign(bytes));
+        }, STEP_DEADLINE_MS - 1);
+      });
+    const slow = honestSigner(wallet, { signMessage: slowSign }).signer;
+    const result = signMessageSteps(depsWith(slow), contactFor(wallet.address));
+    await vi.advanceTimersByTimeAsync(STEP_DEADLINE_MS - 1);
+    vi.useRealTimers();
+    expect((await result).ok).toBe(true);
   });
 
   it('waits the whole deadline: a prompt settling just before it still signs', async () => {

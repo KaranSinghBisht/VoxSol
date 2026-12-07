@@ -39,10 +39,12 @@ export const DocumentVersion = z.string().max(32).refine(isDocumentVersion);
 
 /**
  * A contact name as an address book change carries it: one line, nothing
- * hidden (isBookName). Adding a name also needs today's contact-name rule,
+ * well-formed (isBookName, the book format's frozen rule: no control
+ * character, no line separator, no lone surrogate, no U+FFFD, 1 to 128 code
+ * units). Adding a name also needs today's contact-name rule,
  * which bookAfterChange applies.
  */
-export const BookName = z.string().max(64).refine(isBookName);
+export const BookName = z.string().max(128).refine(isBookName);
 
 /** The 64 signature bytes a base58 signature stands for. */
 export function signatureBytesOf(base58: string): Uint8Array {

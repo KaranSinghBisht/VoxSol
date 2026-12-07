@@ -3,9 +3,9 @@ import { contactNameKey, nameInUse } from '../name-key';
 
 describe('contactNameKey', () => {
   it.each([
-    ['Ravi Kumar', 'ravikumar'],
-    ['  RAVI   KUMAR ', 'ravikumar'],
-    ['Ｒａｖｉ', 'ravi'],
+    ['Ravi Kumar', 'ravlkumar'],
+    ['  RAVI   KUMAR ', 'ravlkumar'],
+    ['Ｒａｖｉ', 'ravl'],
     ['माँ', 'माँ'],
   ])('reads %j as %j', (name, key) => {
     expect(contactNameKey(name)).toBe(key);

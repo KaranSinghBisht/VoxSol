@@ -56,9 +56,9 @@ describe('contactNameProblem: one script per name', () => {
 
 describe('contactNameKey', () => {
   it.each([
-    ['Ravi Kumar', 'ravikumar'],
-    ['  RAVI   KUMAR ', 'ravikumar'],
-    ['Ｒａｖｉ', 'ravi'],
+    ['Ravi Kumar', 'ravlkumar'],
+    ['  RAVI   KUMAR ', 'ravlkumar'],
+    ['Ｒａｖｉ', 'ravl'],
     ['माँ', 'माँ'],
   ])('reads %j as %j', (name, key) => {
     expect(contactNameKey(name)).toBe(key);
@@ -74,7 +74,37 @@ describe('contactNameKey', () => {
     expect(contactNameKey(lookalike)).toBe(contactNameKey(latin));
   });
 
-  it('keeps names that only look alike in other ways apart: the table is partial', () => {
+  it.each([
+    ['a capital I for a small l', 'AIex', 'Alex'],
+    ['the digit 1 for a small l', 'A1ex', 'Alex'],
+    ['a bar for a small l', 'A|ex', 'Alex'],
+    ['a Cyrillic capital І for an l', `A${cp(0x0406)}ex`, 'Alex'],
+    ['the digit 0 for an o', 'R0hit', 'Rohit'],
+  ])('folds %s onto the same key', (_case, lookalike, latin) => {
+    expect(contactNameKey(lookalike)).toBe(contactNameKey(latin));
+  });
+
+  it('keeps upper and lower case one name once i and l are folded', () => {
+    expect(contactNameKey('RAVI')).toBe(contactNameKey('ravi'));
+  });
+
+  it('does not fold rn into m, so real names like Karna and Kama stay apart', () => {
+    expect(contactNameKey('Karna')).not.toBe(contactNameKey('Kama'));
     expect(contactNameKey('rn')).not.toBe(contactNameKey('m'));
+  });
+});
+
+describe('contactNameProblem: text that is not well-formed', () => {
+  it.each([
+    ['a lone high surrogate', 'Mum\uD800'],
+    ['another lone high surrogate', 'Mum\uDBFF'],
+    ['a lone low surrogate', 'Mum\uDC00my'],
+    ['the replacement character', 'Mum\uFFFD'],
+  ])('refuses %s, which UTF-8 would turn into the same bytes', (_case, name) => {
+    expect(contactNameProblem(name)).toBe('hidden_character');
+  });
+
+  it('keeps an emoji, whose surrogates come in a pair', () => {
+    expect(contactNameProblem(`Mom ${cp(0x1f600)}`)).toBeNull();
   });
 });

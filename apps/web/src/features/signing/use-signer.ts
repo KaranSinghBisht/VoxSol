@@ -11,6 +11,7 @@ import { isAddress, type Address } from '@solana/kit';
 import type { SignedMessage } from '@voxsol/solana/message';
 import type { CheckedTransaction } from '@voxsol/solana/verify';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
+import { mfaEnrolledOf } from './mfa-enrolled';
 import {
   signMessageSteps,
   signTransactionSteps,
@@ -88,9 +89,7 @@ export function useSigner(): Signer {
   const embedded = findEmbeddedSolanaWallet(user);
   const address = embedded !== null && isAddress(embedded.address) ? embedded.address : null;
   const connected = ready ? connectedEmbedded(wallets, address ?? undefined) : null;
-  // SMS doesn't count: a SIM swap would pass it. Read from the session, as Privy reports it.
-  const mfaEnrolled =
-    user?.mfaMethods.includes('passkey') === true || user?.mfaMethods.includes('totp') === true;
+  const mfaEnrolled = mfaEnrolledOf(user);
   const signer: WalletSigner | null =
     connected === null || address === null
       ? null

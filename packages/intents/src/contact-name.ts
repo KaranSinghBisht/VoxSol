@@ -18,10 +18,15 @@ import {
  * controls, soft hyphens), every default-ignorable code point (Hangul
  * fillers U+115F, U+1160 and U+3164, variation selectors such as U+FE0F and
  * U+180B, U+17B4), the blank braille pattern U+2800, the Ogham space mark
- * U+1680, and the line and paragraph separators U+2028 and U+2029.
+ * U+1680, and the line and paragraph separators U+2028 and U+2029. Also
+ * what isn't well-formed text: a lone surrogate (in this "u" pattern, each
+ * one is its own code point in U+D800 to U+DFFF), and U+FFFD, the
+ * replacement character every lone surrogate becomes in UTF-8, so
+ * "Mum\uD800", "Mum\uDBFF" and "Mum\uFFFD" can never be three names with
+ * one set of signed bytes.
  */
 const HIDDEN_CHARACTER =
-  /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u{2800}\u{1680}\u{2028}\u{2029}]/u;
+  /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u{2800}\u{1680}\u{2028}\u{2029}\u{D800}-\u{DFFF}\u{FFFD}]/u;
 
 /** Six or more digits in any script, even with spaces, dots, dashes, plus signs or brackets between them. */
 const LONG_DIGIT_RUN = /\p{Nd}(?:[\s().+\p{Pd}]*\p{Nd}){5,}/u;
@@ -112,13 +117,27 @@ export function mixesScripts(name: string): boolean {
 }
 
 /**
- * Cyrillic and Greek letters that look like a Latin one, after lowercasing,
- * mapped to it. Partial: the well-known pairs only (Unicode TR 39's
- * confusables hold thousands), chosen by how the capital looks where the
- * small letter differs, since names start with one. Enough that "Мама" in
- * Cyrillic and "Mama" in Latin count as one name.
+ * Characters that look like a Latin letter, after lowercasing, mapped to
+ * it. Partial: the well-known pairs only (Unicode TR 39's confusables hold
+ * thousands).
+ *
+ * Within Latin: a capital I looks like a small l, and lowercasing makes it
+ * an i, so i, l, the digit 1 and the bar all fold to l ("AIex" is "Alex");
+ * the digit 0 folds to o ("R0hit" is "Rohit"). The price: names that differ
+ * only by i and l ("Mili" and "Mill") count as one, and the second is
+ * refused as in use. "rn" is not folded into "m": real names would collide
+ * (Karna and Kama, Arnav and Amav).
+ *
+ * Cyrillic and Greek: chosen by how the capital looks where the small
+ * letter differs, since names start with one, so "Мама" in Cyrillic and
+ * "Mama" in Latin count as one name.
  */
 const LOOKALIKES: Readonly<Record<string, string>> = {
+  i: 'l',
+  '1': 'l',
+  '|': 'l',
+  '0': 'o',
+  ı: 'l',
   а: 'a',
   в: 'b',
   ь: 'b',
@@ -128,8 +147,8 @@ const LOOKALIKES: Readonly<Record<string, string>> = {
   ё: 'e',
   һ: 'h',
   н: 'h',
-  і: 'i',
-  ї: 'i',
+  і: 'l',
+  ї: 'l',
   ј: 'j',
   к: 'k',
   ӏ: 'l',
@@ -149,7 +168,7 @@ const LOOKALIKES: Readonly<Record<string, string>> = {
   ε: 'e',
   ζ: 'z',
   η: 'h',
-  ι: 'i',
+  ι: 'l',
   κ: 'k',
   μ: 'm',
   ν: 'n',
@@ -167,9 +186,10 @@ const SPACING_AND_HIDDEN = /[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u{28
 /**
  * The form two contact names are compared in: as ContactName normalizes a
  * name (NFKC, trimmed), then without case, spacing or invisible characters,
- * and with the look-alike letters above folded to Latin. Speech names a
- * contact without its address, so "Ravi Kumar", "ravikumar" and "Ravi Kumar"
- * with a Cyrillic "а" must never be three contacts.
+ * and with the look-alikes above folded. Speech names a contact without its
+ * address, so "Ravi Kumar", "ravikumar", "AIex" beside "Alex" and "Ravi
+ * Kumar" with a Cyrillic "а" must never be two contacts each. Partial by
+ * design: the table holds the well-known confusions, not Unicode's list.
  */
 export function contactNameKey(name: string): string {
   const folded = name.normalize('NFKC').trim().toLowerCase().replace(SPACING_AND_HIDDEN, '');

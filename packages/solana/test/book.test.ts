@@ -5,6 +5,8 @@ import {
   addressBookHash,
   addressBookText,
   bookAfterChange,
+  isBookName,
+  isContactNameLine,
   buildSignedMessage,
   parseSignedMessage,
   type SignedMessage,
@@ -33,6 +35,17 @@ describe('the canonical form of an address book', () => {
     expect(names).toEqual(['Ravi Kumar', 'ravi', 'माँ']);
   });
 
+  it('sorts by UTF-8 bytes, not UTF-16 code units: U+E000 before an emoji', () => {
+    // UTF-16 puts the emoji first (0xD83D < 0xE000); UTF-8 puts U+E000 first (0xEE < 0xF0).
+    const emoji = String.fromCodePoint(0x1f600);
+    const privateUse = String.fromCodePoint(0xe000);
+    const book = [
+      { name: `Ravi ${emoji}`, address: addressOf(1) },
+      { name: `Ravi ${privateUse}`, address: addressOf(2) },
+    ];
+    expect(addressBookText(book)?.split('\n')[0]).toBe(`Ravi ${privateUse}\t${addressOf(2)}`);
+  });
+
   it('is the empty string for an empty book', () => {
     expect(addressBookText([])).toBe('');
   });
@@ -40,10 +53,53 @@ describe('the canonical form of an address book', () => {
   it.each([
     ['a name with a tab', [{ name: 'Mum\tmy', address: MUMMY.address }]],
     ['a name with a line break', [{ name: 'Mum\nmy', address: MUMMY.address }]],
+    ['a name with a lone high surrogate', [{ name: 'Mum\uD800', address: MUMMY.address }]],
+    ['a name with another one', [{ name: 'Mum\uDBFF', address: MUMMY.address }]],
+    ['a name with a lone low surrogate', [{ name: '\uDC00Mum', address: MUMMY.address }]],
+    ['a name with U+FFFD', [{ name: 'Mum\uFFFD', address: MUMMY.address }]],
     ['an address that is no address', [{ name: 'Mummy', address: 'not-an-address' }]],
     ['the same contact twice', [MUMMY, MUMMY]],
   ])('has no form for a book with %s', (_case, book) => {
     expect(addressBookText(book)).toBeNull();
+  });
+});
+
+describe('the frozen book-name rule', () => {
+  it.each([
+    ['a name the add rule allows', 'Mummy'],
+    ['an emoji', `Mom ${String.fromCodePoint(0x1f600)}`],
+    ['a name an older rule allowed and today’s refuses', 'Papa जी'],
+    ['an invisible filler, which the add rule now refuses', 'Mum\u3164my'],
+    ['128 code units', 'x'.repeat(128)],
+  ])('accepts %s, so such a contact can always be removed', (_case, name) => {
+    expect(isBookName(name)).toBe(true);
+  });
+
+  it.each([
+    ['nothing', ''],
+    ['129 code units', 'x'.repeat(129)],
+    ['a space at the start', ' Mummy'],
+    ['a space at the end', 'Mummy '],
+    ['a tab', 'Mum\tmy'],
+    ['NEL', 'Mum\u0085my'],
+    ['a line separator', 'Mum\u2028my'],
+    ['a lone surrogate', 'Mum\uD800'],
+    ['U+FFFD', 'Mum\uFFFD'],
+  ])('refuses %s', (_case, name) => {
+    expect(isBookName(name)).toBe(false);
+  });
+
+  it('keeps every name the add rule accepts inside it', () => {
+    for (const name of [
+      'Mummy',
+      'राहुल भैया',
+      'Мама',
+      'お母さん',
+      `Mom ${String.fromCodePoint(0x2764, 0xfe0f)}`,
+    ]) {
+      expect(isContactNameLine(name)).toBe(true);
+      expect(isBookName(name)).toBe(true);
+    }
   });
 });
 

@@ -76,6 +76,21 @@ export type BookResponse = z.infer<typeof BookResponse>;
  * new book), `bookAfterChange(storedContacts, body)` must apply, and
  * `addressBookHash` of its result must equal `bookAfter`; it stores the
  * change and the contacts it leaves. A change number is never reused.
+ *
+ * The canonical form sorts its lines by their UTF-8 bytes, compared byte by
+ * byte as unsigned numbers: not by UTF-16 code units (JavaScript's default
+ * sort, which puts an emoji before U+E000 to U+FFFF), not by locale and not
+ * by name key. Use addressBookText itself rather than re-implementing it.
+ *
+ * For the server lane: @voxsol/db's `verifiedContactChange` input names
+ * three of these fields differently. The route maps `change` to
+ * `changeNumber`, `bookAfter` to `bookHash` and `wallet` to `signer`, and
+ * after applying the change it must recompute addressBookHash from the
+ * database's own contacts, compare it with the signed `bookAfter`, and
+ * refuse with `book_mismatch` (409) when they differ, inside the same
+ * transaction. @voxsol/db keeps its own name key for lookups, without the
+ * look-alike folding of contactNameKey in @voxsol/intents: the route must
+ * also apply bookAfterChange, so a name in use under either key is refused.
  */
 export const BookChangeRequest = z.strictObject({
   action: z.enum(BOOK_ACTIONS),
