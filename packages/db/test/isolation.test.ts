@@ -232,6 +232,20 @@ const CASES: Record<string, () => Promise<void>> = {
     notFound(db.markProposalFinalized(database.app, mallory.id, ids.claimed)),
   markProposalFailed: () =>
     notFound(db.markProposalFailed(database.app, mallory.id, ids.approved, 'x')),
+  lockProposal: () =>
+    sees(
+      database.app.begin((tx) => db.lockProposal(tx, mallory.id, ids.pending)),
+      null,
+    ),
+  claimProposal: () =>
+    notFound(
+      database.app.begin((tx) =>
+        db.claimProposal(tx, mallory.id, ids.issuedSend, signature('m-claim'), {
+          messageHash: ALICE_ISSUE.messageHash,
+          lastValidBlockHeight: ALICE_ISSUE.lastValidBlockHeight,
+        }),
+      ),
+    ),
   recordIssuedTransaction: () =>
     notFound(
       db.recordIssuedTransaction(database.app, mallory.id, ids.issuedSend, {

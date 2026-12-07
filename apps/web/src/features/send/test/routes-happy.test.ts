@@ -1,5 +1,10 @@
-import { randomUUID } from 'node:crypto';
-import { getLedgerEntry, listIssuedTransactions, verifyAuditChain } from '@voxsol/db';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  getLedgerEntry,
+  listIssuedTransactions,
+  saveIdempotentAnswer,
+  verifyAuditChain,
+} from '@voxsol/db';
 import { TOKENS } from '@voxsol/intents/tokens';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { testPrivy, type TestPrivy } from '@/server/test/support/route-requests';
@@ -140,6 +145,23 @@ describe('the plan’s idempotency key', () => {
     expect(replayed).toEqual(body);
     const [, list] = await calls.list();
     expect(OpenSendsResponse.parse(list).sends).toHaveLength(1);
+  });
+
+  it('sends the first answer when another request with the key commits first, and keeps one proposal', async () => {
+    const world = await routeWorld(database, privy);
+    const calls = callsOf(world);
+    const key = randomUUID();
+    const body = planBody(world);
+    const first = { proposalId: randomUUID(), stored: 'first' };
+    world.whilePlanning = async () => {
+      world.whilePlanning = undefined;
+      const requestHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+      const lookup = { key, route: 'sends.plan', requestHash };
+      await saveIdempotentAnswer(world.db, world.user.id, lookup, { status: 201, body: first });
+    };
+    expect(await calls.plan(body, key)).toEqual([201, first]);
+    const [, list] = await calls.list();
+    expect(OpenSendsResponse.parse(list).sends).toEqual([]);
   });
 
   it('refuses a plan without one', async () => {

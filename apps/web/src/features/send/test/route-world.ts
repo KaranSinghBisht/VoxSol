@@ -75,6 +75,8 @@ export interface RouteWorld {
   /** Addresses the sanctions list names; null for no list at all. */
   listed: Set<string> | null;
   prices: PricedSnapshot | 'throws';
+  /** Runs while a plan is under way (when it reads prices): another request's moment. */
+  whilePlanning?: () => Promise<void>;
 }
 
 /** A list fetched an hour ago naming `listed`, or none. */
@@ -168,10 +170,11 @@ export async function routeWorld(
 function routesOf(world: RouteWorld) {
   const deps = {
     chain: () => world.chain,
-    prices: () =>
-      world.prices === 'throws'
-        ? Promise.reject(new Error('jupiter down'))
-        : Promise.resolve(world.prices),
+    prices: async () => {
+      await world.whilePlanning?.();
+      if (world.prices === 'throws') throw new Error('jupiter down');
+      return world.prices;
+    },
     computeUnitPrice: 0n,
   };
   return {
