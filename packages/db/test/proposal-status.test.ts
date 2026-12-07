@@ -79,6 +79,32 @@ describe('the lifecycle', () => {
     await expectDbError(markProposalFailed(database.app, userId, id, 'late'), 'invalid_transition');
   });
 
+  it('finalizes a proposal only from submitted', async () => {
+    const fromPending = await pending();
+    const fromApproved = await pending();
+    await approveProposal(database.app, fromApproved.userId, fromApproved.id);
+    const fromCancelled = await pending();
+    await cancelProposal(database.app, fromCancelled.userId, fromCancelled.id);
+    const fromFailed = await pending();
+    await approveProposal(database.app, fromFailed.userId, fromFailed.id);
+    await markProposalFailed(database.app, fromFailed.userId, fromFailed.id, 'x');
+    for (const { userId, id } of [fromPending, fromApproved, fromCancelled, fromFailed]) {
+      await expectDbError(markProposalFinalized(database.app, userId, id), 'invalid_transition');
+    }
+    await markProposalSubmitted(
+      database.app,
+      fromApproved.userId,
+      fromApproved.id,
+      signature('ok'),
+    );
+    const finalized = await markProposalFinalized(
+      database.app,
+      fromApproved.userId,
+      fromApproved.id,
+    );
+    expect(finalized.status).toBe('finalized');
+  });
+
   it('reports a proposal the user does not have', async () => {
     const user = await newUser(database.app);
     await expectDbError(approveProposal(database.app, user.id, NOWHERE), 'proposal_not_found');

@@ -223,6 +223,7 @@ const CASES: Record<string, () => Promise<void>> = {
   expireOverdueProposals: () => sees(db.expireOverdueProposals(database.app, mallory.id), 0),
   getProposal: () => sees(db.getProposal(database.app, mallory.id, ids.pending), null),
   listPendingProposals: () => sees(db.listPendingProposals(database.app, mallory.id), []),
+  listOpenProposals: () => sees(db.listOpenProposals(database.app, mallory.id), []),
   approveProposal: () => notFound(db.approveProposal(database.app, mallory.id, ids.pending)),
   cancelProposal: () => notFound(db.cancelProposal(database.app, mallory.id, ids.pending)),
   markProposalSubmitted: () =>

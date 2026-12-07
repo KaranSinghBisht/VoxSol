@@ -68,7 +68,9 @@ export {
   expireAllOverdueProposals,
   expireOverdueProposals,
   getProposal,
+  listOpenProposals,
   listPendingProposals,
+  OPEN_PROPOSALS_LISTED,
 } from './proposals/proposals.ts';
 export {
   approveProposal,

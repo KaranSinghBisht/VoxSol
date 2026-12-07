@@ -89,6 +89,36 @@ describe('recordIssuedTransaction', () => {
     await expectDbError(extra, 'conflict');
   });
 
+  it('counts on a counter row, so the limit holds at repeatable read too', async () => {
+    const { userId, id } = await pendingSend();
+    const inRepeatableRead = (n: number) =>
+      database.app.begin('isolation level repeatable read', (tx) =>
+        recordIssuedTransaction(tx, userId, id, issue(n)),
+      );
+    for (let n = 1; n <= ISSUED_PER_PROPOSAL_LIMIT; n += 1) await inRepeatableRead(n);
+    await expectDbError(inRepeatableRead(99), 'conflict');
+    const counted = await database.asOwner(
+      (sql) => sql`select issued from voxsol.issued_counts where proposal_id = ${id}`,
+    );
+    expect(counted.map((row) => Number(row.issued))).toEqual([ISSUED_PER_PROPOSAL_LIMIT]);
+  });
+
+  it('keeps the counter out of the app’s reach, and above 20 for no role', async () => {
+    const { userId, id } = await pendingSend();
+    await recordIssuedTransaction(database.app, userId, id, issue(1));
+    const read = () => database.app`select issued from voxsol.issued_counts`;
+    const reset = () => database.app`update voxsol.issued_counts set issued = 1`;
+    expect([await failure(read), await failure(reset)]).toEqual([
+      'permission_denied',
+      'permission_denied',
+    ]);
+    const past = () =>
+      database.asOwner(
+        (sql) => sql`update voxsol.issued_counts set issued = 21 where proposal_id = ${id}`,
+      );
+    expect(await failure(past)).toBe('invalid_input');
+  });
+
   it('issues only while the send is pending and inside its 10 minutes', async () => {
     const cancelled = await pendingSend();
     await cancelProposal(database.app, cancelled.userId, cancelled.id);

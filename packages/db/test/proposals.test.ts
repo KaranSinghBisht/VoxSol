@@ -2,11 +2,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { verifiedContactChange } from '../src/contacts/contact-change.ts';
 import { applyContactChange } from '../src/contacts/contacts.ts';
 import { toDbError } from '../src/errors.ts';
-import { cancelProposal } from '../src/proposals/proposal-status.ts';
+import {
+  approveProposal,
+  cancelProposal,
+  markProposalFailed,
+  markProposalFinalized,
+  markProposalSubmitted,
+} from '../src/proposals/proposal-status.ts';
 import {
   createProposal,
   expireOverdueProposals,
   getProposal,
+  listOpenProposals,
   listPendingProposals,
 } from '../src/proposals/proposals.ts';
 import { ageProposal, dbNow, expectBetween } from './support/ageing.ts';
@@ -19,6 +26,7 @@ import {
   newUser,
   nextChange,
   sendProposal,
+  signature,
   swapProposal,
   USDC_MINT,
 } from './support/fixtures.ts';
@@ -218,6 +226,36 @@ describe('the approvals inbox', () => {
     expect(await ids()).toEqual([recent.id]);
     expect(await expireOverdueProposals(database.app, user.id)).toBe(1);
     expect((await getProposal(database.app, user.id, old.id))?.status).toBe('expired');
+  });
+});
+
+describe('the open proposals', () => {
+  it('lists pending inside its time, approved and submitted, newest first, and nothing settled', async () => {
+    const user = await newUser(database.app);
+    const make = async () => (await createProposal(database.app, user.id, swapProposal())).id;
+    const overdue = await make();
+    await ageProposal(database, overdue, 11);
+    const finalized = await make();
+    await approveProposal(database.app, user.id, finalized);
+    await markProposalSubmitted(database.app, user.id, finalized, signature('final'));
+    await markProposalFinalized(database.app, user.id, finalized);
+    const cancelled = await make();
+    await cancelProposal(database.app, user.id, cancelled);
+    const failed = await make();
+    await approveProposal(database.app, user.id, failed);
+    await markProposalFailed(database.app, user.id, failed, 'x');
+    const submitted = await make();
+    await approveProposal(database.app, user.id, submitted);
+    await markProposalSubmitted(database.app, user.id, submitted, signature('open'));
+    const approved = await make();
+    await approveProposal(database.app, user.id, approved);
+    const waiting = await make();
+    const open = await listOpenProposals(database.app, user.id);
+    expect(open.map((p) => [p.id, p.status])).toEqual([
+      [waiting, 'pending'],
+      [approved, 'approved'],
+      [submitted, 'submitted'],
+    ]);
   });
 });
 

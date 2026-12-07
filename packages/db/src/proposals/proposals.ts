@@ -112,6 +112,32 @@ export async function getProposal(
   });
 }
 
+/** At most this many open proposals are listed: 3 can be pending, and few are ever on their way. */
+export const OPEN_PROPOSALS_LISTED = 10;
+
+/**
+ * The user's proposals not yet settled, newest first: pending and inside
+ * their time, approved, or submitted (not yet finalized or failed). A page
+ * that reloaded mid-send reads these to show the send where it is, and a
+ * new send is refused while one is submitted.
+ */
+export async function listOpenProposals(db: Queryable, userId: string): Promise<Proposal[]> {
+  const id = parseInput(UserId, userId);
+  return guard(async () => {
+    const rows = await db`
+      select * from voxsol.proposals
+      where user_id = ${id}
+        and (
+          status in ('approved', 'submitted')
+          or (status = 'pending' and expires_at > voxsol.clock())
+        )
+      order by created_at desc, id desc
+      limit ${OPEN_PROPOSALS_LISTED}
+    `;
+    return rows.map((row) => parseRow(ProposalRow, row));
+  });
+}
+
 /** The approvals inbox: the user's pending proposals that have not expired, newest first. */
 export async function listPendingProposals(db: Queryable, userId: string): Promise<Proposal[]> {
   const id = parseInput(UserId, userId);

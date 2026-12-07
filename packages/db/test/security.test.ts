@@ -47,7 +47,7 @@ describe("the tables are out of reach of Supabase's public API", () => {
         order by c.relname
       `,
     );
-    expect(rows).toHaveLength(16);
+    expect(rows).toHaveLength(17);
     for (const row of rows) expect([row.relname, row.relrowsecurity]).toEqual([row.relname, true]);
     const policies = await database.asOwner(
       (sql) => sql<
@@ -57,9 +57,9 @@ describe("the tables are out of reach of Supabase's public API", () => {
         where schemaname = 'voxsol' order by tablename
       `,
     );
-    const withPolicy = rows
-      .map((row) => row.relname)
-      .filter((name) => name !== 'schema_migrations');
+    // The app never reaches these two: no grant, so no policy either.
+    const ownerOnly = ['issued_counts', 'schema_migrations'];
+    const withPolicy = rows.map((row) => row.relname).filter((name) => !ownerOnly.includes(name));
     expect(policies.map((policy) => policy.tablename)).toEqual(withPolicy);
     for (const policy of policies) {
       expect([policy.roles, policy.cmd, policy.permissive]).toEqual([

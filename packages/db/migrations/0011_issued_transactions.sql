@@ -13,7 +13,8 @@
 -- issue is recorded only while its proposal is pending and inside its 10
 -- minutes, checked under the proposal's row lock, so it takes turns with the
 -- submit claim and with cancelling; and at most 20 per proposal, counted
--- under the same lock. A row names its proposal and that proposal's user, so
+-- on a counter row under the same lock, so the limit holds at every
+-- isolation level. A row names its proposal and that proposal's user, so
 -- one user's issued transactions can never hang off another's proposal.
 --
 -- The proposal records which issued transaction its submit claimed (its
@@ -39,12 +40,33 @@ create table voxsol.issued_transactions (
   unique (proposal_id, message_hash, last_valid_block_height)
 );
 
+-- How many transactions each send proposal was issued: one row per
+-- proposal, written only by the insert trigger below. Counting rows under
+-- the proposal's lock holds only at read committed: at repeatable read a
+-- second issue would count from its own older snapshot and slip a 21st in.
+-- A counter row changes instead: two issues for the last place queue on
+-- it, and at repeatable read or serializable the second fails to
+-- serialize rather than read a stale count. The check holds it to 20
+-- whatever reaches it. The app can neither read nor write it.
+create table voxsol.issued_counts (
+  proposal_id uuid primary key,
+  user_id uuid not null,
+  issued smallint not null check (issued between 1 and 20),
+  constraint issued_counts_proposal foreign key (proposal_id, user_id)
+    references voxsol.proposals (id, user_id)
+);
+alter table voxsol.issued_counts enable row level security;
+revoke all on table voxsol.issued_counts from public;
+
 -- Pending, inside its 10 minutes, a send, and fewer than 20 issued so far:
--- all read under the proposal's row lock, by the database's clock. A
--- proposal that isn't the user's is left to the foreign key to refuse.
+-- all read under the proposal's row lock, by the database's clock, and the
+-- count moved on its own row (above). Security definer, so the counter
+-- stays out of the app's reach. A proposal that isn't the user's is left to
+-- the foreign key to refuse.
 create function voxsol.issued_transactions_check()
 returns trigger
 language plpgsql
+security definer
 set search_path = ''
 as $$
 declare
@@ -52,6 +74,7 @@ declare
   current_status text;
   current_kind text;
   expires timestamptz;
+  counted smallint;
 begin
   select p.status, p.kind, p.expires_at into current_status, current_kind, expires
   from voxsol.proposals p
@@ -69,9 +92,11 @@ begin
   if current_status <> 'pending' then
     raise exception using errcode = 'VX001', message = 'a transaction is issued only while pending';
   end if;
-  if (
-    select count(*) from voxsol.issued_transactions i where i.proposal_id = new.proposal_id
-  ) >= 20 then
+  insert into voxsol.issued_counts as c (proposal_id, user_id, issued)
+  values (new.proposal_id, new.user_id, 1)
+  on conflict (proposal_id) do update set issued = c.issued + 1 where c.issued < 20
+  returning c.issued into counted;
+  if counted is null then
     raise exception using errcode = 'VX011', message = 'too many transactions for one proposal';
   end if;
   new.created_at := at;
@@ -169,6 +194,7 @@ begin
   delete from voxsol.ledger_movements where user_id = target;
   delete from voxsol.ledger_entries where user_id = target;
   delete from voxsol.issued_transactions where user_id = target;
+  delete from voxsol.issued_counts where user_id = target;
   delete from voxsol.proposals where user_id = target;
   delete from voxsol.contacts where user_id = target;
   delete from voxsol.contact_changes where user_id = target;

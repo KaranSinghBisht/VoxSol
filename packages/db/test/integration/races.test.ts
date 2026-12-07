@@ -48,6 +48,37 @@ function count(outcomes: readonly string[], value: string): number {
   return outcomes.filter((outcome) => outcome === value).length;
 }
 
+function client(i: number): Db {
+  return clients[i % CONTENDERS] ?? clients[0] ?? database.owner;
+}
+
+/** The nth transaction issued for a test send: only its hash differs. */
+function issued(n: number) {
+  return {
+    messageHash: n.toString(16).padStart(64, '0'),
+    lastValidBlockHeight: '1000150',
+    networkFee: '5000',
+    accountDeposit: '0',
+  };
+}
+
+/** A pending send with 19 transactions issued: one place left. */
+async function nineteenIssued(): Promise<{ userId: string; id: string }> {
+  const user = await newUser(client(0));
+  const mom = await newContact(client(0), user, 'Mom');
+  const { id } = await createProposal(client(0), user.id, sendProposal(mom));
+  for (let n = 1; n < 20; n += 1) await recordIssuedTransaction(client(0), user.id, id, issued(n));
+  return { userId: user.id, id };
+}
+
+/** How many rows are issued for the proposal, read as the owner. */
+async function issuedCount(proposalId: string): Promise<number> {
+  const rows = await database.owner`
+    select count(*)::int as n from voxsol.issued_transactions where proposal_id = ${proposalId}
+  `;
+  return Number(rows[0]?.n);
+}
+
 describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () => {
   beforeAll(async () => {
     database = await startRealDatabase(TEST_DATABASE_URL ?? '');
@@ -57,8 +88,6 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
   afterAll(async () => {
     await database.stop();
   });
-
-  const client = (i: number): Db => clients[i % CONTENDERS] ?? clients[0] ?? database.owner;
 
   it('lets exactly 3 of many concurrent creates through the pending limit', async () => {
     const user = await newUser(client(0));
@@ -99,21 +128,11 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
   });
 
   it('records at most 20 transactions for one send when the last place is raced', async () => {
-    const user = await newUser(client(0));
-    const mom = await newContact(client(0), user, 'Mom');
-    const { id } = await createProposal(client(0), user.id, sendProposal(mom));
-    const issued = (n: number) => ({
-      messageHash: n.toString(16).padStart(64, '0'),
-      lastValidBlockHeight: '1000150',
-      networkFee: '5000',
-      accountDeposit: '0',
-    });
-    for (let n = 1; n < 20; n += 1)
-      await recordIssuedTransaction(client(0), user.id, id, issued(n));
+    const { userId, id } = await nineteenIssued();
     const gate = await database.hold(
       (tx) => tx`select 1 from voxsol.proposals where id = ${id} for update`,
     );
-    const calls = clients.map((c, i) => recordIssuedTransaction(c, user.id, id, issued(100 + i)));
+    const calls = clients.map((c, i) => recordIssuedTransaction(c, userId, id, issued(100 + i)));
     expect(
       await waitForBlocked(database.owner, CONTENDERS),
       'issues never all blocked on the proposal row',
@@ -122,7 +141,31 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
     const outcomes = await settle(calls);
     expect(count(outcomes, 'ok')).toBe(1);
     expect(count(outcomes, 'conflict')).toBe(CONTENDERS - 1);
+    expect(await issuedCount(id)).toBe(20);
   });
+
+  it.each(['repeatable read', 'serializable'])(
+    'records at most 20 for one send when the last place is raced at %s',
+    async (level) => {
+      const { userId, id } = await nineteenIssued();
+      const gate = await database.hold(
+        (tx) => tx`select 1 from voxsol.proposals where id = ${id} for update`,
+      );
+      const calls = clients.map((c, i) =>
+        c.begin(`isolation level ${level}`, (tx) =>
+          recordIssuedTransaction(tx, userId, id, issued(200 + i)),
+        ),
+      );
+      expect(
+        await waitForBlocked(database.owner, CONTENDERS),
+        'issues never all blocked on the proposal row',
+      ).toBe(true);
+      await gate.release();
+      const outcomes = await settle(calls);
+      expect(count(outcomes, 'ok')).toBe(1);
+      expect(await issuedCount(id)).toBe(20);
+    },
+  );
 
   it('keeps one unbroken audit chain when many appends for one user arrive together', async () => {
     const user = await newUser(client(0));
