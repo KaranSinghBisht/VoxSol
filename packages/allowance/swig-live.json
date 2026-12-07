@@ -1,8 +1,10 @@
 {
   "programId": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
   "programData": "Bb6gN8CtkMXf7cfXKnWysmdBg5B8EZfP5kus5TsyH5Es",
-  "executableHash": "b84131464fadbc0beb021eac9ad3b9237394045eb6ef6f680ea80098da0906de",
-  "deploySlot": 478415761,
+  "executableHash": "9c882628e3e5846a91015e4574aa3d2d833fa15423615281ce692a45338b0dba",
+  "deploySlot": 478660419,
   "checked": "2026-12-07",
-  "source": "unknown: matches no published Swig release; deployed by the 1 Dec 2026 upgrade, deployment slot set by the 7 Dec ExtendProgram"
+  "source": "unknown: matches no published Swig release; deployed by the 7 Dec 2026 upgrade at slot 478,660,419 (16:49:33 UTC), about 14 hours after the 7 Dec ExtendProgram",
+  "pinnedBy": "the allowance lane's builder, at the coordinator's request, 7 Dec 2026",
+  "evidence": "the coordinator's test:live run at 16:57 UTC on 7 Dec 2026 read this hash and slot and passed all 168 tests of commit 398f4bd against the binary; the builder recomputed the hash (SHA-256 of the 449,689 bytes left after trailing zeros) from the binary that run dumped; OtterSec showed is_verified false at about 17:00 UTC"
 }
