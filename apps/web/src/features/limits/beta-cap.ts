@@ -89,8 +89,8 @@ export interface Valuation {
  */
 export function valueInPaise({ symbol, baseUnits, usdPrice, inrPerUsd }: Valuation): bigint | null {
   if (baseUnits < 0n || baseUnits > U64_MAX) return null;
-  const price = usable(usdPrice, PRICE_BANDS[symbol]);
-  const rate = usable(inrPerUsd, INR_PER_USD_BAND);
+  const price = usableUnderBand(usdPrice, PRICE_BANDS[symbol]);
+  const rate = usableUnderBand(inrPerUsd, INR_PER_USD_BAND);
   if (price === null || rate === null) return null;
   const nanoUsd = BigInt(Math.round(price * NANO_USD_PER_USD));
   const microInr = BigInt(Math.round(rate * MICRO_INR_PER_INR));
@@ -99,8 +99,12 @@ export function valueInPaise({ symbol, baseUnits, usdPrice, inrPerUsd }: Valuati
   return (numerator + denominator / 2n) / denominator;
 }
 
-/** The value to use under `band`: itself inside it, `min` below it if the band says so, else null. */
-function usable(value: number | null, band: PriceBand): number | null {
+/**
+ * The value to use under `band`: itself inside it, `min` below it if the
+ * band says so, else null. Exported so an amount typed in rupees or dollars
+ * is converted under exactly the rule the cap values it with.
+ */
+export function usableUnderBand(value: number | null, band: PriceBand): number | null {
   if (value === null || !Number.isFinite(value) || value <= 0 || value > band.max) return null;
   if (value >= band.min) return value;
   return band.belowMin === 'floor' ? band.min : null;
