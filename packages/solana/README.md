@@ -10,14 +10,14 @@ Everything here is plain TypeScript that runs in the browser and in Node 22, wit
 
 Import a subpath, so the browser bundle holds only what it uses.
 
-| Import                   | What it gives you                                                                                                                                                                                                                                                                                                |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@voxsol/solana/verify`  | `checkTransaction(wire, approval, { loadLookupTables, rpc })`: the whole check in one call. `confirmSignedTransaction(checked, signedWire)` after signing. `validateApproval`, `verifySendOutcome`, `verifySwapOutcome`, and `toBalanceDiff`, which turns a passed check into the `@voxsol/spoken-preview` input |
-| `@voxsol/solana/decode`  | `decodeTransaction(wire, loadLookupTables)`: a base64 legacy or v0 transaction as its fee payer, signers (and which have signed), accounts and instructions. `createLookupTableLoader(rpc)`                                                                                                                      |
-| `@voxsol/solana/check`   | `checkInstructions(decoded, 'send' \| 'swap')` (the allowlist and the compute budget), `checkSigners(decoded, { wallet, counterparties })`, the program addresses                                                                                                                                                |
-| `@voxsol/solana/observe` | `observeTransaction(request, rpc)` and its pure core `observeChange`: what a simulation says changes for the user. `createObservationRpc(rpc)`, `userTokenAccountsOf(wallet)`, `associatedTokenAddress(owner, mint)`                                                                                             |
-| `@voxsol/solana/send`    | `buildSolTransfer(request)` and `buildTokenTransfer({ ...request, token })`: unsigned sends from the wallet. `checkRecipient`                                                                                                                                                                                    |
-| `@voxsol/solana`         | All of the above, for the server                                                                                                                                                                                                                                                                                 |
+| Import                   | What it gives you                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@voxsol/solana/verify`  | `checkTransaction(wire, approval, { loadLookupTables, rpc })`: the whole check in one call. `confirmSignedTransaction(checked, signedWire)` after signing, and `canVerifySignatures()` to call at start-up. `validateApproval`, `verifySendOutcome`, `verifySwapOutcome`, and `toBalanceDiff`, which turns a passed check into the `@voxsol/spoken-preview` input |
+| `@voxsol/solana/decode`  | `decodeTransaction(wire, loadLookupTables)`: a base64 legacy or v0 transaction as its fee payer, signers (and which have signed), accounts and instructions. `createLookupTableLoader(rpc)`                                                                                                                                                                       |
+| `@voxsol/solana/check`   | `checkInstructions(decoded, 'send' \| 'swap')` (the allowlist and the compute budget), `checkSigners(decoded, { wallet, counterparties })`, the program addresses                                                                                                                                                                                                 |
+| `@voxsol/solana/observe` | `observeTransaction(request, rpc)` and its pure core `observeChange`: what a simulation says changes for the user. `createObservationRpc(rpc)`, `userTokenAccountsOf(wallet)`, `associatedTokenAddress(owner, mint)`                                                                                                                                              |
+| `@voxsol/solana/send`    | `buildSolTransfer(request)` and `buildTokenTransfer({ ...request, token })`: unsigned sends from the wallet. `checkRecipient`                                                                                                                                                                                                                                     |
+| `@voxsol/solana`         | All of the above, for the server                                                                                                                                                                                                                                                                                                                                  |
 
 Every step answers `{ ok: true, value }` or `{ ok: false, reason }`, with `reason` from `REFUSAL_REASONS` (below). Nothing throws for a bad transaction, and no refusal carries free text, an address or an RPC's message.
 
@@ -151,7 +151,7 @@ Left out of the swap allowlist until confirmed, so such orders are refused: Syst
 
 A send has the wallet as fee payer and sole signer. A swap may add only Jupiter's gas sponsor, `gasTzr94Pmp4Gf8vknQnqxeYxdgwFjbgdJa4msYRpnB`, which pays a gasless order's fee and may pay a new account's rent (compiled in as `JUPITER_GAS_SPONSOR` in `src/programs.ts`; the Jupiter client keeps the same address in `src/jupiter/order-signers.ts`), and the market maker a JupiterZ fill names in its own accounts, which pays a fill's fee. Anyone else signing or paying is refused.
 
-A signed transaction held by whoever else signs it, or by anyone who intercepts it, can land at any time before its blockhash expires (about a minute), and a fill until its `expire_at`. That is why the route's on-chain floor matters: it is the only thing that protects the user at that later moment.
+A signed transaction held by whoever else signs it, or by anyone who intercepts it, can land at any time before its blockhash expires (about a minute). That holds for a fill too: durable nonces are refused, so a fill can't land after its blockhash expires, even when its `expire_at` is later. That is why the route's on-chain floor matters: it is the only thing that protects the user at that later moment.
 
 ## Jupiter's on-chain floor and fee
 
@@ -171,6 +171,17 @@ A simulation shows one possible outcome. What protects the user at landing is th
 
 **The accounts.** The route's transfer authority must be the wallet, its source the wallet's derived token account for the input, and its destination the wallet's derived account for the output (wrapped SOL for SOL); `route_v2`'s optional destination must be empty (the program's own address) or that same account; the mints must be the approved ones under the classic Token program. A fill's taker must be the wallet, and each side the wallet's own account, or none when native SOL moves.
 
+## Jupiter's programs can change
+
+Jupiter's aggregator and its order engine are upgradeable programs. The layouts this package reads (route arguments, the route plan's Borsh table, the fill's arguments and trailer, every account position) are pinned to the IDLs as read on 7 Dec 2026. Read from the public RPC that day (finalized), both are owned by the upgradeable BPF loader, with the same upgrade authority, `CvQZZ23qYDWF2RUpxYJ8y9K4skmuvYEEjH7fK58jtipQ`:
+
+| Program                                                     | Program data account                           | Last deployed at slot |
+| ----------------------------------------------------------- | ---------------------------------------------- | --------------------- |
+| Aggregator `JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4`    | `4Ec7ZxZS6Sbdg5UGSLHbAnM7GQHp2eFd4KYWRexAipQT` | 475,802,870           |
+| Order engine `61DFfeTKM7trxYcPQCM78bJ794ddZprZpAwAnLiwTpYH` | `7rY1cT6RoBRmFqpMotMjVsQERnrLcYmdZyWS31g39tK1` | 357,745,298           |
+
+The slot is the first 8 bytes after the 4-byte tag of the program data account (`getAccountInfo` with `dataSlice` `{ offset: 0, length: 45 }`). A job outside the browser, such as the mainnet canary in PLAN.md, should read both every few minutes and alert on any change. The right response to a change is to stop swaps until the layouts have been checked against the new IDL; sends don't depend on Jupiter and can carry on.
+
 ## What the check does not protect against
 
 - **A hacked front end.** The check runs in the app's own code. A hacked app can skip it (PLAN.md section 5, the residual risk).
@@ -184,6 +195,8 @@ A simulation shows one possible outcome. What protects the user at landing is th
 - **The address book.** A send binds the recipient the approval names. That the contact is the right person is the signed address book's job.
 - **Mints outside the registry.** Only registry tokens (classic Token program) can be approved. Token-2022 mint extensions (transfer fees, hooks, permanent delegates) are not modelled.
 - **Lookup tables.** The loader reads each table itself and requires the address lookup table program as its owner; Kit's `fetchAddressesForLookupTables` does not check the owner, so it is not used. A table a newer RPC resolves differently is caught only where the RPC returns `loadedAddresses` (above).
+- **What the server quoted.** The approved minimum and `maxRoutingFeeBps` come from the server's quote, which the user hears and approves. The check binds the transaction to them, but cannot tell whether they were fair: a hostile server can quote a lower minimum or a higher fee rate than the market would give, and only an independent price would show it. The fee's destination is not bound either (see "Jupiter's on-chain floor and fee"), so a hostile server can keep up to the fee rate.
+- **Old browsers.** Verifying the wallet's signature after signing needs Ed25519 in WebCrypto: Chrome and Edge 137 and later, Firefox 129 and later, Safari 17 and later (and Node 22). Without it `confirmSignedTransaction` refuses every transaction. The app should call `canVerifySignatures()` (from `@voxsol/solana/verify`) at start-up and tell the user before they try.
 - **Which wallet.** Everything is checked relative to `approval.wallet`. It must come from the signed-in session (the user's own Privy wallet), never from the server, or the check would protect the wrong account.
 - **Fee rules changing.** The base fee is 5,000 lamports per signature. If that changes, checks fail with `fee_mismatch` until this code is updated.
 
