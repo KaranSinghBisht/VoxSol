@@ -11,6 +11,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:integration": "vitest run test/integration",
     "migrate": "node scripts/migrate.ts"
   },
   "dependencies": {
