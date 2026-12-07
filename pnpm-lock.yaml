@@ -422,6 +422,31 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
 
+  packages/commands:
+    dependencies:
+      '@voxsol/intents':
+        specifier: workspace:*
+        version: link:../intents
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.7
+      '@voxsol/spoken-preview':
+        specifier: workspace:*
+        version: link:../spoken-preview
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.0(@types/node@22.20.7)(jiti@2.7.0)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7)(jiti@2.7.0))
+
   packages/intents:
     dependencies:
       zod:

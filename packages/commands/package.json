@@ -1,0 +1,29 @@
+{
+  "name": "@voxsol/commands",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Typed and spoken commands for VoxSol: an Indian number normalizer, a rule-based parser that returns typed intents, and the 100-command evaluation set.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./numbers": "./src/numbers/index.ts",
+    "./eval": "./src/eval/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@voxsol/intents": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@voxsol/spoken-preview": "workspace:*",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
