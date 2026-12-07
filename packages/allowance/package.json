@@ -1,0 +1,30 @@
+{
+  "name": "@voxsol/allowance",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Spike: Swig instruction builders for the AI allowance, on Kit 8, with tests that run the Swig program in LiteSVM.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:live": "node scripts/live.ts"
+  },
+  "dependencies": {
+    "@solana-program/system": "catalog:",
+    "@solana-program/token": "catalog:",
+    "@solana/kit": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "litesvm": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:",
+    "zod": "catalog:"
+  }
+}

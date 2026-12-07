@@ -81,7 +81,8 @@ catalog:
   eslint-config-next: 16.4.6
   eslint-config-prettier: 10.1.9
   # Runs the real System, Token and Associated Token programs in
-  # @voxsol/solana's tests, so the checker reads true post-states. Tests only.
+  # @voxsol/solana's tests, so the checker reads true post-states, and the
+  # Swig program in @voxsol/allowance's. Tests only.
   # No install script; its native binary comes as an optional package per
   # platform. 1.6.3 was published 1 Dec 2026. Checked on npm on 7 Dec 2026.
   litesvm: 1.6.3

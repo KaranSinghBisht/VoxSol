@@ -10,6 +10,8 @@ dist/
 coverage/
 *.tsbuildinfo
 next-env.d.ts
+# Rust build output of the allowance tests' stand-in program
+packages/allowance/test/programs/swap-standin/target/
 
 # Environment files. Only the committed template is allowed.
 .env
