@@ -88,6 +88,18 @@ describe('the lifecycle', () => {
 });
 
 describe('expiry, by the database clock', () => {
+  it('refuses approval in a transaction that was opened before the proposal expired', async () => {
+    const { userId, id } = await pending();
+    // Expires a second and a half from now.
+    await ageProposal(database, id, (600 - 1.5) / 60);
+    const approval = database.app.begin(async (tx) => {
+      await tx`select 1`;
+      await tx`select pg_sleep(2)`;
+      return approveProposal(tx, userId, id);
+    });
+    await expectDbError(approval, 'proposal_expired');
+  });
+
   it('refuses approval once the 10 minutes are up, also after the row is marked expired', async () => {
     const { userId, id } = await pending();
     await ageProposal(database, id, 10);

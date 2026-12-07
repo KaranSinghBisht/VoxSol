@@ -81,6 +81,32 @@ describe('upsertUser', () => {
     `;
     await expect(write).rejects.toThrow(/permission denied/);
   });
+
+  it('lets the app backdate nothing: every time on a user is the database stamp', async () => {
+    const user = await newUser(database.app);
+    const columns = [
+      'wallet_verified_at',
+      'adult_confirmed_at',
+      'terms_accepted_at',
+      'privacy_accepted_at',
+      'last_seen_at',
+      'created_at',
+    ];
+    for (const column of columns) {
+      const write = database.app`
+        update voxsol.users set ${database.app(column)} = '2000-01-01' where id = ${user.id}
+      `;
+      await expect(write).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it('keeps an 18+ confirmation once given', async () => {
+    const user = await newUser(database.app);
+    await confirmAdult(database.app, user.id);
+    const undo = database.app`update voxsol.users set adult_confirmed = false where id = ${user.id}`;
+    await expect(undo).rejects.toThrow();
+    expect((await getUser(database.app, user.id))?.adultConfirmedAt).not.toBeNull();
+  });
 });
 
 describe('getUser', () => {

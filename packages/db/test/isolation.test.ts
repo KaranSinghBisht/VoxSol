@@ -164,11 +164,17 @@ const CASES: Record<string, () => Promise<void>> = {
       db.applyContactChange(database.app, mallory.id, db.verifiedContactChange(own)),
       'contact_not_found',
     );
-    // A change Alice signed, replayed into Mallory's book: not her wallet.
-    const replayed = changeFields(alice, 1, 'add', 'Mom', 'replayed');
+    // A change Alice signed but never sent, put into Mallory's book: not her wallet.
+    const unsent = changeFields(alice, 1, 'add', 'Dad', 'unsent');
+    await refused(
+      db.applyContactChange(database.app, mallory.id, db.verifiedContactChange(unsent)),
+      'wallet_mismatch',
+    );
+    // Alice's stored first change, replayed into Mallory's book: a signature stores once.
+    const replayed = changeFields(alice, 1, 'add', 'Mom');
     await refused(
       db.applyContactChange(database.app, mallory.id, db.verifiedContactChange(replayed)),
-      'wallet_mismatch',
+      'contact_change_replayed',
     );
   },
   getAddressBook: () =>

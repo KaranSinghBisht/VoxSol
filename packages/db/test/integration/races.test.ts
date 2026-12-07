@@ -59,7 +59,10 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
         tx`select pg_advisory_xact_lock(hashtextextended(${`voxsol.proposals:${user.id}`}, 0))`,
     );
     const calls = clients.map((c) => createProposal(c, user.id, swapProposal()));
-    expect(await waitForBlocked(database.owner, CONTENDERS)).toBe(true);
+    expect(
+      await waitForBlocked(database.owner, CONTENDERS),
+      'creates never all blocked on the lock',
+    ).toBe(true);
     await gate.release();
     const outcomes = await settle(calls);
     expect(count(outcomes, 'ok')).toBe(3);
@@ -77,7 +80,9 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
       markProposalSubmitted(client(1), user.id, id, signature('first')),
       markProposalSubmitted(client(2), user.id, id, signature('second')),
     ];
-    expect(await waitForBlocked(database.owner, 2)).toBe(true);
+    expect(await waitForBlocked(database.owner, 2), 'claims never both blocked on the row').toBe(
+      true,
+    );
     await gate.release();
     const claims = await Promise.all(calls);
     expect(claims.map((claim) => claim.outcome).sort()).toEqual(['already_claimed', 'claimed']);
@@ -95,7 +100,10 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
         data: { signature: signature(`race-${String(i)}`) },
       }),
     );
-    expect(await waitForBlocked(database.owner, CONTENDERS)).toBe(true);
+    expect(
+      await waitForBlocked(database.owner, CONTENDERS),
+      'appends never all blocked on the chain lock',
+    ).toBe(true);
     await gate.release();
     const appended = await Promise.all(calls);
     expect(appended.map((row) => Number(row.seq)).sort((a, b) => a - b)).toEqual(
@@ -118,7 +126,10 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
       (tx) => tx`select 1 from voxsol.invites where id = ${invite.inviteId} for update`,
     );
     const calls = clients.map((c, i) => redeemInvite(c, users[i]?.id ?? '', invite.code));
-    expect(await waitForBlocked(database.owner, CONTENDERS)).toBe(true);
+    expect(
+      await waitForBlocked(database.owner, CONTENDERS),
+      'redemptions never all blocked on the invite',
+    ).toBe(true);
     await gate.release();
     const outcomes = await settle(calls);
     expect(count(outcomes, 'ok')).toBe(1);
@@ -134,7 +145,10 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
       applyContactChange(client(1), user.id, fromPhone),
       applyContactChange(client(2), user.id, fromLaptop),
     ];
-    expect(await waitForBlocked(database.owner, 2)).toBe(true);
+    expect(
+      await waitForBlocked(database.owner, 2),
+      'changes never both blocked on the book lock',
+    ).toBe(true);
     await gate.release();
     const outcomes = await settle(calls);
     expect(outcomes.sort()).toEqual(['contact_change_out_of_order', 'ok']);

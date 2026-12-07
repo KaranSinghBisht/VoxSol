@@ -16,6 +16,7 @@ export const DB_ERROR_CODES = [
   'contact_not_found',
   'contact_name_taken',
   'contact_change_out_of_order',
+  'contact_change_replayed',
   'proposal_not_found',
   'proposal_expired',
   'proposal_limit_pending',
@@ -74,6 +75,7 @@ const CONSTRAINTS: Readonly<Record<string, DbErrorCode>> = {
   contacts_live_name: 'contact_name_taken',
   contact_changes_signer: 'wallet_mismatch',
   contact_changes_user_id_change_number_key: 'contact_change_out_of_order',
+  contact_changes_signature_key: 'contact_change_replayed',
   proposals_contact: 'contact_not_found',
   ledger_entries_proposal: 'proposal_not_found',
   audit_log_proposal: 'proposal_not_found',
@@ -117,7 +119,8 @@ function fromSqlState(state: string, constraint: string | undefined): DbErrorCod
   if ((state === '23505' || state === '23503') && named !== undefined) return named;
   if (state === '23505') return 'conflict';
   if (state === '23503') return 'not_found';
-  if (state.startsWith('22') || state === '23502' || state === '23514') return 'invalid_input';
+  // 428C9: a value for a column the database generates itself.
+  if (state.startsWith('22') || ['23502', '23514', '428C9'].includes(state)) return 'invalid_input';
   if (state === '42501') return 'permission_denied';
   if (state === '57014' || state === '55P03') return 'timeout';
   if (state.startsWith('08') || state.startsWith('53') || state.startsWith('57P')) {

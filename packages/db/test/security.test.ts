@@ -139,6 +139,30 @@ describe('the app role', () => {
     }
   });
 
+  it('meets, on every append-only table, triggers refusing update, delete and truncate', async () => {
+    const guarded = await database.asOwner(
+      (sql) => sql<{ relname: string; row_guard: boolean; truncate_guard: boolean }[]>`
+        select c.relname,
+          bool_or((t.tgtype & 1) <> 0 and (t.tgtype & 8) <> 0 and (t.tgtype & 16) <> 0) as row_guard,
+          bool_or((t.tgtype & 1) = 0 and (t.tgtype & 32) <> 0) as truncate_guard
+        from pg_trigger t join pg_class c on c.oid = t.tgrelid
+        where t.tgfoid = 'voxsol.refuse_change'::regproc
+        group by c.relname order by c.relname
+      `,
+    );
+    expect(guarded.map((row) => [row.relname, row.row_guard, row.truncate_guard])).toEqual([
+      ['audit_log', true, true],
+      ['contact_changes', true, true],
+      ['ledger_movements', true, true],
+    ]);
+    const movements = (): Promise<unknown> =>
+      database.asOwner((sql) => sql`truncate voxsol.ledger_movements`);
+    expect(await failureOf(movements)).toBe('immutable');
+    const changes = (): Promise<unknown> =>
+      database.asOwner((sql) => sql`truncate voxsol.contact_changes cascade`);
+    expect(await failureOf(changes)).toBe('immutable');
+  });
+
   it('can not update an audit row, and even the owner is refused by the trigger', async () => {
     const user = await newUser(database.app);
     await appendAudit(database.app, user.id, {

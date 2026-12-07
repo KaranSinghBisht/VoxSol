@@ -29,8 +29,10 @@ function theUser(rows: readonly unknown[]): User {
 /**
  * The user for a verified Privy user ID, created on first sight, with
  * last_seen_at set to now. Call it with the `sub` of a token the server has
- * verified, never with an ID from the request. Every time this package
- * records comes from the database's clock (voxsol.clock()).
+ * verified, never with an ID from the request. Every time on a user is
+ * stamped by the database (the users_stamp trigger), never written here:
+ * any write to the row counts as a sighting, so a returning user's row is
+ * touched with a write that changes no fact.
  */
 export async function upsertUser(db: Queryable, privyUserId: string): Promise<User> {
   const id = parseInput(PrivyUserId, privyUserId);
@@ -38,7 +40,7 @@ export async function upsertUser(db: Queryable, privyUserId: string): Promise<Us
     theUser(
       await db`
         insert into voxsol.users (privy_user_id) values (${id})
-        on conflict (privy_user_id) do update set last_seen_at = voxsol.clock()
+        on conflict (privy_user_id) do update set language = voxsol.users.language
         returning *
       `,
     ),
@@ -69,8 +71,7 @@ export async function setUserWallet(
   return guard(async () => {
     const rows = await db`
       update voxsol.users
-      set wallet_address = ${address},
-          wallet_verified_at = coalesce(wallet_verified_at, voxsol.clock())
+      set wallet_address = ${address}
       where id = ${id} and (wallet_address is null or wallet_address = ${address})
       returning *
     `;
@@ -101,13 +102,13 @@ export async function setUserPreferences(
   );
 }
 
-/** Records that the user confirmed being 18 or older. The first time counts; later calls keep it. */
+/** Records that the user confirmed being 18 or older. The first time counts, and it can't be undone. */
 export async function confirmAdult(db: Queryable, userId: string): Promise<User> {
   const id = parseInput(UserId, userId);
   return guard(async () =>
     theUser(
       await db`
-        update voxsol.users set adult_confirmed_at = coalesce(adult_confirmed_at, voxsol.clock())
+        update voxsol.users set adult_confirmed = true
         where id = ${id}
         returning *
       `,
@@ -115,14 +116,14 @@ export async function confirmAdult(db: Queryable, userId: string): Promise<User>
   );
 }
 
-/** Records which version of the Terms the user accepted, now. */
+/** Records which version of the Terms the user accepted; the database stamps when, unless it is the version already accepted. */
 export async function acceptTerms(db: Queryable, userId: string, version: string): Promise<User> {
   const id = parseInput(UserId, userId);
   const label = parseInput(DocumentVersion, version);
   return guard(async () =>
     theUser(
       await db`
-        update voxsol.users set terms_version = ${label}, terms_accepted_at = voxsol.clock()
+        update voxsol.users set terms_version = ${label}
         where id = ${id}
         returning *
       `,
@@ -130,7 +131,7 @@ export async function acceptTerms(db: Queryable, userId: string, version: string
   );
 }
 
-/** Records which version of the privacy notice the user accepted, now. */
+/** Records which version of the privacy notice the user accepted; the database stamps when, as for the Terms. */
 export async function acceptPrivacyNotice(
   db: Queryable,
   userId: string,
@@ -141,7 +142,7 @@ export async function acceptPrivacyNotice(
   return guard(async () =>
     theUser(
       await db`
-        update voxsol.users set privacy_version = ${label}, privacy_accepted_at = voxsol.clock()
+        update voxsol.users set privacy_version = ${label}
         where id = ${id}
         returning *
       `,

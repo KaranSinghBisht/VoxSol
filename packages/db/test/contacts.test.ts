@@ -164,8 +164,8 @@ describe('only signed changes touch the book', () => {
       () => database.app`update voxsol.contacts set removed_by = null where id = ${mom.id}`,
       () => database.app`delete from voxsol.contacts where id = ${mom.id}`,
       () => database.app`
-        insert into voxsol.contacts (user_id, name, name_key, address, added_by)
-        values (${user.id}, 'X', 'x', ${address('x')}, gen_random_uuid())
+        insert into voxsol.contacts (user_id, name, address, added_by)
+        values (${user.id}, 'X', ${address('x')}, gen_random_uuid())
       `,
     ];
     for (const write of writes) expect(await outcome(write)).toBe('permission_denied');
@@ -180,6 +180,46 @@ describe('only signed changes touch the book', () => {
     const ownerDelete = (): Promise<unknown> =>
       database.asOwner((sql) => sql`delete from voxsol.contact_changes where user_id = ${user.id}`);
     expect(await outcome(ownerDelete)).toBe('immutable');
+  });
+
+  it('stores a signature once, so an old signed change cannot come back under a new number', async () => {
+    const user = await newUser(database.app);
+    await apply(user, 1, 'add', 'Mom');
+    const replay = {
+      ...changeFields(user, 2, 'add', 'Dad'),
+      signature: changeFields(user, 1, 'add', 'Mom').signature,
+    };
+    const call = applyContactChange(database.app, user.id, verifiedContactChange(replay));
+    await expectDbError(call, 'contact_change_replayed');
+  });
+});
+
+describe('the name key the database enforces', () => {
+  it('is computed by the database (NFKC, trimmed, spaces collapsed, case folded), never sent by the app', async () => {
+    const keys = await database.app<{ a: string; b: string }[]>`
+      select voxsol.contact_name_key(' Ｍｏｍ ') as a, voxsol.contact_name_key('Ravi   KUMAR') as b
+    `;
+    expect([keys[0]?.a, keys[0]?.b]).toEqual(['mom', 'ravi kumar']);
+    const user = await newUser(database.app);
+    const sent = (): Promise<unknown> => database.app`
+      insert into voxsol.contact_changes (user_id, change_number, action, name, name_key, address,
+        book_hash, signer, signature, signed_at)
+      values (${user.id}, 1, 'add', 'Mom', 'something else', ${address('x')}, ${'a'.repeat(64)},
+        ${user.walletAddress ?? ''}, ${signature('raw')}, now())
+    `;
+    expect(await outcome(sent)).toBe('invalid_input');
+  });
+
+  it('keeps two live contacts from sharing a name even when the app skips its own check', async () => {
+    const user = await newUser(database.app);
+    await apply(user, 1, 'add', 'Mom');
+    const direct = (): Promise<unknown> => database.app`
+      insert into voxsol.contact_changes (user_id, change_number, action, name, address,
+        book_hash, signer, signature, signed_at)
+      values (${user.id}, 2, 'add', 'MOM', ${address('other')}, ${'b'.repeat(64)},
+        ${user.walletAddress ?? ''}, ${signature('direct')}, now())
+    `;
+    expect(await outcome(direct)).toBe('contact_name_taken');
   });
 });
 

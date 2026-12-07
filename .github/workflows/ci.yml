@@ -125,4 +125,22 @@ jobs:
           restore-keys: pnpm-store-${{ runner.os }}-
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @voxsol/db test:integration
+
+      # The service's health check should already have held the job until
+      # Postgres answered; this says so plainly, within a minute, if not.
+      - name: Wait for Postgres
+        run: |
+          for attempt in $(seq 1 30); do
+            if (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; then
+              echo "Postgres accepts connections."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error title=Postgres not ready::The postgres service did not accept connections on port 5432 within 60 seconds."
+          exit 1
+
+      # One line per race test, and an annotation on the run's summary page
+      # naming each one that failed.
+      - name: Race tests
+        run: pnpm --filter @voxsol/db test:integration --reporter=verbose --reporter=github-actions

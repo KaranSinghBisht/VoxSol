@@ -1,7 +1,7 @@
 import { ContactName } from '@voxsol/intents';
 import { z } from 'zod';
 import type { Queryable } from '../client.ts';
-import { guard } from '../errors.ts';
+import { DbError, guard } from '../errors.ts';
 import { parseInput, parseRow, RowId, UserId } from '../schemas.ts';
 import { inTransaction } from '../transaction.ts';
 import { parseVerifiedChange, type VerifiedContactChange } from './contact-change.ts';
@@ -95,14 +95,24 @@ async function readBook(db: Queryable, userId: string): Promise<AddressBook> {
   };
 }
 
+/** The user's live contact whose name matches in this package's stricter form, if any. */
+async function liveNamed(db: Queryable, userId: string, name: string): Promise<Contact | null> {
+  const key = contactNameKey(name);
+  const { contacts } = await readBook(db, userId);
+  return contacts.find((contact) => contactNameKey(contact.name) === key) ?? null;
+}
+
 /**
- * Applies one signed change to the user's book, atomically: the database
- * checks it is the next change by number (contact_change_out_of_order
- * otherwise: reload the book and sign again), that the signer is the
- * user's own verified wallet (wallet_mismatch), and that an `add` names no
- * live contact's name in compared form (contact_name_taken) and a
- * `remove` names a live contact by name and address (contact_not_found).
- * On any refusal nothing is stored. Returns the book after the change.
+ * Applies one signed change to the user's book, atomically. The database
+ * checks it is the next change by number (contact_change_out_of_order:
+ * reload the book and sign again), that its signature was never stored
+ * before (contact_change_replayed), that the signer is the user's own
+ * verified wallet (wallet_mismatch), that an `add` names no live contact
+ * in its compared form and a `remove` names a live contact by name and
+ * address (contact_name_taken, contact_not_found). On top, under the
+ * book's lock, an `add` is also refused if its name matches a live one in
+ * this package's stricter form (contactNameKey). On any refusal nothing is
+ * stored. Returns the book after the change.
  */
 export async function applyContactChange(
   db: Queryable,
@@ -113,14 +123,16 @@ export async function applyContactChange(
   const input = parseVerifiedChange(change);
   return guard(() =>
     inTransaction(db, async (tx) => {
+      await tx`select voxsol.lock_address_book(${id})`;
+      if (input.action === 'add' && (await liveNamed(tx, id, input.name)) !== null) {
+        throw new DbError('contact_name_taken');
+      }
       await tx`
         insert into voxsol.contact_changes (
-          user_id, change_number, action, name, name_key, address,
-          book_hash, signer, signature, signed_at
+          user_id, change_number, action, name, address, book_hash, signer, signature, signed_at
         ) values (
-          ${id}, ${input.changeNumber}, ${input.action}, ${input.name},
-          ${contactNameKey(input.name)}, ${input.address}, ${input.bookHash},
-          ${input.signer}, ${input.signature}, ${input.signedAt}
+          ${id}, ${input.changeNumber}, ${input.action}, ${input.name}, ${input.address},
+          ${input.bookHash}, ${input.signer}, ${input.signature}, ${input.signedAt}
         )
       `;
       return readBook(tx, id);
@@ -162,30 +174,18 @@ export async function listContactChanges(
   });
 }
 
-async function oneContact(
-  db: Queryable,
-  userId: string,
-  where: { name?: string; id?: string },
-): Promise<Contact | null> {
-  const rows = await db`
-    select id, name, address, to_jsonb(created_at) #>> '{}' as created_at
-    from voxsol.contacts
-    where user_id = ${userId} and removed_by is null
-      and (${where.name ?? null}::text is null or name_key = ${where.name ?? null})
-      and (${where.id ?? null}::uuid is null or id = ${where.id ?? null})
-  `;
-  return rows[0] === undefined ? null : parseRow(ContactRow, rows[0]);
-}
-
-/** The user's live contact with this name in compared form, or null. For resolving an intent's contact. */
+/**
+ * The user's live contact with this name, compared in this package's
+ * stricter form (contactNameKey), or null. For resolving an intent's contact.
+ */
 export async function findContactByName(
   db: Queryable,
   userId: string,
   name: string,
 ): Promise<Contact | null> {
   const id = parseInput(UserId, userId);
-  const key = contactNameKey(parseInput(ContactName, name));
-  return guard(() => oneContact(db, id, { name: key }));
+  const wanted = parseInput(ContactName, name);
+  return guard(() => liveNamed(db, id, wanted));
 }
 
 /** The user's contact with this ID, or null if there is none or it was removed. */
@@ -196,5 +196,12 @@ export async function getContact(
 ): Promise<Contact | null> {
   const id = parseInput(UserId, userId);
   const contact = parseInput(RowId, contactId);
-  return guard(() => oneContact(db, id, { id: contact }));
+  return guard(async () => {
+    const rows = await db`
+      select id, name, address, to_jsonb(created_at) #>> '{}' as created_at
+      from voxsol.contacts
+      where user_id = ${id} and id = ${contact} and removed_by is null
+    `;
+    return rows[0] === undefined ? null : parseRow(ContactRow, rows[0]);
+  });
 }

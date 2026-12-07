@@ -30,9 +30,9 @@ export async function ageProposal(
     await sql`alter table voxsol.proposals disable trigger proposals_check_transition`;
     await sql`
       update voxsol.proposals
-      set created_at = created_at - make_interval(mins => ${minutes}),
-          expires_at = expires_at - make_interval(mins => ${minutes}),
-          status_changed_at = status_changed_at - make_interval(mins => ${minutes})
+      set created_at = created_at - make_interval(secs => ${minutes * 60}),
+          expires_at = expires_at - make_interval(secs => ${minutes * 60}),
+          status_changed_at = status_changed_at - make_interval(secs => ${minutes * 60})
       where id = ${proposalId}
     `;
     await sql`alter table voxsol.proposals enable trigger proposals_check_transition`;

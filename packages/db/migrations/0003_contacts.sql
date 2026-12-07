@@ -10,6 +10,30 @@
 -- an address in nor quietly bring a removed contact back: the browser
 -- checks the latest change's signature and book hash against the contacts
 -- it is served.
+--
+-- What the database checks of a change, and what it can't: it stores the
+-- change number the route verified as part of the signed message, but it
+-- doesn't parse the message, so the route and the browser are what tie the
+-- number to the signature. The database makes sure the number is the next
+-- one, and that a signature is stored once only, so an old signed change
+-- can't be stored again under a new number.
+
+-- The form the database compares names in: Postgres's NFKC, outer spaces
+-- trimmed, runs of white space made one space, then upper- and lower-cased
+-- (so both Greek sigmas meet). Upper and lower follow the database's
+-- collation, character by character, so they don't expand "ß" to "ss"; the
+-- application's stricter comparison (src/contacts/contact-key.ts) adds that
+-- on top. Immutable, so it can define a generated column.
+create function voxsol.contact_name_key(name text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select lower(upper(regexp_replace(btrim(normalize(name, NFKC)), '\s+', ' ', 'g')));
+$$;
+revoke all on function voxsol.contact_name_key(text) from public;
+grant execute on function voxsol.contact_name_key(text) to voxsol_app;
 
 create table voxsol.contact_changes (
   id uuid primary key default gen_random_uuid(),
@@ -19,15 +43,16 @@ create table voxsol.contact_changes (
   action text not null check (action in ('add', 'remove')),
   -- As signed: NFKC and trimmed, and passing @voxsol/intents' name rule.
   name text not null check (char_length(name) between 1 and 64),
-  -- The form names are compared in (src/contacts/contact-key.ts).
-  name_key text not null check (char_length(name_key) between 1 and 256),
+  -- Computed by the database, never sent by the app.
+  name_key text generated always as (voxsol.contact_name_key(name)) stored,
   address text not null check (address ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'),
   -- Hex SHA-256 of the whole book after this change. The route computes
   -- and checks it before storing; the database keeps it as signed.
   book_hash text not null check (book_hash ~ '^[0-9a-f]{64}$'),
   -- The wallet that signed: always the user's own verified wallet.
   signer text not null check (signer ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'),
-  signature text not null check (signature ~ '^[1-9A-HJ-NP-Za-km-z]{64,88}$'),
+  -- Stored once only: a signed change can't be replayed under a new number.
+  signature text not null unique check (signature ~ '^[1-9A-HJ-NP-Za-km-z]{64,88}$'),
   -- When the user signed (from the signed message), and when we got it.
   signed_at timestamptz not null,
   received_at timestamptz not null default voxsol.clock(),
@@ -41,7 +66,7 @@ create table voxsol.contacts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references voxsol.users (id),
   name text not null check (char_length(name) between 1 and 64),
-  name_key text not null check (char_length(name_key) between 1 and 256),
+  name_key text generated always as (voxsol.contact_name_key(name)) stored,
   address text not null check (address ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'),
   -- The change that added it, and the one that removed it (null while live).
   added_by uuid not null unique,
@@ -114,8 +139,8 @@ set search_path = ''
 as $$
 begin
   if new.action = 'add' then
-    insert into voxsol.contacts (user_id, name, name_key, address, added_by)
-    values (new.user_id, new.name, new.name_key, new.address, new.id);
+    insert into voxsol.contacts (user_id, name, address, added_by)
+    values (new.user_id, new.name, new.address, new.id);
     return null;
   end if;
   update voxsol.contacts set removed_by = new.id
@@ -156,6 +181,10 @@ create trigger contact_changes_never_change
   before update or delete on voxsol.contact_changes
   for each row execute function voxsol.refuse_change();
 
+create trigger contact_changes_never_truncate
+  before truncate on voxsol.contact_changes
+  for each statement execute function voxsol.refuse_change();
+
 alter table voxsol.contact_changes enable row level security;
 alter table voxsol.contacts enable row level security;
 create policy app_access on voxsol.contact_changes to voxsol_app using (true) with check (true);
@@ -163,7 +192,7 @@ create policy app_access on voxsol.contacts to voxsol_app using (true) with chec
 revoke all on table voxsol.contact_changes, voxsol.contacts from public;
 grant select on table voxsol.contact_changes, voxsol.contacts to voxsol_app;
 grant insert (
-  user_id, change_number, action, name, name_key, address, book_hash, signer, signature, signed_at
+  user_id, change_number, action, name, address, book_hash, signer, signature, signed_at
 ) on table voxsol.contact_changes to voxsol_app;
 
 call voxsol.revoke_api_roles();

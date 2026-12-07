@@ -93,7 +93,7 @@ export function changeFields(
       .update(`${user.id}:${String(changeNumber)}`)
       .digest('hex'),
     signer: user.walletAddress ?? '',
-    signature: signature(`change:${user.id}:${String(changeNumber)}`),
+    signature: signature(`change:${user.id}:${String(changeNumber)}:${action}:${name}`),
     signedAt: new Date('2026-12-07T10:00:00.000Z'),
   };
 }

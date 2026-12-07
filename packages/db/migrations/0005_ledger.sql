@@ -82,6 +82,10 @@ create trigger ledger_movements_never_change
   before update or delete on voxsol.ledger_movements
   for each row execute function voxsol.refuse_change();
 
+create trigger ledger_movements_never_truncate
+  before truncate on voxsol.ledger_movements
+  for each statement execute function voxsol.refuse_change();
+
 alter table voxsol.ledger_entries enable row level security;
 alter table voxsol.ledger_movements enable row level security;
 create policy app_access on voxsol.ledger_entries to voxsol_app using (true) with check (true);
