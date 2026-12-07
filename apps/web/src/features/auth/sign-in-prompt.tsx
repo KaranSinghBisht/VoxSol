@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import type { ReactNode, Ref } from 'react';
+import { SignInAgreement } from '@/features/legal/sign-in-agreement';
 import { PRIMARY_BUTTON } from '@/ui/styles';
 import { BetaNotice } from './beta-notice';
 import { PrivyGuide } from './privy-guide';
@@ -49,6 +50,7 @@ export function SignInPrompt({
           </button>
         )}
       </PrivyGuide>
+      <SignInAgreement />
       {pending && <p role="status">{t('loading')}</p>}
       {children}
     </>

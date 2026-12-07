@@ -52,7 +52,7 @@ function cspNonce(csp: string | null): string | undefined {
  * An HTML page: its status, the exact production policy csp.ts builds (so a
  * deployment that loosens it fails here), and its nonce on every script tag.
  */
-function page(path: string, status: number): Check {
+function page(path: string, status: number, mustContain: readonly string[] = []): Check {
   return {
     name: `GET ${path}`,
     run: async (origin) => {
@@ -75,6 +75,9 @@ function page(path: string, status: number): Check {
         ...(tagged.length < scripts.length
           ? [`${String(scripts.length - tagged.length)} <script> tags lack the CSP nonce`]
           : []),
+        ...mustContain
+          .filter((text) => !html.includes(text))
+          .map((text) => `the page does not contain "${text}"`),
       ];
       const detail = `${String(response.status)}, CSP nonce on ${String(tagged.length)} of ${String(scripts.length)} scripts`;
       return { detail, problems };
@@ -233,13 +236,32 @@ function expectType(response: Response, type: string): string[] {
   return actual?.startsWith(type) ? [] : [`Content-Type is ${String(actual)}, expected ${type}`];
 }
 
+/**
+ * A legal page: the document's own heading, and the beta draft notice with its
+ * date, in the page's language. (The notice and the heading come from the
+ * message files and content/legal.)
+ */
+function legalPage(path: string, heading: string, notice: string): Check {
+  return page(path, 200, [`<h1`, heading, notice]);
+}
+
+const EN_NOTICE = 'beta draft dated 2 December 2026';
+const HI_NOTICE = '2 दिसंबर 2026 का beta ड्राफ़्ट';
+
 const CHECKS: readonly Check[] = [
-  page('/en', 200),
-  page('/hi', 200),
+  page('/en', 200, ['href="/en/terms"', 'href="/en/privacy"', 'href="/en/disclaimer"']),
+  page('/hi', 200, ['href="/hi/terms"', 'href="/hi/privacy"', 'href="/hi/disclaimer"']),
+  legalPage('/en/terms', 'VoxSol Terms of Service', EN_NOTICE),
+  legalPage('/hi/terms', 'VoxSol सेवा की शर्तें', HI_NOTICE),
+  legalPage('/en/privacy', 'VoxSol Privacy Notice', EN_NOTICE),
+  legalPage('/hi/privacy', 'VoxSol गोपनीयता सूचना', HI_NOTICE),
+  legalPage('/en/disclaimer', 'Risk disclaimer', EN_NOTICE),
+  legalPage('/hi/disclaimer', 'जोखिम की चेतावनी', HI_NOTICE),
   page('/en/no-such-page', 404),
   page('/en/missing.txt', 404),
   page('/missing.txt', 404),
   hardening('/en'),
+  hardening('/hi/privacy'),
   freshNonce('/en'),
   api('GET', '/api/me', 401, 'unauthorized'),
   api('GET', '/api/portfolio', 401, 'unauthorized'),

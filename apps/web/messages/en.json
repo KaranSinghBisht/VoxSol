@@ -109,6 +109,23 @@
     "header": "Sign in to VoxSol",
     "message": "VoxSol is an invite-only beta. Sign in with the account that was invited."
   },
+  "Legal": {
+    "home": "Back to home",
+    "notice": "This is a beta draft dated 2 December 2026. It is still under legal review and may change.",
+    "tableLabel": "Table. Scroll sideways if it is wider than the screen.",
+    "termsTitle": "Terms of Service",
+    "privacyTitle": "Privacy Notice",
+    "disclaimerTitle": "Risk disclaimer",
+    "agreement": "By signing in you agree to the <terms>Terms</terms> and the <privacy>privacy notice</privacy>."
+  },
+  "Footer": {
+    "label": "Legal",
+    "terms": "Terms",
+    "privacy": "Privacy",
+    "disclaimer": "Risk disclaimer",
+    "risk": "Crypto products and NFTs are unregulated and can be highly risky. There may be no regulatory recourse for any loss from such transactions.",
+    "operator": "VoxSol is run by Karan Singh Bisht. <link>{email}</link>. Not investment, tax or legal advice."
+  },
   "LanguageSwitch": {
     "label": "Language"
   },

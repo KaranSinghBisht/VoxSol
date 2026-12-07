@@ -2,6 +2,7 @@ import { getTranslations } from 'next-intl/server';
 import { HomeAccount } from '@/features/auth/home-account';
 import { readPrivyPublicEnv } from '@/features/auth/public-env';
 import { HearExample } from '@/features/hear-example/hear-example';
+import { LegalFooter } from '@/features/legal/legal-footer';
 import { LanguageSwitch } from '@/i18n/language-switch';
 
 export default async function HomePage() {
@@ -28,6 +29,7 @@ export default async function HomePage() {
           />
         )}
       </main>
+      <LegalFooter />
     </div>
   );
 }
