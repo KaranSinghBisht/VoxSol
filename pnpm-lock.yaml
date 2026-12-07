@@ -349,6 +349,9 @@ importers:
       '@upstash/redis':
         specifier: 'catalog:'
         version: 1.41.1
+      '@voxsol/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@voxsol/db':
         specifier: workspace:*
         version: link:../../packages/db

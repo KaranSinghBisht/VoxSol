@@ -1,0 +1,160 @@
+import { REFUSAL_REASONS } from '@voxsol/solana/verify';
+import { createTranslator } from 'next-intl';
+import { describe, expect, it } from 'vitest';
+import en from '../../../../messages/en.json';
+import hi from '../../../../messages/hi.json';
+import { SIGNING_FAILURES } from '@/features/signing/signing-failure';
+import { MISMATCHES } from '../approval';
+import { SEND_ERROR_CODES, SEND_FAILURES, type SendErrorBody } from '../contract';
+import {
+  CHECK_MESSAGES,
+  checkMessageOf,
+  refusalMessage,
+  SEND_ERROR_MESSAGES,
+  type RefusalMessage,
+} from '../refusal-message';
+import type { SendRefusal } from '../send-state';
+
+const CATALOGS = { en, hi } as const;
+const EM_DASH = String.fromCodePoint(0x2014);
+
+/** The message a refusal names, looked up in a catalog: undefined when it is missing. */
+function lookup(catalog: typeof en, message: RefusalMessage): unknown {
+  const path: Record<RefusalMessage['namespace'], readonly string[]> = {
+    SendErrors: ['Send', 'errors'],
+    SendMismatch: ['Send', 'mismatch'],
+    Send: ['Send'],
+    CheckRefusal: ['CheckRefusal'],
+    SigningFailure: ['SigningFailure'],
+    Screening: ['Screening'],
+    UnknownReason: ['UnknownReason'],
+    Limits: ['Limits'],
+    Auth: ['Auth'],
+  };
+  let node: unknown = catalog;
+  for (const key of [...path[message.namespace], message.key]) {
+    node =
+      typeof node === 'object' && node !== null
+        ? (node as Record<string, unknown>)[key]
+        : undefined;
+  }
+  return node;
+}
+
+function everyRefusal(): SendRefusal[] {
+  const server = SEND_ERROR_CODES.flatMap((error): SendRefusal[] => {
+    const bodies: SendErrorBody[] =
+      error === 'sol_reserve' ? [{ error }, { error, maxSol: '0.5' }] : [{ error }];
+    return bodies.map((body) => ({ kind: 'server', error: body }));
+  });
+  return [
+    ...server,
+    ...REFUSAL_REASONS.map((reason): SendRefusal => ({ kind: 'check', reason })),
+    ...MISMATCHES.map((mismatch): SendRefusal => ({ kind: 'mismatch', mismatch })),
+    ...SIGNING_FAILURES.map((failure): SendRefusal => ({ kind: 'signing', failure })),
+    { kind: 'preview' },
+    { kind: 'signed_out' },
+    { kind: 'unreachable', rateLimited: true },
+    { kind: 'unreachable', rateLimited: false },
+  ];
+}
+
+describe('the send messages', () => {
+  it('have the same keys in English and Hindi', () => {
+    const keys = (catalog: typeof en) =>
+      JSON.stringify(
+        [catalog.Send, catalog.Approval, catalog.CheckRefusal],
+        (_key, value: unknown) => (typeof value === 'string' ? '' : value),
+      );
+    expect(keys(hi)).toBe(keys(en));
+    expect(Object.keys(en.Sections)).toEqual(['label', 'home', 'send', 'contacts']);
+  });
+
+  it('word every refusal there is, in both languages', () => {
+    for (const refusal of everyRefusal()) {
+      const message = refusalMessage(refusal);
+      for (const catalog of Object.values(CATALOGS)) {
+        expect(typeof lookup(catalog, message), JSON.stringify(refusal)).toBe('string');
+      }
+    }
+  });
+
+  it('word exactly the server codes no other namespace covers', () => {
+    expect(Object.keys(en.Send.errors).sort()).toEqual([...SEND_ERROR_MESSAGES].sort());
+    expect(Object.keys(en.Send.failed).sort()).toEqual([...SEND_FAILURES].sort());
+    expect(Object.keys(en.CheckRefusal).sort()).toEqual([...CHECK_MESSAGES].sort());
+  });
+
+  it('reuse the existing sentences for the cap, the reserve, screening and an unknown contact', () => {
+    const server = (error: SendErrorBody) => refusalMessage({ kind: 'server', error });
+    expect(server({ error: 'over_cap', valueInr: '18500.00' })).toEqual({
+      namespace: 'Limits',
+      key: 'over_cap',
+      value: 18_500,
+    });
+    expect(server({ error: 'sol_reserve', maxSol: '0.095' })).toEqual({
+      namespace: 'Limits',
+      key: 'sol_reserve',
+      max: '0.095',
+    });
+    expect(server({ error: 'screening_unavailable' })).toEqual({
+      namespace: 'Screening',
+      key: 'check_unavailable',
+    });
+    expect(server({ error: 'unknown_contact' })).toEqual({
+      namespace: 'UnknownReason',
+      key: 'unknown_contact',
+    });
+  });
+
+  it('say that the server sent something other than what was asked for, for a wrong recipient', () => {
+    expect(checkMessageOf('wrong_recipient')).toEqual({
+      namespace: 'CheckRefusal',
+      key: 'mismatch',
+    });
+    expect(checkMessageOf('authority_changed')).toEqual({
+      namespace: 'CheckRefusal',
+      key: 'mismatch',
+    });
+    expect(checkMessageOf('simulation_unavailable')).toEqual({
+      namespace: 'CheckRefusal',
+      key: 'unreachable',
+    });
+  });
+
+  it('fill every placeholder, and use no em dash', () => {
+    for (const locale of ['en', 'hi'] as const) {
+      const t = createTranslator({ locale, messages: CATALOGS[locale], namespace: 'Send' });
+      expect(t('amountHint', { token: 'USDC' })).not.toMatch(/[{}]/u);
+      expect(t('deposit', { name: 'Mummy', token: 'USDC' })).not.toMatch(/[{}]/u);
+      const approval = createTranslator({
+        locale,
+        messages: CATALOGS[locale],
+        namespace: 'Approval',
+      });
+      expect(approval('cap', { cap: '₹10,000' })).not.toMatch(/[{}]/u);
+    }
+    const text = JSON.stringify([
+      en.Send,
+      hi.Send,
+      en.Approval,
+      hi.Approval,
+      en.CheckRefusal,
+      hi.CheckRefusal,
+    ]);
+    expect(text).not.toContain(EM_DASH);
+  });
+
+  it('pin the outcome sentences that say whether anything left the wallet', () => {
+    const t = createTranslator({ locale: 'en', messages: en, namespace: 'Send' });
+    expect(t('failed.expired_unlanded')).toBe(
+      "The transaction didn't go through in time. Nothing left your wallet.",
+    );
+    expect(t('failed.transaction_failed')).toBe(
+      'The transaction failed on the Solana network. Only the network fee was taken from your wallet.',
+    );
+    const h = createTranslator({ locale: 'hi', messages: hi, namespace: 'Send' });
+    expect(h('sent')).toBe('भेज दिया गया, और यह पक्का है।');
+    expect(h('failed.rejected')).toBe('Solana नेटवर्क ने ट्रांज़ैक्शन नहीं माना। आपके वॉलेट से कुछ नहीं गया।');
+  });
+});

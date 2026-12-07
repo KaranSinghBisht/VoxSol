@@ -23,6 +23,7 @@
     "@solana/kit": "catalog:",
     "@upstash/ratelimit": "catalog:",
     "@upstash/redis": "catalog:",
+    "@voxsol/commands": "workspace:*",
     "@voxsol/db": "workspace:*",
     "@voxsol/intents": "workspace:*",
     "@voxsol/solana": "workspace:*",
