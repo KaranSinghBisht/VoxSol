@@ -1,0 +1,100 @@
+// Server only: this package connects to the database with credentials from
+// the environment. Next.js fails the build if a client component imports it.
+import 'server-only';
+
+export {
+  createDb,
+  parseDatabaseUrl,
+  type Db,
+  type DbOptions,
+  type Queryable,
+  type Tx,
+} from './client.ts';
+export { DB_ERROR_CODES, DbError, type DbErrorCode } from './errors.ts';
+export { inTransaction } from './transaction.ts';
+export type { JsonObject, JsonValue } from './json.ts';
+
+export {
+  acceptPrivacyNotice,
+  acceptTerms,
+  confirmAdult,
+  getUser,
+  setUserPreferences,
+  setUserWallet,
+  upsertUser,
+  type UserPreferences,
+} from './users/users.ts';
+export type { User } from './users/user-row.ts';
+
+export {
+  createInvite,
+  hasRedeemedInvite,
+  redeemInvite,
+  type CreatedInvite,
+  type NewInvite,
+} from './invites/invites.ts';
+
+export {
+  addContact,
+  findContactByName,
+  getContact,
+  listContacts,
+  removeContact,
+  type Contact,
+  type NewContact,
+} from './contacts/contacts.ts';
+export { contactNameKey } from './contacts/contact-key.ts';
+
+export {
+  createProposal,
+  expireOverdueProposals,
+  getProposal,
+  listPendingProposals,
+} from './proposals/proposals.ts';
+export {
+  approveProposal,
+  cancelProposal,
+  markProposalFailed,
+  markProposalFinalized,
+  markProposalSubmitted,
+} from './proposals/proposal-status.ts';
+export {
+  PROPOSAL_LIFETIME_MS,
+  PROPOSAL_SOURCES,
+  PROPOSAL_STATUSES,
+  type NewProposal,
+  type ProposalIntent,
+  type ProposalSource,
+  type ProposalStatus,
+} from './proposals/proposal-input.ts';
+export type { Proposal, ProposalBounds } from './proposals/proposal-row.ts';
+
+export {
+  getLedgerEntry,
+  listLedger,
+  markLedgerFailed,
+  markLedgerFinalized,
+  recordLedgerEntry,
+} from './ledger/ledger.ts';
+export {
+  LEDGER_KINDS,
+  LEDGER_STATUSES,
+  type LedgerKind,
+  type LedgerMovement,
+  type LedgerStatus,
+  type NewLedgerEntry,
+} from './ledger/ledger-input.ts';
+export type { LedgerEntry } from './ledger/ledger-row.ts';
+
+export { appendAudit, verifyAuditChain, type AuditAppend } from './audit/audit-log.ts';
+export type { AuditKind, NewAuditEntry } from './audit/audit-entry.ts';
+export { auditHash, auditMessage, GENESIS_HASH, type AuditLink } from './audit/audit-hash.ts';
+export { canonicalJson } from './audit/canonical-json.ts';
+export type { AuditBreak, AuditChainReport } from './audit/audit-verify.ts';
+
+export {
+  APP_LOG_RETENTION_DAYS,
+  pruneAppLogs,
+  writeAppLog,
+  type NewAppLog,
+} from './app-logs/app-logs.ts';

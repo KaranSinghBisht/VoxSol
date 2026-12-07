@@ -1,0 +1,29 @@
+{
+  "name": "@voxsol/db",
+  "version": "0.0.0",
+  "private": true,
+  "description": "VoxSol's Postgres layer: migrations and typed, user-scoped queries for users, invites, contacts, proposals, the ledger, the audit log and app logs. Server only.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "migrate": "node scripts/migrate.ts"
+  },
+  "dependencies": {
+    "@voxsol/intents": "workspace:*",
+    "postgres": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "catalog:",
+    "@electric-sql/pglite-socket": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

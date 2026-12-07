@@ -21,6 +21,20 @@ overrides:
   # Checked on npm on 3 Dec 2026.
   'ws@>=8.0.0 <8.23.0': 8.23.1
 
+# pglite-socket lists seven PGlite extensions as required peers, but only its
+# command-line server imports them; the library @voxsol/db's tests use
+# doesn't. Marked optional, so pnpm doesn't install them.
+packageExtensions:
+  '@electric-sql/pglite-socket@0.3.1':
+    peerDependenciesMeta:
+      '@electric-sql/pglite-age': { optional: true }
+      '@electric-sql/pglite-pg_hashids': { optional: true }
+      '@electric-sql/pglite-pg_ivm': { optional: true }
+      '@electric-sql/pglite-pg_textsearch': { optional: true }
+      '@electric-sql/pglite-pg_uuidv7': { optional: true }
+      '@electric-sql/pglite-pgtap': { optional: true }
+      '@electric-sql/pglite-pgvector': { optional: true }
+
 # Advisories CI's `pnpm audit --prod --audit-level=high` may skip, one GHSA
 # each, with the evidence in SECURITY.md. pnpm 12.25.1 reads `audit.ignore`
 # (the older `auditConfig.ignoreGhsas` still works); a misspelled key such as
@@ -72,7 +86,17 @@ catalog:
   # Packages
   zod: 4.6.7
   to-words: 7.5.1
+  # @voxsol/db's Postgres driver: tagged-template queries, no dependencies,
+  # no install script. 4.2.0 came out on 29 Nov 2026. Checked on npm on
+  # 7 Dec 2026.
+  postgres: 4.2.0
   # Tooling
+  # @voxsol/db's tests: Postgres compiled to WebAssembly, run inside Vitest,
+  # and the socket server the real driver connects to. No dependencies and no
+  # install script. 0.6.1 and 0.3.1 came out on 27 Nov 2026, not 0.6.2 and
+  # 0.3.2 (7 Dec 2026, too new to trust). Checked on npm on 7 Dec 2026.
+  '@electric-sql/pglite': 0.6.1
+  '@electric-sql/pglite-socket': 0.3.1
   '@eslint/js': 10.0.1
   '@types/node': 22.20.7
   '@types/react': 19.3.3

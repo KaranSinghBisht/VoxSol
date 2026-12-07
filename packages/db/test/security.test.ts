@@ -1,0 +1,171 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { appendAudit } from '../src/audit/audit-log.ts';
+import { toDbError } from '../src/errors.ts';
+import { createProposal } from '../src/proposals/proposals.ts';
+import { startTestDatabase, type TestDatabase } from './support/database.ts';
+import { address, newUser, swapProposal, T0 } from './support/fixtures.ts';
+
+const API_ROLES = ['anon', 'authenticated', 'service_role'] as const;
+
+let database: TestDatabase;
+
+beforeAll(async () => {
+  database = await startTestDatabase();
+});
+
+afterAll(async () => {
+  await database.stop();
+});
+
+async function tables(): Promise<string[]> {
+  return database.asOwner(async (sql) => {
+    const rows = await sql`
+      select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'voxsol' and c.relkind = 'r' order by c.relname
+    `;
+    return rows.map((row) => String(row.relname));
+  });
+}
+
+/** Runs raw SQL and returns the DbError code it fails with, or 'succeeded'. */
+async function failureOf(run: () => Promise<unknown>): Promise<string> {
+  try {
+    await run();
+  } catch (error) {
+    return toDbError(error).code;
+  }
+  return 'succeeded';
+}
+
+describe("the tables are out of reach of Supabase's public API", () => {
+  it('has row level security on every table, and no policies', async () => {
+    const rows = await database.asOwner(
+      (sql) => sql<{ relname: string; relrowsecurity: boolean; policies: string }[]>`
+        select c.relname, c.relrowsecurity,
+          (select count(*) from pg_policy p where p.polrelid = c.oid) as policies
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'voxsol' and c.relkind = 'r'
+      `,
+    );
+    expect(rows.length).toBe(10);
+    for (const row of rows) {
+      expect({ table: row.relname, rls: row.relrowsecurity, policies: row.policies }).toEqual({
+        table: row.relname,
+        rls: true,
+        policies: '0',
+      });
+    }
+  });
+
+  it.each(API_ROLES)('gives %s no use of the schema and no privilege in it', async (role) => {
+    const names = (await tables()).map((table) => `voxsol.${table}`);
+    const found = await database.asOwner(async (sql) => {
+      const schema = await sql<{ usage: boolean }[]>`
+        select has_schema_privilege(${role}, 'voxsol', 'usage') as usage
+      `;
+      const onTables = await sql`
+        select t from unnest(${names}::text[]) t,
+          unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p
+        where has_table_privilege(${role}, t, p)
+      `;
+      const onFunctions = await sql`
+        select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'voxsol' and has_function_privilege(${role}, p.oid, 'execute')
+      `;
+      return { usage: schema[0]?.usage, tables: onTables.length, functions: onFunctions.length };
+    });
+    expect(found).toEqual({ usage: false, tables: 0, functions: 0 });
+  });
+
+  it('still shows anon no rows if a grant ever leaks, because no policy lets it', async () => {
+    const user = await newUser(database.app);
+    await createProposal(database.app, user.id, swapProposal(), T0);
+    const counted = await database.asOwner(async (sql) => {
+      await sql`grant usage on schema voxsol to anon`;
+      await sql`grant select on all tables in schema voxsol to anon`;
+      await sql`set local role anon`;
+      const users = await sql<{ n: string }[]>`select count(*) as n from voxsol.users`;
+      const proposals = await sql<{ n: string }[]>`select count(*) as n from voxsol.proposals`;
+      await sql`set local role postgres`;
+      await sql`revoke all on all tables in schema voxsol from anon`;
+      await sql`revoke all on schema voxsol from anon`;
+      return [users[0]?.n, proposals[0]?.n];
+    });
+    expect(counted).toEqual(['0', '0']);
+  });
+});
+
+describe('the app role', () => {
+  it('is the role every test query runs as', async () => {
+    const rows = await database.app`select current_user as role`;
+    expect(rows[0]?.role).toBe('voxsol_app');
+  });
+
+  it('has no login until a password is set by hand, and no power beyond its grants', async () => {
+    const rows = await database.asOwner(
+      (sql) => sql`
+        select rolsuper, rolcanlogin, rolcreaterole, rolcreatedb, rolbypassrls, rolinherit
+        from pg_roles where rolname = 'voxsol_app'
+      `,
+    );
+    expect(rows[0]).toEqual({
+      rolsuper: false,
+      rolcanlogin: false,
+      rolcreaterole: false,
+      rolcreatedb: false,
+      rolbypassrls: true,
+      rolinherit: false,
+    });
+  });
+
+  it('can delete or truncate nothing', async () => {
+    for (const table of await tables()) {
+      const name = database.app(`voxsol.${table}`);
+      expect(await failureOf(() => database.app`delete from ${name}`)).toBe('permission_denied');
+      expect(await failureOf(() => database.app`truncate ${name}`)).toBe('permission_denied');
+    }
+  });
+
+  it('can not update an audit row, and even the owner is refused by the trigger', async () => {
+    const user = await newUser(database.app);
+    const transcript = { sha256: 'a'.repeat(64), language: 'hi', source: 'voice' } as const;
+    await appendAudit(
+      database.app,
+      user.id,
+      { kind: 'transcript', proposalId: null, data: transcript },
+      T0,
+    );
+    const update = (): Promise<unknown> =>
+      database.app`update voxsol.audit_log set kind = 'intent' where user_id = ${user.id}`;
+    expect(await failureOf(update)).toBe('permission_denied');
+    const asOwner = (work: string): Promise<unknown> =>
+      database.asOwner(async (sql) => {
+        if (work === 'update') await sql`update voxsol.audit_log set kind = 'intent'`;
+        if (work === 'delete') await sql`delete from voxsol.audit_log`;
+        if (work === 'truncate') await sql`truncate voxsol.audit_log`;
+      });
+    expect(await failureOf(() => asOwner('update'))).toBe('immutable');
+    expect(await failureOf(() => asOwner('delete'))).toBe('immutable');
+    expect(await failureOf(() => asOwner('truncate'))).toBe('immutable');
+  });
+
+  it('can not change what a proposal showed or the bounds the user approved', async () => {
+    const user = await newUser(database.app);
+    const { id } = await createProposal(database.app, user.id, swapProposal(), T0);
+    const changes = [
+      () => database.app`update voxsol.proposals set input_amount = 1 where id = ${id}`,
+      () => database.app`update voxsol.proposals set min_output_amount = 1 where id = ${id}`,
+      () => database.app`update voxsol.proposals set preview_text = 'x' where id = ${id}`,
+      () => database.app`update voxsol.proposals set user_id = user_id where id = ${id}`,
+    ];
+    for (const change of changes) expect(await failureOf(change)).toBe('permission_denied');
+  });
+
+  it('can not change a verified wallet, even by writing the column directly', async () => {
+    const user = await newUser(database.app);
+    const other = address('someone else');
+    const write = (): Promise<unknown> =>
+      database.app`update voxsol.users set wallet_address = ${other} where id = ${user.id}`;
+    expect(await failureOf(write)).toBe('wallet_mismatch');
+  });
+});
