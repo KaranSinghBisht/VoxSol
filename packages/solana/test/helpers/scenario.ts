@@ -4,6 +4,7 @@ import { decodeTransaction, type DecodedTransaction } from '../../src/decode/ind
 import {
   observeChange,
   observedAddresses,
+  type ObservationRpc,
   type RawAccount,
   type SimulationAnswer,
 } from '../../src/observe/index';
@@ -46,6 +47,32 @@ export async function transactionFor(scenario: Scenario): Promise<DecodedTransac
   );
   if (!decoded.ok) throw new Error(decoded.reason);
   return decoded.value;
+}
+
+/**
+ * An RPC that answers from a script: each address's state before, and after
+ * the simulation. Addresses the script doesn't name don't exist.
+ */
+export function scriptedRpc(
+  changes: readonly AccountChange[],
+  extras: Partial<SimulationAnswer> = {},
+): ObservationRpc {
+  const stateOf = (address: Address, side: 'before' | 'after') =>
+    changes.find((change) => change.address === address)?.[side] ?? null;
+  return {
+    getAccounts: (addresses) =>
+      Promise.resolve({ slot: 1n, accounts: addresses.map((each) => stateOf(each, 'before')) }),
+    simulate: (_wire, addresses) =>
+      Promise.resolve({
+        failed: false,
+        accounts: addresses.map((each) => stateOf(each, 'after')),
+        fee: null,
+        preBalances: null,
+        preTokenBalances: null,
+        loadedAddresses: null,
+        ...extras,
+      }),
+  };
 }
 
 /** Runs observeChange on a scenario, with no RPC: before and after are given. */

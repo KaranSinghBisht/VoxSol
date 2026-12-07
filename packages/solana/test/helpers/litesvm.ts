@@ -1,12 +1,20 @@
 // Node types for this file only: LiteSVM runs the real programs natively, in tests.
 /// <reference types="node" />
 import {
+  appendTransactionMessageInstructions,
+  compileTransaction,
+  createTransactionMessage,
+  getBase64EncodedWireTransaction,
   getBase64Encoder,
   getTransactionDecoder,
   lamports,
+  pipe,
+  setTransactionMessageFeePayer,
+  setTransactionMessageLifetimeUsingBlockhash,
   type Address,
   type Blockhash,
   type EncodedAccount,
+  type Instruction,
   type MaybeEncodedAccount,
 } from '@solana/kit';
 import { FailedTransactionMetadata, LiteSVM } from 'litesvm';
@@ -23,6 +31,21 @@ function raw(account: MaybeEncodedAccount | EncodedAccount | undefined): RawAcco
     executable: account.executable,
     data: Uint8Array.from(account.data),
   };
+}
+
+/** An unsigned v0 transaction with LiteSVM's latest blockhash. */
+export function wireOn(
+  svm: LiteSVM,
+  feePayer: Address,
+  instructions: readonly Instruction[],
+): string {
+  const message = pipe(
+    createTransactionMessage({ version: 0 }),
+    (each) => setTransactionMessageFeePayer(feePayer, each),
+    (each) => setTransactionMessageLifetimeUsingBlockhash(blockhashOf(svm), each),
+    (each) => appendTransactionMessageInstructions(instructions, each),
+  );
+  return getBase64EncodedWireTransaction(compileTransaction(message));
 }
 
 /** A LiteSVM with signature checks off, since the checker runs before the user signs. */

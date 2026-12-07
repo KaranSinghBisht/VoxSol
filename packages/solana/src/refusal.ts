@@ -55,6 +55,32 @@ export const REFUSAL_REASONS = [
   'state_changed',
   /** The simulation charged a fee other than the one the transaction implies. */
   'fee_mismatch',
+
+  // Against the approval (@voxsol/solana/verify)
+  /** The approval itself is malformed: a bad address, an unknown token, a zero amount. */
+  'invalid_approval',
+  /** The tokens go somewhere other than the contact, or the contact's own token account. */
+  'wrong_recipient',
+  /** Another token than the one approved, or the registry's decimals not used. */
+  'wrong_token',
+  /** Not exactly the approved amount. */
+  'wrong_amount',
+  /** Something moves that the approval doesn't cover: a second transfer, another token. */
+  'unexpected_movement',
+  /** A swap takes more of the input than approved. */
+  'input_too_high',
+  /** A swap returns less than the approved minimum. */
+  'output_too_low',
+  /** The network fee, or fee and tips, exceed the cap. */
+  'fee_too_high',
+  /** A deposit to open a token account the user didn't hear, or a larger one. */
+  'deposit_too_high',
+  /** Something the user controls gets a new owner, delegate or close authority. */
+  'authority_changed',
+  /** An account of the user's closes (other than wrapped SOL unwrapped in a swap). */
+  'account_closed',
+  /** The wallet would keep less than 0.005 SOL. */
+  'sol_reserve',
 ] as const;
 
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];

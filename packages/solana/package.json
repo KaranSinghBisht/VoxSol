@@ -15,7 +15,8 @@
       "default": "./src/jupiter/index.ts"
     },
     "./jupiter/timing": "./src/jupiter/timing.ts",
-    "./observe": "./src/observe/index.ts"
+    "./observe": "./src/observe/index.ts",
+    "./verify": "./src/verify/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -25,6 +26,7 @@
   "dependencies": {
     "@solana/kit": "catalog:",
     "@voxsol/intents": "workspace:*",
+    "@voxsol/spoken-preview": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {

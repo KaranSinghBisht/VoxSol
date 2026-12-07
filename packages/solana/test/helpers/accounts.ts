@@ -1,6 +1,7 @@
 import { AccountState, getMintEncoder, getTokenEncoder } from '@solana-program/token';
 import type { Address } from '@solana/kit';
 import { TOKENS } from '@voxsol/intents/tokens';
+import type { Valuation } from '@voxsol/spoken-preview';
 import type { RawAccount } from '../../src/observe/index';
 import { SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from '../../src/programs';
 
@@ -13,6 +14,12 @@ export const SOL_MINT = TOKENS.SOL.mint as Address;
 export const USDC_MINT = TOKENS.USDC.mint as Address;
 export const USDT_MINT = TOKENS.USDT.mint as Address;
 export const ONE_SOL = 1_000_000_000n;
+
+/** Illustrative rupee prices for previews in tests: SOL at ₹7,000, the stablecoins at ₹90. */
+export function usdcPrice(mint: Address, baseUnits: bigint): Valuation {
+  const [decimals, rupees] = mint === SOL_MINT ? [9, 7_000] : [6, 90];
+  return { amount: (Number(baseUnits) / 10 ** decimals) * rupees, currency: 'INR' };
+}
 
 /** A plain wallet holding `lamports`. */
 export function walletAccount(lamports: bigint): RawAccount {
