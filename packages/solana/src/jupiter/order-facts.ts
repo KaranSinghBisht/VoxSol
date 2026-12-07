@@ -1,0 +1,121 @@
+import { JupiterError, type NotBuildableReason } from './errors';
+import { orderExpiry, type OrderExpiry } from './order-expiry';
+import { routingFee, type RoutingFee } from './order-fees';
+import type { OrderResponse, Router } from './order-schema';
+import { orderSigners, type NetworkFee, type OrderSigner } from './order-signers';
+import { checkQuotedSwap, type CheckedSwap, type SwapRequest } from './pair';
+import { venueLabels } from './primitives';
+import { decodeTransaction } from './signers';
+
+/**
+ * The license (clause 2.3) requires the API used to be named on screen:
+ * "Jupiter Ultra" for /order, "Metis" for anything else.
+ * https://developers.jup.ag/docs/legal/sdk-api-license-agreement.md
+ */
+export const ORDER_ENGINE_LABEL = 'Jupiter Ultra';
+
+/** What the rest of the app needs from an /order answer, all of it stated by Jupiter or the transaction. */
+export interface OrderFacts extends CheckedSwap {
+  /** Pass to /execute. */
+  readonly requestId: string;
+  readonly engine: typeof ORDER_ENGINE_LABEL;
+  /** Which router won the quote: metis, jupiterz (RFQ market makers), dflow or okx. */
+  readonly router: Router;
+  /** "ultra" when no optional parameter changed routing, which is always VoxSol's case. */
+  readonly mode: 'ultra' | 'manual' | null;
+  readonly taker: string;
+  readonly slippageBps: number | null;
+  /** Jupiter's own fee, shown in every preview; null when the pair has none. */
+  readonly routingFee: RoutingFee | null;
+  /** The venues the route passed through, such as "Raydium CLMM". */
+  readonly venues: readonly string[];
+  readonly networkFee: NetworkFee;
+  /** Every required signer, the taker included, in transaction order. */
+  readonly signers: readonly OrderSigner[];
+  /** The RFQ market maker among the signers, if any. */
+  readonly marketMaker: { readonly address: string; readonly alreadySigned: boolean } | null;
+  readonly expiry: OrderExpiry;
+}
+
+export interface Order {
+  readonly facts: OrderFacts;
+  /** The base64 v0 transaction for the taker to sign, after the browser check. */
+  readonly transaction: string;
+}
+
+/**
+ * Turns a parsed /order answer into facts, checking it against the request.
+ * Throws a JupiterError for anything VoxSol must not show or sign: a mint
+ * outside the beta list, another pair or amount, an integrator fee, an
+ * unexplained signer, an unreadable expiry or transaction.
+ */
+export function summarizeOrder(
+  response: OrderResponse,
+  request: SwapRequest,
+  receivedAtMs: number,
+): Order {
+  const swap = checkQuotedSwap(response, request);
+  const stated = response.taker ?? null;
+  if (stated !== null && stated !== request.taker) {
+    throw new JupiterError('response_mismatch', { detail: 'another taker' });
+  }
+  const transaction = builtTransaction(response);
+  const { signers, networkFee } = orderSigners(decodeTransaction(transaction), {
+    ...response,
+    taker: request.taker,
+  });
+  const facts: OrderFacts = {
+    ...swap,
+    requestId: response.requestId,
+    engine: ORDER_ENGINE_LABEL,
+    router: response.router,
+    mode: response.mode === 'ultra' || response.mode === 'manual' ? response.mode : null,
+    taker: request.taker,
+    slippageBps: response.slippageBps ?? null,
+    routingFee: routingFee(response, swap, networkFee.gasless),
+    venues: venueLabels((response.routePlan ?? []).map((step) => step.swapInfo.label)),
+    networkFee,
+    signers,
+    marketMaker: marketMakerOf(signers),
+    expiry: orderExpiry(response, receivedAtMs),
+  };
+  return Object.freeze({ facts: Object.freeze(facts), transaction });
+}
+
+/** The transaction to sign, or why there is none. */
+function builtTransaction(response: OrderResponse): string {
+  if (response.transaction === null) {
+    throw new JupiterError('no_transaction', { detail: 'quote only' });
+  }
+  if (response.transaction === '') {
+    const reason = notBuildableReason(response.router, response.errorCode);
+    throw new JupiterError('not_buildable', { detail: reason, reason });
+  }
+  if (response.transactionVersion !== undefined && response.transactionVersion !== 0) {
+    throw new JupiterError('transaction_unreadable', { detail: 'not version 0' });
+  }
+  return response.transaction;
+}
+
+/** Jupiter's /order error codes mean different things per router, so both are read. */
+export function notBuildableReason(
+  router: Router,
+  errorCode: number | undefined,
+): NotBuildableReason {
+  if (errorCode === 1) return 'insufficient_funds';
+  if (router === 'jupiterz') {
+    if (errorCode === 2) return 'missing_token_account';
+    if (errorCode === 3) return 'quote_unbuildable';
+    return 'unknown';
+  }
+  if (errorCode === 2) return 'insufficient_sol';
+  if (errorCode === 3) return 'below_gasless_minimum';
+  return 'unknown';
+}
+
+function marketMakerOf(signers: readonly OrderSigner[]): OrderFacts['marketMaker'] {
+  const maker = signers.find((signer) => signer.role === 'market_maker');
+  return maker === undefined
+    ? null
+    : { address: maker.address, alreadySigned: maker.alreadySigned };
+}

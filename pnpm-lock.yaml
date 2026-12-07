@@ -396,10 +396,29 @@ importers:
         version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7)(jiti@2.7.0))
 
   packages/solana:
+    dependencies:
+      '@solana/kit':
+        specifier: 'catalog:'
+        version: 8.6.0(typescript@6.0.3)
+      '@voxsol/intents':
+        specifier: workspace:*
+        version: link:../intents
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.7
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.0(@types/node@22.20.7)(jiti@2.7.0)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7)(jiti@2.7.0))
 
   packages/spoken-preview:
     dependencies:
