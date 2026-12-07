@@ -19,8 +19,9 @@ interface WaitingOfferProps {
 /**
  * A send left waiting before a reload, or in another tab: what it pays and
  * to whom, by the address book verified in this browser, with Review
- * (checked again from scratch, then the approval sheet) or Cancel. A
- * recipient no longer in the book can only be cancelled.
+ * (checked again from scratch, then the approval sheet) or Cancel. A send
+ * this browser didn't plan (another device's, or one a hacked server made
+ * up), or to a recipient no longer in the book, can only be cancelled.
  */
 export function WaitingOffer({ userId, wallet, waiting, controller }: WaitingOfferProps) {
   const t = useTranslations('Send');
@@ -32,6 +33,10 @@ export function WaitingOffer({ userId, wallet, waiting, controller }: WaitingOff
     (each) => each.address === waiting.recipient && each.setAside === null,
   );
   const amount = baseUnitsToDecimal(waiting.amount, TOKENS[waiting.token].decimals);
+  if (!waiting.plannedHere) {
+    const text = t('waitingElsewhere', { amount, token: waiting.token });
+    return <Line text={text} actions={[cancel]} />;
+  }
   if (entry === undefined) {
     const text = t('waitingUnknown', { amount, token: waiting.token });
     return <Line text={text} actions={[cancel]} />;

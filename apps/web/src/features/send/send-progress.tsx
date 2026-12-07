@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import { SECONDARY_BUTTON } from '@/ui/styles';
+import { outcomeKey } from './outcome-words';
 import { RefusalText } from './refusal-text';
 import { SendApproval } from './send-approval';
 import type { SendController } from './send-controller';
@@ -86,21 +87,28 @@ function AfterSignature({
         <Line text={t(CONFIRMING_KEYS[state.view])} />
       );
     case 'sent':
-      return <Line text={t('sent')} actions={[{ label: t('another'), run: controller.reset }]} />;
+      return (
+        <Line
+          text={t(outcomeKey(state))}
+          actions={[{ label: t('another'), run: controller.reset }]}
+        />
+      );
     case 'failed':
       return (
         <Line
-          text={t(`failed.${state.failure}`)}
+          text={t(outcomeKey(state))}
           actions={[{ label: t('startOver'), run: controller.reset }]}
         />
       );
-    case 'unconfirmed':
-      return (
-        <Line
-          text={t('unconfirmed')}
-          actions={[checkAgain, { label: t('done'), run: controller.reset }]}
-        />
-      );
+    case 'unconfirmed': {
+      // Cancel only fences a proposal the server still lists as pending: no Review here, ever.
+      const cancel = { label: t('cancelWaiting'), run: controller.cancel };
+      const done = { label: t('done'), run: controller.reset };
+      const actions = state.target.pendingOnServer
+        ? [checkAgain, cancel, done]
+        : [checkAgain, done];
+      return <Line text={t(outcomeKey(state))} actions={actions} />;
+    }
   }
 }
 

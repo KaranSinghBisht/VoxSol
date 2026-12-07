@@ -102,20 +102,22 @@ describe('a reload with a submitted send', () => {
   });
 });
 
-describe('a reload with a send waiting for approval', () => {
-  async function plannedThenReload(world: World) {
-    const first = controllerOver(world);
-    first.controller.start(choiceOf(world), CONTEXT);
-    await until(first.controller, 'ready');
-    // A reload ends the page without calling anything off.
-    return first;
-  }
+/** A send planned in this browser, left on the sheet, then the page reloads: the memory outlives it. */
+async function plannedThenReload(world: World) {
+  const signed = pageSignedMemory();
+  const first = controllerOver(world, { signed });
+  first.controller.start(choiceOf(world), CONTEXT);
+  await until(first.controller, 'ready');
+  // A reload ends the page without calling anything off.
+  return { first, signed };
+}
 
+describe('a reload with a send waiting for approval', () => {
   it('offers it, and Review checks a fresh copy from scratch before the sheet', async () => {
     const world = await makeWorld();
-    await plannedThenReload(world);
+    const { signed } = await plannedThenReload(world);
     const api = apiOver(world);
-    const { controller } = controllerOver(world, { api });
+    const { controller } = controllerOver(world, { api, signed });
     controller.resume();
     await until(controller, 'waiting');
     const waiting = controller.getState();
@@ -132,8 +134,8 @@ describe('a reload with a send waiting for approval', () => {
 
   it('calls it off on Cancel, on the server too', async () => {
     const world = await makeWorld();
-    await plannedThenReload(world);
-    const { controller } = controllerOver(world);
+    const { signed } = await plannedThenReload(world);
+    const { controller } = controllerOver(world, { signed });
     controller.resume();
     await until(controller, 'waiting');
     controller.cancel();
@@ -143,8 +145,8 @@ describe('a reload with a send waiting for approval', () => {
 
   it('refuses a review whose recipient isn’t the waiting send’s, and signs nothing', async () => {
     const world = await makeWorld();
-    await plannedThenReload(world);
-    const { controller } = controllerOver(world);
+    const { signed } = await plannedThenReload(world);
+    const { controller } = controllerOver(world, { signed });
     controller.resume();
     await until(controller, 'waiting');
     const stranger = { name: 'Stranger', address: world.wallet.address };
@@ -159,11 +161,30 @@ describe('a reload with a send waiting for approval', () => {
 
   it('shows the same waiting send in a second tab', async () => {
     const world = await makeWorld();
-    const first = await plannedThenReload(world);
-    const second = controllerOver(world).controller;
+    const { first, signed } = await plannedThenReload(world);
+    const second = controllerOver(world, { signed }).controller;
     second.resume();
     await until(second, 'waiting');
+    const state = second.getState();
+    expect(state.phase === 'waiting' && state.waiting.plannedHere).toBe(true);
     expect(first.controller.getState().phase).toBe('ready');
+  });
+
+  it('offers a send this browser never planned for cancelling only: Review does nothing', async () => {
+    const world = await makeWorld();
+    await plannedThenReload(world);
+    const api = apiOver(world);
+    const { controller } = controllerOver(world, { api });
+    controller.resume();
+    await until(controller, 'waiting');
+    const state = controller.getState();
+    expect(state.phase === 'waiting' && state.waiting.plannedHere).toBe(false);
+    controller.review(contact(world), 'en');
+    await until(controller, 'waiting');
+    expect(api.calls).toEqual(['list']);
+    controller.cancel();
+    await until(controller, 'cancelled');
+    expect([...world.store.proposals.values()][0]?.status).toBe('cancelled');
   });
 });
 

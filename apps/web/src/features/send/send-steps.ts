@@ -8,7 +8,7 @@ import { prepareFromPlan, prepareFromReissue, type Prepared } from './prepare-se
 import { samePreview, type SendPreview } from './preview';
 import type { SendAnswer } from './send-api';
 import type { Flow } from './send-flow';
-import { checkAgain, submitSigned } from './send-follow';
+import { checkAgain, followOwnSignature, submitSigned, unprovenSignature } from './send-follow';
 import { CHANGED_HOLD_MS, IDLE, type PreparedSend, type SendState } from './send-state';
 
 /** What a send starts from besides the choice: the verified book's change number and the page's language. */
@@ -121,6 +121,7 @@ export async function startSend(
     return;
   }
   const { proposalId } = answer.value;
+  flow.deps.signed.markPlanned(proposalId);
   flow.set(token, { phase: 'checking', choice, proposalId });
   const prepared = await prepareFromPlan(choice, answer.value, context.language, flow.deps);
   settle(flow, token, prepared, proposalId, null);
@@ -192,6 +193,18 @@ export function approveSend(
   const state = flow.state();
   if (state.phase !== 'ready' || state.held) return;
   const { send } = state;
+  const prior = unprovenSignature(flow, send.proposalId);
+  if (prior !== null) {
+    // This browser already signed this proposal (in another tab, or before a
+    // reload): follow that signature; never make a second one.
+    const proposal = {
+      proposalId: send.proposalId,
+      expiresAt: send.expiresAt,
+      pendingOnServer: false,
+    };
+    followOwnSignature(flow, flow.step(), proposal, prior, refresh);
+    return;
+  }
   if (flow.deps.now() >= send.freshUntil) {
     flow.track('refresh', () => refreshSend(flow, send, state.changed));
     return;
@@ -203,6 +216,18 @@ export function approveSend(
       afterSigning(flow, token, send, signed);
     }),
   );
+}
+
+/**
+ * Cancel on "couldn't confirm" for a proposal the server still lists as
+ * pending: a fence, so an honest server never sends it. The wording stays:
+ * a signature exists that may have landed, and cancelling unlocks no
+ * second one (its record keeps no "never" verdict).
+ */
+function fenceUnconfirmed(flow: Flow, state: Extract<SendState, { phase: 'unconfirmed' }>): void {
+  if (!state.target.pendingOnServer) return;
+  drop(flow, state.target.proposalId);
+  flow.set(flow.step(), { ...state, target: { ...state.target, pendingOnServer: false } });
 }
 
 /** The proposal a Cancel calls off in this state, or null when there is none to call off. */
@@ -226,8 +251,13 @@ function cancellable(state: SendState): string | null {
  * returns is either submitted, or refused for good.
  */
 export function cancelSend(flow: Flow): void {
-  const proposalId = cancellable(flow.state());
-  if (proposalId === null && flow.state().phase !== 'planning') return;
+  const state = flow.state();
+  if (state.phase === 'unconfirmed') {
+    fenceUnconfirmed(flow, state);
+    return;
+  }
+  const proposalId = cancellable(state);
+  if (proposalId === null && state.phase !== 'planning') return;
   const token = flow.step();
   if (proposalId !== null) drop(flow, proposalId);
   flow.set(token, { phase: 'cancelled' });

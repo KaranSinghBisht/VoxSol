@@ -20,7 +20,7 @@ import {
   type Following,
   type PreparedSend,
 } from './send-state';
-import type { SettledVerdict } from './signed-memory';
+import type { SettledVerdict, SignedRecord } from './signed-memory';
 
 /** Asks for a fresh copy and a new tap (send-steps.ts). */
 export type Refresh = (flow: Flow, send: PreparedSend) => void;
@@ -216,9 +216,42 @@ function follower(
 }
 
 /**
+ * A signature this browser made for the proposal that its own RPC hasn't
+ * proven never landed, or null. While there is one, no second signature is
+ * made for that proposal, nor posted: the first is followed instead. An
+ * honest server's claim would let only one through, but a hostile server
+ * holding two signed transactions could send both.
+ */
+export function unprovenSignature(flow: Flow, proposalId: string): SignedRecord | null {
+  const record = flow.deps.signed.recall(proposalId);
+  return record !== null && record.verdict !== 'never' ? record : null;
+}
+
+/** The proposal a remembered signature is followed for. */
+export interface OwnProposal {
+  readonly proposalId: string;
+  readonly expiresAt: number;
+  readonly pendingOnServer: boolean;
+}
+
+/** Follows a signature this browser made earlier, as its own: with the bound and any verdict it kept. */
+export function followOwnSignature(
+  flow: Flow,
+  token: number,
+  proposal: OwnProposal,
+  record: SignedRecord,
+  refresh: Refresh,
+): void {
+  const target = { ...proposal, lifeBound: record.lifeBound, send: null, ownSignature: true };
+  followResumed(flow, token, target, record, refresh);
+}
+
+/**
  * Follows a signed send: remembers the signature as this browser's own,
  * starts reading the chain at once, and posts the signed transaction
- * alongside, so a submit that never answers can't hold the follow up.
+ * alongside, so a submit that never answers can't hold the follow up. If
+ * another tab signed this proposal meanwhile, these bytes are never posted:
+ * that tab's signature is followed instead.
  */
 export function submitSigned(
   flow: Flow,
@@ -229,9 +262,22 @@ export function submitSigned(
 ): void {
   const signature = signatureOf(signedWire);
   const { proposalId, lifeBound, expiresAt } = send;
+  const prior = unprovenSignature(flow, proposalId);
+  if (prior !== null && prior.signature !== signature) {
+    const proposal = { proposalId, expiresAt, pendingOnServer: false };
+    followOwnSignature(flow, token, proposal, prior, refresh);
+    return;
+  }
   flow.deps.signed.remember(proposalId, { signature, lifeBound, verdict: null });
   const follow: Following = { signedWire, signature, resubmits: 0, fenced: false, then: 'fail' };
-  const target = { proposalId, lifeBound, expiresAt, send, ownSignature: true };
+  const target = {
+    proposalId,
+    lifeBound,
+    expiresAt,
+    send,
+    ownSignature: true,
+    pendingOnServer: false,
+  };
   const f = follower(flow, token, target, refresh, { view: 'sending', follow });
   f.submitting = true;
   begin(f);

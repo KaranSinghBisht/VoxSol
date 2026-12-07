@@ -387,7 +387,11 @@
     "reviewWaiting": "Review",
     "cancelWaiting": "Cancel it",
     "unconfirmed": "VoxSol couldn't confirm this send: too much time has passed for this device's Solana connection to tell whether it went through. Check your balance and recent activity before you send again.",
-    "done": "Done"
+    "done": "Done",
+    "waitingElsewhere": "A send of {amount} {token} is waiting that wasn't started on this device, so it can't be approved here. Cancel it if you don't know it, or approve it on the device that started it.",
+    "sentServer": "VoxSol's server reports that this send went through. This device didn't sign it, so it can't confirm that itself: check your balance on Home and your wallet's recent activity.",
+    "failedServer": "VoxSol's server reports that this send failed on the network. This device didn't sign it, so it can't confirm that itself: check your balance on Home and your wallet's recent activity.",
+    "unconfirmedServer": "This send wasn't signed on this device, so this device can't check whether it went through. Check your balance on Home and your wallet's recent activity before you send again."
   },
   "Approval": {
     "title": "Check before you approve",

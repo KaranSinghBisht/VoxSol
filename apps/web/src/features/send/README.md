@@ -37,8 +37,11 @@ Once the wallet has signed, only the browser's own RPC decides the outcome. It s
 
 ## A reload, or another tab
 
-- The section asks `GET /api/sends` each time it opens on the form. A submitted send is followed again: with this browser's own bound and verdict when it remembers making the signature, otherwise with the claimed transaction's stored height, which can end only in sent, failed with the fee paid, or "couldn't confirm".
-- A pending send is offered as "You have a send waiting": Review fetches a fresh transaction and checks it from scratch against an approval built from the verified book's contact at that address, the send's token and its exact amount; Cancel calls it off.
+- The section asks `GET /api/sends` each time it opens on the form, and picks one up in this order.
+- First, an open send this browser signed whose signature has no "never" verdict: that signature is followed as its own, with its own bound, whatever the server reports (a reload while the post is on its way lists it as pending). No Review and no fresh copy until its own RPC proves the signature never landed; on "couldn't confirm", only Cancel, a fence that unlocks nothing.
+- Then a submitted send: the signature the server names. It counts as this browser's own only if it is the one remembered here; otherwise it is followed with the claimed transaction's stored height and can end only in "the server reports sent" or "failed", in words that say this device didn't sign it, or in "couldn't confirm". No verdict is remembered for it.
+- Then a pending send: "You have a send waiting". Review (only for a send this browser planned) fetches a fresh transaction and checks it from scratch against an approval built from the verified book's contact at that address, the send's token and its exact amount; Cancel calls it off. A send planned elsewhere, or made up by a hacked server, shows as waiting from another device, with Cancel only.
+- In the live controller too, no second signature is made for a proposal while a signature this browser made for it lacks a "never" verdict: Approve follows the earlier one instead, and a signature that comes back after another tab signed the same proposal is never posted.
 - The server refuses a new plan (`send_in_flight`) while one of the user's sends is submitted and not yet final or failed.
 
 ## For the route lane
@@ -53,7 +56,7 @@ What the routes must get right, from the security reviews (7 Dec 2026):
 - Map `DbError` codes: `conflict` from `recordIssuedTransaction` (the 21st transaction, or a repeated hash) is `reissue_limit`; `invalid_transition` and `proposal_expired` there are `not_pending` and `expired`. At repeatable read or above, a raced 21st fails to serialize (`database_error`): answer `unavailable`, and the browser starts again.
 - Wire `server/deps.ts` to `@voxsol/db` with the functions its comments name, and answer with `toResponse`.
 
-## Owner's test script (about 15 minutes, localhost, a throwaway wallet with a few rupees of SOL and USDC)
+## Owner's test script (about 20 minutes, localhost, a throwaway wallet with a few rupees of SOL and USDC)
 
 1. `pnpm dev`, sign in with your test account. Under Contacts, add "Test SOL" (a second throwaway wallet holding SOL) and "Test New" (a fresh wallet with no USDC).
 2. **SOL by amount only.** Send: pick SOL. The unit menu offers only SOL. In the command box type "Test SOL ko 50 rupaye ka SOL bhejo": it asks for the amount in SOL. Send 0.001 SOL to Test SOL: the sheet shows the exact SOL, the fee and the estimate note; tap Hear it; approve with your passkey; "Sent, and final" appears only after the network confirms; Home shows the new balance at once.
@@ -65,4 +68,5 @@ What the routes must get right, from the security reviews (7 Dec 2026):
 8. **Slow passkey.** Open a sheet, tap Approve and wait more than a minute in the passkey prompt before finishing it: the screen says still confirming, then either sent or, after about two minutes, a fresh sheet to approve again. Check on an explorer that only one transfer left the wallet.
 9. **Backgrounded.** Approve a 0.001 SOL send, then switch to another app (or lock the phone) for five minutes. Come back: it reads "Sent, and final" or "VoxSol couldn't confirm this send", never "nothing left your wallet".
 10. **Reload mid-send.** Approve a 0.001 SOL send and reload the page while it says confirming. Open Send: it shows that send confirming, and it ends as in step 2. Reload again while it is still confirming and try to send another: "A send of yours is still on its way" (`send_in_flight`), and nothing else is planned.
-11. **Waiting after a reload.** Open a sheet (don't approve) and reload. Open Send: "You have a send waiting: 0.001 SOL to Test SOL", with Review and Cancel and no form. Review: the sheet comes back after a fresh check. Open a second tab on Send: it shows the same waiting send. Cancel in one tab: "Cancelled. Nothing was sent."
+11. **Reload while sending.** Approve a 0.001 SOL send and reload the page while it still says "Sending…". Open Send: it follows that send ("Sent, and final", or as in step 7), and never shows "You have a send waiting" or an approval sheet for it. Check on an explorer that only one transfer left the wallet.
+12. **Waiting after a reload.** Open a sheet (don't approve) and reload. Open Send: "You have a send waiting: 0.001 SOL to Test SOL", with Review and Cancel and no form. Review: the sheet comes back after a fresh check. Open a second tab on Send: it shows the same waiting send. Cancel in one tab: "Cancelled. Nothing was sent." In a private window signed in to the same account, the waiting send shows as from another device, with Cancel only.

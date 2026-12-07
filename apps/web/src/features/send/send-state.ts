@@ -130,6 +130,12 @@ export interface FollowTarget {
    * the fee paid, or "couldn't confirm".
    */
   readonly ownSignature: boolean;
+  /**
+   * The server listed the proposal as still pending or approved when this
+   * signature was picked up again: "couldn't confirm" then offers Cancel,
+   * a fence that never unlocks a second signature.
+   */
+  readonly pendingOnServer: boolean;
 }
 
 /** An open send the server listed after a reload or in another tab, still to be reviewed or cancelled. */
@@ -141,6 +147,8 @@ export interface WaitingSend {
   readonly recipient: Address;
   readonly expiresAt: number;
   readonly prices: PriceSnapshot;
+  /** Planned in this browser (signed-memory.ts): only then may it be reviewed here; else Cancel only. */
+  readonly plannedHere: boolean;
 }
 
 /**
@@ -155,7 +163,8 @@ export type SignedOutcome = (typeof SIGNED_FAILURES)[number];
  * Every state of a send, from the form to the outcome:
  * - idle: the form and the command box;
  * - waiting: an open send from before a reload, or from another tab, to
- *   review (checked again from scratch) or cancel;
+ *   review (checked again from scratch) or cancel; one this browser didn't
+ *   plan, to cancel only;
  * - planning: the server is preparing the transaction;
  * - checking: this browser is checking it on its own RPC connection;
  * - ready: the approval sheet. `changed` once a fresh copy would show
@@ -170,8 +179,9 @@ export type SignedOutcome = (typeof SIGNED_FAILURES)[number];
  * - sent: finalized without error, as this browser's own RPC reads it;
  * - failed: landed with an error (only the fee was paid), or can no longer
  *   land and didn't (nothing left the wallet), as this browser reads it;
- * - unconfirmed: too long ago for its RPC to say: the user checks their
- *   balance and activity before sending again;
+ * - unconfirmed: too long ago for its RPC to say, or a signature this
+ *   browser didn't make: the user checks their balance and activity before
+ *   sending again;
  * - refused: stopped before anything was signed, with the reason;
  * - cancelled: the user called it off before signing;
  * - not_available: the send routes aren't there yet.

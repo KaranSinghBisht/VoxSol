@@ -38,26 +38,36 @@ describe('the signatures this browser made', () => {
     expect(reloaded.recall(id(2))).toBeNull();
   });
 
-  it('keeps the newest MAX_SIGNED', () => {
-    const memory = storageSignedMemory(fakeStorage());
+  it('stores the newest MAX_SIGNED', () => {
+    const storage = fakeStorage();
+    const memory = storageSignedMemory(storage);
     for (let n = 1; n <= MAX_SIGNED + 5; n += 1) {
       memory.remember(id(n), { signature: SIGNATURE, lifeBound: BigInt(n), verdict: null });
+      memory.markPlanned(id(n));
     }
-    expect(memory.recall(id(5))).toBeNull();
-    expect(memory.recall(id(6))?.lifeBound).toBe(6n);
-    expect(memory.recall(id(MAX_SIGNED + 5))?.lifeBound).toBe(BigInt(MAX_SIGNED + 5));
+    const reloaded = storageSignedMemory(storage);
+    expect(reloaded.recall(id(5))).toBeNull();
+    expect(reloaded.plannedHere(id(5))).toBe(false);
+    expect(reloaded.recall(id(6))?.lifeBound).toBe(6n);
+    expect(reloaded.plannedHere(id(6))).toBe(true);
+    expect(reloaded.recall(id(MAX_SIGNED + 5))?.lifeBound).toBe(BigInt(MAX_SIGNED + 5));
   });
 
-  it('remembers nothing from storage it can’t read or that holds anything else', () => {
+  it('reads nothing from storage that holds anything else', () => {
     const tampered = fakeStorage({
       'voxsol.signed-sends': JSON.stringify({
         [id(1)]: { signature: 'not base58!', lifeBound: '5', verdict: null },
       }),
+      'voxsol.planned-sends': JSON.stringify(['not a uuid']),
     });
     expect(storageSignedMemory(tampered).recall(id(1))).toBeNull();
+    expect(storageSignedMemory(tampered).plannedHere('not a uuid')).toBe(false);
     expect(storageSignedMemory(fakeStorage({ 'voxsol.signed-sends': '{' })).recall(id(1))).toBe(
       null,
     );
+  });
+
+  it('keeps to the rules for this page when storage is blocked, and only for this page', () => {
     const blocked = {
       getItem: () => {
         throw new Error('blocked');
@@ -68,7 +78,22 @@ describe('the signatures this browser made', () => {
     };
     const memory = storageSignedMemory(blocked);
     memory.remember(id(1), { signature: SIGNATURE, lifeBound: 1n, verdict: null });
-    expect(memory.recall(id(1))).toBeNull();
+    memory.markPlanned(id(1));
+    expect([memory.recall(id(1))?.signature, memory.plannedHere(id(1))]).toEqual([SIGNATURE, true]);
+    const reloaded = storageSignedMemory(blocked);
+    expect([reloaded.recall(id(1)), reloaded.plannedHere(id(1))]).toEqual([null, false]);
+  });
+
+  it('prefers what storage holds, so another tab’s later verdict is seen', () => {
+    const storage = fakeStorage();
+    const tab = storageSignedMemory(storage);
+    tab.remember(id(1), { signature: SIGNATURE, lifeBound: 1n, verdict: null });
+    storageSignedMemory(storage).remember(id(1), {
+      signature: SIGNATURE,
+      lifeBound: 1n,
+      verdict: 'final',
+    });
+    expect(tab.recall(id(1))?.verdict).toBe('final');
   });
 });
 
