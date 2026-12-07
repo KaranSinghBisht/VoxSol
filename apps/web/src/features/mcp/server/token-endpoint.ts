@@ -1,4 +1,5 @@
 import 'server-only';
+import { logServerWarning, type ServerLog } from '@/observability/server-log';
 import type { McpConfig } from './config';
 import { FORM_DEADLINE_MS, oauthError, oauthJson, readOAuthForm } from './oauth-form';
 import { scopeString } from './scopes';
@@ -10,6 +11,12 @@ export interface TokenDeps {
   readonly store: OAuthStore;
   /** When reading the body gives up; FORM_DEADLINE_MS from the call by default. */
   readonly deadline?: () => AbortSignal;
+  /**
+   * Signs that a code or refresh token is in two hands: a fixed event and
+   * the grant's ID, never a token. Defaults to the server's warning log.
+   * The lane that writes the Postgres store adds an audit entry beside it.
+   */
+  readonly log?: ServerLog;
 }
 
 type Form = Readonly<Record<string, string>>;
@@ -41,6 +48,10 @@ function tokenResponse(
   });
 }
 
+function logOf(deps: TokenDeps): ServerLog {
+  return deps.log ?? logServerWarning;
+}
+
 /** RFC 8707: the resource, when sent, must be this server's MCP endpoint, exactly. */
 function wrongResource(form: Form, config: McpConfig): boolean {
   return form.resource !== undefined && form.resource !== config.resource;
@@ -61,6 +72,7 @@ async function exchangeCode(form: Form, deps: TokenDeps): Promise<Response> {
   if (verifier === undefined) return oauthError('invalid_request');
   if (!hasSecretShape(code, 'code')) return oauthError('invalid_grant');
   const redeemed = await deps.store.redeemCode(secretHash(code));
+  if (redeemed.status === 'reused') logOf(deps)('mcp.code_reused', { grantId: redeemed.grantId });
   if (redeemed.status !== 'ok') return oauthError('invalid_grant');
   const { grant } = redeemed;
   const bound =
@@ -69,6 +81,7 @@ async function exchangeCode(form: Form, deps: TokenDeps): Promise<Response> {
     verifierMatches(verifier, redeemed.codeChallenge);
   if (!bound || wrongResource(form, deps.config)) {
     await deps.store.revokeGrantForUser(grant.userId, grant.id);
+    logOf(deps)('mcp.code_mismatch', { grantId: grant.id });
     return oauthError(bound ? 'invalid_target' : 'invalid_grant');
   }
   const tokens = freshTokens(deps.config);
@@ -90,6 +103,7 @@ async function refresh(form: Form, deps: TokenDeps): Promise<Response> {
   if (!hasSecretShape(token, 'refresh')) return oauthError('invalid_grant');
   const tokens = freshTokens(deps.config);
   const rotated = await deps.store.rotateRefreshToken(secretHash(token), clientId, tokens.records);
+  if (rotated.status === 'reused') logOf(deps)('mcp.refresh_reused', { grantId: rotated.grantId });
   if (rotated.status !== 'ok') return oauthError('invalid_grant');
   return tokenResponse(deps.config, rotated.grant, tokens);
 }

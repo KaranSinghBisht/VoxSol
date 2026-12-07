@@ -1,5 +1,5 @@
 import 'server-only';
-import { fetchClientMetadata, type ClientMetadataDeps } from './client-metadata';
+import { BETA_CLIENTS, registeredClient, type RegisteredClient } from './clients';
 import type { McpConfig } from './config';
 import { matchesRegisteredRedirect } from './redirect-uri';
 import { grantableScopes, requestedScopes } from './scopes';
@@ -9,7 +9,8 @@ import type { OAuthStore } from './store';
 export interface AuthorizeDeps {
   readonly config: McpConfig;
   readonly store: OAuthStore;
-  readonly metadata: ClientMetadataDeps;
+  /** Who may connect; BETA_CLIENTS unless a test says otherwise. */
+  readonly clients?: readonly RegisteredClient[];
 }
 
 /** What the consent page shows when there is no client to send the user back to. */
@@ -82,35 +83,37 @@ function requestProblem(query: Query, config: McpConfig): string | null {
 
 /**
  * GET /oauth/authorize. Checks, in order: each parameter at most once; the
- * client's metadata document (client-metadata.ts); the redirect URI is one
- * the document lists. Only then may an error go back to the client: the
- * response type, PKCE with S256, `state`'s length, and the resource. A
- * request that passes is stored (for ten minutes, under the hash of a
- * random handle) with the scopes the consent screen may offer, and the
- * browser goes to the consent page with the handle. Nothing about the user
- * is known or needed yet: the consent page signs them in with Privy.
+ * client ID is exactly one of the registered clients (clients.ts; nothing
+ * is fetched); the redirect URI is exactly one of that client's. Only then
+ * may an error go back to the client: the response type, PKCE with S256,
+ * `state`'s length, and the resource. A request that passes is stored (for
+ * ten minutes, under the hash of a random handle) with the scopes the
+ * consent screen may offer, and the browser goes to the consent page with
+ * the handle in the fragment, which no server or log ever sees. Nothing
+ * about the user is known or needed yet: the consent page signs them in
+ * with Privy.
  */
 export async function authorize(request: Request, deps: AuthorizeDeps): Promise<Response> {
   const { config } = deps;
   const query = readQuery(new URL(request.url));
   if (query?.client_id === undefined || query.redirect_uri === undefined)
     return pageError(config, 'invalid_request');
-  const client = await fetchClientMetadata(query.client_id, config.issuer, deps.metadata);
-  if (!client.ok) return pageError(config, 'unknown_client');
+  const client = registeredClient(query.client_id, deps.clients ?? BETA_CLIENTS);
+  if (client === null) return pageError(config, 'unknown_client');
   const redirectUri = query.redirect_uri;
-  if (!matchesRegisteredRedirect(redirectUri, client.metadata.redirectUris))
+  if (!matchesRegisteredRedirect(redirectUri, client.redirectUris))
     return pageError(config, 'invalid_redirect');
   const state = query.state ?? null;
   const problem = requestProblem(query, config);
   if (problem !== null) return clientError(config, redirectUri, problem, state);
   const requested = requestedScopes(query.scope);
-  const offered = grantableScopes(requested, redirectUri);
+  const offered = grantableScopes(requested, client.maxScope);
   const handle = newSecret('request');
   await deps.store.savePendingRequest(
     secretHash(handle),
     {
-      clientId: client.metadata.clientId,
-      claimedName: client.metadata.claimedName,
+      clientId: client.clientId,
+      clientName: client.name,
       redirectUri,
       state,
       codeChallenge: query.code_challenge ?? '',
@@ -120,5 +123,5 @@ export async function authorize(request: Request, deps: AuthorizeDeps): Promise<
     },
     config.lifetimes.requestSeconds,
   );
-  return redirect(`${config.endpoints.consent}?request=${handle}`);
+  return redirect(`${config.endpoints.consent}#request=${handle}`);
 }

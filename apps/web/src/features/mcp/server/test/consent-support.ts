@@ -12,7 +12,15 @@ import { connectedAppsRoute, revokeAppRoute } from '../connected-apps';
 import { consentDecisionRoute, consentDetailsRoute } from '../consent-routes';
 import type { Scope } from '../scopes';
 import { authorizeRequest, type OAuthParts, type TestClient } from './harness';
-import { CONFIG, locationOf } from './support';
+import { CONFIG, handleOf } from './support';
+
+/** The user's token and the page's origin when given; the kit's own origin otherwise. */
+function postOptions(token: string | undefined, origin: string | undefined) {
+  return {
+    ...(token === undefined ? {} : { token }),
+    ...(origin === undefined ? {} : { origin }),
+  };
+}
 
 /** A user who has completed first use, and their Privy access token. */
 export async function signedInUser(db: Db, privy: TestPrivy) {
@@ -30,7 +38,7 @@ export async function consentHandle(
   extra: Readonly<Record<string, string | undefined>> = {},
 ): Promise<string> {
   const response = await authorize(authorizeRequest(client, challenge, extra), parts.authorizeDeps);
-  return locationOf(response).searchParams.get('request') ?? '';
+  return handleOf(response);
 }
 
 /** The consent page and Connected apps, as the browser calls them with the user's Privy token. */
@@ -43,8 +51,11 @@ export function appCalls(parts: OAuthParts, db: Db, privy: TestPrivy) {
   };
   const { deps } = routeDeps(privy, db);
   return {
-    details: (token: string | undefined, handle: string) =>
-      routes.details(get(`/api/mcp/consent?request=${handle}`, token), deps),
+    details: (token: string | undefined, handle: string, origin?: string) =>
+      routes.details(
+        post('/api/mcp/consent/details', { request: handle }, postOptions(token, origin)),
+        deps,
+      ),
     decide: (
       token: string | undefined,
       handle: string,
@@ -53,14 +64,7 @@ export function appCalls(parts: OAuthParts, db: Db, privy: TestPrivy) {
       origin?: string,
     ) =>
       routes.decision(
-        post(
-          '/api/mcp/consent',
-          { request: handle, approve, scopes },
-          {
-            ...(token === undefined ? {} : { token }),
-            ...(origin === undefined ? {} : { origin }),
-          },
-        ),
+        post('/api/mcp/consent', { request: handle, approve, scopes }, postOptions(token, origin)),
         deps,
       ),
     apps: (token: string) => routes.apps(get('/api/mcp/apps', token), deps),

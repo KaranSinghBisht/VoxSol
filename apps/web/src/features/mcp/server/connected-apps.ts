@@ -32,10 +32,11 @@ export function connectedAppsRoute(deps: { readonly store: OAuthStore }): UserRo
       const apps = grants.map((grant) => ({
         grantId: grant.id,
         host: new URL(grant.clientId).hostname,
-        claimedName: grant.claimedName,
+        name: grant.clientName,
         redirectHost: redirectHost(grant.redirectUri),
         scopes: grant.scopes,
         connectedAt: new Date(grant.createdAt).toISOString(),
+        expiresAt: new Date(grant.expiresAt).toISOString(),
       }));
       return answerOk({ apps });
     },

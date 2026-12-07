@@ -1,8 +1,12 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { matchesRegisteredRedirect } from '../redirect-uri';
-import { approvedScopes, grantableScopes, mayPropose, requestedScopes } from '../scopes';
+import { BETA_CLIENTS, registeredClient } from '../clients';
+import { isAcceptableRedirectUri, matchesRegisteredRedirect } from '../redirect-uri';
+import { approvedScopes, grantableScopes, requestedScopes } from '../scopes';
 import { hasSecretShape, newSecret, secretHash, verifierMatches } from '../secrets';
-import { pkce } from './support';
+import { CLAUDE, CLAUDE_CODE, pkce } from './support';
+
+const s256 = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
 
 describe('scopes', () => {
   it('reads a request generously but never beyond read and propose, and always with read', () => {
@@ -13,24 +17,28 @@ describe('scopes', () => {
     expect(requestedScopes('read  propose')).toEqual(['read', 'propose']);
   });
 
-  it.each([
-    ['https://claude.ai/api/mcp/auth_callback', true],
-    ['https://claude.com/api/mcp/auth_callback', false],
-    ['http://localhost:3118/callback', true],
-    ['http://127.0.0.1:50211/callback', true],
-    ['http://[::1]:50211/callback', true],
-    ['http://claude.ai/api/mcp/auth_callback', false],
-    ['https://claude.ai.evil.example/cb', false],
-    ['https://evil.example/claude.ai', false],
-    ['https://sub.claude.ai/cb', false],
-    ['https://localhost/callback', false],
-    ['http://localhost.evil.example/callback', false],
-    ['not a url', false],
-  ])('propose for a redirect to %s: %s', (uri, allowed) => {
-    expect(mayPropose(uri)).toBe(allowed);
-    expect(grantableScopes(['read', 'propose'], uri)).toEqual(
-      allowed ? ['read', 'propose'] : ['read'],
-    );
+  it('offers propose only up to the client ceiling: hosted Claude may, Claude Code may not', () => {
+    const claude = registeredClient(CLAUDE.clientId, BETA_CLIENTS);
+    const claudeCode = registeredClient(CLAUDE_CODE.clientId, BETA_CLIENTS);
+    expect(claude?.maxScope).toBe('propose');
+    expect(claudeCode?.maxScope).toBe('read');
+    expect(grantableScopes(['read', 'propose'], 'propose')).toEqual(['read', 'propose']);
+    expect(grantableScopes(['read', 'propose'], 'read')).toEqual(['read']);
+    expect(grantableScopes(['read'], 'propose')).toEqual(['read']);
+  });
+
+  it('knows a client only by its exact client ID', () => {
+    for (const id of [
+      'https://claude.ai/some/user/controlled/file.json',
+      'https://claude.ai/oauth/mcp-oauth-client-metadata/',
+      'https://claude.ai:443/oauth/mcp-oauth-client-metadata',
+      'https://CLAUDE.ai/oauth/mcp-oauth-client-metadata',
+      'https://claude.ai/oauth/mcp-oauth-client-metadata?x=1',
+      'https://claude.ai/oauth/mcp-oauth-client-metadata#x',
+      'http://claude.ai/oauth/mcp-oauth-client-metadata',
+    ]) {
+      expect(registeredClient(id, BETA_CLIENTS)).toBeNull();
+    }
   });
 
   it('lets the user approve only what was offered, and never without read', () => {
@@ -66,6 +74,28 @@ describe('redirect URIs: exact, except a loopback port', () => {
   ])('%s against %j: %s', (requested, registered, matches) => {
     expect(matchesRegisteredRedirect(requested, registered)).toBe(matches);
   });
+
+  it('refuses any redirect URI over 512 characters, even one registered', () => {
+    const at512 = `https://claude.ai/${'a'.repeat(512 - 'https://claude.ai/'.length)}`;
+    const over = `${at512}a`;
+    expect(isAcceptableRedirectUri(at512)).toBe(true);
+    expect(isAcceptableRedirectUri(over)).toBe(false);
+    expect(matchesRegisteredRedirect(over, [over])).toBe(false);
+  });
+
+  it('refuses credentials and fragments, even registered, and every registered URI is acceptable', () => {
+    for (const uri of [
+      'https://user:pw@claude.ai/api/mcp/auth_callback',
+      'https://claude.ai/api/mcp/auth_callback#x',
+      'http://user@localhost:3118/callback',
+    ]) {
+      expect(isAcceptableRedirectUri(uri)).toBe(false);
+      expect(matchesRegisteredRedirect(uri, [uri])).toBe(false);
+    }
+    for (const client of BETA_CLIENTS) {
+      expect(client.redirectUris.every(isAcceptableRedirectUri)).toBe(true);
+    }
+  });
 });
 
 describe('secrets and PKCE', () => {
@@ -86,5 +116,18 @@ describe('secrets and PKCE', () => {
     expect(verifierMatches(challenge, challenge)).toBe(false);
     expect(verifierMatches('short', challenge)).toBe(false);
     expect(verifierMatches(`${verifier}!`, challenge)).toBe(false);
+  });
+
+  it('refuses a verifier outside RFC 7636 even when its hash is the challenge', () => {
+    for (const verifier of [
+      'a'.repeat(42),
+      'a'.repeat(129),
+      `${'a'.repeat(42)}!`,
+      'é'.repeat(43),
+    ]) {
+      expect(verifierMatches(verifier, s256(verifier))).toBe(false);
+    }
+    expect(verifierMatches('a'.repeat(43), s256('a'.repeat(43)))).toBe(true);
+    expect(verifierMatches('a'.repeat(128), s256('a'.repeat(128)))).toBe(true);
   });
 });

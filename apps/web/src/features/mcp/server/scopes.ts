@@ -1,5 +1,4 @@
 import 'server-only';
-import { isLoopbackRedirect } from './redirect-uri';
 
 /**
  * What a connected app may do. `read`: the read tools (limits, portfolio,
@@ -10,22 +9,6 @@ import { isLoopbackRedirect } from './redirect-uri';
  */
 export const SCOPES = ['read', 'propose'] as const;
 export type Scope = (typeof SCOPES)[number];
-
-/**
- * The redirect hosts whose clients may hold `propose`. A code, and so a
- * token, is only ever delivered to the redirect URI, so this list names who
- * can end up holding the token, whatever a client calls itself. Changing it
- * is a reviewed commit, never a setting.
- *
- * - claude.ai: Claude on the web, desktop and mobile, whose one OAuth
- *   callback is https://claude.ai/api/mcp/auth_callback (README, "What
- *   Claude requires"). Not claude.com: no Claude document names it.
- * - Loopback (`http://localhost` or `http://127.0.0.1` on any port): Claude
- *   Code, which listens on the user's own machine. Any program on that
- *   machine can listen there too, so the consent screen says so.
- */
-export const PROPOSE_REDIRECT_HOSTS: ReadonlySet<string> = new Set(['claude.ai']);
-export const PROPOSE_ON_LOOPBACK = true;
 
 const KNOWN: ReadonlySet<string> = new Set(SCOPES);
 
@@ -41,21 +24,13 @@ export function requestedScopes(scope: string | undefined): readonly Scope[] {
   return SCOPES.filter((name) => name === 'read' || names.has(name));
 }
 
-/** Whether a client redirecting to `redirectUri` may ever hold `propose`. */
-export function mayPropose(redirectUri: string): boolean {
-  if (!URL.canParse(redirectUri)) return false;
-  const url = new URL(redirectUri);
-  if (isLoopbackRedirect(url)) return PROPOSE_ON_LOOPBACK;
-  return url.protocol === 'https:' && PROPOSE_REDIRECT_HOSTS.has(url.hostname);
-}
-
-/** What the consent screen may offer: the request's scopes, without `propose` for other hosts. */
-export function grantableScopes(
-  requested: readonly Scope[],
-  redirectUri: string,
-): readonly Scope[] {
-  const propose = mayPropose(redirectUri);
-  return requested.filter((scope) => scope !== 'propose' || propose);
+/**
+ * What the consent screen may offer: the request's scopes up to the
+ * client's ceiling (clients.ts). A client asking for more is offered less,
+ * and the token response's `scope` says what it got (RFC 6749 5.1).
+ */
+export function grantableScopes(requested: readonly Scope[], maxScope: Scope): readonly Scope[] {
+  return requested.filter((scope) => scope !== 'propose' || maxScope === 'propose');
 }
 
 /**

@@ -13,6 +13,7 @@ import {
 } from '@/server/test/support/test-database';
 import { tokenEndpoint } from '../token-endpoint';
 import { appCalls, consentHandle, redirectOf, signedInUser } from './consent-support';
+import { modernRequest } from './mcp-client';
 import { exchangeRequest, issued, oauthParts, type TestClient } from './harness';
 import { CLAUDE, CLAUDE_CODE, CONFIG, pkce } from './support';
 
@@ -55,12 +56,12 @@ describe('the consent page: who may see and decide a request', () => {
     ]);
   });
 
-  it('shows the client by the host of its client ID first, its own name only as a claim', async () => {
+  it("shows the registered client's name, the host of its client ID and where the code goes", async () => {
     const { calls, handle, user } = await setup();
     expect(await read(await calls.details(user.token, handle))).toEqual([
       200,
       {
-        client: { host: 'claude.ai', claimedName: 'Claude' },
+        client: { host: 'claude.ai', name: 'Claude' },
         redirectHost: 'claude.ai',
         loopback: false,
         offered: ['read', 'propose'],
@@ -73,7 +74,13 @@ describe('the consent page: who may see and decide a request', () => {
   it('flags a loopback redirect, where any program on the computer could be listening', async () => {
     const { calls, handle, user } = await setup(CLAUDE_CODE);
     const [, body] = await read(await calls.details(user.token, handle));
-    expect(body).toMatchObject({ redirectHost: 'localhost', loopback: true });
+    expect(body).toMatchObject({
+      client: { name: 'Claude Code' },
+      redirectHost: 'localhost',
+      loopback: true,
+      offered: ['read'],
+      downgraded: true,
+    });
   });
 
   it('belongs to the first user who opens it: a second user can neither see nor decide it', async () => {
@@ -100,6 +107,8 @@ describe('the consent page: who may see and decide a request', () => {
     );
     expect(await read(crossSite)).toEqual([403, { error: 'forbidden_origin' }, 'no-store']);
     expect((await calls.decide(undefined, handle, true, ['read', 'propose'])).status).toBe(401);
+    const peek = await calls.details(user.token, handle, 'https://evil.example');
+    expect(peek.status).toBe(403);
     expect((await calls.details(user.token, handle)).status).toBe(200);
   });
 
@@ -130,6 +139,8 @@ describe('the decision', () => {
       clientId: CLAUDE.clientId,
       resource: CONFIG.resource,
     });
+    // Ninety days from consent, however often it is refreshed.
+    expect((grant?.expiresAt ?? 0) - (grant?.createdAt ?? 0)).toBe(90 * 24 * 3600 * 1000);
   });
 
   it('grants less when the user unticks propose', async () => {
@@ -142,6 +153,38 @@ describe('the decision', () => {
       await tokenEndpoint(exchangeRequest(CLAUDE, code, verifier), parts.tokenDeps),
     );
     expect(tokens.scope).toBe('read');
+  });
+
+  it('gives Claude Code read only: propose is refused even when ticked, and the token says read', async () => {
+    const parts = oauthParts();
+    const { verifier, challenge } = pkce();
+    const handle = await consentHandle(parts, CLAUDE_CODE, challenge);
+    const calls = appCalls(parts, database.app, privy);
+    const user = await signedInUser(database.app, privy);
+    expect((await calls.decide(user.token, handle, true, ['read', 'propose'])).status).toBe(422);
+    const back = await redirectOf(await calls.decide(user.token, handle, true, ['read']));
+    expect(back.origin + back.pathname).toBe(CLAUDE_CODE.redirectUri);
+    const code = back.searchParams.get('code') ?? '';
+    const tokens = await issued(
+      await tokenEndpoint(exchangeRequest(CLAUDE_CODE, code, verifier), parts.tokenDeps),
+    );
+    expect(tokens.scope).toBe('read');
+  });
+
+  it("replaces the user's earlier grant to the same client: one entry, and the old tokens stop", async () => {
+    const first = await setup();
+    const back = await redirectOf(
+      await first.calls.decide(first.user.token, first.handle, true, ['read']),
+    );
+    const code = back.searchParams.get('code') ?? '';
+    const old = await issued(
+      await tokenEndpoint(exchangeRequest(CLAUDE, code, first.verifier), first.parts.tokenDeps),
+    );
+    const again = await consentHandle(first.parts, CLAUDE, pkce().challenge);
+    expect((await first.calls.decide(first.user.token, again, true, ['read'])).status).toBe(200);
+    expect(await first.parts.store.listGrants(first.user.user.id)).toHaveLength(1);
+    const call = await first.parts.mcp(modernRequest(old.access_token, 'tools/list'));
+    expect(call.status).toBe(401);
   });
 
   it('refuses an approval without read, and leaves the request to decide again', async () => {

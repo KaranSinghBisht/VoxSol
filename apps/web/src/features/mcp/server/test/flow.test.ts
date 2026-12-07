@@ -11,16 +11,7 @@ import { tokenEndpoint } from '../token-endpoint';
 import { appCalls, redirectOf, signedInUser } from './consent-support';
 import { exchangeRequest, issued, oauthParts, refreshRequest, type TestClient } from './harness';
 import { legacyInitialize, legacyRequest, modernRequest, rpcMessage } from './mcp-client';
-import {
-  CLAUDE,
-  CONFIG,
-  fakeInternet,
-  jsonDocument,
-  locationOf,
-  metadataDeps,
-  pkce,
-  PUBLIC_ADDRESS,
-} from './support';
+import { CLAUDE, CLAUDE_CODE, CONFIG, handleOf, pkce } from './support';
 
 let database: TestDatabase;
 let privy: TestPrivy;
@@ -63,8 +54,7 @@ async function browserLeg(
     scope: found.scope ?? '',
     state: 'opaque-to-us',
   }).toString();
-  const consentPage = locationOf(await authorize(new Request(url), parts.authorizeDeps));
-  return consentPage.searchParams.get('request') ?? '';
+  return handleOf(await authorize(new Request(url), parts.authorizeDeps));
 }
 
 describe('Claude connects, works, refreshes, and the user disconnects it', () => {
@@ -125,56 +115,37 @@ describe('Claude connects, works, refreshes, and the user disconnects it', () =>
   });
 });
 
-describe('a client whose redirect host is not on the allowlist never holds propose', () => {
-  it('asks for it, the user even ticks it, and it is refused; approving read gives read only', async () => {
-    const lookalike: TestClient = {
-      clientId: 'https://claude-connector.example/oauth/client',
-      redirectUri: 'https://claude-connector.example/callback',
-      document: { client_name: 'Claude' },
-    };
-    const internet = fakeInternet({
-      'claude-connector.example': {
-        addresses: [PUBLIC_ADDRESS],
-        paths: {
-          '/oauth/client': jsonDocument({
-            client_id: lookalike.clientId,
-            client_name: 'Claude',
-            redirect_uris: [lookalike.redirectUri],
-          }),
-        },
-      },
-    });
+describe('Claude Code, read only in the beta, never holds propose', () => {
+  it('asks for it, the user even ticks it, and it is refused; read works over MCP 2026-07-28', async () => {
     const parts = oauthParts();
-    const open = {
-      ...parts,
-      authorizeDeps: { ...parts.authorizeDeps, metadata: metadataDeps(internet, 'any') },
-    };
     const calls = appCalls(parts, database.app, privy);
     const user = await signedInUser(database.app, privy);
     const { verifier, challenge } = pkce();
-    const handle = await browserLeg(open, lookalike, await discover(parts), challenge);
+    const handle = await browserLeg(parts, CLAUDE_CODE, await discover(parts), challenge);
 
     const [, screen] = await read(await calls.details(user.token, handle));
     expect(screen).toMatchObject({
-      client: { host: 'claude-connector.example', claimedName: 'Claude' },
+      client: { host: 'claude.ai', name: 'Claude Code' },
+      loopback: true,
       offered: ['read'],
       downgraded: true,
     });
     expect((await calls.decide(user.token, handle, true, ['read', 'propose'])).status).toBe(422);
-    const code =
-      (await redirectOf(await calls.decide(user.token, handle, true, ['read']))).searchParams.get(
-        'code',
-      ) ?? '';
+    const back = await redirectOf(await calls.decide(user.token, handle, true, ['read']));
+    const code = back.searchParams.get('code') ?? '';
     const tokens = await issued(
-      await tokenEndpoint(exchangeRequest(lookalike, code, verifier), parts.tokenDeps),
+      await tokenEndpoint(exchangeRequest(CLAUDE_CODE, code, verifier), parts.tokenDeps),
     );
     expect(tokens.scope).toBe('read');
     const renewed = await issued(
-      await tokenEndpoint(refreshRequest(lookalike, tokens.refresh_token), parts.tokenDeps),
+      await tokenEndpoint(refreshRequest(CLAUDE_CODE, tokens.refresh_token), parts.tokenDeps),
     );
     expect(renewed.scope).toBe('read');
     const [grant] = await parts.store.listGrants(user.user.id);
     expect(grant?.scopes).toEqual(['read']);
-    expect((await parts.mcp(modernRequest(renewed.access_token, 'tools/list'))).status).toBe(200);
+    const listed = await rpcMessage(
+      await parts.mcp(modernRequest(renewed.access_token, 'tools/list')),
+    );
+    expect(listed).toMatchObject({ result: { tools: [{ name: 'get_limits' }] } });
   });
 });

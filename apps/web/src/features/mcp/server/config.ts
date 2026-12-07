@@ -17,7 +17,11 @@ export interface McpConfig {
     readonly authorize: string;
     readonly token: string;
     readonly revoke: string;
-    /** The app page that shows the consent screen; the request id is its `request` query. */
+    /**
+     * The app page that shows the consent screen. The request's handle
+     * travels in the fragment (`#request=`), which browsers never send to a
+     * server, so it stays out of request logs; the page posts it to the API.
+     */
     readonly consent: string;
     /** RFC 9728 metadata, path-aware: /.well-known/oauth-protected-resource/mcp. */
     readonly resourceMetadata: string;
@@ -34,19 +38,23 @@ export interface McpLifetimes {
   readonly accessTokenSeconds: number;
   /** A refresh token; each rotation issues a new one with a fresh lifetime. */
   readonly refreshTokenSeconds: number;
+  /** A grant, from consent, however often it is refreshed: then the user consents again. */
+  readonly grantSeconds: number;
 }
 
 /**
  * Ten minutes to decide (the MCP security guide's figure for state), one
  * minute to redeem a code (RFC 6749 section 4.1.2 says at most ten), access
- * tokens for ten minutes and refresh tokens for thirty days. Revocation does
- * not wait for any of these: every token is looked up on every use.
+ * tokens for ten minutes, refresh tokens for thirty days, and a grant for
+ * ninety days in all. Revocation does not wait for any of these: every token
+ * is looked up on every use.
  */
 export const DEFAULT_LIFETIMES: McpLifetimes = Object.freeze({
   requestSeconds: 600,
   codeSeconds: 60,
   accessTokenSeconds: 600,
   refreshTokenSeconds: 30 * 24 * 3600,
+  grantSeconds: 90 * 24 * 3600,
 });
 
 /** The MCP endpoint's path on the site. */

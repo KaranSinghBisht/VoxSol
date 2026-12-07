@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 import { answerOk, refuse } from '@/server/route-answers';
-import { readRoute, writeRoute, type UserRoute } from '@/server/user-route';
+import { writeRoute, type UserRoute } from '@/server/user-route';
 import type { McpConfig } from './config';
 import { isLoopbackRedirect, redirectHost } from './redirect-uri';
 import { approvedScopes, SCOPES, type Scope } from './scopes';
@@ -12,7 +12,8 @@ import type { OAuthStore, PendingRequest } from './store';
 /**
  * The consent page's two calls. Both are user routes (server/README.md):
  * the Privy access token in the Authorization header is the sign-in, so the
- * "bridge" is the route kit itself. No cookie session exists to forge: a
+ * "bridge" is the route kit itself. Both are POSTs carrying the request's
+ * handle in the body, so it never appears in a URL the server logs. No cookie session exists to forge: a
  * cross-site page can't attach the header, and the kit also refuses a write
  * from any Origin but our own. The page itself must refuse to be framed,
  * which the site's CSP (`frame-ancestors 'none'`) and X-Frame-Options
@@ -34,7 +35,7 @@ export interface ConsentDeps {
 
 const RequestHandle = z.string().refine((value) => hasSecretShape(value, 'request'));
 
-export const ConsentQuery = z.strictObject({ request: RequestHandle });
+export const ConsentRequest = z.strictObject({ request: RequestHandle });
 export const ConsentDecision = z.strictObject({
   request: RequestHandle,
   approve: z.boolean(),
@@ -42,15 +43,14 @@ export const ConsentDecision = z.strictObject({
 });
 
 /**
- * What the screen shows. It leads with the host of the client ID URL, as
- * the draft (section 10.6) and Claude's own guidance say, and shows the
- * document's `client_name` only as a claim. No logo is fetched or shown
- * (section 10.9 would require us to host it). A loopback redirect is
+ * What the screen shows: the registered client's name and the host of its
+ * client ID, as the metadata draft (section 10.6) and Claude's own guidance
+ * say, and where the code will be sent. No logo. A loopback redirect is
  * flagged: any program on the user's computer could be listening there.
  */
 function screenOf(request: PendingRequest) {
   return {
-    client: { host: new URL(request.clientId).hostname, claimedName: request.claimedName },
+    client: { host: new URL(request.clientId).hostname, name: request.clientName },
     redirectHost: redirectHost(request.redirectUri),
     loopback: isLoopbackRedirect(new URL(request.redirectUri)),
     offered: request.offered,
@@ -58,14 +58,19 @@ function screenOf(request: PendingRequest) {
   };
 }
 
-/** GET /api/mcp/consent?request=<handle>: the request, claimed by the first user who opens it. */
+/**
+ * POST /api/mcp/consent/details with `{ request }`: the request, claimed by
+ * the first user who opens it (a write, since claiming is one).
+ */
 export function consentDetailsRoute(deps: ConsentDeps): UserRoute {
-  return readRoute({
+  return writeRoute<z.infer<typeof ConsentRequest>, undefined, ConsentError>({
     name: 'mcp.consent_details',
-    routePath: '/api/mcp/consent/route',
+    routePath: '/api/mcp/consent/details/route',
     errors: CONSENT_ERRORS,
     onboarding: 'required',
-    query: ConsentQuery,
+    input: ConsentRequest,
+    screening: 'none',
+    idempotency: 'none',
     handle: async (call) => {
       const pending = await deps.store.claimPendingRequest(
         secretHash(call.input.request),
@@ -102,10 +107,11 @@ async function approve(
     {
       userId,
       clientId: request.clientId,
-      claimedName: request.claimedName,
+      clientName: request.clientName,
       redirectUri: request.redirectUri,
       scopes,
       resource: request.resource,
+      lifetimeSeconds: deps.config.lifetimes.grantSeconds,
     },
     {
       hash: secretHash(code),

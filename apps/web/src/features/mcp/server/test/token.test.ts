@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readCapped } from '../capped-read';
+import type { OAuthStore } from '../store';
 import { tokenEndpoint } from '../token-endpoint';
 import {
   approvedCode,
@@ -81,6 +83,40 @@ describe('POST /oauth/token: the code exchange', () => {
     expect(await works(parts, first.access_token)).toBe(false);
   });
 
+  it('logs a reused or mismatched code by its grant ID, never by the code', async () => {
+    const parts = oauthParts();
+    const { code, verifier, grant } = await codeFor(parts);
+    await tokenEndpoint(exchangeRequest(CLAUDE, code, verifier), parts.tokenDeps);
+    await tokenEndpoint(exchangeRequest(CLAUDE, code, verifier), parts.tokenDeps);
+    expect(parts.tokenLog.mock.calls).toEqual([['mcp.code_reused', { grantId: grant.id }]]);
+    const other = await codeFor(parts);
+    const wrong = exchangeRequest(CLAUDE, other.code, pkce().verifier);
+    await tokenEndpoint(wrong, parts.tokenDeps);
+    expect(parts.tokenLog).toHaveBeenLastCalledWith('mcp.code_mismatch', {
+      grantId: other.grant.id,
+    });
+    expect(JSON.stringify(parts.tokenLog.mock.calls)).not.toContain('vxs_');
+  });
+
+  it('issues nothing when the user revokes the grant between redeeming the code and saving tokens', async () => {
+    const parts = oauthParts();
+    const { code, verifier, grant } = await codeFor(parts);
+    // The store as it would behave if Revoke landed in between: the code redeems, then the grant is gone.
+    const racing: OAuthStore = {
+      ...parts.store,
+      redeemCode: async (hash) => {
+        const redeemed = await parts.store.redeemCode(hash);
+        await parts.store.revokeGrantForUser(grant.userId, grant.id);
+        return redeemed;
+      },
+    };
+    const response = await tokenEndpoint(exchangeRequest(CLAUDE, code, verifier), {
+      ...parts.tokenDeps,
+      store: racing,
+    });
+    expect(await errorOf(response)).toEqual([400, { error: 'invalid_grant' }]);
+  });
+
   it('refuses a code after its minute', async () => {
     const parts = oauthParts();
     const { code, verifier } = await codeFor(parts);
@@ -155,6 +191,35 @@ describe('POST /oauth/token: what it refuses to read', () => {
       400,
       { error: 'invalid_request' },
     ]);
+  });
+
+  it('refuses a declared length over the cap before reading a byte', async () => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull: (controller) => {
+          pulled += 1;
+          controller.enqueue(new TextEncoder().encode('a=b'));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const declared = { headers: new Headers({ 'content-length': '4097' }), body };
+    expect(await readCapped(declared, 4096, new AbortController().signal)).toBe('too_large');
+    expect(pulled).toBe(0);
+  });
+
+  it('gives up on a body that stops arriving once the deadline passes', async () => {
+    const deadline = new AbortController();
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(new TextEncoder().encode('grant_type=refresh'));
+        deadline.abort();
+      },
+    });
+    const stalled = { headers: new Headers(), body };
+    expect(await readCapped(stalled, 4096, deadline.signal)).toBe('timed_out');
   });
 
   it('refuses other grant types, the client-credentials and password ones among them', async () => {

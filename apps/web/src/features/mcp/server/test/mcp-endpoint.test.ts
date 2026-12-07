@@ -59,6 +59,16 @@ describe('/mcp with a valid token: get_limits through the protocol', () => {
     ).toEqual(LIMITS);
   });
 
+  it('refuses a body over 64 KiB with 413 before parsing it, in both protocol generations', async () => {
+    const parts = oauthParts();
+    const { tokens } = await connected(parts);
+    const padding = 'x'.repeat(65 * 1024);
+    const modern = modernRequest(tokens.access_token, 'tools/list', { padding });
+    expect((await parts.mcp(modern)).status).toBe(413);
+    const legacy = legacyRequest(tokens.access_token, 'tools/list', { padding });
+    expect((await parts.mcp(legacy)).status).toBe(413);
+  });
+
   it('charges the budget per user after the token, and answers 429 when it is spent', async () => {
     const parts = oauthParts();
     const { tokens, grant } = await connected(parts);
@@ -131,6 +141,23 @@ describe('/mcp refuses, with the challenge Claude reconnects on', () => {
     });
     expect((await revocationEndpoint(unknown, parts)).status).toBe(200);
     expect((await parts.mcp(modernRequest(tokens.access_token, 'tools/list'))).status).toBe(200);
+  });
+
+  it('a token without read: no tools are served at all', async () => {
+    const parts = oauthParts();
+    // The consent route never grants this (read is required); the endpoint holds the line anyway.
+    const { tokens } = await connected(parts, CLAUDE, ['propose']);
+    const listed = await rpcMessage(
+      await parts.mcp(modernRequest(tokens.access_token, 'tools/list')),
+    );
+    expect(listed).toMatchObject({ error: { code: -32601 } });
+    const call = modernRequest(tokens.access_token, 'tools/call', {
+      name: 'get_limits',
+      arguments: {},
+    });
+    const called = await rpcMessage(await parts.mcp(call));
+    expect(called).toHaveProperty('error');
+    expect(called).not.toHaveProperty('result');
   });
 
   it('a token issued for another resource (an audience other than /mcp)', async () => {

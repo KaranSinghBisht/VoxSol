@@ -2,37 +2,39 @@ import { randomUUID } from 'node:crypto';
 import { expect, vi } from 'vitest';
 import type { ServerLog } from '@/observability/server-log';
 import type { AuthorizeDeps } from '../authorize';
-import type { ClientHostPolicy } from '../client-id';
+import type { RegisteredClient } from '../clients';
 import { mcpEndpoint } from '../mcp-endpoint';
 import type { Scope } from '../scopes';
 import { newSecret, secretHash } from '../secrets';
 import type { OAuthStore } from '../store';
 import { tokenEndpoint, type TokenDeps } from '../token-endpoint';
 import { memoryStore } from './memory-store';
-import { claudeInternet, CLAUDE, CONFIG, formPost, metadataDeps, pkce, testClock } from './support';
+import { CLAUDE, CONFIG, formPost, pkce, testClock } from './support';
 
-/** A client as the tests drive it: its ID, the redirect it uses, and the name its document claims. */
+/** A client as the tests drive it: its ID and the redirect it uses. */
 export interface TestClient {
   readonly clientId: string;
   readonly redirectUri: string;
-  readonly document: { readonly client_name: string };
 }
 
-/** The authorization server and the MCP endpoint over one in-memory store and a hand-moved clock. */
-export function oauthParts(policy?: ClientHostPolicy) {
+/**
+ * The authorization server and the MCP endpoint over one in-memory store
+ * and a hand-moved clock; the beta's registered clients unless given others.
+ */
+export function oauthParts(clients?: readonly RegisteredClient[]) {
   const clock = testClock();
   const { store, dump } = memoryStore(clock.now);
-  const internet = claudeInternet();
   const log = vi.fn<ServerLog>();
+  const tokenLog = vi.fn<ServerLog>();
   const authorizeDeps: AuthorizeDeps = {
     config: CONFIG,
     store,
-    metadata: metadataDeps(internet, policy),
+    ...(clients === undefined ? {} : { clients }),
   };
-  const tokenDeps: TokenDeps = { config: CONFIG, store };
+  const tokenDeps: TokenDeps = { config: CONFIG, store, log: tokenLog };
   const budget = vi.fn(() => ({ ok: true as const }));
   const mcp = mcpEndpoint({ config: CONFIG, store, now: clock.now, budget, log });
-  return { clock, store, dump, internet, authorizeDeps, tokenDeps, mcp, budget, log };
+  return { clock, store, dump, authorizeDeps, tokenDeps, mcp, budget, log, tokenLog };
 }
 
 export type OAuthParts = ReturnType<typeof oauthParts>;
@@ -74,10 +76,11 @@ export async function approvedCode(
     {
       userId,
       clientId: client.clientId,
-      claimedName: client.document.client_name,
+      clientName: 'Claude',
       redirectUri: client.redirectUri,
       scopes,
       resource: CONFIG.resource,
+      lifetimeSeconds: CONFIG.lifetimes.grantSeconds,
     },
     {
       hash: secretHash(code),
@@ -138,7 +141,7 @@ export async function connected(
 ) {
   const { verifier, challenge } = pkce();
   const { code, grant } = await approvedCode(parts.store, client, challenge, scopes);
-  const tokenDeps: TokenDeps = { config: CONFIG, store: parts.store };
+  const tokenDeps: TokenDeps = { config: CONFIG, store: parts.store, log: vi.fn<ServerLog>() };
   const tokens = await issued(
     await tokenEndpoint(exchangeRequest(client, code, verifier), tokenDeps),
   );

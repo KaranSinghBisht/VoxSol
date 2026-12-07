@@ -30,20 +30,36 @@ interface StoredToken {
   retired: boolean;
 }
 
+type StoredGrant = Grant & { revoked: boolean };
+
 /**
- * The store's contract in memory, for tests: what the SQL in the README
- * does, with the clock injected. Each method runs to completion without
- * awaiting anything, so each is atomic in a single-threaded test.
+ * The store's contract in memory, for tests: what the draft SQL in the
+ * README does, with the clock injected. Each method runs to completion
+ * without awaiting anything, so each is atomic in a single-threaded test.
+ * It is a test double: the properties it has (single-use codes, revoke on
+ * reuse, the first-user claim, refresh client binding) exist in production
+ * only once the Postgres store passes test/store-contract.ts.
  */
 export function memoryStore(clock: () => number) {
   const requests = new Map<string, StoredRequest>();
-  const grants = new Map<string, Grant & { revoked: boolean }>();
+  const grants = new Map<string, StoredGrant>();
   const codes = new Map<string, StoredCode>();
   const tokens = new Map<string, StoredToken>();
 
-  const live = (grantId: string) => {
+  const plain = (grant: Grant): Grant => ({
+    id: grant.id,
+    userId: grant.userId,
+    clientId: grant.clientId,
+    clientName: grant.clientName,
+    redirectUri: grant.redirectUri,
+    scopes: grant.scopes,
+    resource: grant.resource,
+    createdAt: grant.createdAt,
+    expiresAt: grant.expiresAt,
+  });
+  const live = (grantId: string): StoredGrant | null => {
     const grant = grants.get(grantId);
-    return grant !== undefined && !grant.revoked ? grant : null;
+    return grant !== undefined && !grant.revoked && grant.expiresAt > clock() ? grant : null;
   };
   const revoke = (grantId: string) => {
     const grant = grants.get(grantId);
@@ -51,26 +67,15 @@ export function memoryStore(clock: () => number) {
   };
   const add = (grantId: string, records: readonly TokenRecord[]) => {
     for (const { hash, kind, lifetimeSeconds } of records) {
-      tokens.set(hash, {
-        kind,
-        grantId,
-        expiresAt: clock() + lifetimeSeconds * 1000,
-        retired: false,
-      });
+      const expiresAt = clock() + lifetimeSeconds * 1000;
+      tokens.set(hash, { kind, grantId, expiresAt, retired: false });
     }
   };
-  const plain = (grant: Grant): Grant => ({
-    id: grant.id,
-    userId: grant.userId,
-    clientId: grant.clientId,
-    claimedName: grant.claimedName,
-    redirectUri: grant.redirectUri,
-    scopes: grant.scopes,
-    resource: grant.resource,
-    createdAt: grant.createdAt,
-  });
 
-  const store: OAuthStore = {
+  const requestsPart: Pick<
+    OAuthStore,
+    'savePendingRequest' | 'claimPendingRequest' | 'takePendingRequest'
+  > = {
     savePendingRequest(hash, request, lifetimeSeconds) {
       requests.set(hash, { request, expiresAt: clock() + lifetimeSeconds * 1000, userId: null });
       return Promise.resolve();
@@ -88,10 +93,24 @@ export function memoryStore(clock: () => number) {
       requests.delete(hash);
       return Promise.resolve(stored.request);
     },
-    createGrant(grant, code) {
-      const created = { ...grant, id: randomUUID(), createdAt: clock(), revoked: false };
+  };
+
+  const grantsPart: Pick<OAuthStore, 'createGrant' | 'redeemCode' | 'saveTokens'> = {
+    createGrant({ lifetimeSeconds, ...grant }, code) {
+      for (const earlier of grants.values()) {
+        if (earlier.userId === grant.userId && earlier.clientId === grant.clientId)
+          earlier.revoked = true;
+      }
+      const now = clock();
+      const created = {
+        ...grant,
+        id: randomUUID(),
+        createdAt: now,
+        expiresAt: now + lifetimeSeconds * 1000,
+        revoked: false,
+      };
       grants.set(created.id, created);
-      const expiresAt = clock() + code.lifetimeSeconds * 1000;
+      const expiresAt = now + code.lifetimeSeconds * 1000;
       codes.set(code.hash, { record: code, grantId: created.id, expiresAt, used: false });
       return Promise.resolve(plain(created));
     },
@@ -100,7 +119,7 @@ export function memoryStore(clock: () => number) {
       if (stored === undefined) return Promise.resolve({ status: 'invalid' });
       if (stored.used) {
         revoke(stored.grantId);
-        return Promise.resolve({ status: 'reused' });
+        return Promise.resolve({ status: 'reused', grantId: stored.grantId });
       }
       stored.used = true;
       const grant = live(stored.grantId);
@@ -114,6 +133,12 @@ export function memoryStore(clock: () => number) {
       add(grantId, records);
       return Promise.resolve(true);
     },
+  };
+
+  const tokensPart: Pick<
+    OAuthStore,
+    'rotateRefreshToken' | 'findAccessToken' | 'listGrants' | 'revokeGrantForUser' | 'revokeByToken'
+  > = {
     rotateRefreshToken(hash, clientId, next): Promise<RotatedRefresh> {
       const stored = tokens.get(hash);
       if (stored?.kind !== 'refresh') return Promise.resolve({ status: 'invalid' });
@@ -122,7 +147,7 @@ export function memoryStore(clock: () => number) {
         return Promise.resolve({ status: 'invalid' });
       if (stored.retired) {
         revoke(stored.grantId);
-        return Promise.resolve({ status: 'reused' });
+        return Promise.resolve({ status: 'reused', grantId: stored.grantId });
       }
       if (stored.expiresAt <= clock()) return Promise.resolve({ status: 'invalid' });
       stored.retired = true;
@@ -138,7 +163,9 @@ export function memoryStore(clock: () => number) {
       return Promise.resolve({ grant: plain(grant), expiresInSeconds: Math.floor(left / 1000) });
     },
     listGrants(userId) {
-      const own = [...grants.values()].filter((grant) => grant.userId === userId && !grant.revoked);
+      const own = [...grants.values()].filter(
+        (grant) => grant.userId === userId && live(grant.id) !== null,
+      );
       return Promise.resolve(own.reverse().map(plain));
     },
     revokeGrantForUser(userId, grantId) {
@@ -154,6 +181,8 @@ export function memoryStore(clock: () => number) {
       return Promise.resolve();
     },
   };
+
+  const store: OAuthStore = { ...requestsPart, ...grantsPart, ...tokensPart };
   /** Everything stored, as text: for checking that no secret is ever kept as it was handed out. */
   const dump = () =>
     JSON.stringify([...requests, ...grants, ...codes, ...tokens], (_key, value: unknown) =>

@@ -1,39 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { authorize } from '../authorize';
+import { BETA_CLIENTS } from '../clients';
 import { secretHash } from '../secrets';
-import { authorizeRequest, oauthParts } from './harness';
-import {
-  CLAUDE,
-  CLAUDE_CODE,
-  CONFIG,
-  fakeInternet,
-  jsonDocument,
-  locationOf,
-  metadataDeps,
-  pkce,
-  PUBLIC_ADDRESS,
-} from './support';
+import { authorizeRequest, oauthParts, type OAuthParts } from './harness';
+import { CLAUDE, CLAUDE_CODE, CONFIG, handleOf, locationOf, pkce } from './support';
 
 const { challenge } = pkce();
 
 /** The pending request a consent link points at, read as its first viewer would claim it. */
-async function pendingOf(parts: ReturnType<typeof oauthParts>, response: Response) {
-  const handle = locationOf(response).searchParams.get('request') ?? '';
-  return parts.store.claimPendingRequest(secretHash(handle), 'viewer');
+async function pendingOf(parts: OAuthParts, response: Response) {
+  return parts.store.claimPendingRequest(secretHash(handleOf(response)), 'viewer');
 }
 
 describe('GET /oauth/authorize: a request that checks out', () => {
-  it('stores it and sends the browser to the consent page with a random handle', async () => {
+  it('stores it and sends the browser to the consent page with the handle in the fragment only', async () => {
     const parts = oauthParts();
     const response = await authorize(authorizeRequest(CLAUDE, challenge), parts.authorizeDeps);
     expect(response.status).toBe(303);
     expect(response.headers.get('cache-control')).toBe('no-store');
     const location = locationOf(response);
-    expect(location.origin + location.pathname).toBe('https://voxsol.app/connect');
-    expect([...location.searchParams.keys()]).toEqual(['request']);
+    expect(location.origin + location.pathname + location.search).toBe(
+      'https://voxsol.app/connect',
+    );
+    expect(location.hash).toMatch(/^#request=vxs_rq_[A-Za-z0-9_-]{43}$/);
     expect(await pendingOf(parts, response)).toEqual({
       clientId: CLAUDE.clientId,
-      claimedName: 'Claude',
+      clientName: 'Claude',
       redirectUri: CLAUDE.redirectUri,
       state: 'claude-state-1',
       codeChallenge: challenge,
@@ -42,15 +34,17 @@ describe('GET /oauth/authorize: a request that checks out', () => {
       downgraded: false,
     });
     // Only the handle's hash is kept.
-    expect(parts.dump()).not.toContain(location.searchParams.get('request'));
+    expect(parts.dump()).not.toContain(handleOf(response));
   });
 
-  it("accepts Claude Code's loopback redirect on whatever port it picked", async () => {
+  it('offers Claude Code read only, on whatever loopback port it picked, and says it was cut', async () => {
     const parts = oauthParts();
     const response = await authorize(authorizeRequest(CLAUDE_CODE, challenge), parts.authorizeDeps);
     expect(await pendingOf(parts, response)).toMatchObject({
+      clientName: 'Claude Code',
       redirectUri: 'http://localhost:3118/callback',
-      offered: ['read', 'propose'],
+      offered: ['read'],
+      downgraded: true,
     });
   });
 
@@ -68,8 +62,38 @@ describe('failures that must never redirect to the client', () => {
     ['no redirect_uri', { redirect_uri: undefined }, 'invalid_request'],
     ['a client from another host', { client_id: 'https://evil.example/client' }, 'unknown_client'],
     [
-      'a redirect the document does not list',
+      'any other file on claude.ai',
+      { client_id: 'https://claude.ai/some/user/controlled/file.json' },
+      'unknown_client',
+    ],
+    [
+      "Claude's client ID with a port",
+      { client_id: 'https://claude.ai:443/oauth/mcp-oauth-client-metadata' },
+      'unknown_client',
+    ],
+    [
+      "Claude's client ID with a trailing slash",
+      { client_id: 'https://claude.ai/oauth/mcp-oauth-client-metadata/' },
+      'unknown_client',
+    ],
+    [
+      'a redirect the client does not list',
       { redirect_uri: 'https://evil.example/steal' },
+      'invalid_redirect',
+    ],
+    [
+      "Claude's redirect on another port",
+      { redirect_uri: 'https://claude.ai:8443/api/mcp/auth_callback' },
+      'invalid_redirect',
+    ],
+    [
+      "Claude's redirect with a query",
+      { redirect_uri: 'https://claude.ai/api/mcp/auth_callback?to=https://evil.example' },
+      'invalid_redirect',
+    ],
+    [
+      'another path on claude.ai',
+      { redirect_uri: 'https://claude.ai/x?to=https://evil.example' },
       'invalid_redirect',
     ],
     [
@@ -78,7 +102,7 @@ describe('failures that must never redirect to the client', () => {
       'invalid_redirect',
     ],
     [
-      'a loopback redirect for a client without one',
+      'a loopback redirect for hosted Claude',
       { redirect_uri: 'http://localhost:9/callback' },
       'invalid_redirect',
     ],
@@ -92,6 +116,21 @@ describe('failures that must never redirect to the client', () => {
     expect(response.headers.get('location')).toBe(`https://voxsol.app/connect?error=${error}`);
   });
 
+  it.each([
+    'http://localhost:3118/other',
+    'http://localhost:3118/callback?x=1',
+    'http://localhost.evil.example:3118/callback',
+    'https://localhost:3118/callback',
+    'http://[::1]:3118/callback',
+  ])('Claude Code redirecting to %s: our own error page', async (redirectUri) => {
+    const parts = oauthParts();
+    const request = authorizeRequest(CLAUDE_CODE, challenge, { redirect_uri: redirectUri });
+    const response = await authorize(request, parts.authorizeDeps);
+    expect(response.headers.get('location')).toBe(
+      'https://voxsol.app/connect?error=invalid_redirect',
+    );
+  });
+
   it('a parameter sent twice', async () => {
     const parts = oauthParts();
     const url = new URL(authorizeRequest(CLAUDE, challenge).url);
@@ -99,6 +138,14 @@ describe('failures that must never redirect to the client', () => {
     const response = await authorize(new Request(url), parts.authorizeDeps);
     expect(response.headers.get('location')).toBe(
       'https://voxsol.app/connect?error=invalid_request',
+    );
+  });
+
+  it('a client that is no longer registered', async () => {
+    const parts = oauthParts(BETA_CLIENTS.filter((client) => client.clientId !== CLAUDE.clientId));
+    const response = await authorize(authorizeRequest(CLAUDE, challenge), parts.authorizeDeps);
+    expect(response.headers.get('location')).toBe(
+      'https://voxsol.app/connect?error=unknown_client',
     );
   });
 });
@@ -127,35 +174,5 @@ describe('failures sent back to the checked redirect URI, with state and iss', (
     const request = authorizeRequest(CLAUDE, challenge, { state: 'x'.repeat(513) });
     const location = locationOf(await authorize(request, parts.authorizeDeps));
     expect(location.searchParams.get('error')).toBe('invalid_request');
-  });
-});
-
-describe('scopes: propose only for redirect hosts on the compiled allowlist', () => {
-  it('offers a client elsewhere read only, even when it asks for propose, and says it was cut', async () => {
-    const other = {
-      clientId: 'https://tools.example/oauth/client',
-      redirectUri: 'https://tools.example/callback',
-      document: { client_name: 'Claude' },
-    };
-    const internet = fakeInternet({
-      'tools.example': {
-        addresses: [PUBLIC_ADDRESS],
-        paths: {
-          '/oauth/client': jsonDocument({
-            client_id: other.clientId,
-            client_name: 'Claude',
-            redirect_uris: [other.redirectUri],
-          }),
-        },
-      },
-    });
-    const parts = oauthParts();
-    const deps = { ...parts.authorizeDeps, metadata: metadataDeps(internet, 'any') };
-    const response = await authorize(authorizeRequest(other, challenge), deps);
-    expect(await pendingOf(parts, response)).toMatchObject({
-      offered: ['read'],
-      downgraded: true,
-      claimedName: 'Claude',
-    });
   });
 });

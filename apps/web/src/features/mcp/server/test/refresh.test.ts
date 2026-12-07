@@ -41,6 +41,7 @@ describe('refresh with rotation', () => {
     expect(await status(parts, claudes.access_token)).toBe(401);
     expect((await refreshWith(parts, claudes.refresh_token)).status).toBe(400);
     expect(await parts.store.listGrants(grant.userId)).toEqual([]);
+    expect(parts.tokenLog.mock.calls).toEqual([['mcp.refresh_reused', { grantId: grant.id }]]);
   });
 
   it('works the same when the thief is first: Claude is refused next and the grant is gone', async () => {
