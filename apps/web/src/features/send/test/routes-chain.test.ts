@@ -102,7 +102,8 @@ describe('the chain answering unclear at each step: nothing is ever failed witho
       200,
       { status: 'failed', signature, failure: 'rejected' },
     ]);
-    expect((await getLedgerEntry(world.db, world.user.id, signature))?.status).toBe('failed');
+    const ledger = await getLedgerEntry(world.db, world.user.id, signature);
+    expect([ledger?.status, ledger?.feeLamports]).toEqual(['failed', '0']);
     expect(await outcomes(world)).toEqual([{ status: 'failed', slot: null, code: 'rejected' }]);
   });
 
@@ -129,9 +130,31 @@ describe('the chain answering unclear at each step: nothing is ever failed witho
     const failed = [200, { status: 'failed', signature, failure: 'expired_unlanded' }];
     expect(await callsOf(world).status(plan.proposalId)).toEqual(failed);
     expect(await callsOf(world).status(plan.proposalId)).toEqual(failed);
-    expect((await getLedgerEntry(world.db, world.user.id, signature))?.status).toBe('failed');
+    const ledger = await getLedgerEntry(world.db, world.user.id, signature);
+    // Nothing left the wallet: no fee, no slot.
+    expect([ledger?.status, ledger?.feeLamports, ledger?.finalizedSlot]).toEqual([
+      'failed',
+      '0',
+      null,
+    ]);
     expect(await outcomes(world)).toEqual([
       { status: 'failed', slot: null, code: 'expired_unlanded' },
+    ]);
+  });
+
+  it('status: a send that landed and failed keeps its fee and its slot in the ledger', async () => {
+    const world = await routeWorld(database, privy);
+    const { plan, signature } = await submittedSend(world);
+    world.chain.landed.set(signature, { state: 'finalized', slot: 4_242n, failed: true });
+    expect(await callsOf(world).status(plan.proposalId)).toEqual([
+      200,
+      { status: 'failed', signature, failure: 'transaction_failed' },
+    ]);
+    const ledger = await getLedgerEntry(world.db, world.user.id, signature);
+    expect([ledger?.status, ledger?.feeLamports, ledger?.finalizedSlot]).toEqual([
+      'failed',
+      '5000',
+      '4242',
     ]);
   });
 

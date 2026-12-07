@@ -169,20 +169,35 @@ export async function markLedgerFinalized(
   });
 }
 
-/** submitted to failed. The database refuses any other move (invalid_transition). */
+/**
+ * submitted to failed. `landedSlot` is the slot a transaction that landed
+ * and failed was finalized in: it paid its network fee, which the entry
+ * keeps. Null for one that never landed: it paid nothing, and the fee is
+ * recorded as 0 (migration 0012). The database refuses any other move
+ * (invalid_transition).
+ */
 export async function markLedgerFailed(
   db: Queryable,
   userId: string,
   signature: string,
+  landedSlot: string | null,
 ): Promise<LedgerEntry> {
   const id = parseInput(UserId, userId);
   const sig = parseInput(Base58Signature, signature);
+  const slot = landedSlot === null ? null : parseInput(BaseUnits, landedSlot);
   return guard(async () => {
-    const rows = await db`
-      update voxsol.ledger_entries set status = 'failed'
-      where user_id = ${id} and signature = ${sig}
-      returning id
-    `;
+    const rows =
+      slot === null
+        ? await db`
+            update voxsol.ledger_entries set status = 'failed', fee_lamports = 0
+            where user_id = ${id} and signature = ${sig}
+            returning id
+          `
+        : await db`
+            update voxsol.ledger_entries set status = 'failed', finalized_slot = ${slot}
+            where user_id = ${id} and signature = ${sig}
+            returning id
+          `;
     if (rows.length === 0) throw new DbError('ledger_entry_not_found');
     return readEntry(db, id, sig);
   });

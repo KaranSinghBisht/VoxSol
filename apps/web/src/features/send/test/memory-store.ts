@@ -220,7 +220,7 @@ export class MemoryStore implements SendStore {
     this.check();
     this.update(proposalId, { status: 'failed', failureCode: failure.code });
     const row = this.ledger.find((each) => each.signature === failure.signature);
-    if (row) row.status = 'failed';
+    if (row) Object.assign(row, { status: 'failed', slot: failure.slot });
     this.audit.push({
       kind: 'outcome',
       proposalId,

@@ -7,6 +7,7 @@ import {
   markLedgerFinalized,
   recordLedgerEntry,
 } from '../src/ledger/ledger.ts';
+import { guard } from '../src/errors.ts';
 import { createProposal } from '../src/proposals/proposals.ts';
 import { ageLedger, dbNow, expectBetween } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
@@ -170,17 +171,55 @@ describe('ledger status', () => {
       '312345999',
     );
     expect([done.status, done.finalizedSlot]).toEqual(['finalized', '312345999']);
-    const late = markLedgerFailed(database.app, user.id, signature('to-final'));
+    const late = markLedgerFailed(database.app, user.id, signature('to-final'), null);
     await expectDbError(late, 'invalid_transition');
     const again = markLedgerFinalized(database.app, user.id, signature('to-final'), '1');
     await expectDbError(again, 'invalid_transition');
 
     await recordLedgerEntry(database.app, user.id, swapEntry('to-fail', null));
-    expect((await markLedgerFailed(database.app, user.id, signature('to-fail'))).status).toBe(
+    expect((await markLedgerFailed(database.app, user.id, signature('to-fail'), null)).status).toBe(
       'failed',
     );
-    const missing = markLedgerFailed(database.app, user.id, signature('nothing'));
+    const missing = markLedgerFailed(database.app, user.id, signature('nothing'), null);
     await expectDbError(missing, 'ledger_entry_not_found');
+  });
+});
+
+/** A raw statement's failure as this package's DbError. */
+function guardOf(query: PromiseLike<unknown>): Promise<void> {
+  return guard(async () => {
+    await query;
+  });
+}
+
+describe('a failed entry', () => {
+  it('keeps the fee and the slot of a transaction that landed, and no fee for one that never did', async () => {
+    const user = await newUser(database.app);
+    await recordLedgerEntry(database.app, user.id, swapEntry('landed', null));
+    const landed = await markLedgerFailed(database.app, user.id, signature('landed'), '777');
+    expect([landed.status, landed.finalizedSlot, landed.feeLamports]).toEqual([
+      'failed',
+      '777',
+      swapEntry('landed', null).feeLamports,
+    ]);
+    await recordLedgerEntry(database.app, user.id, swapEntry('lost', null));
+    const lost = await markLedgerFailed(database.app, user.id, signature('lost'), null);
+    expect([lost.status, lost.finalizedSlot, lost.feeLamports]).toEqual(['failed', null, '0']);
+  });
+
+  it('lets the app change the fee only to 0, on the move to failed', async () => {
+    const user = await newUser(database.app);
+    await recordLedgerEntry(database.app, user.id, swapEntry('fee', null));
+    const raise = database.app`
+      update voxsol.ledger_entries set status = 'failed', fee_lamports = 99999
+      where user_id = ${user.id} and signature = ${signature('fee')}
+    `;
+    await expectDbError(guardOf(raise), 'immutable');
+    const final = database.app`
+      update voxsol.ledger_entries set status = 'finalized', finalized_slot = 1, fee_lamports = 0
+      where user_id = ${user.id} and signature = ${signature('fee')}
+    `;
+    await expectDbError(guardOf(final), 'immutable');
   });
 });
 

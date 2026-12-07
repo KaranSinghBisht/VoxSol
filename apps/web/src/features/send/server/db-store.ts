@@ -145,7 +145,8 @@ async function settleIn(
   }
   const code = outcome.status === 'failed' ? outcome.code : 'other';
   await markProposalFailed(tx, userId, proposalId, code);
-  await markLedgerFailed(tx, userId, outcome.signature);
+  // A transaction that landed paid its fee in that slot; one that never landed paid nothing.
+  await markLedgerFailed(tx, userId, outcome.signature, slot);
   await audit(tx, { kind: 'outcome', proposalId, data: { status: 'failed', slot, code } });
 }
 

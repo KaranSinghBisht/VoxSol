@@ -264,7 +264,10 @@ const CASES: Record<string, () => Promise<void>> = {
       'ledger_entry_not_found',
     ),
   markLedgerFailed: () =>
-    refused(db.markLedgerFailed(database.app, mallory.id, ALICE_TX), 'ledger_entry_not_found'),
+    refused(
+      db.markLedgerFailed(database.app, mallory.id, ALICE_TX, null),
+      'ledger_entry_not_found',
+    ),
   appendAudit: () =>
     notFound(
       db.appendAudit(database.app, mallory.id, {
