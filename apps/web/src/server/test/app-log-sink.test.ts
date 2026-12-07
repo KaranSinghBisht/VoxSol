@@ -57,19 +57,76 @@ describe('the app log sink writes', () => {
     expect(onFailure).not.toHaveBeenCalled();
   });
 
-  it("a request's lines in one statement, scheduled once", async () => {
+  it("a request's lines in one statement; the other flushes find nothing to do", async () => {
     const { keep, write, queued, runQueued } = harness();
     keep();
     keep({ ...LINE, event: 'portfolio.second' });
-    expect(queued).toHaveLength(1);
+    expect(queued).toHaveLength(2);
     await runQueued();
     expect(write).toHaveBeenCalledTimes(1);
     expect(write.mock.calls[0]?.[1].map((line) => line.event)).toEqual([
       'portfolio.price_unavailable',
       'portfolio.second',
     ]);
+  });
+
+  it('later lines even when a scheduled flush never runs (its request was killed)', async () => {
+    const { keep, write, queued, runQueued } = harness();
     keep();
-    expect(queued).toHaveLength(1);
+    queued.splice(0); // that request hit its time limit: its after() callback is gone
+    keep({ ...LINE, event: 'portfolio.later' });
+    await runQueued();
+    expect(write.mock.calls.flatMap(([, lines]) => lines.map((line) => line.event))).toEqual([
+      'portfolio.price_unavailable',
+      'portfolio.later',
+    ]);
+  });
+
+  it('at most 120 waiting lines, dropping the oldest and counting them in the notice', async () => {
+    const { keep, write, onFailure, queued, runQueued, advance } = harness();
+    for (let minute = 0; minute < 3; minute += 1) {
+      for (let i = 0; i < 50; i += 1) keep({ ...LINE, event: `minute.m${String(minute)}` });
+      queued.splice(0); // no flush ever runs
+      advance(60_000);
+    }
+    keep();
+    await runQueued();
+    const written = write.mock.calls.flatMap(([, lines]) => lines);
+    expect(written).toHaveLength(120);
+    expect(written.filter((line) => line.event === 'minute.m0')).toHaveLength(18);
+    const notice = {
+      level: 'warn',
+      event: 'observability.app_log_dropped',
+      fields: { dropped: 30 },
+    };
+    expect(written).toContainEqual(notice);
+    expect(onFailure).toHaveBeenCalledWith('warn', 'observability.app_log_dropped', {
+      dropped: 30,
+    });
+  });
+
+  it('every good line of a batch, and the notice, when the database refuses one line', async () => {
+    const write = vi.fn<AppLogSinkDeps['write']>((_db, lines) =>
+      lines.some((line) => line.event === 'Bad Event')
+        ? Promise.reject(new DbError('invalid_input'))
+        : Promise.resolve(),
+    );
+    const { keep, onFailure, runQueued, advance } = harness({ write });
+    for (let i = 0; i < 61; i += 1) keep();
+    await runQueued();
+    advance(60_000);
+    keep({ ...LINE, event: 'Bad Event' });
+    keep({ ...LINE, event: 'portfolio.after_bad' });
+    await runQueued();
+    const stored = write.mock.calls
+      .filter(([, lines]) => lines.length === 1 && lines[0]?.event !== 'Bad Event')
+      .map(([, lines]) => lines[0]?.event);
+    expect(stored).toEqual(['observability.app_log_dropped', 'portfolio.after_bad']);
+    expect(onFailure).toHaveBeenCalledWith('error', 'observability.app_log_write_failed', {
+      lines: 1,
+      dbError: 'invalid_input',
+      failure: 'DbError',
+    });
   });
 
   it('nothing without a configured database, or while next build runs', () => {
@@ -114,20 +171,26 @@ describe('the app log sink never throws', () => {
     });
   });
 
-  it('outside a request, skipping the copy and saying so', () => {
-    const { keep, onFailure } = harness({
-      schedule: () => {
-        throw new Error('`after` was called outside a request scope.');
+  it('outside a request, keeping the line for the next request to write', async () => {
+    const tasks: (() => Promise<void>)[] = [];
+    let inRequest = false;
+    const { keep, write, onFailure } = harness({
+      schedule: (task) => {
+        if (!inRequest) throw new Error('`after` was called outside a request scope.');
+        tasks.push(task);
       },
     });
     expect(() => {
       keep();
     }).not.toThrow();
-    expect(onFailure).toHaveBeenCalledWith('warn', 'observability.app_log_skipped', {
-      lines: 1,
-      dbError: null,
-      failure: 'Error',
-    });
+    inRequest = true;
+    keep({ ...LINE, event: 'portfolio.in_request' });
+    for (const task of tasks) await task();
+    expect(write.mock.calls[0]?.[1].map((line) => line.event)).toEqual([
+      'portfolio.price_unavailable',
+      'portfolio.in_request',
+    ]);
+    expect(onFailure).not.toHaveBeenCalled();
   });
 
   it('and never repeats a failure message that could carry a password', async () => {

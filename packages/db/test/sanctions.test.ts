@@ -61,7 +61,7 @@ describe('the sanctions list store', () => {
     expect(typeof store.write).toBe('function');
   });
 
-  it('reads null before the first list, then exactly the list it was given', async () => {
+  it('reads null before the first list, then the list it was given, timed by the database', async () => {
     const store = sanctionsListStore(database.app);
     expect(await store.read()).toBeNull();
     const download = { lastModified: 'Thu, 04 Dec 2026 21:05:11 GMT', etag: '"5f-abc"' };
@@ -69,7 +69,7 @@ describe('the sanctions list store', () => {
       written: true,
       memory: 'clear',
     });
-    expect(await store.read()).toEqual(list(3));
+    expect(await store.read()).toEqual({ ...list(3), fetchedAt: expect.any(Number) as number });
     const stored = await readSanctionsList(database.app);
     expect(stored).toMatchObject({
       status: 'ok',

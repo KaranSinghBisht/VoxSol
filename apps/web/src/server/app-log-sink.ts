@@ -40,66 +40,129 @@ export interface AppLogSinkDeps {
 export type AppLogSink = (line: AppLogLine, onFailure: ConsoleTransport) => void;
 
 /**
+ * Lines waiting for a flush: two minutes of budget. Past it the oldest go,
+ * counted in the next `observability.app_log_dropped` line, so flushes that
+ * never run (a request killed at its time limit) can't grow it further.
+ */
+export const MAX_PENDING_LINES = 120;
+
+/** What one instance's sink holds between flushes. */
+interface Queue {
+  pending: NewAppLog[];
+  /** Lines dropped from the front of `pending`, not yet reported. */
+  overflow: number;
+}
+
+/**
  * A sink that keeps server log lines in the database's app_logs table for
  * 180 days (Vercel's free plan keeps runtime logs for an hour):
  * - after the response is sent, so the request neither waits for the write
- *   nor fails with it; the lines of one request (and any others logged
- *   before the write starts) go in one statement
- * - at most 60 lines a minute per instance (app-log-budget.ts); the first
- *   line of the next minute is preceded by one `observability.app_log_dropped`
- *   line with the count
+ *   nor fails with it. Every call that queues a line schedules a flush, and
+ *   a flush takes whatever is queued, so a flush that never runs only delays
+ *   its lines to the next one; a flush that finds nothing does nothing
+ * - at most 60 lines a minute per instance (app-log-budget.ts) and 120
+ *   waiting; the first line of the next minute is preceded by one
+ *   `observability.app_log_dropped` line with the count
  * - never during a build, never without a configured database
  * Whatever goes wrong is reported on the console transport only.
  */
 export function createAppLogSink(deps: AppLogSinkDeps): AppLogSink {
   const budget = createLogBudget();
-  let pending: NewAppLog[] = [];
-  let scheduled = false;
-
-  const flush = async (db: Db, onFailure: ConsoleTransport): Promise<void> => {
-    scheduled = false;
-    while (pending.length > 0) {
-      const lines = pending.splice(0, MAX_APP_LOG_BATCH);
-      try {
-        await deps.write(db, lines);
-      } catch (error) {
-        onFailure(
-          'error',
-          'observability.app_log_write_failed',
-          failureFields(lines.length, error),
-        );
-      }
-    }
-  };
-
-  const enqueue = (db: Db, lines: NewAppLog[], onFailure: ConsoleTransport): void => {
-    pending.push(...lines);
-    if (scheduled) return;
-    try {
-      deps.schedule(() => flush(db, onFailure));
-      scheduled = true;
-    } catch (error) {
-      // Outside a request there is nothing to run the write after. The
-      // console already has the lines; only their 180-day copies are lost.
-      const lost = pending.length;
-      pending = [];
-      onFailure('warn', 'observability.app_log_skipped', failureFields(lost, error));
-    }
-  };
-
+  const queue: Queue = { pending: [], overflow: 0 };
   return (line, onFailure) => {
     try {
       if (deps.building()) return;
       const access = deps.access();
       if (!access.ok) return;
       const answer = budget(deps.now());
-      const lines = answer.droppedBefore > 0 ? [droppedLine(answer.droppedBefore, onFailure)] : [];
+      const dropped = answer.newWindow ? answer.droppedBefore + takeOverflow(queue) : 0;
+      const lines = dropped > 0 ? [droppedLine(dropped, onFailure)] : [];
       if (answer.keep) lines.push(entryOf(line));
-      if (lines.length > 0) enqueue(access.db, lines, onFailure);
+      if (lines.length === 0) return;
+      enqueue(queue, lines);
+      scheduleFlush(deps, queue, access.db, onFailure);
     } catch (error) {
       onFailure('error', 'observability.app_log_skipped', failureFields(1, error));
     }
   };
+}
+
+function takeOverflow(queue: Queue): number {
+  const overflow = queue.overflow;
+  queue.overflow = 0;
+  return overflow;
+}
+
+function enqueue(queue: Queue, lines: readonly NewAppLog[]): void {
+  queue.pending.push(...lines);
+  const excess = queue.pending.length - MAX_PENDING_LINES;
+  if (excess > 0) {
+    queue.pending.splice(0, excess);
+    queue.overflow += excess;
+  }
+}
+
+function scheduleFlush(
+  deps: AppLogSinkDeps,
+  queue: Queue,
+  db: Db,
+  onFailure: ConsoleTransport,
+): void {
+  try {
+    deps.schedule(() => flush(deps, queue, db, onFailure));
+  } catch {
+    // Outside a request there is nothing to run a flush after. The lines
+    // wait for the next request's flush; the queue's cap bounds the wait.
+  }
+}
+
+/** Writes everything queued, a batch at a time. Two flushes at once never take the same line. */
+async function flush(
+  deps: AppLogSinkDeps,
+  queue: Queue,
+  db: Db,
+  onFailure: ConsoleTransport,
+): Promise<void> {
+  while (queue.pending.length > 0) {
+    await writeLines(deps, db, queue.pending.splice(0, MAX_APP_LOG_BATCH), onFailure);
+  }
+}
+
+/**
+ * One statement for the batch. When the database refuses it for one bad
+ * line (invalid_input), each line is written on its own, so a bad line
+ * costs only itself, never the batch or a dropped-lines notice in it.
+ */
+async function writeLines(
+  deps: AppLogSinkDeps,
+  db: Db,
+  lines: readonly NewAppLog[],
+  onFailure: ConsoleTransport,
+): Promise<void> {
+  try {
+    await deps.write(db, lines);
+    return;
+  } catch (error) {
+    const oneBadLine = error instanceof DbError && error.code === 'invalid_input';
+    if (!oneBadLine || lines.length === 1) {
+      onFailure('error', 'observability.app_log_write_failed', failureFields(lines.length, error));
+      return;
+    }
+  }
+  // One at a time: the pool's 3 connections are shared with requests.
+  let refused = 0;
+  let reason: unknown = null;
+  for (const line of lines) {
+    try {
+      await deps.write(db, [line]);
+    } catch (error) {
+      refused += 1;
+      reason = error;
+    }
+  }
+  if (refused > 0) {
+    onFailure('error', 'observability.app_log_write_failed', failureFields(refused, reason));
+  }
 }
 
 /** The line that says how many were dropped, on the console now and in the database next. */

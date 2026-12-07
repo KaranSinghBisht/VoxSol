@@ -14,15 +14,15 @@ describe('createLogBudget', () => {
   it('tells the first line of the next minute how many were dropped, once', () => {
     const take = createLogBudget(2);
     for (let i = 0; i < 5; i += 1) take(START);
-    expect(take(START + 59_999)).toEqual({ keep: false, droppedBefore: 0 });
-    expect(take(START + 60_000)).toEqual({ keep: true, droppedBefore: 4 });
-    expect(take(START + 60_001)).toEqual({ keep: true, droppedBefore: 0 });
+    expect(take(START + 59_999)).toEqual({ keep: false, newWindow: false, droppedBefore: 0 });
+    expect(take(START + 60_000)).toEqual({ keep: true, newWindow: true, droppedBefore: 4 });
+    expect(take(START + 60_001)).toEqual({ keep: true, newWindow: false, droppedBefore: 0 });
   });
 
   it('starts a new window when the clock steps back', () => {
     const take = createLogBudget(1);
     take(START);
     expect(take(START).keep).toBe(false);
-    expect(take(START - 1)).toEqual({ keep: true, droppedBefore: 1 });
+    expect(take(START - 1)).toEqual({ keep: true, newWindow: true, droppedBefore: 1 });
   });
 });

@@ -12,7 +12,9 @@ const WINDOW_MS = 60_000;
 export interface BudgetAnswer {
   /** Whether this line may be written. */
   readonly keep: boolean;
-  /** Lines dropped in the window that just ended, to report once; 0 otherwise. */
+  /** This line opened a new window: the moment to report what was dropped before. */
+  readonly newWindow: boolean;
+  /** Lines the budget dropped in the window that just ended; 0 unless `newWindow`. */
   readonly droppedBefore: number;
 }
 
@@ -28,7 +30,8 @@ export function createLogBudget(limit = APP_LOG_LINES_PER_MINUTE, windowMs = WIN
   return (now: number): BudgetAnswer => {
     let droppedBefore = 0;
     // A clock that stepped back starts a new window rather than stalling the old one.
-    if (now < windowStart || now - windowStart >= windowMs) {
+    const newWindow = now < windowStart || now - windowStart >= windowMs;
+    if (newWindow) {
       droppedBefore = dropped;
       windowStart = now;
       used = 0;
@@ -36,9 +39,9 @@ export function createLogBudget(limit = APP_LOG_LINES_PER_MINUTE, windowMs = WIN
     }
     if (used < limit) {
       used += 1;
-      return { keep: true, droppedBefore };
+      return { keep: true, newWindow, droppedBefore };
     }
     dropped += 1;
-    return { keep: false, droppedBefore };
+    return { keep: false, newWindow, droppedBefore };
   };
 }

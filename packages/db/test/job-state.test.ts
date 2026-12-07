@@ -11,7 +11,7 @@ import {
   type SanctionsDownload,
   type SanctionsListRecord,
 } from '../src/sanctions/sanctions-list.ts';
-import { ageProposal } from './support/ageing.ts';
+import { ageProposal, dbNow, expectBetween } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import { address, expectDbError, newUser, swapProposal } from './support/fixtures.ts';
 
@@ -90,7 +90,7 @@ describe('recordSanctionsList: the warnings memory', () => {
     });
     expect(await readSanctionsList(database.app)).toMatchObject({
       status: 'ok',
-      list: first,
+      list: { ...first, fetchedAt: expect.any(Number) as number },
       download: headers,
     });
   });
@@ -164,9 +164,15 @@ describe('recordSanctionsList: order and atomicity', () => {
     expect(await storedPublication()).toBe('2026-12-06');
   });
 
-  it('never replaces the same publication with an earlier fetch of it', async () => {
-    expect(await record({ ...stored, fetchedAt: T0 + 9 * DAY })).toEqual({ written: false });
-    expect(await record({ ...stored, fetchedAt: T0 + 12 * DAY })).toMatchObject({ written: true });
+  it("stamps the fetch time from the database's clock, so a fast server clock changes nothing", async () => {
+    const before = await dbNow(database);
+    const aheadByAYear = { ...stored, fetchedAt: Date.now() + 365 * DAY };
+    expect(await record(aheadByAYear)).toMatchObject({ written: true });
+    const after = await dbNow(database);
+    const kept = await readSanctionsList(database.app);
+    expectBetween(kept.status === 'ok' ? new Date(kept.list.fetchedAt) : null, before, after);
+    // The next run, from a server with a sane clock, still confirms the same publication.
+    expect(await record({ ...stored, fetchedAt: T0 })).toMatchObject({ written: true });
   });
 
   it('replaces a damaged row whatever date it claims', async () => {

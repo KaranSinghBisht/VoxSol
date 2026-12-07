@@ -98,6 +98,14 @@ function listChanged(previous: StoredSanctionsList, record: SanctionsListRecord)
   return previous.status !== 'ok' || !sameContent(previous.list, record);
 }
 
+const ClockRow = z.object({ now: z.date() });
+
+/** The database's clock, in milliseconds: voxsol.clock(), as every other stored time. */
+async function databaseNow(tx: Tx): Promise<number> {
+  const rows = await tx`select voxsol.clock() as now`;
+  return parseRow(ClockRow, rows[0]).now.getTime();
+}
+
 /**
  * Stores a list the screening refresh accepted, with its download headers,
  * and records its warnings, in one transaction: either both land or
@@ -105,6 +113,11 @@ function listChanged(previous: StoredSanctionsList, record: SanctionsListRecord)
  * and an older list never replaces a newer one. The warnings memory starts
  * afresh whenever the list's content changes, so a warning about a new
  * list is always `new`.
+ *
+ * The fetch time stored is the database's clock, read under the lock, not
+ * the caller's `fetchedAt`: a server whose clock runs ahead can't stamp a
+ * list so far forward that later refreshes look older and are refused.
+ * The checksum covers the time actually stored.
  */
 export async function recordSanctionsList(
   db: Queryable,
@@ -118,7 +131,8 @@ export async function recordSanctionsList(
     inTransaction(db, async (tx): Promise<RecordedSanctionsList> => {
       const previous = await lockSanctionsList(tx);
       const replaceAny = previous.status === 'damaged';
-      if (!(await upsertUnlessOlder(tx, record, download, replaceAny))) return { written: false };
+      const stamped = { ...record, fetchedAt: await databaseNow(tx) };
+      if (!(await upsertUnlessOlder(tx, stamped, download, replaceAny))) return { written: false };
       const changed = listChanged(previous, record);
       const rows = await tx`
         select voxsol.note_sanctions_warnings(${signature}, ${changed}) as memory
