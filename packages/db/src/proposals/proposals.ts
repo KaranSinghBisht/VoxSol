@@ -3,6 +3,7 @@ import type { Queryable, Tx } from '../client.ts';
 import { DbError, guard } from '../errors.ts';
 import { parseInput, parseRow, RowId, UserId } from '../schemas.ts';
 import { inTransaction } from '../transaction.ts';
+import { EXPIRED_PER_RUN, EXPIRED_PER_USER, expireOverdueIn } from './expiry.ts';
 import { NewProposal } from './proposal-input.ts';
 import { ProposalRow, type Proposal } from './proposal-row.ts';
 
@@ -64,36 +65,29 @@ export async function createProposal(
   const input = parseInput(NewProposal, proposal);
   return guard(() =>
     inTransaction(db, async (tx) => {
-      await expireOverdue(tx, id);
+      await expireOverdueIn(tx, id, EXPIRED_PER_USER);
       return insertProposal(tx, id, input);
     }),
   );
 }
 
-async function expireOverdue(db: Queryable, userId: string): Promise<number> {
-  const rows = await db`
-    update voxsol.proposals set status = 'expired'
-    where user_id = ${userId} and status = 'pending' and expires_at <= voxsol.clock()
-    returning id
-  `;
-  return rows.length;
-}
-
-/** Marks the user's pending proposals whose 10 minutes are up as expired. Returns how many. */
+/**
+ * Marks the user's pending proposals whose 10 minutes are up as expired,
+ * each with its `outcome` audit entry in the same transaction (expiry.ts).
+ * Returns how many.
+ */
 export async function expireOverdueProposals(db: Queryable, userId: string): Promise<number> {
   const id = parseInput(UserId, userId);
-  return guard(() => expireOverdue(db, id));
+  return guard(() => inTransaction(db, (tx) => expireOverdueIn(tx, id, EXPIRED_PER_USER)));
 }
 
 /**
- * The same for every user at once, in one statement (migration 0009), for
- * the daily housekeeping job. Returns how many.
+ * The same for every user, for the daily housekeeping job: at most
+ * EXPIRED_PER_RUN a run, each with its `outcome` audit entry, in one
+ * transaction. Returns how many; a later run takes any left.
  */
 export async function expireAllOverdueProposals(db: Queryable): Promise<number> {
-  return guard(async () => {
-    const rows = await db`select voxsol.expire_all_overdue_proposals() as expired`;
-    return Number(parseRow(z.object({ expired: z.string().regex(/^\d{1,18}$/) }), rows[0]).expired);
-  });
+  return guard(() => inTransaction(db, (tx) => expireOverdueIn(tx, null, EXPIRED_PER_RUN)));
 }
 
 /** The user's proposal with this ID, in any status, or null. */

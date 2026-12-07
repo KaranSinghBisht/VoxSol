@@ -226,6 +226,12 @@ describe('the approvals inbox', () => {
     expect(await ids()).toEqual([recent.id]);
     expect(await expireOverdueProposals(database.app, user.id)).toBe(1);
     expect((await getProposal(database.app, user.id, old.id))?.status).toBe('expired');
+    const outcomes = await database.app<{ data: unknown }[]>`
+      select data from voxsol.audit_log where user_id = ${user.id} and kind = 'outcome'
+    `;
+    expect(outcomes.map((row) => row.data)).toEqual([
+      { status: 'expired', slot: null, code: null },
+    ]);
   });
 });
 

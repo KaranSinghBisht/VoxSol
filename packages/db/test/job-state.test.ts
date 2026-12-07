@@ -1,3 +1,5 @@
+import { verifyAuditChain } from '../src/audit/audit-log.ts';
+import { expireOverdueIn } from '../src/proposals/expiry.ts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { toDbError } from '../src/errors.ts';
 import {
@@ -221,5 +223,31 @@ describe('expireAllOverdueProposals', () => {
 
   it('finds nothing left to do when run again at once', async () => {
     expect(await expireAllOverdueProposals(database.app)).toBe(0);
+  });
+
+  it('writes each expiry’s outcome entry in its user’s audit chain, with the expiry', async () => {
+    const user = await newUser(database.app);
+    const old = await createProposal(database.app, user.id, swapProposal());
+    await ageProposal(database, old.id, 11);
+    expect(await expireAllOverdueProposals(database.app)).toBe(1);
+    const entries = await database.app<{ kind: string; proposal_id: string; data: unknown }[]>`
+      select kind, proposal_id, data from voxsol.audit_log where user_id = ${user.id} order by seq
+    `;
+    expect(entries.map((row) => [row.kind, row.proposal_id, row.data])).toEqual([
+      ['outcome', old.id, { status: 'expired', slot: null, code: null }],
+    ]);
+    expect((await verifyAuditChain(database.app, user.id)).ok).toBe(true);
+  });
+
+  it('expires at most its limit a run, the longest overdue first', async () => {
+    const user = await newUser(database.app);
+    const older = await createProposal(database.app, user.id, swapProposal());
+    const newer = await createProposal(database.app, user.id, swapProposal());
+    await ageProposal(database, older.id, 13);
+    await ageProposal(database, newer.id, 11);
+    expect(await database.app.begin((tx) => expireOverdueIn(tx, null, 1))).toBe(1);
+    expect((await getProposal(database.app, user.id, older.id))?.status).toBe('expired');
+    expect((await getProposal(database.app, user.id, newer.id))?.status).toBe('pending');
+    expect(await expireAllOverdueProposals(database.app)).toBe(1);
   });
 });

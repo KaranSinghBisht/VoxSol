@@ -141,7 +141,11 @@ describe('the housekeeping job with the real @voxsol/db functions', () => {
     const timeout = Object.assign(new Error('write CONNECT_TIMEOUT host:6543'), {
       code: 'CONNECT_TIMEOUT',
     });
-    const db = vi.fn(() => Promise.reject(timeout)) as unknown as Db;
+    // A pool that can't connect: every query and every transaction it starts fails alike.
+    const db = Object.assign(
+      vi.fn(() => Promise.reject(timeout)),
+      { begin: () => Promise.reject(timeout) },
+    ) as unknown as Db;
     const job = housekeepingJob({
       access: () => ({ ok: true, db }),
       expire: (pool) => expireAllOverdueProposals(pool),
