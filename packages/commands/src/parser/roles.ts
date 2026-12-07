@@ -1,0 +1,44 @@
+import type { TokenSymbol } from '@voxsol/intents/tokens';
+import type { Action, QuestionWord } from '../lexicon/actions';
+import type { Marker } from '../lexicon/grammar';
+import type { Token } from '../text/tokenize';
+
+/** What a token does in a command, decided from the lexicon and its neighbours. */
+export type Role =
+  | { readonly kind: 'amount' }
+  | { readonly kind: 'asset'; readonly symbol: TokenSymbol }
+  | { readonly kind: 'other_asset' }
+  | { readonly kind: 'coin' }
+  | { readonly kind: 'fiat'; readonly unit: 'inr' | 'usd' }
+  | { readonly kind: 'verb'; readonly action: Action; readonly stem: boolean }
+  | { readonly kind: 'light'; readonly stem: boolean }
+  | { readonly kind: 'question'; readonly which: QuestionWord }
+  | { readonly kind: 'marker'; readonly which: Marker }
+  | { readonly kind: 'conj' }
+  | { readonly kind: 'neg'; readonly which: 'nahi' | 'mat' }
+  | { readonly kind: 'all' }
+  | { readonly kind: 'vague' }
+  | { readonly kind: 'possessive' }
+  | { readonly kind: 'honorific' }
+  | { readonly kind: 'filler' }
+  | { readonly kind: 'particle' }
+  | { readonly kind: 'punct' }
+  /** Not in any lexicon: a name, most likely. */
+  | { readonly kind: 'word' };
+
+export type RoleKind = Role['kind'];
+
+/** A token with its role and its position in the command. */
+export interface Word extends Token {
+  readonly role: Role;
+  readonly index: number;
+}
+
+export const is = <K extends RoleKind>(
+  word: Word | undefined,
+  kind: K,
+): word is Word & { readonly role: Extract<Role, { kind: K }> } => word?.role.kind === kind;
+
+/** True for a word that may be part of a contact's name as said: a word no lexicon knows, or an honorific. */
+export const isNameWord = (word: Word | undefined): boolean =>
+  is(word, 'word') || is(word, 'honorific');

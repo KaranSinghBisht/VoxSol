@@ -1,0 +1,31 @@
+import { parsePlainDecimal, type Dec } from './decimal';
+
+export type DigitsReading =
+  | { readonly ok: true; readonly value: Dec }
+  | { readonly ok: false; readonly reason: 'ambiguous' | 'not_a_number' };
+
+/** Indian grouping: "1,25,000", "12,34,56,789". The first group has one or two digits. */
+const INDIAN = /^\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d+)?$/;
+/** Western grouping: "125,000", "1,234,567". */
+const WESTERN = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
+
+/**
+ * Reads a run of digits as typed. A point is always a decimal point. A comma
+ * is only ever a grouping separator, in Indian or Western places; the two
+ * agree on the value, so either is read. Any other comma ("1,5", "1,0000")
+ * or a second point ("1.000.000") has two readings (decimal comma, or
+ * thousands) and is refused as ambiguous.
+ */
+export function readDigits(text: string): DigitsReading {
+  if (text.includes(',')) {
+    if (!INDIAN.test(text) && !WESTERN.test(text)) return { ok: false, reason: 'ambiguous' };
+    return readPlain(text.replaceAll(',', ''));
+  }
+  if (text.indexOf('.') !== text.lastIndexOf('.')) return { ok: false, reason: 'ambiguous' };
+  return readPlain(text);
+}
+
+function readPlain(text: string): DigitsReading {
+  const value = parsePlainDecimal(text);
+  return value === null ? { ok: false, reason: 'not_a_number' } : { ok: true, value };
+}
