@@ -69,6 +69,10 @@ export class MemoryStore implements SendStore {
   saveProposal(userId: string, draft: ProposalDraft, respond: PlanAnswer): Promise<SaveOutcome> {
     this.check();
     if (this.refuseSave !== null) return Promise.resolve({ ok: false, reason: this.refuseSave });
+    const submitted = [...this.proposals.values()].some(
+      (each) => each.userId === userId && each.status === 'submitted',
+    );
+    if (submitted) return Promise.resolve({ ok: false, reason: 'send_in_flight' });
     const contact = this.book.contacts.find((each) => each.id === draft.proposal.bounds.contactId);
     if (contact === undefined) return Promise.resolve({ ok: false, reason: 'contact_gone' });
     const id = `00000000-0000-4000-8000-${String(this.next++).padStart(12, '0')}`;

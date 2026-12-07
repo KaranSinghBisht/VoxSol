@@ -6,6 +6,7 @@ import {
   databaseClock,
   listSubmittedSends,
   lockProposal,
+  sendInFlight,
 } from '../src/proposals/proposal-lock.ts';
 import { cancelProposal, markProposalFinalized } from '../src/proposals/proposal-status.ts';
 import { createProposal } from '../src/proposals/proposals.ts';
@@ -77,6 +78,18 @@ describe('claimProposal', () => {
     await expectDbError(claim(stranger.id, id, 'theirs'), 'proposal_not_found');
     await cancelProposal(database.app, userId, id);
     await expectDbError(claim(userId, id, 'cancelled'), 'invalid_transition');
+  });
+});
+
+describe('sendInFlight', () => {
+  it('says whether a send of the user’s is submitted and not yet final or failed', async () => {
+    const { userId, id } = await pendingSend();
+    const inFlight = () => database.app.begin((tx) => sendInFlight(tx, userId));
+    expect(await inFlight()).toBe(false);
+    await claim(userId, id, 'in flight');
+    expect(await inFlight()).toBe(true);
+    await markProposalFinalized(database.app, userId, id);
+    expect(await inFlight()).toBe(false);
   });
 });
 

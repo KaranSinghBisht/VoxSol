@@ -1,5 +1,11 @@
 import 'server-only';
-import { createProposal, DbError, recordIssuedTransaction, type Tx } from '@voxsol/db';
+import {
+  createProposal,
+  DbError,
+  recordIssuedTransaction,
+  sendInFlight,
+  type Tx,
+} from '@voxsol/db';
 import type { AuditWriter } from '@/server/audit-trail';
 import type { PlanAnswer, ProposalDraft, SaveOutcome } from './deps';
 
@@ -14,7 +20,10 @@ const SAVE_REFUSALS: Readonly<Record<string, SaveRefusal>> = {
 
 /**
  * The proposal, its intent and simulation entries, and its first issued
- * transaction, inside `tx`, then the plan's answer for it. createProposal
+ * transaction, inside `tx`, then the plan's answer for it. First, under the
+ * user's proposals lock, which a claim takes too, no send of the user's may
+ * be submitted (`send_in_flight`): the plan read that seconds earlier, and a
+ * claim may have landed since. createProposal
  * runs in a savepoint of its own, so its refusal (three pending, ten this
  * hour, the contact removed meanwhile) leaves `tx` usable and is answered
  * as the step's reason; any other failure throws and rolls everything back.
@@ -26,6 +35,7 @@ export async function saveProposalIn(
   draft: ProposalDraft,
   respond: PlanAnswer,
 ): Promise<SaveOutcome> {
+  if (await sendInFlight(tx, userId)) return { ok: false, reason: 'send_in_flight' };
   let created: Awaited<ReturnType<typeof createProposal>>;
   try {
     created = await createProposal(tx, userId, draft.proposal);

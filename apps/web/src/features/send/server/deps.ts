@@ -122,10 +122,14 @@ export type PlanAnswer = (id: string, expiresAt: Date) => PlanResponseJson;
 
 export type SaveOutcome =
   | { readonly ok: true; readonly response: PlanResponseJson }
-  /** DbError proposal_limit_pending, proposal_limit_hourly, contact_not_found. */
+  /**
+   * DbError proposal_limit_pending, proposal_limit_hourly, contact_not_found;
+   * or a send of the user's submitted since the plan read its open sends.
+   */
   | {
       readonly ok: false;
-      readonly reason: 'too_many_pending' | 'too_many_this_hour' | 'contact_gone';
+      readonly reason:
+        'too_many_pending' | 'too_many_this_hour' | 'contact_gone' | 'send_in_flight';
     };
 
 /** What a winning submit writes, in the same transaction as the claim. */
@@ -166,7 +170,8 @@ export interface SendStore {
   /** getAddressBook: the live contacts and the latest change number. */
   addressBook(userId: string): Promise<ServerBook>;
   /**
-   * In one transaction: createProposal(draft.proposal), then appendAudit
+   * In one transaction: sendInFlight (under the user's proposals lock, so
+   * a claim since the plan's read refuses it), createProposal(draft.proposal), then appendAudit
    * for the intent and the simulation with the new proposal's ID, then
    * recordIssuedTransaction(draft.issued), then `respond` for the answer.
    * Commit before answering. Maps the DbErrors named in SaveOutcome.

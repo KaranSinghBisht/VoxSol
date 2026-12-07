@@ -112,6 +112,24 @@ describe('POST /api/sends: refusals, and nothing stored for any of them', () => 
     expect(await callsOf(world).plan(planBody(world))).toEqual([409, { error: 'send_in_flight' }]);
   });
 
+  it('refuses a plan whose save comes after another send was claimed, though its read came before', async () => {
+    const world = await routeWorld(database, privy);
+    const plan = await plannedOver(world);
+    const { signed } = await checkedAndSigned(world, plan, {
+      token: 'SOL',
+      amount: { value: '0.05', unit: 'token' },
+    });
+    const before = await proposalCount(world.db, world.user.id);
+    // The second plan has read the open sends; the first send's claim lands before it saves.
+    world.whilePlanning = async () => {
+      world.whilePlanning = undefined;
+      await callsOf(world).submit(plan.proposalId, signed);
+    };
+    expect(await callsOf(world).plan(planBody(world))).toEqual([409, { error: 'send_in_flight' }]);
+    expect(await storedStatus(world, plan.proposalId)).toBe('submitted');
+    expect(await proposalCount(world.db, world.user.id)).toBe(before);
+  });
+
   it('answers not_configured until a database exists, and needs a token first', async () => {
     const world = await routeWorld(database, privy);
     const noDatabase = routeDeps(privy, null);

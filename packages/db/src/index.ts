@@ -86,6 +86,7 @@ export {
   databaseClock,
   listSubmittedSends,
   lockProposal,
+  sendInFlight,
   type SubmittedSend,
 } from './proposals/proposal-lock.ts';
 export {

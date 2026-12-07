@@ -33,7 +33,39 @@ export async function lockProposal(
 }
 
 /**
- * A send's submit claim, under the proposal's row lock: approves it first
+ * Takes the user's proposals lock for the rest of `tx`: the one a new
+ * proposal's insert takes for the 3-pending and 10-an-hour limits
+ * (migrations/0004_proposals.sql), so whatever holds it takes turns with
+ * every new proposal of the user's.
+ */
+async function lockUsersProposals(tx: Tx, userId: string): Promise<void> {
+  await tx`select pg_advisory_xact_lock(hashtextextended(${`voxsol.proposals:${userId}`}, 0))`;
+}
+
+/**
+ * Whether a send of the user's is submitted and not yet final or failed,
+ * read under the user's proposals lock, which a claim takes too: a plan
+ * that checks this and then stores its proposal in the same transaction
+ * does both as one step, and a claim at the same moment comes wholly
+ * before it or wholly after.
+ */
+export async function sendInFlight(tx: Tx, userId: string): Promise<boolean> {
+  const id = parseInput(UserId, userId);
+  return guard(async () => {
+    await lockUsersProposals(tx, id);
+    const rows = await tx`
+      select exists (
+        select 1 from voxsol.proposals
+        where user_id = ${id} and kind = 'send' and status = 'submitted'
+      ) as in_flight
+    `;
+    return parseRow(z.object({ in_flight: z.boolean() }), rows[0]).in_flight;
+  });
+}
+
+/**
+ * A send's submit claim, under the user's proposals lock (sendInFlight)
+ * and then the proposal's row lock: approves it first
  * while it is still pending (proposal_expired once its 10 minutes are up by
  * the database's clock), then markProposalSubmitted with the issued
  * transaction it sends. Two claims at once take turns on the lock, so the
@@ -49,6 +81,7 @@ export async function claimProposal(
   transactionSignature: string,
   claimedTransaction: ClaimedInput,
 ): Promise<SubmitClaim> {
+  await guard(() => lockUsersProposals(tx, parseInput(UserId, userId)));
   const locked = await lockProposal(tx, userId, proposalId);
   if (locked === null) throw new DbError('proposal_not_found');
   if (locked.status === 'pending') await approveProposal(tx, userId, proposalId);
