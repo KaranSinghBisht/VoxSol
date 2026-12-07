@@ -6,6 +6,10 @@
 // read itself before and a simulation over its own RPC connection after.
 //
 // Passes only if:
+// - the observation was made for the allowance: its wallet address is in it
+//   as the user's, and the accounts marked as the user's are exactly the
+//   wallet address and the token accounts it owns. An observation made for
+//   another wallet would leave the allowance's other accounts unwatched;
 // - nothing the allowance holds changes owner, delegate or close authority,
 //   no account of its closes, and no rent moves in or out;
 // - the device key pays the fee and loses no more than one signature's base
@@ -55,6 +59,25 @@ function lamportsExplained(account: ObservedAccount): boolean {
   return d.lamports <= 0n || (native && d.lamports === d.tokens);
 }
 
+/** The wallet address itself, or a token account it owns before or after. */
+function ownedBy(account: ObservedAccount, wallet: Address): boolean {
+  const owners = [account.before?.token?.owner, account.after?.token?.owner];
+  return account.address === wallet || owners.includes(wallet);
+}
+
+/**
+ * The observation is the allowance's: the wallet address is observed as the
+ * user's, and every observed account is the user's exactly when the wallet
+ * address owns it (an account that exists neither before nor after moved nothing).
+ */
+function observedForAllowance(observed: ObservedChange, wallet: Address): boolean {
+  const own = observed.accounts.find((a) => a.address === wallet);
+  const consistent = observed.accounts.every(
+    (a) => a.userControlled === ownedBy(a, wallet) || (a.before === null && a.after === null),
+  );
+  return own?.userControlled === true && consistent;
+}
+
 function cleanState(observed: ObservedChange): AllowanceChecked<null> {
   if (observed.authorityChanges.length > 0) return refuse('authority_changed');
   if (observed.closedAccounts.length > 0) return refuse('account_closed');
@@ -88,8 +111,8 @@ interface Legs {
 async function legs(
   observed: ObservedChange,
   expected: ExpectedAllowanceTransaction,
+  wallet: Address,
 ): Promise<AllowanceChecked<Legs>> {
-  const wallet = await findSwigWalletAddress(expected.config);
   const [fromAt, toAt] =
     expected.kind === 'pay'
       ? [
@@ -125,11 +148,13 @@ export async function checkAllowanceOutcome(
   expected: ExpectedAllowanceTransaction,
 ): Promise<AllowanceChecked<CheckedOutcome>> {
   if (!isValidApproval(expected)) return refuse('invalid_approval');
+  const wallet = await findSwigWalletAddress(expected.config);
+  if (!observedForAllowance(observed, wallet)) return refuse('not_observed_for_allowance');
   const clean = cleanState(observed);
   if (!clean.ok) return clean;
   const fee = deviceFee(observed, expected);
   if (!fee.ok) return fee;
-  const found = await legs(observed, expected);
+  const found = await legs(observed, expected, wallet);
   if (!found.ok) return found;
   const bound = amounts(found.value, expected);
   if (!bound.ok) return bound;

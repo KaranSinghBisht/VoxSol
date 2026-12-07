@@ -43,21 +43,26 @@ export interface Observed {
 
 export interface ObserveRun {
   readonly svm: LiteSVM;
-  readonly planned: PlannedTransaction;
-  readonly signer: KeyPairSigner;
+  /** Sends the transaction that `decoded` decodes. */
+  readonly send: () => Promise<Outcome>;
   readonly decoded: DecodedTransaction;
-  /** The allowance's wallet address: the "user" whose changes are observed. */
+  /** The "user" whose changes are observed: the allowance's wallet address, unless a test says otherwise. */
   readonly wallet: Address;
   readonly tokenAccounts: readonly Address[];
   readonly budget?: ComputeBudget;
 }
 
-/** Sends the planned transaction and returns what changed, as the browser would observe it. */
+/** Sends a planned transaction, signed by `signer`. */
+export function sendingPlanned(svm: LiteSVM, planned: PlannedTransaction, signer: KeyPairSigner) {
+  return () => sendPlanned(svm, planned, signer);
+}
+
+/** Sends the transaction and returns what changed, as the browser would observe it. */
 export async function runAndObserve(run: ObserveRun): Promise<Observed> {
   const writable = run.decoded.accounts.filter((a) => a.writable).map((a) => a.address);
   const addresses = [...new Set([run.wallet, ...writable, ...run.tokenAccounts])];
   const before = addresses.map((at) => raw(run.svm, at));
-  const outcome = await sendPlanned(run.svm, run.planned, run.signer);
+  const outcome = await run.send();
   const after = addresses.map((at) => raw(run.svm, at));
   const observed = observeChange({
     transaction: run.decoded,

@@ -73,6 +73,8 @@ export const ALLOWANCE_REFUSALS = [
   'route_fee',
 
   // The simulated outcome (checkAllowanceOutcome)
+  /** The observation was made for another wallet, or marks the allowance's accounts wrongly. */
+  'not_observed_for_allowance',
   /** An account the outcome must be read from was not in the simulation. */
   'account_not_observed',
   /** Something of the allowance's moves that the approval does not cover, or rent moves. */
