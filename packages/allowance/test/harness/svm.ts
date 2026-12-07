@@ -172,8 +172,17 @@ export async function send(
     (m) => appendTransactionMessageInstructions([...budget, ...instructions], m),
     (m) => compressTransactionMessageUsingAddressLookupTables(m, options.lookupTables ?? {}),
   );
+  return sendMessage(svm, message);
+}
+
+type SignableMessage = Parameters<typeof signTransactionMessageWithSigners>[0] &
+  Parameters<typeof compileTransactionMessage>[0];
+
+/** Signs a message whose signers are attached, measures it, and sends it. */
+export async function sendMessage(svm: LiteSVM, message: SignableMessage): Promise<Outcome> {
   const compiled = compileTransactionMessage(message);
-  const lookedUp = (compiled.addressTableLookups ?? []).reduce(
+  const tables = 'addressTableLookups' in compiled ? (compiled.addressTableLookups ?? []) : [];
+  const lookedUp = tables.reduce(
     (sum, table) => sum + table.writableIndexes.length + table.readonlyIndexes.length,
     0,
   );

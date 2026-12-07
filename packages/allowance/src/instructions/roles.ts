@@ -4,11 +4,17 @@
 // The Ed25519 authority payload is one byte: the index, in this instruction's
 // account list, of the acting key's signer account.
 
-import type { Address, TransactionSigner } from '@solana/kit';
+import type { Address } from '@solana/kit';
 
 import { encodeActions, type SwigAction } from '../actions';
 import { addressBytes, concatBytes, u16, u32, u8 } from '../bytes';
-import { readonlyMeta, signerMeta, writableMeta, type SwigInstructionWithSigners } from '../meta';
+import {
+  readonlyMeta,
+  signerMeta,
+  writableMeta,
+  type SignerInput,
+  type SwigInstructionWithSigners,
+} from '../meta';
 import {
   AuthorityType,
   ED25519_AUTHORITY_LENGTH,
@@ -21,11 +27,11 @@ export interface ActingRole {
   /** The config account. */
   readonly swig: Address;
   /** Pays for the config account's growth. */
-  readonly payer: TransactionSigner;
+  readonly payer: SignerInput;
   /** The role whose permission authorises this change. 0 is the root. */
   readonly actingRoleId: number;
   /** The acting role's key, which signs. */
-  readonly actingAuthority: TransactionSigner;
+  readonly actingAuthority: SignerInput;
 }
 
 // Accounts: config (W), payer (WS), system program, acting authority (RS).
@@ -101,7 +107,7 @@ export interface ReplaceKeyInput {
   readonly swig: Address;
   /** The role allowed to rotate keys: the root (0) in VoxSol. */
   readonly actingRoleId: number;
-  readonly actingAuthority: TransactionSigner;
+  readonly actingAuthority: SignerInput;
   readonly roleId: number;
   /** The new device's Ed25519 public key. */
   readonly authority: Address;

@@ -12,18 +12,24 @@
 // then the authority payload. Accounts: config (W), payer (WS), system
 // program, acting key (RS, index 3). Needs All or CloseSwigAuthority.
 
-import type { Address, TransactionSigner } from '@solana/kit';
+import type { Address } from '@solana/kit';
 
 import { addressBytes, concatBytes, u16, u32, u8 } from '../bytes';
-import { readonlyMeta, signerMeta, writableMeta, type SwigInstructionWithSigners } from '../meta';
+import {
+  readonlyMeta,
+  signerMeta,
+  writableMeta,
+  type SignerInput,
+  type SwigInstructionWithSigners,
+} from '../meta';
 import { SWIG_PROGRAM_ADDRESS, SwigInstruction, SYSTEM_PROGRAM_ADDRESS } from '../program';
 
 export interface SetRentClaimerInput {
   readonly swig: Address;
   /** Pays for the config account's growth (40 bytes). */
-  readonly payer: TransactionSigner;
+  readonly payer: SignerInput;
   readonly actingRoleId: number;
-  readonly actingAuthority: TransactionSigner;
+  readonly actingAuthority: SignerInput;
   /** VoxSol sets the main wallet. */
   readonly rentClaimer: Address;
 }

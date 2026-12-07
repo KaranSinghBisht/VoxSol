@@ -12,6 +12,8 @@ import type { SwigAction } from './actions';
 
 export const JUPITER_PROGRAM_ADDRESS = address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4');
 export const TOKEN_PROGRAM_ADDRESS = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+/** Wrapped SOL: the trade role's caps treat SOL as this token. */
+export const WRAPPED_SOL_MINT = address('So11111111111111111111111111111111111111112');
 
 export interface TradeCap {
   readonly mint: Address;
@@ -58,12 +60,36 @@ export interface PayRecipient {
   readonly perWindow: bigint;
 }
 
+export interface PayTotal {
+  readonly mint: Address;
+  /** Base units the role may pay out in total, across all its contacts. */
+  readonly total: bigint;
+}
+
 export interface PayRole {
   readonly windowSlots: bigint;
   readonly recipients: readonly PayRecipient[];
+  /**
+   * A total per token, charged across every contact (Swig's TokenLimit).
+   * Without one, the pay role's only bound is a cap per contact per window.
+   */
+  readonly totals?: readonly PayTotal[];
 }
 
 export const MAX_PAY_CONTACTS = 3;
+
+/**
+ * Everything VoxSol sets up for one user: the main wallet is the root and
+ * the rent claimer; the device key holds the trade role and, once the user
+ * has a signed contact, the pay role. The app keeps this and refuses an
+ * allowance whose chain state does not match it (`matchesPreset`).
+ */
+export interface AllowancePreset {
+  readonly main: Address;
+  readonly device: Address;
+  readonly trade: TradeRole;
+  readonly pay: PayRole | null;
+}
 
 export function payRoleActions(role: PayRole): SwigAction[] {
   const owners = new Set(role.recipients.map((r) => r.owner));
@@ -83,6 +109,14 @@ export function payRoleActions(role: PayRole): SwigAction[] {
       amount: r.perWindow,
       window: role.windowSlots,
     });
+  }
+  const totals = role.totals ?? [];
+  assertDistinct(
+    totals.map((t) => t.mint),
+    'total mint',
+  );
+  for (const t of totals) {
+    actions.push({ kind: 'tokenLimit', mint: t.mint, amount: t.total });
   }
   return actions;
 }

@@ -15,11 +15,16 @@ import {
   type AccountSignerMeta,
   type Address,
   type Instruction,
-  type TransactionSigner,
 } from '@solana/kit';
 
 import { concatBytes, u16, u32, u8 } from '../bytes';
-import { readonlyMeta, signerMeta, writableMeta, type SwigInstructionWithSigners } from '../meta';
+import {
+  readonlyMeta,
+  signerMeta,
+  writableMeta,
+  type SignerInput,
+  type SwigInstructionWithSigners,
+} from '../meta';
 import { SWIG_PROGRAM_ADDRESS, SwigInstruction } from '../program';
 
 export interface SignInput {
@@ -27,7 +32,7 @@ export interface SignInput {
   readonly wallet: Address;
   readonly roleId: number;
   /** The role's key: the device key for roles 1 and 2. */
-  readonly authority: TransactionSigner;
+  readonly authority: SignerInput;
   /** What the wallet address should do: Jupiter's swap, a token transfer... */
   readonly inner: readonly Instruction[];
 }
@@ -112,4 +117,33 @@ export function getSignInstruction(input: SignInput): SwigInstructionWithSigners
     u8(AUTHORITY_INDEX),
   ]);
   return { programAddress: SWIG_PROGRAM_ADDRESS, accounts: list.metas, data };
+}
+
+export type RoleKeyCheckInput = Omit<SignInput, 'inner'>;
+
+/**
+ * SignV2 with no instructions inside: Swig authenticates the role (its key
+ * must sign) and runs nothing. It fails with PermissionDenied (3005) if the
+ * role's key is not `authority`, and with 12 if the role is gone, so it works
+ * as an on-chain check that a role is still held by a given key. The refill
+ * uses it to check, in the transaction that rewrites a parked role, that the
+ * role is still parked.
+ */
+export function getRoleKeyCheckInstruction(input: RoleKeyCheckInput): SwigInstructionWithSigners {
+  const data = concatBytes([
+    u16(SwigInstruction.SignV2),
+    u16(1),
+    u32(input.roleId),
+    u8(0),
+    u8(AUTHORITY_INDEX),
+  ]);
+  return {
+    programAddress: SWIG_PROGRAM_ADDRESS,
+    accounts: [
+      writableMeta(input.swig),
+      writableMeta(input.wallet),
+      signerMeta(input.authority, false),
+    ],
+    data,
+  };
 }

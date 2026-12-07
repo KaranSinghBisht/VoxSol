@@ -1,5 +1,7 @@
-// @voxsol/allowance: the AI allowance on Swig, built by hand on Kit 8. A spike
-// (7 Dec 2026): the findings are in this package's README.
+// @voxsol/allowance: the AI allowance on Swig, built by hand on Kit 8. The
+// plans build every allowance transaction from public keys; the reader turns
+// the Swig account into limits and what is left; the check is what the
+// browser runs before the device key signs. Findings are in the README.
 
 export { decodeActions, encodeActions, Permission } from './actions';
 export { sizeTotals } from './budget';
@@ -24,20 +26,43 @@ export type {
 } from './instructions/roles';
 export { getSetRentClaimerInstruction } from './instructions/rent-claimer';
 export type { SetRentClaimerInput } from './instructions/rent-claimer';
-export { getSignInstruction } from './instructions/sign';
-export type { SignInput } from './instructions/sign';
-export type { SwigInstructionWithSigners } from './meta';
+export { getRoleKeyCheckInstruction, getSignInstruction } from './instructions/sign';
+export type { RoleKeyCheckInput, SignInput } from './instructions/sign';
+export type { SignerInput, SwigInstructionWithSigners } from './meta';
 export {
   JUPITER_PROGRAM_ADDRESS,
   MAX_PAY_CONTACTS,
   payRoleActions,
   TOKEN_PROGRAM_ADDRESS,
   tradeRoleActions,
+  WRAPPED_SOL_MINT,
 } from './presets';
-export type { PayRecipient, PayRole, TradeCap, TradeRole } from './presets';
-export { findSwigAccounts, SWIG_PROGRAM_ADDRESS, SwigInstruction } from './program';
+export type {
+  AllowancePreset,
+  PayRecipient,
+  PayRole,
+  PayTotal,
+  TradeCap,
+  TradeRole,
+} from './presets';
+export {
+  findAllowanceTokenAccount,
+  findSwigAccounts,
+  findSwigWalletAddress,
+  SWIG_PROGRAM_ADDRESS,
+  SwigInstruction,
+} from './program';
 export type { SwigAccounts } from './program';
-export { decodeSwigState, rolesOf } from './state';
+export { decodeSwigState, rolesOf, TailKind } from './state';
 export type { SwigRole, SwigState } from './state';
+export { estimateSlotTime, SLOT_TIME_UNKNOWN } from './clock';
+export type { SlotClockInput, SlotSample, SlotTime, SlotTimeUnknown } from './clock';
 export { availableAt, refillSlot, spend, windowSlots } from './windows';
 export type { RecurringCounter, SpendResult, WindowRule } from './windows';
+
+export * from './plan/index';
+
+export { readAllowance } from './read/allowance';
+export type { AllowanceView, ContactView, RoleView, TokenView, WindowView } from './read/allowance';
+export { matchesPreset, PRESET_DIFFERENCES } from './read/preset';
+export type { PresetDifference, PresetDifferenceCode, PresetMatch } from './read/preset';

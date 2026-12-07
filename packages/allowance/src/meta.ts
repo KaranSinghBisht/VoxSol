@@ -1,8 +1,11 @@
-// Account metas that carry their signer, so Kit's
-// signTransactionMessageWithSigners finds every key that must sign.
+// Account metas for the builders. A signer can be given as a Kit signer, so
+// signTransactionMessageWithSigners finds every key that must sign (what the
+// tests do), or as a bare public key (what the plans do: they hold no key, and
+// the caller attaches its signers later with addSignersToTransactionMessage).
 
 import {
   AccountRole,
+  type AccountMeta,
   type AccountSignerMeta,
   type Address,
   type Instruction,
@@ -10,15 +13,20 @@ import {
   type TransactionSigner,
 } from '@solana/kit';
 
-/** A Kit instruction whose signer accounts carry their signer objects. */
+/** A Kit instruction whose signer accounts may carry their signer objects. */
 export type SwigInstructionWithSigners = Instruction & InstructionWithSigners;
 
-export function signerMeta(signer: TransactionSigner, writable: boolean): AccountSignerMeta {
-  return {
-    address: signer.address,
-    role: writable ? AccountRole.WRITABLE_SIGNER : AccountRole.READONLY_SIGNER,
-    signer,
-  };
+/** A key that must sign: a Kit signer, or only its public key. */
+export type SignerInput = Address | TransactionSigner;
+
+export function signerMeta(
+  signer: SignerInput,
+  writable: boolean,
+): AccountMeta | AccountSignerMeta {
+  const role = writable ? AccountRole.WRITABLE_SIGNER : AccountRole.READONLY_SIGNER;
+  return typeof signer === 'string'
+    ? { address: signer, role }
+    : { address: signer.address, role, signer };
 }
 
 export function writableMeta(address: Address) {

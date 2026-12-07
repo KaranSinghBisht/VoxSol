@@ -5,11 +5,17 @@
 // root's actions. The payer signs and pays rent for both accounts; the root
 // key itself does not have to sign.
 
-import type { Address, TransactionSigner } from '@solana/kit';
+import type { Address } from '@solana/kit';
 
 import { encodeActions, type SwigAction } from '../actions';
 import { addressBytes, concatBytes, u16, u8 } from '../bytes';
-import { readonlyMeta, signerMeta, writableMeta, type SwigInstructionWithSigners } from '../meta';
+import {
+  readonlyMeta,
+  signerMeta,
+  writableMeta,
+  type SignerInput,
+  type SwigInstructionWithSigners,
+} from '../meta';
 import {
   AuthorityType,
   ED25519_AUTHORITY_LENGTH,
@@ -22,7 +28,7 @@ import {
 
 export interface CreateSwigInput {
   /** Signs and pays the rent: the user's main wallet. */
-  readonly payer: TransactionSigner;
+  readonly payer: SignerInput;
   /** 32 random bytes; the config account's seed. */
   readonly id: Uint8Array;
   /** The root authority's Ed25519 public key: the main wallet. */

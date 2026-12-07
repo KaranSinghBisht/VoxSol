@@ -428,6 +428,12 @@ importers:
       '@solana/kit':
         specifier: 'catalog:'
         version: 8.6.0(typescript@6.0.3)
+      '@voxsol/solana':
+        specifier: workspace:*
+        version: link:../solana
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -444,9 +450,6 @@ importers:
       vitest:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@22.20.7)(vite@8.4.0(@types/node@22.20.7)(jiti@2.7.0))
-      zod:
-        specifier: 'catalog:'
-        version: 4.6.7
 
   packages/commands:
     dependencies:

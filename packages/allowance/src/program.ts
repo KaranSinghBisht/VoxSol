@@ -4,6 +4,7 @@
 // state/src/swig.rs: ["swig", id] and ["swig-wallet-address", config].
 
 import { address, getProgramDerivedAddress, type Address } from '@solana/kit';
+import { findAssociatedTokenPda, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 
 import { addressBytes } from './bytes';
 
@@ -38,6 +39,25 @@ export interface SwigAccounts {
 }
 
 const encoder = new TextEncoder();
+
+/** The wallet address a config account signs for: ["swig-wallet-address", config]. */
+export async function findSwigWalletAddress(config: Address): Promise<Address> {
+  const [wallet] = await getProgramDerivedAddress({
+    programAddress: SWIG_PROGRAM_ADDRESS,
+    seeds: [encoder.encode('swig-wallet-address'), addressBytes(config)],
+  });
+  return wallet;
+}
+
+/** The allowance's own token account for a mint: the wallet address's associated account. */
+export async function findAllowanceTokenAccount(wallet: Address, mint: Address): Promise<Address> {
+  const [account] = await findAssociatedTokenPda({
+    owner: wallet,
+    mint,
+    tokenProgram: TOKEN_PROGRAM_ADDRESS,
+  });
+  return account;
+}
 
 export async function findSwigAccounts(id: Uint8Array): Promise<SwigAccounts> {
   if (id.length !== 32) {
