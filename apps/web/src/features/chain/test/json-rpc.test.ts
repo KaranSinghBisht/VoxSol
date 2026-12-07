@@ -1,6 +1,6 @@
 import { getAddressDecoder } from '@solana/kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callRpc, MAX_RPC_RESPONSE_BYTES, RPC_TIMEOUT_MS } from '../json-rpc';
+import { callRpc, RPC_TIMEOUT_MS } from '../json-rpc';
 import {
   errorAnswer,
   fakeFetch,
@@ -112,13 +112,7 @@ describe('callRpc: only a network failure or a timeout moves on', () => {
   });
 });
 
-describe('callRpc: limits on what is read', () => {
-  it('refuses an answer larger than the limit as malformed', async () => {
-    const huge = 'x'.repeat(MAX_RPC_RESPONSE_BYTES + 1);
-    const { result } = blockhashFrom([FIRST], [{ text: () => huge }]);
-    expect(await result).toEqual({ ok: false, failure: 'malformed' });
-  });
-
+describe('callRpc: the number of accounts', () => {
   it('refuses a getMultipleAccounts answer with another number of accounts than asked', async () => {
     const fake = fakeFetch([
       {

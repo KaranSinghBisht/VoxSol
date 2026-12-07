@@ -60,7 +60,13 @@ export interface FetchCall {
 
 /** What a fake endpoint does with one request: answer with text and a status, or fail. */
 export type FakeReply =
-  { readonly status?: number; readonly text: (id: number) => string } | 'network-error' | 'hang';
+  | {
+      readonly status?: number;
+      readonly headers?: Readonly<Record<string, string>>;
+      readonly text: (id: number) => string;
+    }
+  | 'network-error'
+  | 'hang';
 
 /**
  * A fetch stand-in that answers each request with the next reply in order
@@ -78,7 +84,8 @@ export function fakeFetch(replies: readonly FakeReply[]) {
     if (reply === undefined) return Promise.reject(new Error('no reply scripted'));
     if (reply === 'network-error') return Promise.reject(new TypeError('Failed to fetch'));
     if (reply === 'hang') return hangUntilAborted(init.signal ?? null);
-    return Promise.resolve(new Response(reply.text(body.id), { status: reply.status ?? 200 }));
+    const answer = { status: reply.status ?? 200, headers: reply.headers ?? {} };
+    return Promise.resolve(new Response(reply.text(body.id), answer));
   };
   return { fetch: fetch as unknown as typeof globalThis.fetch, calls };
 }

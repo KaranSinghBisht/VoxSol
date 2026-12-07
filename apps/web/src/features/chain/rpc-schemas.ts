@@ -13,7 +13,10 @@ import { z } from 'zod';
  * checker reads itself.
  */
 
-const slot = z.bigint().nonnegative();
+/** Every integer the browser reads is a u64 on chain: anything outside 0 to 2^64 - 1 is malformed. */
+const U64_MAX = 2n ** 64n - 1n;
+const u64 = z.bigint().nonnegative().max(U64_MAX);
+const slot = u64;
 const address = z.string().refine((value) => isAddress(value));
 const blockhash = z.string().refine((value) => isBlockhash(value));
 
@@ -22,7 +25,7 @@ export const accountSchema = z
   .object({
     data: z.tuple([z.string(), z.literal('base64')]),
     executable: z.boolean(),
-    lamports: z.bigint().nonnegative(),
+    lamports: u64,
     owner: address,
   })
   .nullable();
@@ -48,12 +51,17 @@ function requestedCount(params: Params): number | null {
   return Array.isArray(addresses) ? addresses.length : null;
 }
 
-/** How many post-states a simulation asked for, from its `accounts.addresses`. */
-function simulatedCount(params: Params): number | null {
-  const config = z
-    .object({ accounts: z.object({ addresses: z.array(z.string()) }) })
-    .safeParse(params[1]);
-  return config.success ? config.data.accounts.addresses.length : null;
+const simulationConfig = z.object({
+  minContextSlot: z.union([z.bigint(), z.number()]),
+  accounts: z.object({ addresses: z.array(z.string()) }),
+});
+
+/** How many post-states a simulation asked for, and the oldest slot it may run on. */
+function simulationAsked(params: Params): { count: number; minContextSlot: bigint } | null {
+  const config = simulationConfig.safeParse(params[1]);
+  if (!config.success) return null;
+  const { minContextSlot, accounts } = config.data;
+  return { count: accounts.addresses.length, minContextSlot: BigInt(minContextSlot) };
 }
 
 const multipleAccounts = z.object({ context, value: z.array(accountSchema) });
@@ -65,7 +73,7 @@ const simulation = z.object({
 
 const latestBlockhash = z.object({
   context,
-  value: z.object({ blockhash, lastValidBlockHeight: z.bigint().nonnegative() }),
+  value: z.object({ blockhash, lastValidBlockHeight: u64 }),
 });
 
 /**
@@ -84,8 +92,12 @@ export const METHODS = {
   simulateTransaction: {
     parse: (result: unknown, params: Params) => {
       const parsed = simulation.parse(result);
+      const asked = simulationAsked(params);
       const accounts = parsed.value.accounts;
-      if (accounts !== null && accounts.length !== simulatedCount(params)) {
+      if (asked === null) throw new RangeError('simulation parameters');
+      // A node that ran it on older state than the read before it broke its promise.
+      if (parsed.context.slot < asked.minContextSlot) throw new RangeError('slot');
+      if (accounts !== null && accounts.length !== asked.count) {
         throw new RangeError('account count');
       }
       return parsed;

@@ -61,8 +61,11 @@ async function askOnce(url: string, body: string, id: number, deps: JsonRpcDeps)
     return { kind: 'answered', result: judge(text, id) };
   } catch {
     // A network failure, a redirect, or this endpoint's time running out
-    // (the abort): the next endpoint may answer. Nothing is logged here: a
-    // fetch error can quote the URL, and a configured URL may carry a key.
+    // (the abort): the next endpoint may answer. That includes a body that
+    // stalls after the headers, which counts as a network failure: every
+    // endpoint comes from the compiled allowlist (endpoints.ts), so moving on
+    // can't reach a node nobody reviewed. Nothing is logged here: a fetch
+    // error can quote the URL, and a configured URL may carry a key.
     return 'move-on';
   } finally {
     clearTimeout(timer);

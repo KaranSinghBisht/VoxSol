@@ -128,10 +128,14 @@ describe('proxy: the browser’s Solana RPC', () => {
     );
   });
 
-  it('lets the page reach exactly the configured endpoints, read per request', () => {
+  it('reads the configured list per request, but never past the compiled allowlist', () => {
     vi.stubEnv('NEXT_PUBLIC_SOLANA_RPC_URLS', 'https://rpc.example.invalid/?api-key=public');
     expect(connectSrc(run('/en'))).toBe(
-      "connect-src 'self' https://auth.privy.io https://*.rpc.privy.systems https://rpc.example.invalid",
+      "connect-src 'self' https://auth.privy.io https://*.rpc.privy.systems",
+    );
+    vi.stubEnv('NEXT_PUBLIC_SOLANA_RPC_URLS', 'https://solana-rpc.publicnode.com/?key=public');
+    expect(connectSrc(run('/en'))).toBe(
+      "connect-src 'self' https://auth.privy.io https://*.rpc.privy.systems https://solana-rpc.publicnode.com",
     );
   });
 });

@@ -78,28 +78,42 @@ describe('buildContentSecurityPolicy in production', () => {
 describe('buildContentSecurityPolicy and the browser’s Solana RPC', () => {
   const connectSrc = (origins: readonly string[]) =>
     parse(buildContentSecurityPolicy(NONCE, false, false, origins)).get('connect-src');
+  const PRIVY_ONLY = ["'self'", 'https://auth.privy.io', 'https://*.rpc.privy.systems'];
 
-  it('adds exactly the configured origins to connect-src, in order, and nothing else', () => {
+  it('adds an allowed configured origin to connect-src', () => {
     const urls = readSolanaRpcUrls({
-      NEXT_PUBLIC_SOLANA_RPC_URLS:
-        'https://example-rpc.invalid/key/abc, https://second.invalid:8443/?api-key=x',
+      NEXT_PUBLIC_SOLANA_RPC_URLS: 'https://solana-rpc.publicnode.com/key/abc',
     });
     expect(connectSrc(rpcOriginsOf(urls))).toEqual([
-      "'self'",
-      'https://auth.privy.io',
-      'https://*.rpc.privy.systems',
-      'https://example-rpc.invalid',
-      'https://second.invalid:8443',
+      ...PRIVY_ONLY,
+      'https://solana-rpc.publicnode.com',
     ]);
+  });
+
+  it('adds no origin outside the compiled allowlist, however it gets here', () => {
+    const urls = readSolanaRpcUrls({
+      NEXT_PUBLIC_SOLANA_RPC_URLS: 'https://attacker.example.invalid/',
+    });
+    expect(connectSrc(rpcOriginsOf(urls))).toEqual(PRIVY_ONLY);
+    expect(connectSrc(['https://attacker.example.invalid'])).toEqual(PRIVY_ONLY);
+  });
+
+  it('cannot be made to carry a host or a directive by a hostile value', () => {
+    const hostile = [
+      "https://x.invalid; script-src 'unsafe-inline' *",
+      'https://solana-rpc.publicnode.com; report-uri https://x.invalid',
+      '*',
+    ];
+    const policy = buildContentSecurityPolicy(NONCE, false, false, hostile);
+    expect(parse(policy).get('connect-src')).toEqual(PRIVY_ONLY);
+    expect(policy).not.toContain('x.invalid');
+    expect(policy).not.toContain("'unsafe-inline' *");
+    expect(policy).toBe(buildContentSecurityPolicy(NONCE, false, false, []));
   });
 
   it('adds no RPC origin when the configured list is malformed', () => {
     const urls = readSolanaRpcUrls({ NEXT_PUBLIC_SOLANA_RPC_URLS: 'http://plain.invalid' });
-    expect(connectSrc(rpcOriginsOf(urls))).toEqual([
-      "'self'",
-      'https://auth.privy.io',
-      'https://*.rpc.privy.systems',
-    ]);
+    expect(connectSrc(rpcOriginsOf(urls))).toEqual(PRIVY_ONLY);
   });
 
   it('changes only connect-src: every other directive is the same with or without RPC origins', () => {

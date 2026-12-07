@@ -1,5 +1,6 @@
 // scripts/smoke.ts imports this file and runs under plain Node, which knows
 // nothing of the "@/" alias: keep this file free of imports, or use relative ones.
+import { ALLOWED_RPC_ORIGINS } from '../features/chain/endpoints.ts';
 
 /** 128 random bits, base64. A fresh one for every request. */
 export function createNonce(): string {
@@ -57,10 +58,11 @@ export const REPORTING_ENDPOINTS = `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"`;
  * `rpcOrigins` are the origins of the browser's own Solana RPC endpoints
  * (features/chain/endpoints.ts, rpcOriginsOf): the transaction check reads
  * accounts and simulates there before any signature, never through VoxSol's
- * server. Exactly those origins join connect-src, after Privy's; by default
- * that is PublicNode's alone. The page and this policy read the same list
- * for the same request, so the browser can reach every endpoint it is given
- * and nothing else.
+ * server. Those origins join connect-src, after Privy's, but only the ones
+ * in the compiled ALLOWED_RPC_ORIGINS: whatever a caller passes, nothing
+ * else can reach the policy, so no value can add a host or a directive. By
+ * default that is PublicNode's alone. The page and this policy read the
+ * same list for the same request.
  *
  * Still to add when it lands: a Privy base domain, if one is enabled (that
  * instance, e.g. https://privy.voxsol.app). Jupiter's API stays server-side
@@ -72,6 +74,7 @@ export function buildContentSecurityPolicy(
   reportViolations: boolean,
   rpcOrigins: readonly string[],
 ): string {
+  const allowedRpc = ALLOWED_RPC_ORIGINS.filter((origin) => rpcOrigins.includes(origin));
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
     'script-src': [
@@ -83,7 +86,7 @@ export function buildContentSecurityPolicy(
     'style-src': ["'self'", "'unsafe-inline'"],
     'img-src': ["'self'", 'blob:', 'data:'],
     'font-src': ["'self'"],
-    'connect-src': ["'self'", PRIVY_AUTH, PRIVY_RPC, ...rpcOrigins],
+    'connect-src': ["'self'", PRIVY_AUTH, PRIVY_RPC, ...allowedRpc],
     'worker-src': ["'self'"],
     'manifest-src': ["'self'"],
     'frame-src': [PRIVY_AUTH, TURNSTILE],
