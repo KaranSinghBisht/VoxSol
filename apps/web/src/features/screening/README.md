@@ -6,7 +6,7 @@ The list comes from OFAC's own `SDN_XML.ZIP` (`server/fetch-list.ts`). A refresh
 
 ## Runbook
 
-The refresh runs as the job `/api/jobs/sanctions-refresh`; [the jobs README](../jobs/README.md) has its schedule, what its answers mean, and where an alert shows. Every refresh logs one line, `jobs.sanctions_refresh` (`refreshLogFields` plus `memory`), with `alert: true` when it raised an alert. A run that kept the last good list always alerts. Warnings on a stored list alert when the set of warnings changes, then once a week while it stands (`memory` says `new`, `reminder` or `repeat`). Act on the first alert: every hour spent waiting comes out of the 72.
+The refresh runs as the job `/api/jobs/sanctions-refresh`; [the jobs README](../jobs/README.md) has its schedule, what its answers mean, and where an alert shows. Every refresh logs one line, `jobs.sanctions_refresh` (`refreshLogFields`), with `alert: true` when it raised an alert. A run that kept the last good list always alerts, and so does a new list (`updated`) with any warning. The same list confirmed again (`unchanged`) alerts when its warnings differ from the last ones raised about it, then once a week while they stand (`memory` says `new`, `reminder` or `repeat`). The store keeps the list, the download's `Last-Modified` and `ETag`, and that memory in one transaction, and never replaces a newer list with an older one: a refresh that loses that race logs `status: superseded` and stores nothing. Act on the first alert: every hour spent waiting comes out of the 72.
 
 ### The list was kept (`status: kept_last_good`)
 

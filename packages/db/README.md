@@ -2,7 +2,7 @@
 
 VoxSol's Postgres layer: plain SQL migrations, and typed, user-scoped queries for users, invite codes, signed contacts, proposals (the approvals inbox), the ledger, the hash-chained audit log, our own app logs and the sanctions screening list. Server only: `src/index.ts` imports `server-only`, so Next.js fails the build if a client component imports it, and `package.json` exports nothing else. Both were checked with a throwaway build of `apps/web` on 7 Dec: a client component importing the package failed the build on `server-only`, and a route handler importing it built with Turbopack and answered under `next start`.
 
-It is not wired into `apps/web` yet, and no database exists yet. The unit tests run against a real Postgres inside Vitest; the race tests run against Postgres 16 in CI.
+`apps/web` reaches it through `src/server/db.ts` (one pool per server instance, and "not configured" until the URL and the certificate exist): its server logs, the sanctions screening store and the scheduled jobs use it. No database exists yet. The unit tests run against a real Postgres inside Vitest; the race tests run against Postgres 16 in CI.
 
 ## Decisions (checked 7 Dec 2026)
 
@@ -60,8 +60,8 @@ Everything lives in the schema `voxsol`. Amounts are whole base units in `numeri
 - **`proposals`**: the approvals inbox: source, typed intent, the preview as shown and as spoken, the approved bounds, the unsigned transaction or what rebuilds it, a status. A send's recipient is held to its contact by a foreign key on `(contact_id, user_id, recipient_address)`. **The database** allows only pending to approved to submitted to finalized or failed, approved to failed, and pending to expired or cancelled; refuses approval after 10 minutes by its clock (also once marked expired: `proposal_expired`); refuses any update that isn't a move; pins the transaction signature once recorded; caps each user at 3 pending and 10 created in any hour; and lets the app change only the status, signature and failure code. **Never** a signed transaction, a key or a transcript.
 - **`ledger_entries`** and **`ledger_movements`**: swaps, sends and receives. The signature is unique per user (one user's send is another's receive), a proposal is recorded at most once and only as an entry of its own kind, movements carry the USD price and the value in the user's currency, and the status moves submitted to finalized or failed. **Never** a float.
 - **`audit_log`** and **`transcript_keys`**: the hash-chained record of each proposal's intent, simulation, approval, signature and outcome, and an HMAC of each transcript. **Never** a transcript, audio, a token or a key in the log: each kind has a strict schema.
-- **`app_logs`**: our structured server logs, kept 180 days. An event name and up to 16 short fixed fields; text holding an address, a signature or a JWT is refused. The app may insert only; `voxsol.prune_app_logs()` deletes what is past 180 days.
-- **`sanctions_list`**: one row, the screening list the refresh last accepted (OFAC's SDN Solana addresses, its publication date, the fetch time, the download's `Last-Modified` and `ETag`), with a SHA-256 checksum over all of it, so a damaged row reads as damaged. Not about any user.
+- **`app_logs`**: our structured server logs, kept 180 days. An event name and up to 16 short fixed fields; text holding an address, a signature or a JWT is refused. The app may insert only (`writeAppLog`, or `writeAppLogs` for up to 100 lines in one statement); `voxsol.prune_app_logs()` deletes what is past 180 days.
+- **`sanctions_list`**: one row, the screening list the refresh last accepted (OFAC's SDN Solana addresses, its publication date, the fetch time, the download's `Last-Modified` and `ETag`), with a SHA-256 checksum over all of it, so a damaged row reads as damaged. Not about any user. Outside the checksum, the warnings last raised about it and when (migration 0009), which only `voxsol.note_sanctions_warnings` writes, timed by the database. `recordSanctionsList` stores a list and its warnings in one transaction, under the row's lock, and never replaces a newer list (a later publication, or the same one fetched later) unless the stored row is damaged; it answers `{ written: false }` then. The warnings memory starts afresh whenever the list's content changes.
 - **`schema_migrations`**: which migration files have run, with their SHA-256.
 
 ### Who can reach what
@@ -126,17 +126,7 @@ Supabase's Pro plan keeps 7 daily backups ([backups](https://supabase.com/docs/g
 
 ## For the next builder: calling this from a route
 
-```ts
-import 'server-only';
-import { createDb, type Db } from '@voxsol/db';
-
-let pool: Db | undefined;
-// Lazily, at most one pool per function instance: createDb throws until the URL and the certificate exist.
-export function getDb(): Db {
-  pool ??= createDb(process.env.DATABASE_URL);
-  return pool;
-}
-```
+Use `getDb()` from `apps/web/src/server/db.ts`, which creates the pool once per function instance and answers "not configured" until the URL and the certificate exist, and `dbErrorResponse` from `db-response.ts` for the mapping below (`apps/web/src/server/README.md`).
 
 - Add `"@voxsol/db": "workspace:*"` to `apps/web/package.json`. Routes that use it run on Node, not the Edge runtime.
 - Take the user from the verified access token only: `upsertUser(db, auth.userId)` gives our `user.id`, which every other function takes. Fill the wallet with `setUserWallet` once checked against Privy.
@@ -144,7 +134,8 @@ export function getDb(): Db {
 - **Sending a swap once:** `markProposalSubmitted` is the claim. It returns `{ outcome: 'claimed' }` to exactly one caller, who may send; every other caller, at the same moment or later, gets `{ outcome: 'already_claimed', proposal }` (with the recorded signature) and must not send. It throws only for a proposal that can't be claimed at all (`invalid_transition`, `proposal_not_found`).
 - Group related writes in one transaction and pass `tx` on, never `db`: `await db.begin(async (tx) => { const p = await createProposal(tx, user.id, input); await appendAudit(tx, user.id, { kind: 'intent', proposalId: p.id, data }); })`. Return `appendAudit`'s `head` to the browser at each approval.
 - Page the ledger with `listLedger(db, user.id, { limit, before: { createdAt, id } })` from the last entry.
-- Screening: `sanctionsListStore(db)` fits the screening feature's `SanctionsListStore`; pass the download's headers as `write`'s second argument.
+- Screening: `sanctionsListStore(db)` fits the screening feature's `SanctionsListStore`; its `write(list, { download, warnings })` is `recordSanctionsList`.
+- Scheduled jobs: `expireAllOverdueProposals(db)` expires every user's overdue proposals in one statement; `pruneAppLogs(db)` deletes old logs.
 - Map `DbError.code` to HTTP: `invalid_input` 400, `*_not_found` 404, `contact_name_taken`, `contact_change_out_of_order`, `invite_*`, `invalid_transition`, `proposal_expired`, `conflict`, `wallet_*` 409, `proposal_limit_*` 429, `unavailable`, `timeout` 503, the rest 500. Log with `describeError`, never the message.
 - `recordLedgerEntry` trusts its caller about which transactions are the user's: check on chain first.
 - `createInvite` and `eraseUser` are for an operator's script with the owner's connection, not a request.
