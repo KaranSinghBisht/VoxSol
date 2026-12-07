@@ -148,5 +148,23 @@
     "unknown_contact": "That name isn't in your contacts.",
     "needs_amount": "How much? Please say an amount.",
     "ambiguous": "That could mean more than one thing. Please say it more clearly."
+  },
+  "Screening": {
+    "own_wallet_blocked": "VoxSol can't send or swap from this wallet. If you think this is a mistake, write to <link>{email}</link>.",
+    "recipient_blocked": "VoxSol can't send to this address. If you think this is a mistake, write to <link>{email}</link>.",
+    "check_unavailable": "VoxSol couldn't finish a safety check, so nothing was sent or swapped. Please try again later."
+  },
+  "TokenWarning": {
+    "clawback": "The issuer of {token}, {issuer}, can take it out of any wallet.",
+    "freeze": "The issuer of {token}, {issuer}, can freeze it in any wallet. Frozen {token} can't be moved.",
+    "transfer_fee": "The issuer of {token}, {issuer}, can charge a fee each time it is sent.",
+    "transfer_hook": "The issuer of {token}, {issuer}, can block any transfer of it."
+  },
+  "Limits": {
+    "over_cap": "During the beta, one transaction can be worth up to {cap}. This one is worth about {value}.",
+    "over_cap_converted": "During the beta, one transaction can be worth up to {cap} (about {capLocal}). This one is worth about {valueLocal}.",
+    "value_unknown": "Prices are unavailable right now, so this can't be checked against the beta limit. Please try again in a minute.",
+    "sol_reserve": "VoxSol always keeps 0.005 SOL in your wallet for fees. You can use up to {max} SOL here.",
+    "sol_reserve_empty": "VoxSol always keeps 0.005 SOL in your wallet for fees, and there isn't enough SOL left for this. Add a little SOL first."
   }
 }
