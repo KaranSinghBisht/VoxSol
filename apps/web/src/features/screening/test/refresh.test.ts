@@ -27,6 +27,7 @@ describe('refreshSanctionsList stores a good list', () => {
       status: 'updated',
       list: fullList(NOW),
       listedMints: [],
+      keysRemoved: 0,
       warnings: [],
       download: STAMP,
     });
@@ -117,6 +118,7 @@ describe('refreshLogFields', () => {
       status: 'updated',
       list: fullList(NOW),
       listedMints: [],
+      keysRemoved: 0,
       warnings: ['keys_differ'],
       download: STAMP,
     };
@@ -128,6 +130,7 @@ describe('refreshLogFields', () => {
       digitalCurrencyAddresses: FULL_ADDRESS_COUNT,
       solanaAddresses: 4,
       listedMints: '',
+      keysRemoved: 0,
       warnings: 'keys_differ',
       alert: true,
       downloadLastModified: STAMP.lastModified,

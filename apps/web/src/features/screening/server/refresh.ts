@@ -32,8 +32,12 @@ export type RefreshProblem =
  * - listed_mint: a beta token's mint is on the list
  * - damaged_store_replaced: the store held something that wasn't a list, and
  *   this download, held to the first-list rules, replaced it
+ * - keys_removed: an address on the last good list is not on this one. OFAC
+ *   delists addresses too, but a person checks each one, since a parser
+ *   that misses an address looks the same
  */
-export type RefreshWarning = ReadingWarning | 'listed_mint' | 'damaged_store_replaced';
+export type RefreshWarning =
+  ReadingWarning | 'listed_mint' | 'damaged_store_replaced' | 'keys_removed';
 
 export type RefreshOutcome =
   | {
@@ -42,6 +46,8 @@ export type RefreshOutcome =
       readonly list: SanctionsList;
       /** Beta tokens whose mint is on the list. */
       readonly listedMints: readonly TokenSymbol[];
+      /** How many addresses of the last good list this one no longer has: a count, never which. */
+      readonly keysRemoved: number;
       readonly warnings: readonly RefreshWarning[];
       readonly download: DownloadStamp;
     }
@@ -92,17 +98,27 @@ export async function refreshSanctionsList(deps: RefreshDeps): Promise<RefreshOu
     return keep('store_write_failed', lastGood, fetched.download);
   }
   const mints = listedMints(judged.list);
+  const removed = keysRemoved(lastGood, judged.list);
   return {
     status: judged.changed ? 'updated' : 'unchanged',
     list: judged.list,
     listedMints: mints,
+    keysRemoved: removed,
     warnings: [
       ...fetched.checked.warnings,
       ...(mints.length > 0 ? (['listed_mint'] as const) : []),
       ...(damaged ? (['damaged_store_replaced'] as const) : []),
+      ...(removed > 0 ? (['keys_removed'] as const) : []),
     ],
     download: fetched.download,
   };
+}
+
+/** How many addresses of the last good list the new one lacks. None without a last good list. */
+export function keysRemoved(lastGood: SanctionsList | null, list: SanctionsList): number {
+  if (lastGood === null) return 0;
+  const kept = new Set(list.solanaAddresses);
+  return lastGood.solanaAddresses.filter((address) => !kept.has(address)).length;
 }
 
 /**
@@ -164,6 +180,7 @@ export function refreshLogFields(outcome: RefreshOutcome): Record<string, LogVal
     digitalCurrencyAddresses: outcome.list.digitalCurrencyAddressCount,
     solanaAddresses: outcome.list.solanaAddresses.length,
     listedMints: outcome.listedMints.join(','),
+    keysRemoved: outcome.keysRemoved,
     warnings: outcome.warnings.join(','),
     ...common,
   };

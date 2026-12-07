@@ -6,7 +6,7 @@ The list comes from OFAC's own `SDN_XML.ZIP` (`server/fetch-list.ts`). A refresh
 
 ## Runbook
 
-Every refresh logs one line, `refreshLogFields`, with `alert: true` when a person must look. Act on the first alert: waiting for a second one spends a day of the 72 hours.
+The refresh runs as the job `/api/jobs/sanctions-refresh`; [the jobs README](../jobs/README.md) has its schedule, what its answers mean, and where an alert shows. Every refresh logs one line, `jobs.sanctions_refresh` (`refreshLogFields` plus `memory`), with `alert: true` when it raised an alert. A run that kept the last good list always alerts. Warnings on a stored list alert when the set of warnings changes, then once a week while it stands (`memory` says `new`, `reminder` or `repeat`). Act on the first alert: every hour spent waiting comes out of the 72.
 
 ### The list was kept (`status: kept_last_good`)
 
@@ -30,9 +30,12 @@ The stored list stays in use, unchanged. Nothing is lost unless this repeats for
 | `unreadable_solana_ids`  | An address labelled SOL isn't a valid key. The list kept the last good list's addresses too                  | Find the entry in SDN.XML. If OFAC made a typo, report it to OFAC; a delisting won't take effect until the file reads cleanly                               |
 | `listed_mint`            | A beta token's mint (SOL, USDC or USDT) is on the list                                                       | Pause trading in that token at once, then read OFAC's notice                                                                                                |
 | `damaged_store_replaced` | The store held something that wasn't a list, and this download, held to the first-list rules, replaced it    | Find out what wrote to the store. Screening answered "cannot say" until this refresh                                                                        |
+| `keys_removed`           | Addresses on the last good list are not on this one; the log carries only how many (`keysRemoved`)           | Check OFAC's recent actions for a delisting. If none explains it, find which address left in SDN.XML: a format change the parser missed needs a fix at once |
 
 ### Forcing a refresh
 
-The refresh runs from a cron route, and a GitHub Actions workflow calls the same route every few hours as a retry (both arrive with the cron wiring step; update this section with their names then). To force one, run that workflow by hand from the repository's Actions tab ("Run workflow"). Don't call the route with `curl` from a laptop: the secret would sit in the shell history and the process list.
+The refresh runs daily from Vercel's cron (`apps/web/vercel.json`, the route `/api/jobs/sanctions-refresh`), and the GitHub Actions workflow "Sanctions list refresh" (`.github/workflows/sanctions-refresh.yml`) calls the same route every 6 hours as a second trigger. To force one, run that workflow by hand from the repository's Actions tab ("Run workflow"). Don't call the route with `curl` from a laptop: the secret would sit in the shell history and the process list.
+
+Request-time screening reads the list through `server/list-cache.ts`, which keeps a good list for one minute per server instance: a newly listed address applies everywhere a minute after the refresh stores it.
 
 A damaged store needs no manual cleanup: the next refresh that passes the first-list rules replaces it. Until then screening answers "cannot say", so sends and swaps are refused; force a refresh to end that sooner.
