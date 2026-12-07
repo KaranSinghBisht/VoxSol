@@ -97,7 +97,7 @@ More pieces merged the same day, each built, reviewed and fixed the same way. St
 
 - The database is not switched on. To do: a Supabase project in Mumbai, its certificate authority committed in `packages/db`, `DATABASE_URL` in Vercel, and the migrations run. Until then the routes for first use and the address book answer "not configured", and so do the sanctions refresh and the clean-up job.
 - First use needs a Privy setting: "Return user data in an identity token" (User management, Authentication, Advanced), on both Privy apps. Then check one real token against the list in `apps/web/src/features/onboarding/server/README.md`.
-- Set `SITE_ORIGIN=https://voxsol.app` in Vercel, so that adding a shorter domain later cannot silently break every write.
+- `SITE_ORIGIN` is set to `https://voxsol.app` in Vercel (7 Dec), so adding a shorter domain later shows up as refused writes and a log line instead of silently moving the site's origin. If a domain is ever added, change this variable in the same step.
 - No alert reaches a person yet: error reporting has no key, Vercel's free plan does not notify on a failed job, the stored logs need the database, and the scheduled GitHub workflows (the Swig program check, the backup sanctions refresh) run only once v2 is on `main`.
 - Route budgets are kept per server instance. A shared budget, and a separate one for safety actions (stop, revoke), come before the beta.
 
