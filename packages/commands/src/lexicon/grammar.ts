@@ -57,7 +57,9 @@ export const MARKERS: ReadonlyMap<string, Marker> = keyed(
 
 /** Joins two clauses: "bhejo aur kharido". */
 export const CONJUNCTIONS: ReadonlySet<string> = new Set(
-  keyed(spellings([[true, ['aur', 'and', 'और', 'phir', 'fir', 'फिर', 'then', 'also']]])).keys(),
+  keyed(
+    spellings([[true, ['aur', 'and', 'और', '&', 'phir', 'fir', 'फिर', 'then', 'also']]]),
+  ).keys(),
 );
 
 /** "nahi" corrects an amount ("50 nahi, 15") or, before a verb, negates it; "mat" always negates. */
@@ -197,6 +199,16 @@ export const FILLERS: ReadonlySet<string> = new Set(
           'please',
           'pls',
           'plz',
+          'kripya',
+          'kripaya',
+          'krupya',
+          'dhanyavaad',
+          'dhanyawad',
+          'dhanyavad',
+          'shukriya',
+          'thanks',
+          'thank',
+          'thx',
           'zara',
           'jara',
           'jaldi',
@@ -204,7 +216,6 @@ export const FILLERS: ReadonlySet<string> = new Set(
           'naa',
           'toh',
           'bas',
-          'matlab',
           'hey',
           'hi',
           'hello',
@@ -237,9 +248,6 @@ export const FILLERS: ReadonlySet<string> = new Set(
           'chahta',
           'chahti',
           'chahte',
-          'wala',
-          'wale',
-          'wali',
           'anymore',
           'koi',
           'zarurat',
@@ -255,6 +263,9 @@ export const FILLERS: ReadonlySet<string> = new Set(
           'बस',
           'तो',
           'प्लीज़',
+          'कृपया',
+          'धन्यवाद',
+          'शुक्रिया',
           'यार',
           'अभी',
           'आज',
@@ -263,9 +274,6 @@ export const FILLERS: ReadonlySet<string> = new Set(
           'मैं',
           'चाहता',
           'चाहती',
-          'वाला',
-          'वाले',
-          'वाली',
           'ज़रूरत',
           'कोई',
           'पर',

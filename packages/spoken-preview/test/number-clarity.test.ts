@@ -27,7 +27,11 @@ describe('number words a listener cannot mishear', () => {
     [100150, 'hi', 'एक लाख एक सौ पचास रुपये'],
     [100000000, 'hi', 'दस करोड़ रुपये'],
     [100050.5, 'en', 'one lakh and fifty rupees and fifty paise'],
-    [100050.5, 'hi', 'एक लाख और पचास रुपये और पचास पैसे'],
+    [100050.5, 'hi', 'एक लाख और पचास रुपये पचास पैसे'],
+    [1001.5, 'hi', 'एक हज़ार और एक रुपये पचास पैसे'],
+    [1001.5, 'en', 'one thousand and one rupees and fifty paise'],
+    [12.5, 'hi', 'बारह रुपये और पचास पैसे'],
+    [1100.5, 'hi', 'एक हज़ार एक सौ रुपये और पचास पैसे'],
   ])('reads ₹%d in %s as "%s"', (value, lang, words) => {
     expect(inrToWords(value, lang)).toBe(words);
   });
@@ -65,6 +69,7 @@ describe('around every power of ten and with zeros inside, up to 10 crore', () =
     }
   });
 
+  // Hindi says paise after a single "और" (see numbers.ts); these whole values have no paise.
   it.each<[Language, string]>([
     ['en', ' and '],
     ['hi', ' और '],

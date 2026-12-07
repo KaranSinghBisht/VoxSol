@@ -23,6 +23,7 @@ import { CONDITION_WORDS, MODIFIER_WORDS, TIMING_WORDS } from '../lexicon/guards
 import { amountRole } from '../numbers/atoms';
 import { wordKey } from '../text/key';
 import type { Token } from '../text/tokenize';
+import { positionRole } from './context-words';
 import { mergePhrases, type PhraseToken } from './phrases';
 import type { Role, Word } from './roles';
 
@@ -105,7 +106,10 @@ function doRole(prev: Word | undefined, next: Token | undefined): Role {
  * "L" (after digits only), "a" and "and" ("a hundred", "one and a half",
  * "ek lakh aur pachas"), and a hyphen between numbers.
  */
-function contextRole(token: Token, prev: Word | undefined, next: Token | undefined): Role | null {
+function contextRole(token: Token, before: readonly Word[], next: Token | undefined): Role | null {
+  const prev = before.at(-1);
+  const positional = positionRole(token, before, next);
+  if (positional !== null) return positional;
   const nextRole = next === undefined ? null : amountRole(next.key);
   if (token.key === 'do' || token.key === 'दो') return doRole(prev, next);
   if (PARTICLES_AFTER_STEM.has(token.key) && afterStem(prev)) return { kind: 'particle' };
@@ -118,20 +122,49 @@ function contextRole(token: Token, prev: Word | undefined, next: Token | undefin
   }
   const between = prev?.role.kind === 'amount' && nextRole !== null;
   if (amountRole(token.key) === 'and' && between) return { kind: 'amount' };
-  if (token.key === '-') return between ? { kind: 'amount' } : { kind: 'punct' };
   return null;
 }
 
-function roleOf(token: PhraseToken, prev: Word | undefined, next: Token | undefined): Role {
+/** A token with no letter or digit that no table knows: an emoji, "#", "*". Never ignored. */
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+function roleOf(token: PhraseToken, before: readonly Word[], next: Token | undefined): Role {
   if (token.phrase !== undefined) return token.phrase;
-  const contextual = contextRole(token, prev, next);
+  const contextual = contextRole(token, before, next);
   if (contextual !== null) return contextual;
   if (token.punct) return { kind: 'punct' };
   const amount = amountRole(token.key);
   if (amount === 'num' || amount === 'mult' || amount === 'prefix' || amount === 'point') {
     return { kind: 'amount' };
   }
-  return lexiconRole(token.key) ?? { kind: 'word' };
+  const known = lexiconRole(token.key);
+  if (known !== null) return known;
+  return LETTER_OR_DIGIT.test(token.key) ? { kind: 'word' } : { kind: 'symbol' };
+}
+
+/** Kinds of word that carry grammar, not identity: a saved name made only of these is unclear. */
+const FUNCTION_KINDS = new Set([
+  'filler',
+  'particle',
+  'light',
+  'marker',
+  'conj',
+  'neg',
+  'all',
+  'vague',
+  'possessive',
+  'question',
+  'money',
+  'list',
+  'timing',
+  'condition',
+  'modifier',
+]);
+
+/** True for a word that, in a saved name, could also be read as grammar: "Abhi", "Zara", "Sab", "Me". */
+export function isFunctionWord(key: string): boolean {
+  const role = lexiconRole(key);
+  return role !== null && FUNCTION_KINDS.has(role.kind);
 }
 
 /** True for a word some lexicon knows (an amount word, a token, a verb, a filler...). */
@@ -145,7 +178,7 @@ export function classify(tokens: readonly Token[]): Word[] {
   const merged = mergePhrases(tokens);
   const words: Word[] = [];
   for (const [index, token] of merged.entries()) {
-    const role = roleOf(token, words.at(-1), merged[index + 1]);
+    const role = roleOf(token, words, merged[index + 1]);
     words.push({ raw: token.raw, key: token.key, punct: token.punct, role, index });
   }
   return words;

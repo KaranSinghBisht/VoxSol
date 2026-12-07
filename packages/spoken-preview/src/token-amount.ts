@@ -79,7 +79,7 @@ export function formatTokenAmount(amount: TokenAmount): string {
  * A token amount in words, for speech: "zero point five Sol". Speech keeps
  * at most 4 significant digits below 1,000 tokens and whole tokens from
  * 1,000 up, so a figure that had to be rounded says which way: rounded `up`,
- * 1000.01 SOL reads "at most one thousand one Sol"; rounded `down`, it reads
+ * 1000.01 SOL reads "at most one thousand and one Sol"; rounded `down`, it reads
  * "at least one thousand Sol".
  */
 export function tokenAmountToWords(

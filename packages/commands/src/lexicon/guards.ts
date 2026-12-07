@@ -170,6 +170,14 @@ export const TIMING_WORDS = wordSet([
   'hours',
   'schedule',
   'after',
+  // The past: "bheja tha", "bhejne the" (after a verb, see classify), "was going to send".
+  'tha',
+  'thi',
+  'था',
+  'थे',
+  'थी',
+  'was',
+  'were',
 ]);
 
 /** A condition or price target: VoxSol places no conditional orders. "jab", "agar", "at $200". */

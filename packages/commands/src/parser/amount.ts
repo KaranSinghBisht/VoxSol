@@ -66,7 +66,7 @@ function withoutCorrections(
   return { kept, taken: [...dropped.flatMap(span), ...corrections] };
 }
 
-/** "mera aadha SOL", "half of my USDC": a share of a holding, which the intent cannot carry. */
+/** "mera aadha SOL", "half of my USDC" ("50% SOL" too): a share of a holding, which the intent cannot carry. */
 function isShareOfHolding(words: readonly Word[], run: Run): boolean {
   if (!onlyHalves(words, run)) return false;
   const ofMine = words[run.end + 1]?.key === 'of' && is(words[run.end + 2], 'possessive');
@@ -167,8 +167,8 @@ const READING_REASONS: Readonly<Record<string, UnknownReason>> = {
 
 /**
  * Finds the one amount a command names and what it counts. Refuses with
- * `needs_amount` when there is none (or it is "all", "some", or a share of a
- * holding), `ambiguous` when there are two, when the number has two
+ * `needs_amount` when there is none (or it is "all", "some", "50%", or a
+ * share of a holding), `ambiguous` when there are two, when the number has two
  * readings, when "aadha" could be half a token or half the holding, or when
  * nothing says whether it is rupees, dollars or which token, and
  * `unknown_token` when it counts a token outside the beta.
@@ -179,7 +179,9 @@ export function findAmount(words: readonly Word[], corrections: ReadonlySet<numb
   const [run, ...others] = kept;
   if (run === undefined) return refuse('needs_amount');
   if (others.length > 0) return refuse('ambiguous');
-  if (isShareOfHolding(words, run)) return refuse('needs_amount');
+  if (isShareOfHolding(words, run) || is(words[run.end + 1], 'percent')) {
+    return refuse('needs_amount');
+  }
   if (onlyHalves(words, run)) return refuse('ambiguous');
   const reading = readAmountKeys(words.slice(run.start, run.end + 1).map((word) => word.key));
   if (!reading.ok) return refuse(READING_REASONS[reading.reason] ?? 'not_understood');

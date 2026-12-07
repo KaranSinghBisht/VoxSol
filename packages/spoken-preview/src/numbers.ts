@@ -62,10 +62,25 @@ const FIXES: Readonly<Record<Language, readonly [RegExp, string][]>> = {
  * is "one lakh and fifty", since "one lakh fifty" is heard as 1,50,000.
  */
 function clarify(words: string, lang: Language): string {
-  return FIXES[lang].reduce(
+  const clear = FIXES[lang].reduce(
     (text, [pattern, replacement]) => text.replace(pattern, replacement),
     words,
   );
+  return lang === 'hi' ? onePaiseAnd(clear) : clear;
+}
+
+const RUPEES_AND = ' रुपये और ';
+
+/**
+ * Once the rupees hold an "और" ("एक हज़ार और एक रुपये"), the paise follow
+ * without a second one: "एक हज़ार और एक रुपये पचास पैसे", the everyday way
+ * of saying "X रुपये Y पैसे", rather than "... रुपये और पचास पैसे" with two.
+ * The "और" that stays is the one that stops 1,001 being heard as more.
+ */
+function onePaiseAnd(words: string): string {
+  const at = words.lastIndexOf(RUPEES_AND);
+  if (at < 0 || !words.endsWith(' पैसे') || !words.slice(0, at).includes(' और ')) return words;
+  return `${words.slice(0, at)} रुपये ${words.slice(at + RUPEES_AND.length)}`;
 }
 
 const CONVERTERS: Readonly<Record<Language, NumberWords>> = {

@@ -198,7 +198,6 @@ export const LIGHT_VERBS: ReadonlyMap<string, boolean> = keyed([
     'चल',
     'is',
     'are',
-    'was',
     'what',
     "what's",
     'whats',

@@ -30,6 +30,10 @@ export type Role =
   | { readonly kind: 'condition' }
   | { readonly kind: 'modifier' }
   | { readonly kind: 'punct' }
+  /** "%" after an amount: a share of a holding. */
+  | { readonly kind: 'percent' }
+  /** Any other mark that is not sentence punctuation: emoji, "#", "*", a stray "~". Never ignored. */
+  | { readonly kind: 'symbol' }
   /** A word of the recipient's saved name, once matched: never a token or an amount. */
   | { readonly kind: 'name' }
   /** Not in any lexicon: a name, most likely. */

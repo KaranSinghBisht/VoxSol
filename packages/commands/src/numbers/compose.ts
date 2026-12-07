@@ -1,6 +1,6 @@
 import type { Atom } from './atoms';
 import { addDec, cmpDec, dec, isWhole, mulDec, subDec, type Dec } from './decimal';
-import { CRORE, HUNDRED, THOUSAND, type Prefix } from './lexicon';
+import { CRORE, HUNDRED, LAKH, THOUSAND, type Prefix } from './lexicon';
 
 export type ComposeFailure = 'ambiguous' | 'not_a_number';
 
@@ -52,14 +52,16 @@ function readSimple(atoms: readonly Atom[], beforeMult: boolean): Composed {
 }
 
 /**
- * Before सौ: below 20 ("पंद्रह सौ", "twelve hundred", "डेढ़ सौ"); 20 to 99
- * is ambiguous ("pachas sau" is usually "50 or 100", not 5,000); 100 or
- * more is not a number. After a हज़ार, a single digit ("do hazaar paanch sau").
+ * Before सौ: up to 99 ("पंद्रह सौ", "pachees sau", "25 hundred", "डेढ़ सौ"),
+ * except a round ten from 20 ("pachas sau", "bees sau"), which usually means
+ * "50 or 100", not 5,000: ambiguous. 100 or more is not a number. After a
+ * हज़ार, a single digit ("do hazaar paanch sau").
  */
 function hundredCoefficient(value: Dec, leading: boolean): Composed {
   if (!leading) return within(value, 1n, 10n) ? ok(value, false) : fail('not_a_number');
-  if (cmpDec(value, dec(20)) < 0) return ok(value, false);
-  return within(value, 20n, 100n) ? fail('ambiguous') : fail('not_a_number');
+  if (!within(value, 0n, 100n)) return fail('not_a_number');
+  const roundTen = isWhole(value) && cmpDec(value, dec(20)) >= 0 && value.units % 10n === 0n;
+  return roundTen && value.scale === 0 ? fail('ambiguous') : ok(value, false);
 }
 
 /**
@@ -107,10 +109,11 @@ export function highestMult(atoms: readonly Atom[]): bigint | null {
 
 /**
  * Reads what follows a multiplier's group: a whole number below the
- * multiplier. A bare 1 to 99 right after हज़ार, लाख or करोड़ ("2 lakh 50")
- * is ambiguous: said that way it often means 2,50,000, though it reads
+ * multiplier. A bare 1 to 99 right after लाख or करोड़ ("2 lakh 50") is
+ * ambiguous: said that way it often means 2,50,000, though it reads
  * 2,00,050. Said with "and" or "aur" ("2 lakh aur 50") it is literal, and
  * so is one inside a crore's coefficient ("six thousand eleven crore").
+ * After हज़ार it is read as said: "do hazaar pachas" is 2,050.
  */
 function readRest(mult: bigint, right: readonly Atom[], base: Dec, inner: boolean): Composed {
   const rest = readComposite(right, false, inner);
@@ -120,7 +123,7 @@ function readRest(mult: bigint, right: readonly Atom[], base: Dec, inner: boolea
   }
   const [only] = right;
   const literal = inner || (right.length === 1 && only?.kind === 'num' && only.literal);
-  const bare = mult >= THOUSAND && !hasMult(right) && cmpDec(rest.value, dec(100)) < 0;
+  const bare = mult >= LAKH && !hasMult(right) && cmpDec(rest.value, dec(100)) < 0;
   return bare && !literal ? fail('ambiguous') : ok(addDec(base, rest.value), false);
 }
 

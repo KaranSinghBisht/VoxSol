@@ -138,6 +138,7 @@ describe('round trip: a hand-labelled table', () => {
     [100005, 'en', 'one lakh and five rupees', '100005'],
     [10000005, 'hi', 'एक करोड़ और पांच रुपये', '10000005'],
     [1050, 'en', 'one thousand and fifty rupees', '1050'],
+    [1001.5, 'hi', 'एक हज़ार और एक रुपये पचास पैसे', '1001.5'],
     [1100, 'hi', 'एक हज़ार एक सौ रुपये', '1100'],
     [100100, 'hi', 'एक लाख एक सौ रुपये', '100100'],
     [10000100, 'hi', 'एक करोड़ एक सौ रुपये', '10000100'],
@@ -152,7 +153,6 @@ describe('round trip: a hand-labelled table', () => {
   it.each([
     ['one lakh fifty rupees', 'ambiguous'],
     ['एक लाख पचास रुपये', 'ambiguous'],
-    ['one thousand fifty rupees', 'ambiguous'],
     ['one crore five rupees', 'ambiguous'],
     ['एक हज़ार सौ रुपये', 'not_a_number'],
     ['एक लाख सौ रुपये', 'not_a_number'],

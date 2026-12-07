@@ -28,7 +28,8 @@ function sum(rupees: AmountReading, paise: AmountReading): AmountReading {
 /**
  * Reads rupees said in words, as `@voxsol/spoken-preview` says them:
  * "one lakh twenty five thousand rupees", "एक रुपया", "fifty paise",
- * "twelve rupees and fifty paise", "बारह रुपये और पचास पैसे". Gives the
+ * "twelve rupees and fifty paise", "बारह रुपये और पचास पैसे", "एक हज़ार और
+ * एक रुपये पचास पैसे". Gives the
  * amount in rupees as an exact decimal string ("12.5"), with the same
  * refusals as `readAmount`.
  */
@@ -39,7 +40,8 @@ export function readRupeeWords(phrase: string): AmountReading {
   if (rupeeAt < 0) return paiseAt === keys.length - 1 ? readPaise(keys.slice(0, -1)) : NOT_A_NUMBER;
   const rupees = readAmountKeys(keys.slice(0, rupeeAt));
   if (rupeeAt === keys.length - 1) return rupees;
-  const andAt = rupeeAt + 1;
-  if (!AND_WORDS.has(keys[andAt] ?? '') || paiseAt !== keys.length - 1) return NOT_A_NUMBER;
-  return sum(rupees, readPaise(keys.slice(andAt + 1, paiseAt)));
+  // "baarah rupaye aur pachas paise", or "baarah rupaye pachas paise" with no "aur".
+  const paiseFrom = AND_WORDS.has(keys[rupeeAt + 1] ?? '') ? rupeeAt + 2 : rupeeAt + 1;
+  if (paiseAt !== keys.length - 1 || paiseAt <= paiseFrom) return NOT_A_NUMBER;
+  return sum(rupees, readPaise(keys.slice(paiseFrom, paiseAt)));
 }

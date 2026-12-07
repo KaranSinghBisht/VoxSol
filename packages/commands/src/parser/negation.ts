@@ -45,9 +45,14 @@ function rulesOutToken(words: readonly Word[], at: number): boolean {
   return is(before, 'asset') || is(after, 'asset') || is(before, 'other_asset');
 }
 
+/** "bhejun ya nahi?", "send or not": the negation offers a choice; the sentence is a question. */
+const OR = new Set(['ya', 'या', 'or']);
+
 /** "na bhejo": "na" right before a verb negates it; elsewhere it is a filler. */
-const negates = (words: readonly Word[], word: Word): boolean =>
-  is(word, 'neg') || (word.key === 'na' && isVerb(words[word.index + 1]));
+const negates = (words: readonly Word[], word: Word): boolean => {
+  if (OR.has(words[word.index - 1]?.key ?? '')) return false;
+  return is(word, 'neg') || (word.key === 'na' && isVerb(words[word.index + 1]));
+};
 
 /**
  * Reads every negation in the command. A negation anywhere that neither

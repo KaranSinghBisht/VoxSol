@@ -24,7 +24,20 @@ const DEVANAGARI_DIGITS = /[०-९]/g;
  */
 const TOKEN =
   /\/-|[₹$]|\d[\d.,]*\d|\d|(?<![\p{L}\p{N}])\.\d+|[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*|-|\S/gu;
-const WORDLIKE = /[\p{L}\p{N}₹$]/u;
+
+/**
+ * The only marks that may go unread: ordinary sentence punctuation, quotes,
+ * brackets and the danda. Everything else (emoji, ~, <, ≈, −, %, #, +) is a
+ * token the parser must account for like a word.
+ */
+const PUNCTUATION = /^[.,;:!?'"`()[\]{}।॥…“”‘’«»]$/u;
+
+/** Hyphens, dashes and the minus sign read alike: a range, a negative, or a pause. */
+const DASHES = /^[-‐‑‒–—−]$/u;
+
+function keyOf(raw: string): string {
+  return DASHES.test(raw) ? '-' : wordKey(raw);
+}
 
 /** True if `text` holds a bidirectional control character. */
 export function hasBidiControl(text: string): boolean {
@@ -44,7 +57,7 @@ export function tokenize(text: string): Token[] {
     .replace(DEVANAGARI_DIGITS, (digit) => String(digit.charCodeAt(0) - 0x0966));
   return Array.from(clean.matchAll(TOKEN), ([raw]) => ({
     raw,
-    key: wordKey(raw),
-    punct: raw !== '/-' && !WORDLIKE.test(raw),
+    key: keyOf(raw),
+    punct: PUNCTUATION.test(raw),
   }));
 }

@@ -61,6 +61,13 @@ describe('readAmount: Hindi and Hinglish words', () => {
     ['hazaar', '1000'],
     ['do hazaar paanch sau', '2500'],
     ['ek hazaar aur pachaas', '1050'],
+    ['ek hazaar pachaas', '1050'],
+    ['do hazaar pachas', '2050'],
+    ['one thousand five', '1005'],
+    ['pachees sau', '2500'],
+    ['25 hundred', '2500'],
+    ['twenty five hundred', '2500'],
+    ['निन्यानवे सौ', '9900'],
     ['do hazaar ek sau', '2100'],
     ['एक हज़ार एक सौ', '1100'],
     ['ek lakh aur pachas', '100050'],
@@ -190,11 +197,9 @@ describe('readAmount: refuses rather than guesses', () => {
     'ek lakh pachaas',
     'one crore twenty',
     'ek crore do lakh pachaas',
-    'ek hazaar pachaas',
-    'one thousand five',
     'pachas sau',
     'bees sau',
-    'twenty five hundred',
+    'ninety hundred',
     '50 sau',
   ])('%s is ambiguous', (phrase) => {
     expect(readAmount(phrase)).toEqual({ ok: false, reason: 'ambiguous' });
@@ -245,6 +250,8 @@ describe('readRupeeWords', () => {
     ['बारह रुपये और पांच पैसे', '12.05'],
     ['one lakh and fifty rupees and fifty paise', '100050.5'],
     ['एक लाख और पचास रुपये और पचास पैसे', '100050.5'],
+    ['एक लाख और पचास रुपये पचास पैसे', '100050.5'],
+    ['दस रुपये पचास पैसे', '10.5'],
   ])('reads %s as %s', (phrase, value) => {
     expect(readRupeeWords(phrase)).toEqual({ ok: true, value });
   });

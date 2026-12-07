@@ -9,6 +9,15 @@ const AT_WORDS = new Set(['pe', 'par', 'पे', 'पर']);
 const QUESTION_PARTICLES = new Set(['kya', 'क्या', '?']);
 const ASKING_MODALS = new Set(['can', 'could', 'should', 'may']);
 const FIRST_PERSON = new Set(['i', 'we']);
+/** "do I need to send", "do you want to send", "did we send": an opening "do" asks. */
+const OPENING_DO = new Set(['do', 'does', 'did']);
+const SUBJECTS = new Set(['i', 'you', 'we']);
+
+function opensWithDo(words: readonly Word[]): boolean {
+  const first = words.find((word) => !is(word, 'punct'));
+  const next = first === undefined ? undefined : words[first.index + 1];
+  return first !== undefined && OPENING_DO.has(first.key) && SUBJECTS.has(next?.key ?? '');
+}
 
 const isQuote = (action: Detected): boolean => action.kind === 'trade' && action.flavor === 'quote';
 
@@ -34,6 +43,7 @@ function setsCondition(words: readonly Word[]): boolean {
  * "kya main bhej sakta hoon?", "can I send", "...bhejo?".
  */
 function asksWhetherToAct(words: readonly Word[]): boolean {
+  if (opensWithDo(words)) return true;
   return words.some((word) => {
     const next = words[word.index + 1];
     if (is(word, 'subjunctive') || QUESTION_PARTICLES.has(word.key)) return true;
@@ -51,14 +61,9 @@ function softenerBeforeMultiplier(words: readonly Word[]): boolean {
   });
 }
 
-/** "-500" or "minus 500", "500 se zyada", "ka double", "lagbhag". */
-function modifiesAmount(words: readonly Word[]): boolean {
-  return words.some((word) => {
-    if (is(word, 'modifier')) return true;
-    const before = words[word.index - 1];
-    return word.key === '-' && is(words[word.index + 1], 'amount') && !is(before, 'amount');
-  });
-}
+/** "-500", "~500", "like 500", "minus 500", "500 se zyada", "ka double", "lagbhag" (see classify). */
+const modifiesAmount = (words: readonly Word[]): boolean =>
+  words.some((word) => is(word, 'modifier'));
 
 /**
  * Words that change what a command means, so it must not be carried out as
