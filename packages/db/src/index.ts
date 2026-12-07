@@ -37,16 +37,20 @@ export {
 } from './invites/invites.ts';
 
 export {
-  addContact,
+  applyContactChange,
   findContactByName,
+  getAddressBook,
   getContact,
-  listContacts,
-  removeContact,
-  verifiedContact,
+  listContactChanges,
+  type AddressBook,
   type Contact,
-  type ContactFields,
-  type VerifiedContact,
+  type ContactChange,
 } from './contacts/contacts.ts';
+export {
+  verifiedContactChange,
+  type ContactChangeFields,
+  type VerifiedContactChange,
+} from './contacts/contact-change.ts';
 export { contactNameKey } from './contacts/contact-key.ts';
 
 export {

@@ -8,12 +8,15 @@ import { ProposalRow, type Proposal } from './proposal-row.ts';
 
 type ProposalInput = z.output<typeof NewProposal>;
 
-/** The address of one of this user's own contacts, locked so it can't be removed mid-insert. */
+/**
+ * The address of one of this user's own live contacts, under the address
+ * book's lock, so no change can remove it before the proposal lands.
+ */
 async function contactAddress(tx: Tx, userId: string, contactId: string): Promise<string> {
+  await tx`select voxsol.lock_address_book(${userId})`;
   const rows = await tx`
     select address from voxsol.contacts
-    where id = ${contactId} and user_id = ${userId} and removed_at is null
-    for share
+    where id = ${contactId} and user_id = ${userId} and removed_by is null
   `;
   if (rows[0] === undefined) throw new DbError('contact_not_found');
   return parseRow(z.object({ address: z.string() }), rows[0]).address;

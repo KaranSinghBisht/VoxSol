@@ -15,6 +15,7 @@ export const DB_ERROR_CODES = [
   'invite_already_redeemed',
   'contact_not_found',
   'contact_name_taken',
+  'contact_change_out_of_order',
   'proposal_not_found',
   'proposal_expired',
   'proposal_limit_pending',
@@ -61,6 +62,8 @@ const OWN_STATES: Readonly<Record<string, DbErrorCode>> = {
   VX006: 'proposal_expired',
   VX007: 'wallet_mismatch',
   VX008: 'invalid_input',
+  VX009: 'contact_change_out_of_order',
+  VX010: 'contact_not_found',
 };
 
 /** Unique and foreign-key constraints whose name says what went wrong. */
@@ -69,7 +72,8 @@ const CONSTRAINTS: Readonly<Record<string, DbErrorCode>> = {
   invite_redemptions_user_id_key: 'invite_already_redeemed',
   invite_redemptions_pkey: 'invite_already_redeemed',
   contacts_live_name: 'contact_name_taken',
-  contacts_signer: 'wallet_mismatch',
+  contact_changes_signer: 'wallet_mismatch',
+  contact_changes_user_id_change_number_key: 'contact_change_out_of_order',
   proposals_contact: 'contact_not_found',
   ledger_entries_proposal: 'proposal_not_found',
   audit_log_proposal: 'proposal_not_found',

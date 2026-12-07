@@ -3,7 +3,7 @@ import * as db from '../src/index.ts';
 import { ageProposal } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import {
-  contactFields,
+  changeFields,
   expectDbError,
   newContact,
   newUser,
@@ -38,6 +38,7 @@ async function aliceRows(): Promise<string> {
         'invite', (select to_jsonb(i) from voxsol.invites i where i.id = ${ids.invite}),
         'redemptions', (select jsonb_agg(r) from voxsol.invite_redemptions r where r.user_id = ${alice.id}),
         'contacts', (select jsonb_agg(c order by c.id) from voxsol.contacts c where c.user_id = ${alice.id}),
+        'changes', (select jsonb_agg(h order by h.change_number) from voxsol.contact_changes h where h.user_id = ${alice.id}),
         'proposals', (select jsonb_agg(p order by p.id) from voxsol.proposals p where p.user_id = ${alice.id}),
         'ledger', (select jsonb_agg(e order by e.id) from voxsol.ledger_entries e where e.user_id = ${alice.id}),
         'movements', (select jsonb_agg(m order by m.entry_id, m.ordinal) from voxsol.ledger_movements m where m.user_id = ${alice.id}),
@@ -156,15 +157,26 @@ const CASES: Record<string, () => Promise<void>> = {
     await expect(db.redeemInvite(database.app, mallory.id, fresh.code)).resolves.toBeDefined();
   },
   hasRedeemedInvite: () => sees(db.hasRedeemedInvite(database.app, eve.id), false),
-  addContact: () => {
-    const signedByAlice = db.verifiedContact(contactFields(alice, 'Mom', 'mallory-copy'));
-    return refused(db.addContact(database.app, mallory.id, signedByAlice), 'wallet_mismatch');
+  applyContactChange: async () => {
+    // Mallory's own signature, removing Alice's contact: her book has no such contact.
+    const own = changeFields(mallory, 1, 'remove', 'Mom', `${alice.id}:Mom`);
+    await refused(
+      db.applyContactChange(database.app, mallory.id, db.verifiedContactChange(own)),
+      'contact_not_found',
+    );
+    // A change Alice signed, replayed into Mallory's book: not her wallet.
+    const replayed = changeFields(alice, 1, 'add', 'Mom', 'replayed');
+    await refused(
+      db.applyContactChange(database.app, mallory.id, db.verifiedContactChange(replayed)),
+      'wallet_mismatch',
+    );
   },
-  listContacts: () => sees(db.listContacts(database.app, mallory.id), []),
+  getAddressBook: () =>
+    sees(db.getAddressBook(database.app, mallory.id), { contacts: [], latest: null }),
+  listContactChanges: () =>
+    sees(db.listContactChanges(database.app, mallory.id, { limit: 100 }), []),
   findContactByName: () => sees(db.findContactByName(database.app, mallory.id, 'Mom'), null),
   getContact: () => sees(db.getContact(database.app, mallory.id, ids.contact), null),
-  removeContact: () =>
-    refused(db.removeContact(database.app, mallory.id, ids.contact), 'contact_not_found'),
   createProposal: async () => {
     const mom = await db.getContact(database.app, alice.id, ids.contact);
     if (mom === null) throw new Error('fixture missing');

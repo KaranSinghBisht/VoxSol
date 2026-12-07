@@ -1,115 +1,183 @@
 import { ContactName } from '@voxsol/intents';
 import { z } from 'zod';
 import type { Queryable } from '../client.ts';
-import { DbError, guard } from '../errors.ts';
-import { Base58Signature, parseInput, parseRow, RowId, SolanaAddress, UserId } from '../schemas.ts';
+import { guard } from '../errors.ts';
+import { parseInput, parseRow, RowId, UserId } from '../schemas.ts';
+import { inTransaction } from '../transaction.ts';
+import { parseVerifiedChange, type VerifiedContactChange } from './contact-change.ts';
 import { contactNameKey } from './contact-key.ts';
 
-const ContactFields = z.strictObject({
-  name: ContactName,
-  address: SolanaAddress,
-  /** The wallet that signed: must be the user's own verified wallet. */
-  signer: SolanaAddress,
-  /** The exact bytes the wallet signed. */
-  signedMessage: z
-    .instanceof(Uint8Array)
-    .refine((bytes) => bytes.length >= 1 && bytes.length <= 1024),
-  /** The wallet's Ed25519 signature over signedMessage, in base58. */
-  signature: Base58Signature,
+/** A time as Postgres writes it into JSON, read back as a Date. */
+const JsonTime = z.string().transform((text, ctx) => {
+  const time = new Date(text);
+  if (Number.isNaN(time.getTime())) ctx.addIssue({ code: 'custom', message: 'time' });
+  return time;
 });
 
-export type ContactFields = z.input<typeof ContactFields>;
-
-declare const verifiedBrand: unique symbol;
-
-/**
- * A contact record whose signature the caller has verified. The only way to
- * make one is verifiedContact(), which a route calls after
- * @voxsol/solana/message has checked that `signature` is `signer`'s over
- * exactly `signedMessage`, and that the message names exactly `name` and
- * `address`. This package can't check that itself, so the type makes
- * skipping it a deliberate act instead of an accident.
- */
-export type VerifiedContact = z.output<typeof ContactFields> & { readonly [verifiedBrand]: true };
-
-/**
- * Marks a contact record as verified. Call it only with the fields the
- * signed-message verifier returned, after it accepted them. It checks their
- * shapes, not the signature.
- */
-export function verifiedContact(fields: ContactFields): VerifiedContact {
-  return parseInput(ContactFields, fields) as VerifiedContact;
-}
-
 const ContactRow = z
-  .object({
-    id: RowId,
-    name: z.string(),
-    address: z.string(),
-    signer: z.string(),
-    signed_message: z.instanceof(Uint8Array),
-    signature: z.string(),
-    created_at: z.date(),
-  })
+  .object({ id: RowId, name: z.string(), address: z.string(), created_at: JsonTime })
   .transform((row) => ({
     id: row.id,
     name: row.name,
     address: row.address,
-    signer: row.signer,
-    signedMessage: new Uint8Array(row.signed_message),
-    signature: row.signature,
     createdAt: row.created_at,
   }));
 
-/**
- * A saved contact. The browser must check `signature` over `signedMessage`
- * against the user's wallet before trusting `address`: this server could be
- * the one lying.
- */
+/** A contact in the user's book now. */
 export type Contact = z.output<typeof ContactRow>;
 
+const ChangeRow = z
+  .object({
+    change_number: z.string().regex(/^[1-9][0-9]{0,15}$/),
+    action: z.enum(['add', 'remove']),
+    name: z.string(),
+    address: z.string(),
+    book_hash: z.string(),
+    signer: z.string(),
+    signature: z.string(),
+    signed_at: JsonTime,
+    received_at: JsonTime,
+  })
+  .transform((row) => ({
+    changeNumber: Number(row.change_number),
+    action: row.action,
+    name: row.name,
+    address: row.address,
+    bookHash: row.book_hash,
+    signer: row.signer,
+    signature: row.signature,
+    signedAt: row.signed_at,
+    receivedAt: row.received_at,
+  }));
+
+/** One signed change, as stored. */
+export type ContactChange = z.output<typeof ChangeRow>;
+
 /**
- * Saves a contact whose signature the route has verified (see
- * VerifiedContact). The database refuses a signer that is not this user's
- * own verified wallet (wallet_mismatch), and a name that matches one of the
- * user's live contacts in compared form (contact_name_taken; see
- * contactNameKey).
+ * The book as the browser verifies it: the live contacts, and the latest
+ * change, whose signature covers `bookHash`, the hash of exactly these
+ * contacts. Null `latest` means the user has never changed the book.
  */
-export async function addContact(
+export interface AddressBook {
+  readonly contacts: readonly Contact[];
+  readonly latest: ContactChange | null;
+}
+
+const BookRow = z.object({ contacts: z.array(z.unknown()), latest: z.unknown().nullable() });
+
+/** The book in one statement, so the contacts and the latest change come from one snapshot. */
+async function readBook(db: Queryable, userId: string): Promise<AddressBook> {
+  const rows = await db`
+    select
+      coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'id', c.id, 'name', c.name, 'address', c.address, 'created_at', c.created_at
+        ) order by c.name_key, c.id)
+        from voxsol.contacts c
+        where c.user_id = ${userId} and c.removed_by is null
+      ), '[]'::jsonb) as contacts,
+      (
+        select jsonb_build_object(
+          'change_number', h.change_number::text, 'action', h.action, 'name', h.name,
+          'address', h.address, 'book_hash', h.book_hash, 'signer', h.signer,
+          'signature', h.signature, 'signed_at', h.signed_at, 'received_at', h.received_at
+        )
+        from voxsol.contact_changes h
+        where h.user_id = ${userId}
+        order by h.change_number desc
+        limit 1
+      ) as latest
+  `;
+  const book = parseRow(BookRow, rows[0]);
+  return {
+    contacts: book.contacts.map((contact) => parseRow(ContactRow, contact)),
+    latest: book.latest === null ? null : parseRow(ChangeRow, book.latest),
+  };
+}
+
+/**
+ * Applies one signed change to the user's book, atomically: the database
+ * checks it is the next change by number (contact_change_out_of_order
+ * otherwise: reload the book and sign again), that the signer is the
+ * user's own verified wallet (wallet_mismatch), and that an `add` names no
+ * live contact's name in compared form (contact_name_taken) and a
+ * `remove` names a live contact by name and address (contact_not_found).
+ * On any refusal nothing is stored. Returns the book after the change.
+ */
+export async function applyContactChange(
   db: Queryable,
   userId: string,
-  contact: VerifiedContact,
-): Promise<Contact> {
+  change: VerifiedContactChange,
+): Promise<AddressBook> {
   const id = parseInput(UserId, userId);
-  const input = parseInput(ContactFields, contact);
+  const input = parseVerifiedChange(change);
+  return guard(() =>
+    inTransaction(db, async (tx) => {
+      await tx`
+        insert into voxsol.contact_changes (
+          user_id, change_number, action, name, name_key, address,
+          book_hash, signer, signature, signed_at
+        ) values (
+          ${id}, ${input.changeNumber}, ${input.action}, ${input.name},
+          ${contactNameKey(input.name)}, ${input.address}, ${input.bookHash},
+          ${input.signer}, ${input.signature}, ${input.signedAt}
+        )
+      `;
+      return readBook(tx, id);
+    }),
+  );
+}
+
+/** The user's book now: live contacts by name, and the latest signed change. */
+export async function getAddressBook(db: Queryable, userId: string): Promise<AddressBook> {
+  const id = parseInput(UserId, userId);
+  return guard(() => readBook(db, id));
+}
+
+const HistoryOptions = z.strictObject({
+  limit: z.int().min(1).max(100),
+  /** Only changes after this number: pass the last one seen to page. */
+  after: z.int().min(0).optional(),
+});
+
+/** The user's signed changes, oldest first, `limit` at a time: the book's audit trail. */
+export async function listContactChanges(
+  db: Queryable,
+  userId: string,
+  options: z.input<typeof HistoryOptions>,
+): Promise<ContactChange[]> {
+  const id = parseInput(UserId, userId);
+  const { limit, after } = parseInput(HistoryOptions, options);
   return guard(async () => {
     const rows = await db`
-      insert into voxsol.contacts
-        (user_id, name, name_key, address, signer, signed_message, signature)
-      values (
-        ${id}, ${input.name}, ${contactNameKey(input.name)}, ${input.address}, ${input.signer},
-        ${Buffer.from(input.signedMessage)}, ${input.signature}
-      )
-      returning *
+      select change_number::text as change_number, action, name, address, book_hash, signer,
+        signature, to_jsonb(signed_at) #>> '{}' as signed_at,
+        to_jsonb(received_at) #>> '{}' as received_at
+      from voxsol.contact_changes
+      where user_id = ${id} and change_number > ${after ?? 0}
+      order by change_number
+      limit ${limit}
     `;
-    return parseRow(ContactRow, rows[0]);
+    return rows.map((row) => parseRow(ChangeRow, row));
   });
 }
 
-/** The user's contacts that are not removed, by name. */
-export async function listContacts(db: Queryable, userId: string): Promise<Contact[]> {
-  const id = parseInput(UserId, userId);
-  return guard(async () => {
-    const rows = await db`
-      select * from voxsol.contacts
-      where user_id = ${id} and removed_at is null
-      order by name_key, id
-    `;
-    return rows.map((row) => parseRow(ContactRow, row));
-  });
+async function oneContact(
+  db: Queryable,
+  userId: string,
+  where: { name?: string; id?: string },
+): Promise<Contact | null> {
+  const rows = await db`
+    select id, name, address, to_jsonb(created_at) #>> '{}' as created_at
+    from voxsol.contacts
+    where user_id = ${userId} and removed_by is null
+      and (${where.name ?? null}::text is null or name_key = ${where.name ?? null})
+      and (${where.id ?? null}::uuid is null or id = ${where.id ?? null})
+  `;
+  return rows[0] === undefined ? null : parseRow(ContactRow, rows[0]);
 }
 
-/** The user's contact with this name in compared form, or null. For resolving an intent's contact. */
+/** The user's live contact with this name in compared form, or null. For resolving an intent's contact. */
 export async function findContactByName(
   db: Queryable,
   userId: string,
@@ -117,13 +185,7 @@ export async function findContactByName(
 ): Promise<Contact | null> {
   const id = parseInput(UserId, userId);
   const key = contactNameKey(parseInput(ContactName, name));
-  return guard(async () => {
-    const rows = await db`
-      select * from voxsol.contacts
-      where user_id = ${id} and name_key = ${key} and removed_at is null
-    `;
-    return rows[0] === undefined ? null : parseRow(ContactRow, rows[0]);
-  });
+  return guard(() => oneContact(db, id, { name: key }));
 }
 
 /** The user's contact with this ID, or null if there is none or it was removed. */
@@ -134,33 +196,5 @@ export async function getContact(
 ): Promise<Contact | null> {
   const id = parseInput(UserId, userId);
   const contact = parseInput(RowId, contactId);
-  return guard(async () => {
-    const rows = await db`
-      select * from voxsol.contacts
-      where id = ${contact} and user_id = ${id} and removed_at is null
-    `;
-    return rows[0] === undefined ? null : parseRow(ContactRow, rows[0]);
-  });
-}
-
-/**
- * Marks the contact removed, for good. The row stays, so proposals that
- * named it still say who they paid. contact_not_found if the user has no
- * such contact, or it is already removed.
- */
-export async function removeContact(
-  db: Queryable,
-  userId: string,
-  contactId: string,
-): Promise<void> {
-  const id = parseInput(UserId, userId);
-  const contact = parseInput(RowId, contactId);
-  await guard(async () => {
-    const rows = await db`
-      update voxsol.contacts set removed_at = voxsol.clock()
-      where id = ${contact} and user_id = ${id} and removed_at is null
-      returning id
-    `;
-    if (rows.length === 0) throw new DbError('contact_not_found');
-  });
+  return guard(() => oneContact(db, id, { id: contact }));
 }

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { removeContact } from '../src/contacts/contacts.ts';
+import { verifiedContactChange } from '../src/contacts/contact-change.ts';
+import { applyContactChange } from '../src/contacts/contacts.ts';
 import { toDbError } from '../src/errors.ts';
 import { cancelProposal } from '../src/proposals/proposal-status.ts';
 import {
@@ -12,9 +13,11 @@ import { ageProposal, dbNow, expectBetween } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import {
   address,
+  changeFields,
   expectDbError,
   newContact,
   newUser,
+  nextChange,
   sendProposal,
   swapProposal,
   USDC_MINT,
@@ -90,7 +93,8 @@ describe('createProposal', () => {
   it("refuses a send to a removed contact or to another user's contact", async () => {
     const [user, stranger] = [await newUser(database.app), await newUser(database.app)];
     const gone = await newContact(database.app, user, 'Gone');
-    await removeContact(database.app, user.id, gone.id);
+    const removal = changeFields(user, await nextChange(database.app, user), 'remove', 'Gone');
+    await applyContactChange(database.app, user.id, verifiedContactChange(removal));
     await expectDbError(
       createProposal(database.app, user.id, sendProposal(gone)),
       'contact_not_found',

@@ -180,6 +180,7 @@ begin
   delete from voxsol.ledger_entries where user_id = target;
   delete from voxsol.proposals where user_id = target;
   delete from voxsol.contacts where user_id = target;
+  delete from voxsol.contact_changes where user_id = target;
   delete from voxsol.invite_redemptions where user_id = target;
   delete from voxsol.users where id = target;
   perform pg_catalog.set_config('voxsol.erasing', '', true);

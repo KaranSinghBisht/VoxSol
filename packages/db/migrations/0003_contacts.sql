@@ -1,49 +1,146 @@
 -- 0003: the signed address book.
 --
--- The user's wallet signs each contact in the browser, so the server can't
--- slip an address in. The route verifies the signature over the exact
--- message bytes before it stores a contact (@voxsol/solana/message), and
--- the browser checks it again before it trusts the address. The database
--- makes sure the signer is this user's own verified wallet. A removed
--- contact keeps its row, marked removed for good, so the record of what was
--- approved stays whole.
+-- The user signs the state of the whole book on every change, in the
+-- browser (the message format is @voxsol/solana/message's). Each signed
+-- change is a row of contact_changes, numbered 1, 2, 3 per user with no
+-- gaps or repeats, and never changed. The contacts table is derived from
+-- the changes by a trigger: an `add` makes a contact, a `remove` marks it
+-- removed by pointing at the removing change. The app role can only insert
+-- changes; it can't touch contacts at all. So the server can neither slip
+-- an address in nor quietly bring a removed contact back: the browser
+-- checks the latest change's signature and book hash against the contacts
+-- it is served.
 
-create table voxsol.contacts (
+create table voxsol.contact_changes (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references voxsol.users (id),
-  -- As saved: NFKC and trimmed, and passing @voxsol/intents' name rule.
+  -- 1 for a user's first change, then exactly one more each time.
+  change_number bigint not null check (change_number >= 1),
+  action text not null check (action in ('add', 'remove')),
+  -- As signed: NFKC and trimmed, and passing @voxsol/intents' name rule.
   name text not null check (char_length(name) between 1 and 64),
   -- The form names are compared in (src/contacts/contact-key.ts).
   name_key text not null check (char_length(name_key) between 1 and 256),
   address text not null check (address ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'),
+  -- Hex SHA-256 of the whole book after this change. The route computes
+  -- and checks it before storing; the database keeps it as signed.
+  book_hash text not null check (book_hash ~ '^[0-9a-f]{64}$'),
   -- The wallet that signed: always the user's own verified wallet.
   signer text not null check (signer ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'),
-  -- The exact bytes the wallet signed, and its Ed25519 signature in base58.
-  signed_message bytea not null check (octet_length(signed_message) between 1 and 1024),
   signature text not null check (signature ~ '^[1-9A-HJ-NP-Za-km-z]{64,88}$'),
+  -- When the user signed (from the signed message), and when we got it.
+  signed_at timestamptz not null,
+  received_at timestamptz not null default voxsol.clock(),
+  unique (user_id, change_number),
+  unique (id, user_id),
+  constraint contact_changes_signer foreign key (user_id, signer)
+    references voxsol.users (id, wallet_address)
+);
+
+create table voxsol.contacts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references voxsol.users (id),
+  name text not null check (char_length(name) between 1 and 64),
+  name_key text not null check (char_length(name_key) between 1 and 256),
+  address text not null check (address ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'),
+  -- The change that added it, and the one that removed it (null while live).
+  added_by uuid not null unique,
+  removed_by uuid unique,
   created_at timestamptz not null default voxsol.clock(),
-  removed_at timestamptz,
   -- Lets other tables point at a contact and its owner together, and a
   -- proposal at the contact's address too (0004).
   unique (id, user_id),
   unique (id, user_id, address),
-  constraint contacts_signer foreign key (user_id, signer)
-    references voxsol.users (id, wallet_address),
-  constraint contacts_removed_after check (removed_at is null or removed_at >= created_at)
+  constraint contacts_added_by foreign key (added_by, user_id)
+    references voxsol.contact_changes (id, user_id),
+  constraint contacts_removed_by foreign key (removed_by, user_id)
+    references voxsol.contact_changes (id, user_id)
 );
 
 -- Names are unique among a user's contacts that are not removed.
 create unique index contacts_live_name on voxsol.contacts (user_id, name_key)
-  where removed_at is null;
+  where removed_by is null;
 
--- Removal is for good: an old signature must not bring a contact back.
+-- One lock per user's address book, transaction-scoped. Changes take it,
+-- and so does a proposal that names a contact, so neither races the other.
+create function voxsol.lock_address_book(book_user_id uuid)
+returns void
+language sql
+set search_path = ''
+as $$
+  select pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('voxsol.contacts:' || book_user_id::text, 0)
+  );
+$$;
+revoke all on function voxsol.lock_address_book(uuid) from public;
+grant execute on function voxsol.lock_address_book(uuid) to voxsol_app;
+
+-- A change must be the user's next one, by number, under the book's lock:
+-- of two changes racing with the same number, one lands and the other is
+-- refused (VX009), so the second device reloads the book and signs again.
+create function voxsol.contact_changes_check_next()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  last_number bigint;
+begin
+  perform voxsol.lock_address_book(new.user_id);
+  select max(change_number) into last_number
+    from voxsol.contact_changes
+    where user_id = new.user_id;
+  if new.change_number <> coalesce(last_number, 0) + 1 then
+    raise exception using errcode = 'VX009', message = 'not the next change of this address book';
+  end if;
+  new.received_at := voxsol.clock();
+  return new;
+end
+$$;
+revoke all on function voxsol.contact_changes_check_next() from public;
+
+create trigger contact_changes_check_next
+  before insert on voxsol.contact_changes
+  for each row execute function voxsol.contact_changes_check_next();
+
+-- Applies a change to the contacts, in the same statement, so a change
+-- and its effect land together or not at all. Security definer because the
+-- app role may not write contacts itself.
+create function voxsol.contact_changes_apply()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.action = 'add' then
+    insert into voxsol.contacts (user_id, name, name_key, address, added_by)
+    values (new.user_id, new.name, new.name_key, new.address, new.id);
+    return null;
+  end if;
+  update voxsol.contacts set removed_by = new.id
+    where user_id = new.user_id and name_key = new.name_key and address = new.address
+      and removed_by is null;
+  if not found then
+    raise exception using errcode = 'VX010', message = 'no such contact to remove';
+  end if;
+  return null;
+end
+$$;
+revoke all on function voxsol.contact_changes_apply() from public;
+
+create trigger contact_changes_apply
+  after insert on voxsol.contact_changes
+  for each row execute function voxsol.contact_changes_apply();
+
+-- Removal is for good: a removed contact never comes back as the same row.
 create function voxsol.contacts_stay_removed()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
-  if old.removed_at is not null and new.removed_at is distinct from old.removed_at then
+  if old.removed_by is not null and new.removed_by is distinct from old.removed_by then
     raise exception using errcode = 'VX005', message = 'a removed contact stays removed';
   end if;
   return new;
@@ -55,12 +152,18 @@ create trigger contacts_stay_removed
   before update on voxsol.contacts
   for each row execute function voxsol.contacts_stay_removed();
 
+create trigger contact_changes_never_change
+  before update or delete on voxsol.contact_changes
+  for each row execute function voxsol.refuse_change();
+
+alter table voxsol.contact_changes enable row level security;
 alter table voxsol.contacts enable row level security;
+create policy app_access on voxsol.contact_changes to voxsol_app using (true) with check (true);
 create policy app_access on voxsol.contacts to voxsol_app using (true) with check (true);
-revoke all on table voxsol.contacts from public;
-grant select on table voxsol.contacts to voxsol_app;
-grant insert (user_id, name, name_key, address, signer, signed_message, signature)
-  on table voxsol.contacts to voxsol_app;
-grant update (removed_at) on table voxsol.contacts to voxsol_app;
+revoke all on table voxsol.contact_changes, voxsol.contacts from public;
+grant select on table voxsol.contact_changes, voxsol.contacts to voxsol_app;
+grant insert (
+  user_id, change_number, action, name, name_key, address, book_hash, signer, signature, signed_at
+) on table voxsol.contact_changes to voxsol_app;
 
 call voxsol.revoke_api_roles();

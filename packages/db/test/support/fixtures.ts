@@ -4,11 +4,10 @@ import { expect } from 'vitest';
 import type { Db } from '../../src/client.ts';
 import { DbError, type DbErrorCode } from '../../src/errors.ts';
 import {
-  addContact,
-  verifiedContact,
-  type Contact,
-  type ContactFields,
-} from '../../src/contacts/contacts.ts';
+  verifiedContactChange,
+  type ContactChangeFields,
+} from '../../src/contacts/contact-change.ts';
+import { applyContactChange, getAddressBook, type Contact } from '../../src/contacts/contacts.ts';
 import type { NewProposal } from '../../src/proposals/proposal-input.ts';
 import { setUserWallet, upsertUser } from '../../src/users/users.ts';
 import type { User } from '../../src/users/user-row.ts';
@@ -68,24 +67,49 @@ export async function newUser(db: Db): Promise<User> {
   return setUserWallet(db, user.id, address(`wallet:${label}`));
 }
 
-/** A contact record as the signed-message verifier would hand it over, signed by `user`'s wallet. */
-export function contactFields(
+/** The address of a made-up contact with this label. */
+export function contactAddress(label: string): string {
+  return address(`contact:${label}`);
+}
+
+/**
+ * A change to `user`'s book as the route would hand it over once it has
+ * verified it, signed by the user's wallet. The book hash and signature
+ * are made up: verifying them is the route's job, not this package's.
+ */
+export function changeFields(
   user: User,
+  changeNumber: number,
+  action: 'add' | 'remove',
   name: string,
   label = `${user.id}:${name}`,
-): ContactFields {
-  const to = address(`contact:${label}`);
+): ContactChangeFields {
   return {
+    changeNumber,
+    action,
     name,
-    address: to,
+    address: contactAddress(label),
+    bookHash: createHash('sha256')
+      .update(`${user.id}:${String(changeNumber)}`)
+      .digest('hex'),
     signer: user.walletAddress ?? '',
-    signedMessage: new TextEncoder().encode(`VoxSol contact\nName: ${name}\nAddress: ${to}`),
-    signature: signature(`contact:${label}`),
+    signature: signature(`change:${user.id}:${String(changeNumber)}`),
+    signedAt: new Date('2026-12-07T10:00:00.000Z'),
   };
 }
 
+/** The number the user's next change must carry. */
+export async function nextChange(db: Db, user: User): Promise<number> {
+  return ((await getAddressBook(db, user.id)).latest?.changeNumber ?? 0) + 1;
+}
+
+/** Adds a contact to the user's book through a signed change. */
 export async function newContact(db: Db, user: User, name: string): Promise<Contact> {
-  return addContact(db, user.id, verifiedContact(contactFields(user, name)));
+  const change = changeFields(user, await nextChange(db, user), 'add', name);
+  const book = await applyContactChange(db, user.id, verifiedContactChange(change));
+  const contact = book.contacts.find((entry) => entry.name === name);
+  if (contact === undefined) throw new Error('contact not added');
+  return contact;
 }
 
 /** A swap proposal: 0.5 SOL for at least 60 USDC. */

@@ -1,16 +1,26 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { verifiedContactChange } from '../src/contacts/contact-change.ts';
 import { contactNameKey } from '../src/contacts/contact-key.ts';
 import {
-  addContact,
+  applyContactChange,
   findContactByName,
+  getAddressBook,
   getContact,
-  listContacts,
-  removeContact,
-  verifiedContact,
+  listContactChanges,
 } from '../src/contacts/contacts.ts';
 import { DbError, toDbError } from '../src/errors.ts';
+import type { User } from '../src/users/user-row.ts';
+import { dbNow, expectBetween } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
-import { address, contactFields, expectDbError, newUser, signature } from './support/fixtures.ts';
+import {
+  address,
+  changeFields,
+  expectDbError,
+  newContact,
+  newUser,
+  nextChange,
+  signature,
+} from './support/fixtures.ts';
 
 let database: TestDatabase;
 
@@ -21,6 +31,24 @@ beforeAll(async () => {
 afterAll(async () => {
   await database.stop();
 });
+
+async function apply(
+  user: User,
+  number: number,
+  action: 'add' | 'remove',
+  name: string,
+  label?: string,
+) {
+  const change = verifiedContactChange(changeFields(user, number, action, name, label));
+  return applyContactChange(database.app, user.id, change);
+}
+
+async function outcome(run: () => Promise<unknown>): Promise<string> {
+  return run().then(
+    () => 'succeeded',
+    (error: unknown) => toDbError(error).code,
+  );
+}
 
 describe('contactNameKey', () => {
   it("compares names in @voxsol/intents' normal form, folding case and repeated spaces", () => {
@@ -38,113 +66,147 @@ describe('contactNameKey', () => {
   });
 });
 
-describe('verifiedContact', () => {
-  it('brands the fields after checking their shapes, never the signature', () => {
-    expect(() => verifiedContact({ ...contactFieldsFor('x'), address: 'nope' })).toThrow(DbError);
-    expect(() => verifiedContact({ ...contactFieldsFor('x'), name: '7xKX...gAsU' })).toThrow(
-      DbError,
-    );
-    expect(() =>
-      verifiedContact({ ...contactFieldsFor('x'), signedMessage: new Uint8Array(1025) }),
-    ).toThrow(DbError);
-    expect(() =>
-      verifiedContact({ ...contactFieldsFor('x'), signature: signature('x').slice(0, 40) }),
-    ).toThrow(DbError);
+describe('verifiedContactChange', () => {
+  it('brands the fields after checking their shapes, never the signature', async () => {
+    const user = await newUser(database.app);
+    const good = changeFields(user, 1, 'add', 'Mom');
+    const bad = [
+      { ...good, changeNumber: 0 },
+      { ...good, changeNumber: 1.5 },
+      { ...good, name: '7xKX...gAsU' },
+      { ...good, address: 'nope' },
+      { ...good, bookHash: 'A'.repeat(64) },
+      { ...good, signature: signature('x').slice(0, 40) },
+      { ...good, action: 'rename' },
+    ];
+    for (const fields of bad) expect(() => verifiedContactChange(fields as never)).toThrow(DbError);
   });
 });
 
-/** Fields shaped right but signed by nobody in particular, for shape checks only. */
-function contactFieldsFor(name: string) {
-  return {
-    name,
-    address: address(`to:${name}`),
-    signer: address(`signer:${name}`),
-    signedMessage: new TextEncoder().encode(name),
-    signature: signature(name),
-  };
-}
-
-describe('addContact', () => {
-  it('saves the name, address, signer, exact signed bytes and signature', async () => {
+describe('applyContactChange', () => {
+  it('adds a contact and returns the book with the change that signed it', async () => {
     const user = await newUser(database.app);
-    const fields = contactFields(user, 'मम्मी', 'mummy');
-    const saved = await addContact(database.app, user.id, verifiedContact(fields));
-    expect(saved).toMatchObject({
-      name: 'मम्मी',
-      address: fields.address,
+    const before = await dbNow(database);
+    const book = await apply(user, 1, 'add', 'मम्मी', 'mummy');
+    const fields = changeFields(user, 1, 'add', 'मम्मी', 'mummy');
+    expect(book.contacts.map((c) => [c.name, c.address])).toEqual([['मम्मी', fields.address]]);
+    expect(book.latest).toMatchObject({
+      changeNumber: 1,
+      action: 'add',
+      bookHash: fields.bookHash,
       signer: user.walletAddress,
       signature: fields.signature,
+      signedAt: fields.signedAt,
     });
-    expect(Array.from(saved.signedMessage)).toEqual(Array.from(fields.signedMessage));
+    expectBetween(book.latest?.receivedAt ?? null, before, await dbNow(database));
+    expect(await getAddressBook(database.app, user.id)).toEqual(book);
   });
 
-  it("refuses a signer other than the user's own verified wallet", async () => {
-    const [user, other] = [await newUser(database.app), await newUser(database.app)];
-    const theirs = verifiedContact(contactFields(other, 'Mom'));
-    await expectDbError(addContact(database.app, user.id, theirs), 'wallet_mismatch');
-    const stranger = verifiedContact({ ...contactFields(user, 'Dad'), signer: address('x') });
-    await expectDbError(addContact(database.app, user.id, stranger), 'wallet_mismatch');
-  });
-
-  it('refuses a second live contact whose name matches in compared form', async () => {
+  it('takes only the next change number, so a second device reloads and signs again', async () => {
     const user = await newUser(database.app);
-    await addContact(database.app, user.id, verifiedContact(contactFields(user, 'Straße', 'a')));
-    const clash = verifiedContact(contactFields(user, 'STRASSE', 'b'));
-    await expectDbError(addContact(database.app, user.id, clash), 'contact_name_taken');
+    await expectDbError(apply(user, 2, 'add', 'Mom'), 'contact_change_out_of_order');
+    await apply(user, 1, 'add', 'Mom');
+    await expectDbError(apply(user, 1, 'add', 'Dad'), 'contact_change_out_of_order');
+    await expectDbError(apply(user, 3, 'add', 'Dad'), 'contact_change_out_of_order');
+    expect((await apply(user, 2, 'add', 'Dad')).latest?.changeNumber).toBe(2);
   });
 
-  it('lets two users each have a "Mom"', async () => {
-    const [a, b] = [await newUser(database.app), await newUser(database.app)];
-    await addContact(database.app, a.id, verifiedContact(contactFields(a, 'Mom')));
-    const theirs = addContact(database.app, b.id, verifiedContact(contactFields(b, 'Mom')));
-    await expect(theirs).resolves.toBeDefined();
+  it("refuses a signer other than the user's own verified wallet, and stores nothing", async () => {
+    const [user, other] = [await newUser(database.app), await newUser(database.app)];
+    const theirs = verifiedContactChange({
+      ...changeFields(user, 1, 'add', 'Mom'),
+      signer: other.walletAddress ?? '',
+    });
+    await expectDbError(applyContactChange(database.app, user.id, theirs), 'wallet_mismatch');
+    expect(await getAddressBook(database.app, user.id)).toEqual({ contacts: [], latest: null });
+  });
+
+  it('refuses a name already in use in compared form, and stores nothing', async () => {
+    const user = await newUser(database.app);
+    await apply(user, 1, 'add', 'Straße', 'first');
+    await expectDbError(apply(user, 2, 'add', 'STRASSE', 'second'), 'contact_name_taken');
+    expect((await getAddressBook(database.app, user.id)).latest?.changeNumber).toBe(1);
+  });
+
+  it('removes a live contact by name and address, and refuses one that is not there', async () => {
+    const user = await newUser(database.app);
+    const mom = await newContact(database.app, user, 'Mom');
+    await expectDbError(apply(user, 2, 'remove', 'Mom', 'someone else'), 'contact_not_found');
+    await expectDbError(apply(user, 2, 'remove', 'Dad'), 'contact_not_found');
+    const book = await apply(user, 2, 'remove', 'MOM', `${user.id}:Mom`);
+    expect(book.contacts).toEqual([]);
+    expect(book.latest).toMatchObject({ changeNumber: 2, action: 'remove' });
+    expect(await getContact(database.app, user.id, mom.id)).toBeNull();
+    await expectDbError(apply(user, 3, 'remove', 'Mom'), 'contact_not_found');
+  });
+
+  it('makes a new row when a removed name is added again; the old one stays removed', async () => {
+    const user = await newUser(database.app);
+    const first = await newContact(database.app, user, 'Mom');
+    await apply(user, 2, 'remove', 'Mom');
+    const again = await apply(user, 3, 'add', 'Mom');
+    expect(again.contacts.map((c) => c.id)).not.toContain(first.id);
+    expect(again.contacts).toHaveLength(1);
+    const revive = (): Promise<unknown> =>
+      database.asOwner(
+        (sql) => sql`update voxsol.contacts set removed_by = null where id = ${first.id}`,
+      );
+    expect(await outcome(revive)).toBe('immutable');
   });
 });
 
-describe('finding, listing and removing contacts', () => {
-  it('finds a contact by any spelling of its name, and lists live contacts by name', async () => {
+describe('only signed changes touch the book', () => {
+  it('gives the app no way to write contacts directly', async () => {
     const user = await newUser(database.app);
-    const mom = await addContact(
-      database.app,
-      user.id,
-      verifiedContact(contactFields(user, 'Mom')),
-    );
-    await addContact(database.app, user.id, verifiedContact(contactFields(user, 'Bhaiya')));
+    const mom = await newContact(database.app, user, 'Mom');
+    const writes = [
+      () => database.app`update voxsol.contacts set address = ${address('x')} where id = ${mom.id}`,
+      () => database.app`update voxsol.contacts set removed_by = null where id = ${mom.id}`,
+      () => database.app`delete from voxsol.contacts where id = ${mom.id}`,
+      () => database.app`
+        insert into voxsol.contacts (user_id, name, name_key, address, added_by)
+        values (${user.id}, 'X', 'x', ${address('x')}, gen_random_uuid())
+      `,
+    ];
+    for (const write of writes) expect(await outcome(write)).toBe('permission_denied');
+  });
+
+  it('keeps every change as signed: no update or delete, even by the owner', async () => {
+    const user = await newUser(database.app);
+    await newContact(database.app, user, 'Mom');
+    const appUpdate = (): Promise<unknown> =>
+      database.app`update voxsol.contact_changes set address = ${address('x')} where user_id = ${user.id}`;
+    expect(await outcome(appUpdate)).toBe('permission_denied');
+    const ownerDelete = (): Promise<unknown> =>
+      database.asOwner((sql) => sql`delete from voxsol.contact_changes where user_id = ${user.id}`);
+    expect(await outcome(ownerDelete)).toBe('immutable');
+  });
+});
+
+describe('reading the book', () => {
+  it('finds a live contact by any spelling of its name or by ID, and lists the book by name', async () => {
+    const user = await newUser(database.app);
+    const mom = await newContact(database.app, user, 'Mom');
+    await newContact(database.app, user, 'Bhaiya');
     expect((await findContactByName(database.app, user.id, '  MOM '))?.id).toBe(mom.id);
     expect(await findContactByName(database.app, user.id, 'Dad')).toBeNull();
-    const names = (await listContacts(database.app, user.id)).map((contact) => contact.name);
-    expect(names).toEqual(['Bhaiya', 'Mom']);
     expect((await getContact(database.app, user.id, mom.id))?.address).toBe(mom.address);
+    const names = (await getAddressBook(database.app, user.id)).contacts.map((c) => c.name);
+    expect(names).toEqual(['Bhaiya', 'Mom']);
   });
 
-  it('keeps a removed contact as a row, hides it, and frees its name', async () => {
+  it('pages the full history of signed changes, oldest first', async () => {
     const user = await newUser(database.app);
-    const old = verifiedContact(contactFields(user, 'Mom', `${user.id}old`));
-    const mom = await addContact(database.app, user.id, old);
-    await removeContact(database.app, user.id, mom.id);
-    expect(await listContacts(database.app, user.id)).toEqual([]);
-    expect(await getContact(database.app, user.id, mom.id)).toBeNull();
-    expect(await findContactByName(database.app, user.id, 'Mom')).toBeNull();
-    await expectDbError(removeContact(database.app, user.id, mom.id), 'contact_not_found');
-    const fresh = verifiedContact(contactFields(user, 'Mom', `${user.id}new`));
-    expect((await addContact(database.app, user.id, fresh)).id).not.toBe(mom.id);
-  });
-
-  it('never brings a removed contact back, whoever tries', async () => {
-    const user = await newUser(database.app);
-    const mom = await addContact(
-      database.app,
-      user.id,
-      verifiedContact(contactFields(user, 'Mom')),
-    );
-    await removeContact(database.app, user.id, mom.id);
-    const revive = (): Promise<unknown> =>
-      database.app`update voxsol.contacts set removed_at = null where id = ${mom.id}`;
-    expect(
-      await revive().then(
-        () => 'succeeded',
-        (error: unknown) => toDbError(error).code,
-      ),
-    ).toBe('immutable');
+    for (const name of ['A', 'B', 'C']) await newContact(database.app, user, name);
+    await apply(user, await nextChange(database.app, user), 'remove', 'B');
+    const first = await listContactChanges(database.app, user.id, { limit: 3 });
+    expect(first.map((c) => [c.changeNumber, c.action, c.name])).toEqual([
+      [1, 'add', 'A'],
+      [2, 'add', 'B'],
+      [3, 'add', 'C'],
+    ]);
+    const rest = await listContactChanges(database.app, user.id, { limit: 3, after: 3 });
+    expect(rest.map((c) => [c.changeNumber, c.action, c.name])).toEqual([[4, 'remove', 'B']]);
+    await expectDbError(listContactChanges(database.app, user.id, { limit: 0 }), 'invalid_input');
   });
 });
