@@ -1,0 +1,39 @@
+/**
+ * Every reason the checker can refuse a transaction for. A fixed list, so the
+ * app can translate each one and logs can carry it as a code: a refusal never
+ * holds free text, an address or an RPC's error message.
+ */
+export const REFUSAL_REASONS = [
+  // Decoding (@voxsol/solana/decode)
+  /** Not base64, too large, bytes left over, a broken header or an index out of range. */
+  'malformed_transaction',
+  /** A version other than legacy or v0. */
+  'unsupported_version',
+  /** The same address appears twice among the transaction's accounts. */
+  'duplicate_account',
+  /** A lookup table the transaction names could not be loaded. */
+  'lookup_table_unavailable',
+  /** The transaction reads past the end of a lookup table. */
+  'lookup_index_out_of_range',
+  /** An instruction's program comes from a lookup table, which the runtime forbids. */
+  'program_from_lookup_table',
+] as const;
+
+export type RefusalReason = (typeof REFUSAL_REASONS)[number];
+
+/** The checker's answer at each step: a value, or one reason from the fixed list. */
+export type Checked<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: RefusalReason };
+
+export function passes<T>(value: T): Checked<T> {
+  return { ok: true, value };
+}
+
+export function refuse<T = never>(reason: RefusalReason): Checked<T> {
+  return { ok: false, reason };
+}
+
+/** True for a string from REFUSAL_REASONS, such as one read back from a log. */
+export function isRefusalReason(value: string): value is RefusalReason {
+  return (REFUSAL_REASONS as readonly string[]).includes(value);
+}
