@@ -93,8 +93,27 @@ More pieces merged the same day, each built, reviewed and fixed the same way. St
 - **Deploys.** A production build now waits for two CI jobs: the main one and the database race tests.
 - **Tests.** 4,214 pass, and the smoke test passes 40 of 40 with error reporting off and on, and against https://voxsol.app.
 
+### 7 Dec 2026, night
+
+Three more pieces merged, each after its security reviews. Sending now works end to end in code; it stays switched off on the live site until the database exists.
+
+- **Send to a contact.** The form (or a typed command), the approval sheet with "Hear it", the browser's check, the passkey, and following the transaction until the chain decides. Six server routes plan, reissue, submit, report, list and cancel a send, write the audit entries in the same transaction as each change, and write the ledger entry exactly once. A send abandoned by a closed tab is settled on the next visit or by the daily job. What the reviews changed:
+  - An amount typed in rupees or dollars is allowed only for USDC and USDT, converted by the browser inside bands compiled into the app, so the server's price cannot decide how much leaves.
+  - After a signature only the browser's own connection decides the outcome. "Nothing left your wallet" needs proof inside the window in which that connection can still find a transaction (measured on 7 Dec); past it the screen says it could not confirm and asks the user to check their balance first.
+  - A reload or a second tab follows the send this browser already signed; it never offers a second approval for it.
+  - The server marks a send failed only when a node that is not behind cannot find it after its last valid block, and checks the archive for an old one.
+- **The allowance library** (`packages/allowance`). The spike became the code the app will call: setup, trade, pay, stop, move home, refill and device replacement as ready-made transactions with their sizes checked, a reader for what is left, and two checks before the device key signs (the transaction itself, then what a simulation shows). Contacts are wallets and their token accounts are derived, Jupiter's address is fixed, and the Jupiter route reader is the same one the main wallet's check uses. The refill written down from the spike could not work (removing a role deletes its counters), so a refill now parks the role and rewrites it.
+- **Swig upgraded its mainnet program again** on 7 Dec at 16:49 UTC, the 15th upgrade since late September. The check of the live program caught it within minutes. All 188 tests pass against the new build and the pin was moved to it. It still matches no published release.
+- **The Claude connection's sign-in, as a spike** (`apps/web/src/features/mcp`, not routed). Finding: write a small OAuth server of our own with tokens stored only as hashes, and use the official MCP SDK directly, in place of Better Auth and `mcp-handler`. Only Claude's two exact clients are accepted and nothing is fetched. Claude Code gets read-only access in the beta, because its sign-in returns to `localhost`, where any local program could pose as it; claude.ai may propose.
+- **Tests.** 4,794 pass, and the smoke test passes 50 of 50 with error reporting off and on, and against https://voxsol.app.
+
 ### Follow-ups for the next pass
 
+- Sends, before the first real one: the database and Privy's identity tokens (below), then the owner's test script in `apps/web/src/features/send/README.md` with a throwaway wallet.
+- Sends, from the last review: a race test for the "one send in flight" lock; have the claim refuse while another of the user's sends is submitted; make `createProposal` take the user's lock first, before swaps call it.
+- Tests under load: two web tests (contacts, route inputs) timed out once on a busy machine and passed on rerun. Find what is slow before it fails in CI.
+- Allowance, before any money sits behind it: a mainnet-fork run of real Jupiter routes through the plan, both checks and a simulation; an outside review of the checks, the refill and Swig's signing code at the deployed commit; a pause in the browser when the Swig program changes; one refill at a time, held in the browser and on the server; the device key's storage.
+- Claude connection, before it is routed: the Postgres store passing the shared contract tests and two-connection races; rate limits on the OAuth paths; a switch that is off by default; the consent page in English and Hindi; replacing a user's earlier connection when the new one completes, not at consent; an outside review; tests with real Claude clients (the list is in the feature's README).
 - The database is not switched on. To do: a Supabase project in Mumbai, its certificate authority committed in `packages/db`, `DATABASE_URL` in Vercel, and the migrations run. Until then the routes for first use and the address book answer "not configured", and so do the sanctions refresh and the clean-up job.
 - First use needs a Privy setting: "Return user data in an identity token" (User management, Authentication, Advanced), on both Privy apps. Then check one real token against the list in `apps/web/src/features/onboarding/server/README.md`.
 - `SITE_ORIGIN` is set to `https://voxsol.app` in Vercel (7 Dec), so adding a shorter domain later shows up as refused writes and a log line instead of silently moving the site's origin. If a domain is ever added, change this variable in the same step.
