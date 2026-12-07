@@ -2,25 +2,27 @@ import 'server-only';
 import {
   applyContactChange,
   getAddressBook,
-  inTransaction,
   verifiedContactChange,
   type AddressBook,
   type Db,
+  type Queryable,
 } from '@voxsol/db';
 import { addressBookHash } from '@voxsol/solana/message';
 import type { ScreeningVerdict } from '@/features/screening/screen';
-import { answerOk, refuse, type RouteAnswer } from '@/server/route-answers';
-import { screeningAuditFields, type ScreenAddresses } from '@/server/route-screening';
+import { answerOk, refuse } from '@/server/route-answers';
+import { screeningAuditFields } from '@/server/route-screening';
 import { isRecentlySigned, isSignedBy } from '@/server/signed-message';
-import { writeRoute, type UserCall, type UserRoute } from '@/server/user-route';
+import { writeRoute, type HandlerAnswer, type UserCall, type UserRoute } from '@/server/user-route';
 import { bookChangeOf, BookChangeRequest, CONTACT_ERRORS, type ContactError } from '../contract';
 import { bookContactsOf, changeProblem } from './change-checks';
 
 export interface ChangeDeps {
-  readonly screen: ScreenAddresses;
   /** Reads the stored book; getAddressBook unless a test slips another device's change in. */
   readonly readBook?: (db: Db, userId: string) => Promise<AddressBook>;
 }
+
+type Call = UserCall<BookChangeRequest, undefined, ContactError>;
+type Answer = HandlerAnswer<ContactError>;
 
 /**
  * What the database's own refusals mean to the client. Every one of them
@@ -45,29 +47,32 @@ export function changeRoute(deps: ChangeDeps): UserRoute {
     errors: CONTACT_ERRORS,
     onboarding: 'required',
     input: BookChangeRequest,
+    // Listed is refused; "cannot say" saves the contact: a send to it screens again.
+    screening: 'refuse_listed',
+    // A change number is used once: a retry after an unknown commit gets
+    // change_conflict, and the browser reloads and sees whether it landed.
+    idempotency: 'none',
     dbErrors: CHANGE_DB_ERRORS,
     handle: (call) => applyChange(call, deps),
   });
 }
 
 /** Checks one signed change against the stored book, screens an added address, then stores it. */
-export async function applyChange(
-  call: UserCall<BookChangeRequest>,
-  deps: ChangeDeps,
-): Promise<RouteAnswer<ContactError>> {
+export async function applyChange(call: Call, deps: ChangeDeps): Promise<Answer> {
   const signed = await signatureProblem(call);
   if (signed !== null) return refuse(signed);
   const book = await (deps.readBook ?? getAddressBook)(call.db, call.user.id);
   const problem = await changeProblem(book, call.input, call.input.wallet);
   if (problem !== null) return refuse(problem);
-  const verdict = call.input.action === 'add' ? await deps.screen([call.input.address]) : null;
-  if (verdict?.outcome === 'listed') {
-    auditChange(call, verdict, 'refused');
-    return refuse('address_blocked');
+  const screened = call.input.action === 'add' ? await call.screen([call.input.address]) : null;
+  if (screened !== null && !screened.ok) {
+    await call.transaction(async (tx) => {
+      await auditChange(call, tx, screened.verdict, 'refused');
+      return answerOk({});
+    });
+    return refuse(screened.error);
   }
-  if (!(await storeChange(call))) return refuse('book_mismatch');
-  auditChange(call, verdict, 'stored');
-  return answerOk({ change: call.input.change }, 201);
+  return call.transaction((tx) => storeChange(call, tx, screened?.verdict ?? null));
 }
 
 /**
@@ -75,35 +80,25 @@ export async function applyChange(
  * the user at first use, the signed time is recent, and the signature
  * verifies over the bytes rebuilt from the fields, for that wallet.
  */
-async function signatureProblem({
-  user,
-  input,
-  now,
-}: UserCall<BookChangeRequest>): Promise<ContactError | null> {
+async function signatureProblem({ user, input, now }: Call): Promise<ContactError | null> {
   if (user.walletAddress === null || input.wallet !== user.walletAddress) return 'wrong_wallet';
   if (!isRecentlySigned(input.signedAt, now())) return 'stale_signature';
   const signed = await isSignedBy(bookChangeOf(input), input.signature, input.wallet);
   return signed ? null : 'signature_invalid';
 }
 
-/** Raised inside the transaction to roll the change back. */
-class StoredBookMismatch extends Error {
-  override readonly name = 'StoredBookMismatch';
-}
-
 /**
- * Stores the change and, in the same transaction, recomputes the hash from
- * the contacts the database now holds: they must be exactly the book the
- * user signed, or nothing is kept (false: book_mismatch). The database
- * checks the number again under the book's lock, so of two devices that
- * read the same book, one lands and the other is refused (CHANGE_DB_ERRORS).
+ * Inside one transaction: stores the change (the database checks the number
+ * again under the book's lock), recomputes the hash from the contacts the
+ * database now holds, and refuses `book_mismatch` unless it is exactly the
+ * book the user signed, which rolls the change back. Then the audit entry.
  */
-async function storeChange({
-  user,
-  input,
-  db,
-  log,
-}: UserCall<BookChangeRequest>): Promise<boolean> {
+async function storeChange(
+  call: Call,
+  tx: Queryable,
+  verdict: ScreeningVerdict | null,
+): Promise<Answer> {
+  const { input, user } = call;
   const change = verifiedContactChange({
     changeNumber: input.change,
     action: input.action,
@@ -114,31 +109,36 @@ async function storeChange({
     signature: input.signature,
     signedAt: new Date(input.signedAt),
   });
-  try {
-    await inTransaction(db, async (tx) => {
-      const stored = await applyContactChange(tx, user.id, change);
-      const hash = await addressBookHash(bookContactsOf(stored));
-      if (hash !== input.bookAfter) throw new StoredBookMismatch();
-    });
-    return true;
-  } catch (error) {
-    if (!(error instanceof StoredBookMismatch)) throw error;
-    // Our checks agreed with the signed hash and the database derived another book: a bug.
-    log('contacts.stored_book_mismatch', { change: input.change, action: input.action });
-    return false;
+  const stored = await applyContactChange(tx, user.id, change);
+  if ((await addressBookHash(bookContactsOf(stored))) !== input.bookAfter) {
+    // Our checks agreed with the signed hash and the database derived another book.
+    call.log('contacts.stored_book_mismatch', { change: input.change, action: input.action });
+    return refuse('book_mismatch');
   }
+  await auditChange(call, tx, verdict, 'stored');
+  return answerOk({ change: input.change }, 201);
 }
 
-/** What the user signed (never the name, the address or the signature) and how screening answered. */
-function auditChange(
-  call: UserCall<BookChangeRequest>,
+/** The signed change (never the name) and how screening answered, into the audit chain. */
+async function auditChange(
+  call: Call,
+  tx: Queryable,
   verdict: ScreeningVerdict | null,
   decision: 'stored' | 'refused',
-): void {
-  const { action, change, signedAt } = call.input;
-  const screening = verdict === null ? {} : screeningAuditFields(verdict);
-  call.audit({
-    event: 'contact_change',
-    fields: { decision, action, change, signedAt, ...screening },
+): Promise<void> {
+  const { action, change, address, bookAfter, signedAt, signature } = call.input;
+  await call.audit(tx, {
+    kind: 'contact_change',
+    proposalId: null,
+    data: {
+      decision,
+      changeNumber: String(change),
+      action,
+      address,
+      bookHash: bookAfter,
+      signedAt,
+      signature,
+      ...screeningAuditFields(verdict),
+    },
   });
 }

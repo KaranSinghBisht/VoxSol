@@ -1,34 +1,27 @@
 import 'server-only';
-import { logServerInfo, type LogValue } from '@/observability/server-log';
+import { appendAudit, type AuditAppend, type NewAuditEntry, type Queryable } from '@voxsol/db';
+import type { ServerLog } from '@/observability/server-log';
 
 /**
- * One fact for a user's audit trail: what the user did and what the server
- * decided, as a fixed event name and a few short fixed fields (versions,
- * times, change numbers, outcomes such as a screening answer). Never an
- * address, a signature, a contact's name, a token or text from a request.
+ * Appends one entry to the user's hash-chained audit log (@voxsol/db),
+ * inside the transaction `tx` that makes the change it records, so both
+ * commit or neither does. Account entries (first_use, contact_change) hold
+ * what the user signed and how screening answered; @voxsol/db's schemas say
+ * exactly which fields each kind takes, and refuse anything else.
  */
-export interface AuditFact {
-  /** Lower case words joined by `_`, such as `first_use`; the line's event is `audit.<event>`. */
-  readonly event: string;
-  readonly fields: Readonly<Record<string, LogValue>>;
+export type AuditWriter = (tx: Queryable, entry: NewAuditEntry) => Promise<AuditAppend>;
+
+/**
+ * The route kit's one audit helper, for one user. After the append it
+ * writes a secondary line `audit.<kind>` with our user ID and the entry's
+ * sequence number, nothing else: the chain is the record. That line is
+ * written before the transaction commits, so a commit that then fails can
+ * leave a line naming an entry that isn't in the chain; the chain wins.
+ */
+export function auditWriterFor(userId: string, logInfo: ServerLog): AuditWriter {
+  return async (tx, entry) => {
+    const appended = await appendAudit(tx, userId, entry);
+    logInfo(`audit.${entry.kind}`, { user: userId, seq: appended.seq });
+    return appended;
+  };
 }
-
-/** Records one fact about one user, named by our own user ID (a UUID), never the Privy ID. */
-export type AuditSink = (userId: string, fact: AuditFact) => void;
-
-const EVENT = /^[a-z][a-z0-9_]{0,39}$/;
-
-/**
- * The one way a route records an audit fact. Today it is a line of the
- * server log, which keeps it in the database's app_logs for 180 days
- * (server/README.md): the hash-chained audit_log of @voxsol/db only takes a
- * proposal's kinds (intent, simulation, approval, signature, transcript,
- * outcome), enforced by its table and its schemas, so it has no kind for an
- * account fact yet. When it gains one, this sink moves there and nothing
- * that calls it changes. The user's ID goes last, so no field can replace it.
- * A malformed event name is our bug: it is logged as such, never dropped.
- */
-export const appLogAudit: AuditSink = (userId, fact) => {
-  const event = EVENT.test(fact.event) ? fact.event : 'invalid_event';
-  logServerInfo(`audit.${event}`, { ...fact.fields, user: userId });
-};

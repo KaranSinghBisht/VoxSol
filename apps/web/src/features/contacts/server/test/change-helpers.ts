@@ -14,6 +14,7 @@ import {
   throwawayWallet,
   type TestWallet,
 } from '@/server/test/support/test-wallet';
+import type { ScreenAddresses } from '@/server/route-screening';
 import type { RouteDeps } from '@/server/user-route';
 import type { BookChangeRequest } from '../../contract';
 import { changeRoute, type ChangeDeps } from '../change-handler';
@@ -59,7 +60,7 @@ export async function signedChange(
 export async function contactsUser(
   db: Db,
   privy: TestPrivy,
-  change: Partial<ChangeDeps> = {},
+  change: ChangeDeps & { readonly screen?: ScreenAddresses } = {},
   overrides: Partial<RouteDeps> = {},
 ) {
   const wallet = await throwawayWallet();
@@ -67,8 +68,8 @@ export async function contactsUser(
   const user = await onboardedUser(db, privyUserId, wallet.address);
   const token = await privy.tokenFor(privyUserId);
   const screen = change.screen ?? screeningListing([]);
-  const route = changeRoute({ ...change, screen });
-  const setup = routeDeps(privy, db, { now: () => NOW, ...overrides });
+  const route = changeRoute(change);
+  const setup = routeDeps(privy, db, { now: () => NOW, screen, ...overrides });
   const send = (body: unknown) => route(post('/api/contacts/changes', body, { token }), setup.deps);
   return { ...setup, wallet, user, token, route, send, screen };
 }

@@ -108,6 +108,30 @@ describe('two devices changing one book', () => {
   });
 });
 
+describe('the hash check inside the transaction', () => {
+  it('refuses book_mismatch and stores nothing when the book read was stale but its number right', async () => {
+    // The book read leaves Mom out while naming the right latest change: only the
+    // check after applying, on the contacts the database now holds, can see it.
+    let stale = false;
+    const readBook = async (db: Db, userId: string): Promise<AddressBook> => {
+      const book = await getAddressBook(db, userId);
+      return stale ? { ...book, contacts: [] } : book;
+    };
+    const { send, wallet, user, log } = await contactsUser(database.app, privy, { readBook });
+    expect((await send(await signedChange(wallet, [], add(MOM), 1))).status).toBe(201);
+    stale = true;
+    // Signed over the stale book: Ravi alone, as change 2.
+    const body = await signedChange(wallet, [], add(RAVI), 2);
+    expect(await read(await send(body))).toEqual([409, { error: 'book_mismatch' }, 'no-store']);
+    const book = await getAddressBook(database.app, user.id);
+    expect([book.latest?.changeNumber, book.contacts.map((each) => each.name)]).toEqual([
+      1,
+      ['Mom'],
+    ]);
+    expect(log).toHaveBeenCalledWith('contacts.stored_book_mismatch', { change: 2, action: 'add' });
+  });
+});
+
 describe('the contact limit', () => {
   it(`refuses an add past ${String(MAX_CONTACTS)} contacts: limit_reached`, async () => {
     const { send, wallet, user } = await contactsUser(database.app, privy);

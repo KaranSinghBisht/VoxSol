@@ -21,15 +21,25 @@ export function saveProblemOf(error: OnboardingError): SaveProblem {
       return 'outdated';
     case 'stale_signature':
       return 'clock';
+    case 'identity_unverified':
+      return 'identity';
+    case 'address_blocked':
+      return 'blocked';
     case 'rate_limited':
       return 'slow_down';
     case 'unavailable':
     case 'unauthorized':
+    case 'internal_error':
+    case 'not_configured':
       return 'unavailable';
     case 'invalid_request':
     case 'wrong_user':
     case 'wrong_wallet':
     case 'signature_invalid':
+    case 'forbidden_origin':
+    case 'onboarding_required':
+    case 'method_not_allowed':
+    case 'idempotency_key_reused':
       return 'rejected';
   }
 }
@@ -39,6 +49,13 @@ export interface FirstUseDeps {
   readonly sign: (statement: FirstUseStatement) => Promise<Signed<MessageSignature>>;
   /** POST /api/onboarding. */
   readonly save: (request: OnboardingRequest) => Promise<ApiOutcome<SaveAnswer>>;
+  /**
+   * The session's Privy identity token (getIdentityToken), or null when
+   * Privy has none: identity tokens are off in the dashboard, or the user
+   * is signed out. Asked for after signing, so the passkey prompt still
+   * opens inside the tap.
+   */
+  readonly identityToken: () => Promise<string | null>;
   readonly now: () => Date;
   readonly dispatch: (event: FirstUseEvent) => void;
 }
@@ -79,6 +96,12 @@ export async function runFirstUse(deps: FirstUseDeps, who: Signatory): Promise<v
     return;
   }
   deps.dispatch({ type: 'signed' });
+  const identityToken = await deps.identityToken().catch(() => null);
+  if (identityToken === null) {
+    // The server can't bind the wallet without it: say so rather than send.
+    deps.dispatch({ type: 'save_failed', problem: 'identity' });
+    return;
+  }
   const outcome = await deps.save({
     wallet: statement.wallet,
     userId: statement.userId,
@@ -86,6 +109,7 @@ export async function runFirstUse(deps: FirstUseDeps, who: Signatory): Promise<v
     privacyVersion: statement.privacyVersion,
     signedAt: statement.signedAt,
     signature: base58Of(signed.value.signature),
+    identityToken,
   });
   if (outcome.kind === 'ok' && outcome.value === 'saved') deps.dispatch({ type: 'saved' });
   else deps.dispatch({ type: 'save_failed', problem: saveFailure(outcome) });

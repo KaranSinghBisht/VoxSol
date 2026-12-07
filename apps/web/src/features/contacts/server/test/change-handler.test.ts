@@ -2,6 +2,7 @@ import { getAddressBook, upsertUser } from '@voxsol/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SIGNED_AT_MAX_AGE_MS, SIGNED_AT_MAX_AHEAD_MS } from '@/server/signed-message';
 import {
+  auditOf,
   newPrivyUserId,
   post,
   read,
@@ -38,8 +39,8 @@ const remove = (contact: Omit<Edit, 'action'>): Edit => ({ action: 'remove', ...
 const refused = (error: string, status: number) => [status, { error }, 'no-store'];
 
 describe('POST /api/contacts/changes: stored changes', () => {
-  it('adds, then removes, each as the next number, audited without the name or address', async () => {
-    const { send, wallet, user, audit } = await contactsUser(database.app, privy);
+  it('adds, then removes, each as the next number, each in the audit chain without the name', async () => {
+    const { send, wallet, user } = await contactsUser(database.app, privy);
     const first = await signedChange(wallet, [], add(MOM), 1);
     expect(await read(await send(first))).toEqual([201, { change: 1 }, 'no-store']);
     const second = await signedChange(wallet, [MOM], remove(MOM), 2);
@@ -51,39 +52,33 @@ describe('POST /api/contacts/changes: stored changes', () => {
       action: 'remove',
       bookHash: second.bookAfter,
     });
-    expect(audit.mock.calls.map(([id, fact]) => [id, fact])).toEqual([
-      [
-        user.id,
-        {
-          event: 'contact_change',
-          fields: {
-            decision: 'stored',
-            action: 'add',
-            change: 1,
-            signedAt: first.signedAt,
-            screening: 'clear',
-            listPublishedOn: '2026-12-05',
-          },
-        },
-      ],
-      [
-        user.id,
-        {
-          event: 'contact_change',
-          fields: { decision: 'stored', action: 'remove', change: 2, signedAt: second.signedAt },
-        },
-      ],
+    const entry = (change: typeof first, screening: object) => ({
+      kind: 'contact_change',
+      data: {
+        decision: 'stored',
+        changeNumber: String(change.change),
+        action: change.action,
+        address: change.address,
+        bookHash: change.bookAfter,
+        signedAt: change.signedAt,
+        signature: change.signature,
+        ...screening,
+      },
+    });
+    expect(await auditOf(database.app, user.id)).toEqual([
+      entry(first, { screening: 'clear', screeningNote: '2026-12-05' }),
+      entry(second, { screening: null, screeningNote: null }),
     ]);
   });
 
-  it("saves a contact when screening can't say, and the audit fact records it", async () => {
-    const { send, wallet, audit } = await contactsUser(database.app, privy, {
+  it("saves a contact when screening can't say, and the audit entry records it", async () => {
+    const { send, wallet, user } = await contactsUser(database.app, privy, {
       screen: screeningWithoutList(),
     });
     expect((await send(await signedChange(wallet, [], add(MOM), 1))).status).toBe(201);
-    expect(audit.mock.calls[0]?.[1].fields).toMatchObject({
+    expect((await auditOf(database.app, user.id))[0]?.data).toMatchObject({
       screening: 'cannot_say',
-      screeningReason: 'list_unavailable',
+      screeningNote: 'list_unavailable',
     });
   });
 
@@ -180,13 +175,13 @@ describe('POST /api/contacts/changes: refusals about the book', () => {
   });
 
   it('refuses an address the sanctions list names: address_blocked, audited, not stored', async () => {
-    const { send, wallet, user, audit } = await contactsUser(database.app, privy, {
+    const { send, wallet, user } = await contactsUser(database.app, privy, {
       screen: screeningListing([MOM.address]),
     });
     const body = await signedChange(wallet, [], add(MOM), 1);
     expect(await read(await send(body))).toEqual(refused('address_blocked', 422));
     expect((await getAddressBook(database.app, user.id)).latest).toBeNull();
-    expect(audit.mock.calls[0]?.[1].fields).toMatchObject({
+    expect((await auditOf(database.app, user.id))[0]?.data).toMatchObject({
       decision: 'refused',
       screening: 'listed',
     });
@@ -198,7 +193,7 @@ describe('POST /api/contacts/changes: the kit around it', () => {
     const wallet = await throwawayWallet();
     const privyUserId = newPrivyUserId();
     await upsertUser(database.app, privyUserId);
-    const route = changeRoute({ screen: screeningListing([]) });
+    const route = changeRoute({});
     const { deps } = routeDeps(privy, database.app);
     const token = await privy.tokenFor(privyUserId);
     const body = await signedChange(wallet, [], add(MOM), 1);

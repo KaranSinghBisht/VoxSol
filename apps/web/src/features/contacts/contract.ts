@@ -1,5 +1,6 @@
 import type { AddressBookChange } from '@voxsol/solana/message';
 import { z } from 'zod';
+import { KIT_ERRORS } from '@/features/auth/api-errors';
 import { Base58Address, Base58Signature, BookName, IsoTime } from '@/features/signing/wire-fields';
 
 /**
@@ -107,14 +108,15 @@ export type BookChangeRequest = z.infer<typeof BookChangeRequest>;
 /** POST /api/contacts/changes, 201: the change is stored and is now the latest. */
 export const BookChangeResponse = z.object({ change: ChangeNumber });
 
-/** Every error the contact routes may answer with, and its status. */
+/**
+ * Every error the contact routes may answer with, and its status: the route
+ * kit's own (KIT_ERRORS: invalid_request, unauthorized, forbidden_origin,
+ * onboarding_required, method_not_allowed, idempotency_key_reused,
+ * rate_limited, internal_error, unavailable, not_configured; 503
+ * `not_configured` means contacts aren't available yet) and these.
+ */
 export const CONTACT_ERRORS = {
-  /** The body isn't JSON, or doesn't match BookChangeRequest. */
-  invalid_request: 400,
-  /** No valid access token. */
-  unauthorized: 401,
-  /** The user hasn't confirmed first use (POST /api/onboarding) yet. */
-  onboarding_required: 403,
+  ...KIT_ERRORS,
   /** `wallet` is not the session user's embedded wallet. */
   wrong_wallet: 403,
   /** `change` is not the stored latest number plus 1: another device changed the book. Reload. */
@@ -131,16 +133,17 @@ export const CONTACT_ERRORS = {
   address_is_wallet: 409,
   /** Adding past MAX_CONTACTS. */
   limit_reached: 409,
-  /** Adding an address sanctions screening lists, or can't say about. */
+  /**
+   * Adding an address sanctions screening lists. Only a listed address is
+   * refused: when screening can't say (no current list) the contact is
+   * saved, every send to it screens again and refuses unless clear, and the
+   * screen must never present a saved contact as checked.
+   */
   address_blocked: 422,
   /** `signedAt` is too far in the past or the future. */
   stale_signature: 422,
   /** The signature doesn't verify over the rebuilt bytes. */
   signature_invalid: 422,
-  /** Too many requests; Retry-After says when to come back. */
-  rate_limited: 429,
-  /** The server can't serve contacts now, such as with no database yet. */
-  unavailable: 503,
 } as const;
 export type ContactError = keyof typeof CONTACT_ERRORS;
 

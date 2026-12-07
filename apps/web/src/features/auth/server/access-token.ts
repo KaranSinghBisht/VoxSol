@@ -91,6 +91,11 @@ function readSession(payload: JWTPayload): AccessTokenResult {
   return { ok: true, userId: sub, sessionId: sid };
 }
 
+/** The cause, by fixed words, when `error` says the key source failed; null otherwise. */
+export function keySourceFailure(error: unknown): string | null {
+  return error instanceof KeySourceUnavailable ? error.detail : null;
+}
+
 function classify(error: unknown): AccessTokenResult {
   if (error instanceof KeySourceUnavailable) {
     return { ok: false, reason: 'unavailable', detail: error.detail };
@@ -126,7 +131,7 @@ class KeySourceUnavailable extends Error {
  * unavailable: a network error, a timeout, a non-200 response or a malformed
  * key set.
  */
-function guardKeySource(getKey: JWTVerifyGetKey): JWTVerifyGetKey {
+export function guardKeySource(getKey: JWTVerifyGetKey): JWTVerifyGetKey {
   return async (header, token) => {
     try {
       return await getKey(header, token);
@@ -146,7 +151,7 @@ const privyKeySets = new Map<string, JWTVerifyGetKey>();
  * rotation needs no deploy. The URL is the one Privy's own server SDK uses
  * (@privy-io/node 0.42.0, lib/auth.js); auth.privy.io serves the same keys.
  */
-function privyJwks(appId: string): JWTVerifyGetKey {
+export function privyJwks(appId: string): JWTVerifyGetKey {
   const cached = privyKeySets.get(appId);
   if (cached) return cached;
 

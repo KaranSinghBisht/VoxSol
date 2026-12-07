@@ -2,6 +2,7 @@ import { generateKeyPair, getAddressFromPublicKey, signBytes } from '@solana/kit
 import { buildSignedMessage, verifySignedMessage } from '@voxsol/solana/message';
 import { describe, expect, it } from 'vitest';
 import { base58Of, signatureBytesOf } from '@/features/signing/wire-fields';
+import { KIT_ERRORS } from '@/features/auth/api-errors';
 import {
   CURRENT_PRIVACY_VERSION,
   CURRENT_TERMS_VERSION,
@@ -30,7 +31,8 @@ async function signedRequest() {
   const signature = await signBytes(keys.privateKey, built.value);
   const { userId, termsVersion, privacyVersion, signedAt } = statement;
   const fields = { wallet, userId, termsVersion, privacyVersion, signedAt };
-  return { wallet, body: { ...fields, signature: base58Of(signature) } };
+  const identityToken = 'eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl';
+  return { wallet, body: { ...fields, signature: base58Of(signature), identityToken } };
 }
 
 describe('GET /api/me', () => {
@@ -68,6 +70,8 @@ describe('POST /api/onboarding', () => {
     ['a time with an offset', { signedAt: '2026-12-07T15:45:30.000+05:30' }],
     ['a version with a line break', { termsVersion: '2026-12-02\nWallet: x' }],
     ['another user ID shape', { userId: 'did:privy:abc def' }],
+    ['no identity token', { identityToken: undefined }],
+    ['an identity token that is no JWT', { identityToken: 'not a token' }],
   ])('refuses %s', async (_case, change) => {
     const { body } = await signedRequest();
     expect(OnboardingRequest.safeParse({ ...body, ...change }).success).toBe(false);
@@ -79,6 +83,13 @@ describe('POST /api/onboarding', () => {
       expect(OnboardingErrorBody.parse({ error: code })).toEqual({ error: code });
     }
     expect(OnboardingErrorBody.safeParse({ error: 'Database exploded' }).success).toBe(false);
+  });
+
+  it("includes every code the route kit answers itself, with the kit's status", () => {
+    expect(ONBOARDING_ERRORS).toMatchObject(KIT_ERRORS);
+    expect([ONBOARDING_ERRORS.identity_unverified, ONBOARDING_ERRORS.address_blocked]).toEqual([
+      403, 422,
+    ]);
   });
 
   it('pins the versions to the 2 December 2026 beta drafts', () => {

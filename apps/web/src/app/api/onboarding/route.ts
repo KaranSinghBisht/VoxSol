@@ -1,8 +1,10 @@
+import { verifyPrivyIdentityToken } from '@/features/auth/server/identity-token';
 import { firstUseRoute } from '@/features/onboarding/server/first-use-handler';
 import { methodNotAllowed } from '@/server/route-answers';
-import { screenWithStoredList } from '@/server/route-screening';
 
-const firstUse = firstUseRoute({ screen: screenWithStoredList });
+const firstUse = firstUseRoute({
+  verifyIdentity: (token) => verifyPrivyIdentityToken(token, process.env),
+});
 
 /** Stores the signed first-use statement. The logic and its tests live in features/onboarding/server. */
 export function POST(request: Request): Promise<Response> {

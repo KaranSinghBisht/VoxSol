@@ -9,11 +9,22 @@ export type Ticks = Readonly<Record<FirstUseBox, boolean>>;
  * Why the server didn't store the statement, as the screen explains it:
  * - outdated: the documents changed while the page was open;
  * - clock: the signing time was refused, so the device's clock is off;
+ * - identity: Privy's identity token was missing, or didn't confirm the
+ *   wallet is this account's own;
+ * - blocked: VoxSol can't serve this wallet. Final: the screen stops there;
  * - rejected: anything else the server refused about it;
  * - slow_down: too many tries;
  * - unavailable: no usable answer.
  */
-export const SAVE_PROBLEMS = ['outdated', 'clock', 'rejected', 'slow_down', 'unavailable'] as const;
+export const SAVE_PROBLEMS = [
+  'outdated',
+  'clock',
+  'identity',
+  'blocked',
+  'rejected',
+  'slow_down',
+  'unavailable',
+] as const;
 export type SaveProblem = (typeof SAVE_PROBLEMS)[number];
 
 export type FirstUseProblem =
@@ -23,7 +34,8 @@ export type FirstUseProblem =
 /**
  * The first-use screen: tick the three boxes, then sign with the passkey,
  * then save. A failure goes back to the boxes, still ticked, with what went
- * wrong; nothing restarts on its own.
+ * wrong; nothing restarts on its own. A blocked wallet ends it: `blocked`
+ * offers no way forward but support and signing out.
  */
 export type FirstUseState =
   | {
@@ -31,7 +43,7 @@ export type FirstUseState =
       readonly ticks: Ticks;
       readonly problem: FirstUseProblem | null;
     }
-  | { readonly phase: 'signing' | 'saving' | 'done'; readonly ticks: Ticks };
+  | { readonly phase: 'signing' | 'saving' | 'done' | 'blocked'; readonly ticks: Ticks };
 
 export type FirstUseEvent =
   | { readonly type: 'tick'; readonly box: FirstUseBox; readonly ticked: boolean }
@@ -73,6 +85,7 @@ export function firstUseAfter(state: FirstUseState, event: FirstUseEvent): First
       return state.phase === 'saving' ? { phase: 'done', ticks: state.ticks } : state;
     case 'save_failed':
       if (state.phase !== 'saving') return state;
+      if (event.problem === 'blocked') return { phase: 'blocked', ticks: state.ticks };
       return {
         phase: 'ticking',
         ticks: state.ticks,

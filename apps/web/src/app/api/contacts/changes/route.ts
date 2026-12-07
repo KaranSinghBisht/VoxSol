@@ -1,8 +1,7 @@
 import { changeRoute } from '@/features/contacts/server/change-handler';
 import { methodNotAllowed } from '@/server/route-answers';
-import { screenWithStoredList } from '@/server/route-screening';
 
-const change = changeRoute({ screen: screenWithStoredList });
+const change = changeRoute({});
 
 /** Stores one signed address book change. The logic and its tests live in features/contacts/server. */
 export function POST(request: Request): Promise<Response> {

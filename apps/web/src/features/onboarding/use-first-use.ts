@@ -1,6 +1,6 @@
 'use client';
 
-import { getAccessToken, usePrivy } from '@privy-io/react-auth';
+import { getAccessToken, getIdentityToken, usePrivy } from '@privy-io/react-auth';
 import { useEffect, useReducer, type Dispatch } from 'react';
 import { useSessionReports } from '@/features/auth/session-reports';
 import { useSigner, type Signer } from '@/features/signing/use-signer';
@@ -52,7 +52,13 @@ export function useFirstUse(onDone: () => void): FirstUse {
     };
     // Signing opens the passkey prompt before anything here is awaited.
     void runFirstUse(
-      { sign: signer.signMessage, save, now: () => new Date(), dispatch },
+      {
+        sign: signer.signMessage,
+        save,
+        identityToken: getIdentityToken,
+        now: () => new Date(),
+        dispatch,
+      },
       { wallet, userId },
     );
   };

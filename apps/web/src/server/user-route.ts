@@ -1,29 +1,29 @@
 import 'server-only';
-import { upsertUser, type Db, type User } from '@voxsol/db';
 import type { z } from 'zod';
 import type { EnvSource } from '@/features/auth/public-env';
 import type { AccessTokenVerifier } from '@/features/auth/server/access-token';
 import { authenticateRequest } from '@/features/auth/server/request-auth';
-import { onboardingStateOf } from '@/features/onboarding/server/onboarding-state';
 import { reportConfigProblem } from '@/features/portfolio/server/config-report';
 import { readDeadline } from '@/observability/server/read-body';
-import { reportServerError } from '@/observability/server/report-server-error';
-import { logServerError, logServerInfo, type ServerLog } from '@/observability/server-log';
-import { appLogAudit, type AuditFact, type AuditSink } from './audit-trail';
+import { logServerError, type ServerLog } from '@/observability/server-log';
 import { getDb, type DbAccess } from './db';
 import { notConfiguredResponse } from './db-response';
+import { rateLimitedResponse } from './route-answers';
 import {
-  errorResponse,
-  jsonResponse,
-  KIT_ERRORS,
-  rateLimitedResponse,
-  type KitError,
-  type RouteAnswer,
-} from './route-answers';
-import { isJsonContentType, readJsonInput } from './route-body';
+  hasNoBody,
+  isJsonContentType,
+  MAX_BODY_BYTES,
+  readJsonInput,
+  readQuery,
+} from './route-body';
 import { INSTANCE_BUDGETS, type RouteBudgets } from './route-budget';
-import { failureOf, type DbErrorMap, type ReportError } from './route-failure';
-import { isSameSiteRequest } from './route-origin';
+import { kitRefused, serveUser, type CallSpec, type Parsed } from './route-call';
+import type { DbErrorMap, ReportError } from './route-failure';
+import { idempotencyLookup } from './route-idempotency';
+import { originCheck } from './route-origin';
+import type { ScreenAddresses, ScreeningRule } from './route-screening';
+
+export type { HandlerAnswer, UserCall } from './route-call';
 
 /** What every user route takes: `process.env` in the route file, stand-ins in tests. */
 export interface RouteDeps {
@@ -32,7 +32,7 @@ export interface RouteDeps {
   readonly verifierFor?: (appId: string) => AccessTokenVerifier;
   /** Faults: unreachable keys, a database error, a bug. Defaults to the server's error log. */
   readonly log?: ServerLog;
-  /** Refusals after sign-in, so the owner can see why a save failed. Defaults to the info log. */
+  /** Refusals after sign-in and audit lines. Defaults to the info log. */
   readonly logInfo?: ServerLog;
   /** Defaults to getDb (server/db.ts). */
   readonly database?: (env: EnvSource) => DbAccess;
@@ -40,175 +40,189 @@ export interface RouteDeps {
   readonly budgets?: RouteBudgets;
   /** The server's clock, in milliseconds. */
   readonly now?: () => number;
-  readonly audit?: AuditSink;
+  /** Defaults to the stored sanctions list (route-screening.ts). */
+  readonly screen?: ScreenAddresses;
   readonly report?: ReportError;
   /** When reading the body gives up; defaults to 10 seconds from the call. */
   readonly bodyDeadline?: () => AbortSignal;
 }
 
-/** What a handler is a function of: the stored user, the parsed input and its dependencies. */
-export interface UserCall<Input> {
-  /** The user's row, from the verified access token only (created on first sight). */
-  readonly user: User;
-  readonly input: Input;
-  readonly db: Db;
-  readonly now: () => number;
-  /** Records one fact in this user's audit trail (audit-trail.ts). */
-  readonly audit: (fact: AuditFact) => void;
-  /** The error log, for faults the handler handles itself. */
-  readonly log: ServerLog;
+/** What Next.js passes a route handler as its second argument. */
+export interface RouteContext {
+  readonly params?: Promise<unknown>;
 }
 
-interface RouteSpecBase<Input, Code extends string> {
-  /** A fixed name for log lines, such as `contacts.change`. */
+export type UserRoute = (
+  request: Request,
+  deps: RouteDeps,
+  context?: RouteContext,
+) => Promise<Response>;
+
+interface RouteSpecBase<Input, Params, Code extends string> {
+  /** A fixed name for log lines and idempotency keys, such as `contacts.change`. */
   readonly name: string;
   /** The route file as Next.js names it in error reports, such as /api/contacts/changes/route. */
   readonly routePath: string;
-  /** The contract's fixed error codes and statuses: every code `handle` may answer with. */
+  /** The contract's fixed error codes and statuses (it includes KIT_ERRORS). */
   readonly errors: Readonly<Record<Code, number>>;
   /** `required`: answer onboarding_required (403) until the stored user has completed first use. */
   readonly onboarding: 'required' | 'not_required';
   /** DbError codes `handle` may throw that the contract names, such as a conflict to reload on. */
-  readonly dbErrors?: DbErrorMap<Code>;
-  readonly handle: (call: UserCall<Input>) => Promise<RouteAnswer<Code>>;
+  readonly dbErrors?: DbErrorMap<NoInfer<Code>>;
+  /** The path's dynamic segments, checked like the body: 400 invalid_request otherwise. */
+  readonly params?: z.ZodType<Params>;
+  /** How long `call.signal` waits before aborting upstream calls; 10 seconds by default. */
+  readonly timeoutMs?: number;
+  readonly handle: CallSpec<Input, Params, NoInfer<Code>>['handle'];
 }
 
-/** A GET route: no body, the read budget. */
-export type ReadRouteSpec<Code extends string> = RouteSpecBase<undefined, Code>;
-
-/** A state-changing route: same origin, a JSON body checked with `input`, the write budget. */
-export interface WriteRouteSpec<Input, Code extends string> extends RouteSpecBase<Input, Code> {
-  readonly input: z.ZodType<Input>;
+/** A GET route: the read budget, and the query string checked by `query` when given. */
+export interface ReadRouteSpec<Query, Params, Code extends string> extends RouteSpecBase<
+  Query,
+  Params,
+  Code
+> {
+  readonly query?: z.ZodType<Query>;
 }
 
-export type UserRoute = (request: Request, deps: RouteDeps) => Promise<Response>;
+/** A state-changing route: same origin, the write budget, and these three decisions. */
+export interface WriteRouteSpec<Input, Params, Code extends string> extends RouteSpecBase<
+  Input,
+  Params,
+  Code
+> {
+  /** The JSON body's schema, or `none` for a write that takes no body. */
+  readonly input: z.ZodType<Input> | 'none';
+  /** The body's cap in bytes; 4 KiB by default. */
+  readonly maxBodyBytes?: number;
+  /** How screened addresses are judged (route-screening.ts). */
+  readonly screening: ScreeningRule;
+  /** `required`: an Idempotency-Key header, and the answer stored under it (route-idempotency.ts). */
+  readonly idempotency: 'required' | 'none';
+}
+
+type Gate<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly response: Response };
+
+/** Steps 1 and 2: the access token, then the budget, before anything else is read or logged. */
+async function signedIn(
+  request: Request,
+  deps: RouteDeps,
+  kind: keyof RouteBudgets,
+): Promise<Gate<string>> {
+  const auth = await authenticateRequest(request, { ...deps, log: deps.log ?? logServerError });
+  if (!auth.ok) return auth;
+  const decision = await (deps.budgets ?? INSTANCE_BUDGETS)[kind](auth.userId);
+  if (!decision.ok) return { ok: false, response: rateLimitedResponse(decision.retryAfterSeconds) };
+  return { ok: true, value: auth.userId };
+}
+
+/** The path's dynamic segments, checked by the route's schema; undefined for a route without. */
+async function paramsOf<Params>(
+  schema: z.ZodType<Params> | undefined,
+  context: RouteContext | undefined,
+): Promise<{ readonly ok: true; readonly value: Params } | { readonly ok: false }> {
+  if (schema === undefined) return { ok: true, value: undefined as Params };
+  const parsed = schema.safeParse(await context?.params);
+  return parsed.success ? { ok: true, value: parsed.data } : { ok: false };
+}
+
+/** The last request step: a database (503 not_configured until one exists), then the handler stage. */
+function withDatabase<Input, Params, Code extends string>(
+  spec: CallSpec<Input, Params, Code>,
+  parsed: Parsed<Input, Params>,
+  request: Request,
+  deps: RouteDeps,
+): Promise<Response> {
+  const access = (deps.database ?? getDb)(deps.env);
+  if (!access.ok) {
+    reportConfigProblem(deps.log ?? logServerError, 'api.not_configured', {
+      reason: access.reason,
+    });
+    return Promise.resolve(notConfiguredResponse());
+  }
+  return serveUser(spec, parsed, { db: access.db, request }, deps);
+}
 
 /**
  * A read route. Checks, in order: the access token (401, or 503 when
- * Privy's keys are unreachable), the read budget (429), then the steps of
- * `serveUser`.
+ * Privy's keys are unreachable), the read budget (429), the path and query
+ * (400), the database (503 not_configured), then the handler stage
+ * (route-call.ts: the user's row, first use, the handler).
  */
-export function readRoute<Code extends string>(spec: ReadRouteSpec<Code>): UserRoute {
-  return async (request, deps) => {
-    const auth = await authenticateRequest(request, { ...deps, log: deps.log ?? logServerError });
-    if (!auth.ok) return auth.response;
-    const limited = await spend(deps, 'read', auth.userId);
-    if (limited !== null) return limited;
-    return serveUser(spec, auth.userId, undefined, deps);
+export function readRoute<Query = undefined, Params = undefined, Code extends string = never>(
+  spec: ReadRouteSpec<Query, Params, Code>,
+): UserRoute {
+  return async (request, deps, context) => {
+    const user = await signedIn(request, deps, 'read');
+    if (!user.ok) return user.response;
+    const params = await paramsOf(spec.params, context);
+    const query = spec.query === undefined ? null : readQuery(request.url, spec.query);
+    if (!params.ok || query?.ok === false) return kitRefused(spec, deps, 'invalid_request');
+    const input = (query === null ? undefined : query.value) as Query;
+    const parsed = { privyUserId: user.value, input, params: params.value, idempotency: null };
+    return withDatabase({ ...spec, screening: 'none' }, parsed, request, deps);
   };
+}
+
+/** Steps 3 to 6 of a write: Origin, content type, body, idempotency key. */
+async function writeInput<Input, Params, Code extends string>(
+  spec: WriteRouteSpec<Input, Params, Code>,
+  request: Request,
+  deps: RouteDeps,
+): Promise<Gate<{ readonly input: Input; readonly bytes: Uint8Array }>> {
+  const origin = originCheck(request, deps.env);
+  if (origin !== true) {
+    if (origin !== false)
+      reportConfigProblem(deps.log ?? logServerError, 'api.site_origin_unusable', {
+        problem: origin,
+      });
+    return { ok: false, response: kitRefused(spec, deps, 'forbidden_origin') };
+  }
+  const stop = AbortSignal.any([request.signal, (deps.bodyDeadline ?? readDeadline)()]);
+  if (spec.input === 'none') {
+    if (await hasNoBody(request, stop))
+      return { ok: true, value: { input: undefined as Input, bytes: new Uint8Array(0) } };
+    return { ok: false, response: kitRefused(spec, deps, 'invalid_request') };
+  }
+  if (!isJsonContentType(request))
+    return { ok: false, response: kitRefused(spec, deps, 'invalid_request') };
+  const maxBytes = spec.maxBodyBytes ?? MAX_BODY_BYTES;
+  const body = await readJsonInput(request, spec.input, { maxBytes, stop });
+  if (!body.ok) return { ok: false, response: kitRefused(spec, deps, 'invalid_request') };
+  return { ok: true, value: { input: body.value, bytes: body.bytes } };
 }
 
 /**
  * A state-changing route. Checks, in order: the access token (401 or 503),
- * the Origin header (403 forbidden_origin), the content type (400), the
- * write budget (429), the body: at most 4 KiB, JSON, and `spec.input`
- * (400 invalid_request), then the steps of `serveUser`. Nothing is read
- * from the body before the token is checked, so a request without a valid
- * token learns nothing but 401.
+ * the write budget (429), the Origin header (403 forbidden_origin), the
+ * content type and the body: at most `maxBodyBytes`, JSON, `spec.input`
+ * (400 invalid_request), the path (400), an Idempotency-Key when required
+ * (400), the database (503 not_configured), then the handler stage. Nothing
+ * is read or logged before the token and the budget pass.
  */
-export function writeRoute<Input, Code extends string>(
-  spec: WriteRouteSpec<Input, Code>,
+export function writeRoute<Input = undefined, Params = undefined, Code extends string = never>(
+  spec: WriteRouteSpec<Input, Params, Code>,
 ): UserRoute {
-  return async (request, deps) => {
-    const auth = await authenticateRequest(request, { ...deps, log: deps.log ?? logServerError });
-    if (!auth.ok) return auth.response;
-    if (!isSameSiteRequest(request, deps.env)) return kitRefused(spec, deps, 'forbidden_origin');
-    if (!isJsonContentType(request)) return kitRefused(spec, deps, 'invalid_request');
-    const limited = await spend(deps, 'write', auth.userId);
-    if (limited !== null) return limited;
-    const deadline = (deps.bodyDeadline ?? readDeadline)();
-    const input = await readJsonInput(request, spec.input, deadline);
-    if (!input.ok) return kitRefused(spec, deps, 'invalid_request');
-    return serveUser(spec, auth.userId, input.value, deps);
-  };
-}
-
-async function spend(
-  deps: RouteDeps,
-  kind: keyof RouteBudgets,
-  userId: string,
-): Promise<Response | null> {
-  const decision = await (deps.budgets ?? INSTANCE_BUDGETS)[kind](userId);
-  return decision.ok ? null : rateLimitedResponse(decision.retryAfterSeconds);
-}
-
-/**
- * The steps after the request itself is accepted: the database (503
- * not_configured until one is set up), the user's row (upsertUser, with the
- * Privy ID from the verified token), first use when the route needs it (403
- * onboarding_required), then the handler. Whatever is thrown is mapped by
- * route-failure.ts.
- */
-async function serveUser<Input, Code extends string>(
-  spec: RouteSpecBase<Input, Code>,
-  privyUserId: string,
-  input: Input,
-  deps: RouteDeps,
-): Promise<Response> {
-  const log = deps.log ?? logServerError;
-  const access = (deps.database ?? getDb)(deps.env);
-  if (!access.ok) {
-    reportConfigProblem(log, 'api.not_configured', { reason: access.reason });
-    return notConfiguredResponse();
-  }
-  try {
-    const user = await upsertUser(access.db, privyUserId);
-    if (spec.onboarding === 'required' && onboardingStateOf(user) !== 'done') {
-      return kitRefused(spec, deps, 'onboarding_required');
+  return async (request, deps, context) => {
+    const user = await signedIn(request, deps, 'write');
+    if (!user.ok) return user.response;
+    const body = await writeInput(spec, request, deps);
+    if (!body.ok) return body.response;
+    const params = await paramsOf(spec.params, context);
+    const idempotency =
+      spec.idempotency === 'required'
+        ? idempotencyLookup(request, spec.name, body.value.bytes)
+        : null;
+    if (!params.ok || (spec.idempotency === 'required' && idempotency === null)) {
+      return kitRefused(spec, deps, 'invalid_request');
     }
-    return answerWith(spec, deps, await spec.handle(callFor(user, input, access.db, deps)));
-  } catch (error) {
-    const context = {
-      route: spec.name,
-      routePath: spec.routePath,
-      log,
-      report: deps.report ?? reportServerError,
+    const parsed = {
+      privyUserId: user.value,
+      input: body.value.input,
+      params: params.value,
+      idempotency,
     };
-    const failure = await failureOf(error, spec.dbErrors ?? {}, context);
-    if (failure.kind === 'kit') return kitRefused(spec, deps, failure.error);
-    return routeRefused(spec, deps, failure.error);
-  }
-}
-
-function callFor<Input>(user: User, input: Input, db: Db, deps: RouteDeps): UserCall<Input> {
-  const audit = deps.audit ?? appLogAudit;
-  return {
-    user,
-    input,
-    db,
-    now: deps.now ?? Date.now,
-    log: deps.log ?? logServerError,
-    audit: (fact: AuditFact) => {
-      audit(user.id, fact);
-    },
+    return withDatabase(spec, parsed, request, deps);
   };
-}
-
-/** The route's name and error table: all a refusal needs. */
-interface RouteTable<Code extends string> {
-  readonly name: string;
-  readonly errors: Readonly<Record<Code, number>>;
-}
-
-function answerWith<Code extends string>(
-  spec: RouteTable<Code>,
-  deps: RouteDeps,
-  answer: RouteAnswer<Code>,
-): Response {
-  if (answer.ok) return jsonResponse(answer.body, answer.status);
-  return routeRefused(spec, deps, answer.error);
-}
-
-function routeRefused<Code extends string>(
-  spec: RouteTable<Code>,
-  deps: RouteDeps,
-  error: Code,
-): Response {
-  (deps.logInfo ?? logServerInfo)('api.refused', { route: spec.name, error });
-  return errorResponse(error, spec.errors[error]);
-}
-
-function kitRefused(spec: { readonly name: string }, deps: RouteDeps, error: KitError): Response {
-  (deps.logInfo ?? logServerInfo)('api.refused', { route: spec.name, error });
-  return errorResponse(error, KIT_ERRORS[error]);
 }

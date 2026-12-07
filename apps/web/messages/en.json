@@ -207,6 +207,8 @@
     "problems": {
       "outdated": "The Terms or the Privacy Notice changed while this page was open. Reload the page and confirm again.",
       "clock": "Your device's clock seems to be wrong. Set the correct time and try again.",
+      "identity": "VoxSol couldn't confirm that this wallet belongs to your account. Sign out, sign in again and try once more. If it keeps happening, write to support@voxsol.app.",
+      "blocked": "VoxSol can't be used with this wallet. If you think this is a mistake, write to <link>{email}</link>.",
       "rejected": "VoxSol couldn't accept this confirmation. Please try again, or write to support@voxsol.app.",
       "slow_down": "Too many tries. Please wait a moment and try again.",
       "unavailable": "Couldn't reach VoxSol. Please try again."

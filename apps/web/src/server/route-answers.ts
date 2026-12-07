@@ -1,23 +1,8 @@
 import 'server-only';
+import { KIT_ERRORS, type KitError } from '@/features/auth/api-errors';
 import { NO_STORE, RETRY_AFTER_SECONDS } from '@/features/auth/server/request-auth';
 
-/**
- * The refusals the route kit answers itself, before or around a handler,
- * and their statuses. A route adds its contract's own codes (its `errors`
- * table). `invalid_request`, `rate_limited`, `onboarding_required` and
- * `unavailable` are the contracts' own words; the other two never reach the
- * app's own pages: `forbidden_origin` only answers a request from another
- * site, and `internal_error` is our bug.
- */
-export const KIT_ERRORS = {
-  invalid_request: 400,
-  forbidden_origin: 403,
-  onboarding_required: 403,
-  rate_limited: 429,
-  internal_error: 500,
-  unavailable: 503,
-} as const;
-export type KitError = keyof typeof KIT_ERRORS;
+export { KIT_ERRORS, type KitError };
 
 /** A JSON object to answer with. */
 export type JsonBody = Readonly<Record<string, unknown>>;
@@ -47,10 +32,14 @@ export function jsonResponse(
   return Response.json(body, { status, headers: { ...NO_STORE, ...headers } });
 }
 
-/** `{ "error": code }` with its status; an outage also says when to come back. */
+/** Refusals worth retrying soon: an outage, or no current screening list. */
+const RETRY_SOON: ReadonlySet<string> = new Set(['unavailable', 'screening_unavailable']);
+
+/** `{ "error": code }` with its status; a refusal worth retrying soon says when. */
 export function errorResponse(error: string, status: number): Response {
-  const retry: Record<string, string> =
-    status === 503 ? { 'Retry-After': String(RETRY_AFTER_SECONDS) } : {};
+  const retry: Record<string, string> = RETRY_SOON.has(error)
+    ? { 'Retry-After': String(RETRY_AFTER_SECONDS) }
+    : {};
   return jsonResponse({ error }, status, retry);
 }
 
@@ -72,4 +61,12 @@ export function rateLimitedResponse(retryAfterSeconds: number): Response {
  */
 export function methodNotAllowed(allow: string): Response {
   return jsonResponse({ error: 'method_not_allowed' }, 405, { Allow: allow });
+}
+
+/**
+ * The browser gave up on the request, so nobody reads this answer. 499 is
+ * the usual "client closed request" status, so the logs say what happened.
+ */
+export function clientGone(): Response {
+  return new Response(null, { status: 499, headers: NO_STORE });
 }

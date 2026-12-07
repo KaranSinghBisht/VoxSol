@@ -76,6 +76,18 @@ describe('the first-use flow', () => {
     });
   });
 
+  it('ends in blocked for a wallet VoxSol can not serve: nothing goes back to the boxes', () => {
+    const blocked = after(
+      ...tickAll,
+      { type: 'start' },
+      { type: 'signed' },
+      { type: 'save_failed', problem: 'blocked' },
+    );
+    expect(blocked).toEqual({ phase: 'blocked', ticks: ALL });
+    expect(firstUseAfter(blocked, { type: 'start' })).toBe(blocked);
+    expect(firstUseAfter(blocked, { type: 'tick', box: 'age', ticked: false })).toBe(blocked);
+  });
+
   it('ignores ticks while signing, and events out of turn', () => {
     const signing = after(...tickAll, { type: 'start' });
     expect(firstUseAfter(signing, { type: 'tick', box: 'age', ticked: false })).toBe(signing);

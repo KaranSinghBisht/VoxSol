@@ -70,13 +70,18 @@ export function changeProblemOf(error: ContactError): ChangeProblem {
     case 'rate_limited':
       return 'slow_down';
     case 'unavailable':
+    case 'not_configured':
       return 'not_available';
     case 'unauthorized':
+    case 'internal_error':
       return 'unavailable';
     case 'invalid_request':
     case 'invalid_name':
     case 'wrong_wallet':
     case 'signature_invalid':
+    case 'forbidden_origin':
+    case 'method_not_allowed':
+    case 'idempotency_key_reused':
       return 'rejected';
   }
 }

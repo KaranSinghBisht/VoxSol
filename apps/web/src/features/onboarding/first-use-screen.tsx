@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useId } from 'react';
 import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
 import { PrivyGuide } from '@/features/auth/privy-guide';
+import { SUPPORT_EMAIL, supportLink } from '@/features/auth/support-email';
 import type { Signer } from '@/features/signing/use-signer';
 import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { FirstUseBoxes } from './first-use-boxes';
@@ -89,6 +90,11 @@ interface FirstUseStatusProps {
 function FirstUseStatus({ state, signerStatus }: FirstUseStatusProps) {
   const t = useTranslations('Onboarding');
   const tFailure = useTranslations('SigningFailure');
+  if (state.phase === 'blocked') {
+    return (
+      <p role="alert">{t.rich('problems.blocked', { email: SUPPORT_EMAIL, link: supportLink })}</p>
+    );
+  }
   if (state.phase !== 'ticking') return <p role="status">{t(state.phase)}</p>;
   if (state.problem !== null) return <ProblemAlert problem={state.problem} />;
   if (signerStatus === 'unsupported') return <p role="alert">{tFailure('not_supported')}</p>;
@@ -100,7 +106,12 @@ function FirstUseStatus({ state, signerStatus }: FirstUseStatusProps) {
 function ProblemAlert({ problem }: { readonly problem: FirstUseProblem }) {
   const tFailure = useTranslations('SigningFailure');
   const t = useTranslations('Onboarding');
-  const text =
-    problem.step === 'sign' ? tFailure(problem.failure) : t(`problems.${problem.problem}`);
-  return <p role="alert">{text}</p>;
+  if (problem.step === 'sign') return <p role="alert">{tFailure(problem.failure)}</p>;
+  // The flow ends in its own `blocked` phase; this only keeps the type whole.
+  if (problem.problem === 'blocked') {
+    return (
+      <p role="alert">{t.rich('problems.blocked', { email: SUPPORT_EMAIL, link: supportLink })}</p>
+    );
+  }
+  return <p role="alert">{t(`problems.${problem.problem}`)}</p>;
 }

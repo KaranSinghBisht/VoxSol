@@ -1,5 +1,6 @@
 import { addressBookHash, buildSignedMessage, verifySignedMessage } from '@voxsol/solana/message';
 import { describe, expect, it } from 'vitest';
+import { KIT_ERRORS } from '@/features/auth/api-errors';
 import { signatureBytesOf } from '@/features/signing/wire-fields';
 import {
   BookChangeRequest,
@@ -80,6 +81,7 @@ describe('the contact routes’ errors', () => {
       expect(ContactErrorBody.parse({ error: code })).toEqual({ error: code });
     }
     expect(CONTACT_ERRORS.change_conflict).toBe(409);
+    expect(CONTACT_ERRORS).toMatchObject(KIT_ERRORS);
     expect(ContactErrorBody.safeParse({ error: 'not_found' }).success).toBe(false);
   });
 });
