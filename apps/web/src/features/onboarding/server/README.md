@@ -1,31 +1,41 @@
 # First use: the server side
 
-`POST /api/onboarding` (`first-use-handler.ts`) stores the signed first-use statement, and `GET /api/me` (`features/auth/server/me-handler.ts`) says whether first use is `required` or `done` (`onboarding-state.ts`). Both follow `../contract.ts`. The route is written with the route kit (`src/server/README.md`), which checks the token, the origin, the body and the budget first.
+`POST /api/onboarding` (`first-use-handler.ts`) stores the signed first-use statement, and `GET /api/me` (`features/auth/server/me-handler.ts`) says whether first use is `required` or `done` (`onboarding-state.ts`). Both follow `../contract.ts`. The route is written with the route kit (`src/server/README.md`), which checks the token, the budget, the origin, the body (up to 16 KiB here: the identity token lists every linked account) and the database first.
+
+## Before first use can work: switch on identity tokens (Karan)
+
+In the Privy dashboard for the production app, **User management, Authentication, Advanced: switch on "Return user data in an identity token"**, then do the same for the development app. Until it is on, Privy issues no identity token, the browser has none to send, and **first use cannot complete**: the screen says it couldn't confirm the wallet belongs to the account. Nothing is live on this route yet, so refusing is the safe state.
 
 ## `POST /api/onboarding`
 
 After the kit's checks, in order:
 
 1. `userId` is the token's own Privy ID, or 403 `wrong_user`.
-2. Both versions are `CURRENT_TERMS_VERSION` and `CURRENT_PRIVACY_VERSION` from `../contract.ts`, the same constants the first-use screen signs, or 409 `outdated_version`.
+2. Both versions are `CURRENT_TERMS_VERSION` and `CURRENT_PRIVACY_VERSION` from `../contract.ts`, the constants the first-use screen signs, or 409 `outdated_version`.
 3. `signedAt` is at most 5 minutes old and at most 2 minutes ahead of the server's clock, or 422 `stale_signature`. The browser stamps the time before the passkey or authenticator prompt opens, so 5 minutes covers a user who takes a while there (Privy's own MFA window is 2 minutes) and a slow network; 2 minutes ahead allows a device clock that runs a little fast.
 4. If the user already has a wallet, `wallet` is that one, or 403 `wrong_wallet`.
-5. The signature verifies over the bytes rebuilt from the fields (`buildSignedMessage(firstUseStatementOf(body))`) for `wallet`, or 422 `signature_invalid`.
-6. The wallet is screened against the sanctions list. `listed` is refused with 422 `address_blocked`. `cannot_say` (no current list) does not block first use: every money route screens again and refuses on `cannot_say`.
-7. Unless first use is already `done`: `setUserWallet` (once per user; a different wallet is `wrong_wallet`, and a wallet another user holds is refused with the same `wrong_wallet`, never saying whose), then `confirmAdult`, `acceptTerms`, `acceptPrivacyNotice`. Each is its own statement: should one fail, the user stays `required`, and sending the same statement again completes it.
-8. An audit fact `first_use` with `decision` (`stored`, `repeat` or `refused`), both versions, `signedAt` and the screening answer (`screening`, and `screeningReason` or `listPublishedOn`). Never the wallet or the signature.
+5. **The identity token** (`features/auth/server/identity-token.ts`): verified against Privy's published keys for the app (ES256, `iss` privy.io, `aud` the app ID, live `exp`), its `sub` must be the access token's user, and its `linked_accounts` must list `wallet` as an embedded Solana wallet (`type` wallet, `wallet_client_type` privy, `chain_type` solana). Otherwise 403 `identity_unverified`. Keys that can't be fetched answer 503 `unavailable` and log `onboarding.identity_unavailable`.
+6. The signature verifies over the bytes rebuilt from the fields (`buildSignedMessage(firstUseStatementOf(body))`) for `wallet`, or 422 `signature_invalid`. It is kept as the evidence of acceptance.
+7. The wallet is screened (`screening: 'refuse_listed'`). Listed is refused with 422 `address_blocked`, and that refusal is audited; the screen shows a final "blocked" state with the support address. "Cannot say" doesn't block first use: every money route screens again under `clear_only`.
+8. Unless first use is already `done`, one transaction: `recordFirstUse` (binds the wallet once, records the 18+ confirmation and both acceptances, and stores the statement in `first_use_statements`), then a `first_use` entry in the hash-chained audit log (decision, wallet, versions, `signedAt`, signature, the screening answer). A wallet already bound to another user is `wrong_wallet`, never saying whose. The same statement sent twice at once stores once (`first_use_replayed`) and both answers are `done`.
 
-Answer: 200 `{ "onboarding": "done" }`. The same valid statement twice is `done` both times; the second stores nothing new.
+Answer: 200 `{ "onboarding": "done" }`.
 
-`GET /api/me` with a database adds `onboarding`: `done` once the stored row has a wallet, the 18+ confirmation and today's two versions; `required` otherwise, including after either document gets a new version. Without a database it answers exactly `{ "userId" }` as before, with no request budget; if the database fails it answers that again and logs `me.db_failed`, and every route that needs first use still refuses on its own.
+**Why step 5 exists.** Without it, someone holding a victim's access token (but not their passkey) could make a fresh keypair, sign the statement with it and post it: their key would become the victim's wallet for good (the database refuses any later change), the 18+ confirmation and the Terms would be recorded without the victim, and the victim would get `wrong_wallet` from then on. The identity token is Privy's own statement of which embedded wallet the account has, and a fresh key is in no account's list. A test replays exactly this attack.
 
-## What the server can't check: whose wallet it is
+`GET /api/me` with a database adds `onboarding`: `done` once the stored row has a wallet, the 18+ confirmation and today's two versions; `required` otherwise, including after either document gets a new version. Without a database it answers exactly `{ "userId" }` as before, with no request budget. If anything fails after sign-in (the database, or a bug, which is also reported), it answers that again, and every route that needs first use still refuses on its own.
 
-The server holds no Privy app secret, on purpose, so it can't ask Privy which embedded wallet belongs to the signed-in user. What it checks is that the statement was signed by the key of the wallet it names, so whoever posted it controls that key. The browser only ever signs with the session's own embedded wallet, so in normal use they are the same; but a user who signs in and posts a statement made with some other key they control (a wallet outside Privy) would have that wallet bound instead. They gain nothing over their own money: the bound wallet is what every later route requires (`wrong_wallet` otherwise), and on-chain limits and the browser's own checks don't trust the server's binding. The cost is that the binding is "a wallet this user controls", not "this user's Privy wallet".
+## Runbook: a wallet bound wrongly
 
-**The hardening that closes it:** verify a Privy identity token. Once "Return user data in an identity token" is switched on in the Privy dashboard (User management, Authentication, Advanced), Privy issues a JWT per session, ES256, `iss` `privy.io`, `aud` the app ID, `sub` the user's DID, expiring after about an hour, whose `linked_accounts` claim lists the user's linked accounts (https://docs.privy.io/user-management/users/identity-tokens, read 7 Dec 2026). The browser would send it with the statement in a `privy-id-token` header (`useIdentityToken`), and the route would verify it as it verifies the access token and require `wallet` to be the user's embedded Solana wallet in that list. No secret is needed. To confirm first: that the token is signed by the same published keys as the access token (the page doesn't say), that the embedded Solana wallet appears in `linked_accounts`, and that a token issued just after the wallet is created already lists it. It needs that dashboard setting (Karan).
+The database refuses to change a bound wallet for any role (`users_stamp` raises `VX007`), and statements, contact changes and audit entries can't be updated or deleted either. So there is no "unbind": there is **erasure**, the one path the triggers already let through.
 
-## Contract questions (for the browser lane)
+1. Confirm out of band that the person asking is the account's owner (their Google account, from support@voxsol.app), and write down what happened: the account, the wrong wallet, when, how it was noticed.
+2. Check the wrong wallet holds nothing of theirs: a wallet that isn't their Privy wallet can't have been used to sign their sends (the browser signs with the session's own wallet), but look at its contacts and proposals anyway.
+3. As the owner (the session pooler string, never the app's), run `select voxsol.erase_user('<their users.id>')` (or `eraseUser` from an operator script). It deletes their rows in every table in one transaction, first-use statements and idempotency keys included (their foreign keys cascade), and leaves every other user's audit chain whole.
+4. They sign in again: a new row, `/api/me` says `required`, and they confirm first use with their real wallet.
 
-- **No code for a listed wallet.** `ONBOARDING_ERRORS` has nothing for a wallet the sanctions list names, so the route answers `address_blocked` (422), the contacts contract's word (`FIRST_USE_ERRORS`). The browser doesn't parse it as one of its codes and shows "unavailable". Adding `address_blocked: 422` to `ONBOARDING_ERRORS` and a case to `saveProblemOf` would let the screen say so.
-- **503 is `not_configured`, not `unavailable`.** With no database every user route answers `not_configured` (the app's word, from `src/server/db-response.ts`); an outage answers `unavailable` with `Retry-After`. The browser treats both as unavailable.
+What erasure loses: their address book, proposals, ledger and audit chain on our side (their money is on chain and untouched). If that history must be kept, the alternative is a reviewed, owner-run migration in one transaction that, for that one user only, sets `voxsol.erasing` the way `erase_user` does, deletes the wrongly signed rows (`first_use_statements`, `contact_changes` and the `contacts` derived from them), disables `users_stamp` with `alter table ... disable trigger` long enough to set `wallet_address` and `wallet_verified_at` to null and clear the acceptances, re-enables it, and appends nothing to the audit chain (the app can't, and a hand-made row wouldn't verify). Prefer erasure.
+
+## Contract notes
+
+- With no database, every user route answers 503 `not_configured` (in `KIT_ERRORS`, which the contract spreads); an outage answers `unavailable` with `Retry-After`. The browser shows both as unavailable.
