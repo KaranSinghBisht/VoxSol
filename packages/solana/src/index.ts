@@ -3,4 +3,5 @@
 export * from './check/index';
 export * from './decode/index';
 export * from './observe/index';
+export * from './send/index';
 export * from './verify/index';

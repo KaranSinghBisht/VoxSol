@@ -412,6 +412,12 @@ importers:
 
   packages/solana:
     dependencies:
+      '@solana-program/system':
+        specifier: 'catalog:'
+        version: 0.16.0(@solana/kit@8.6.0(typescript@6.0.3))
+      '@solana-program/token':
+        specifier: 'catalog:'
+        version: 0.18.0(@solana/kit@8.6.0(typescript@6.0.3))
       '@solana/kit':
         specifier: 'catalog:'
         version: 8.6.0(typescript@6.0.3)
@@ -425,12 +431,6 @@ importers:
         specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
-      '@solana-program/system':
-        specifier: 'catalog:'
-        version: 0.16.0(@solana/kit@8.6.0(typescript@6.0.3))
-      '@solana-program/token':
-        specifier: 'catalog:'
-        version: 0.18.0(@solana/kit@8.6.0(typescript@6.0.3))
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.7

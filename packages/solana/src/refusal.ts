@@ -79,8 +79,20 @@ export const REFUSAL_REASONS = [
   'authority_changed',
   /** An account of the user's closes (other than wrapped SOL unwrapped in a swap). */
   'account_closed',
-  /** The wallet would keep less than 0.005 SOL. */
+  /** The wallet would spend into its last 0.005 SOL on something other than fees. */
   'sol_reserve',
+
+  // Building a send (@voxsol/solana/send)
+  /** A malformed request: a bad address or blockhash, a zero amount, SOL as a token. */
+  'invalid_request',
+  /** The recipient is the sender. */
+  'recipient_is_sender',
+  /** The recipient is a program, or a program's data. */
+  'recipient_is_program',
+  /** The recipient is a token account, not a wallet. */
+  'recipient_is_token_account',
+  /** The recipient is an account another program owns, not a wallet. */
+  'recipient_not_wallet',
 ] as const;
 
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];

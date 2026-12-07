@@ -16,7 +16,8 @@
     },
     "./jupiter/timing": "./src/jupiter/timing.ts",
     "./observe": "./src/observe/index.ts",
-    "./verify": "./src/verify/index.ts"
+    "./verify": "./src/verify/index.ts",
+    "./send": "./src/send/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -24,14 +25,14 @@
     "jupiter:shape": "node src/jupiter/cli/shape.ts"
   },
   "dependencies": {
+    "@solana-program/system": "catalog:",
+    "@solana-program/token": "catalog:",
     "@solana/kit": "catalog:",
     "@voxsol/intents": "workspace:*",
     "@voxsol/spoken-preview": "workspace:*",
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@solana-program/system": "catalog:",
-    "@solana-program/token": "catalog:",
     "@types/node": "catalog:",
     "litesvm": "catalog:",
     "typescript": "catalog:",
