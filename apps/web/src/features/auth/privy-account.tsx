@@ -2,13 +2,11 @@
 
 import { useLogin, usePrivy } from '@privy-io/react-auth';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
 import { ChainProvider } from '@/features/chain/chain-provider';
-import { PortfolioCard } from '@/features/portfolio/portfolio-card';
 import { AuthProvider } from './auth-provider';
-import { SessionPanel } from './session-panel';
 import { SessionReportsProvider } from './session-reports';
 import { rememberSignedIn } from './signed-in-flag';
+import { SignedInView } from './signed-in-view';
 
 export interface PrivyAccountProps {
   readonly appId: string;
@@ -80,16 +78,14 @@ function Account({
     [logout],
   );
 
-  // The portfolio and the session panel share what the server said about the session.
+  // Every card shares what the server said about the session.
   return (
     <SessionReportsProvider userId={ready && authenticated ? user?.id : undefined}>
-      <PortfolioCard />
-      <SessionPanel
+      <SignedInView
         loginPending={loginPending}
         onLoginOpened={loginOpened}
         onSignInAgain={signInAgain}
       />
-      <SafetyChecklist />
     </SessionReportsProvider>
   );
 }

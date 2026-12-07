@@ -173,5 +173,17 @@
     "unreachable": "Couldn't reach the Solana network. Check your connection and try again.",
     "refused": "The Solana network turned the request down. Please try again in a moment.",
     "malformed": "The Solana network sent an answer VoxSol can't use. Please try again."
+  },
+  "Signing": {
+    "unsupportedTitle": "Update your browser to approve payments",
+    "unsupported": "This browser can't check signatures, and VoxSol checks every signature before it is used, so nothing can be signed here. You can still see your balances and receive money. To approve payments and save contacts, use Chrome or Edge 137, Firefox 129, Safari 17 or later."
+  },
+  "SigningFailure": {
+    "cancelled": "You closed the passkey prompt, so nothing was signed.",
+    "mfa_failed": "Your passkey or code couldn't be verified, so nothing was signed. Please try again.",
+    "wallet_unavailable": "Your wallet couldn't sign just now. Please try again.",
+    "not_supported": "This browser can't check signatures, so VoxSol won't sign anything here.",
+    "changed_after_signing": "What your wallet returned wasn't exactly what you approved, so VoxSol discarded it. Nothing was saved or sent.",
+    "not_checked": "VoxSol hadn't checked this, so it wasn't signed. Please start again."
   }
 }
