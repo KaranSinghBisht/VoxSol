@@ -75,3 +75,5 @@ Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.
 ## License
 
 [MIT](LICENSE)
+
+One test fixture, `packages/allowance/test/fixtures/swig-upgrade-11.so`, is a third-party binary licensed under the GNU AGPL-3.0, with its own notice in [`packages/allowance/test/fixtures/README.md`](packages/allowance/test/fixtures/README.md).
