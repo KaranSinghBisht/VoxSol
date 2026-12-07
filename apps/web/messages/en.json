@@ -164,7 +164,8 @@
     "over_cap": "During the beta, one transaction can be worth up to {cap}. This one is worth about {value}.",
     "over_cap_converted": "During the beta, one transaction can be worth up to {cap} (about {capLocal}). This one is worth about {valueLocal}.",
     "value_unknown": "Prices are unavailable right now, so this can't be checked against the beta limit. Please try again in a minute.",
-    "sol_reserve": "VoxSol always keeps 0.005 SOL in your wallet for fees. You can use up to {max} SOL here.",
-    "sol_reserve_empty": "VoxSol always keeps 0.005 SOL in your wallet for fees, and there isn't enough SOL left for this. Add a little SOL first."
+    "sol_reserve": "VoxSol always leaves 0.005 SOL in your wallet to pay fees. You can use up to {max} SOL here.",
+    "sol_reserve_empty": "VoxSol always leaves 0.005 SOL in your wallet to pay fees, and there isn't enough SOL above that for this. Add a little SOL first.",
+    "fee_over_cap": "The network fee is unusually high right now, so nothing was sent or swapped. Please try again in a minute."
   }
 }

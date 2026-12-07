@@ -14,6 +14,7 @@ const KEYS = {
   value_unknown: true,
   sol_reserve: true,
   sol_reserve_empty: true,
+  fee_over_cap: true,
 } satisfies Record<LimitKey, true>;
 
 const translators = {
@@ -57,12 +58,22 @@ describe('the Limits messages', () => {
     );
   });
 
-  it('says how much SOL can go', () => {
+  it('says how much SOL can go, and that the reserve stays in the user’s own wallet', () => {
     expect(translators.en('sol_reserve', VALUES)).toBe(
-      'VoxSol always keeps 0.005 SOL in your wallet for fees. You can use up to 0.994995 SOL here.',
+      'VoxSol always leaves 0.005 SOL in your wallet to pay fees. You can use up to 0.994995 SOL here.',
     );
     expect(translators.hi('sol_reserve', VALUES)).toBe(
-      'VoxSol फ़ीस के लिए आपके वॉलेट में हमेशा 0.005 SOL रखता है। यहाँ आप ज़्यादा से ज़्यादा 0.994995 SOL इस्तेमाल कर सकते हैं।',
+      'VoxSol फ़ीस भरने के लिए आपके वॉलेट में हमेशा 0.005 SOL छोड़ देता है। यहाँ आप ज़्यादा से ज़्यादा 0.994995 SOL इस्तेमाल कर सकते हैं।',
     );
+  });
+
+  it('says in Hindi that the value cannot be checked against the limit', () => {
+    expect(translators.hi('value_unknown')).toBe(
+      'अभी कीमतें उपलब्ध नहीं हैं, इसलिए इसे बीटा की सीमा के हिसाब से जाँचा नहीं जा सकता। कृपया एक मिनट बाद फिर से कोशिश करें।',
+    );
+  });
+
+  it('never says VoxSol keeps the SOL', () => {
+    expect(JSON.stringify([en.Limits, hi.Limits])).not.toMatch(/keeps|रखता/u);
   });
 });

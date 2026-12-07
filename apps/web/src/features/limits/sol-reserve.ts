@@ -1,28 +1,41 @@
 import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
 
 /**
- * Swaps and sends never touch the last 0.005 SOL in the main wallet, so the
- * user can always pay the fee to stop the AI or move their money (PLAN.md
- * section 2, "A SOL reserve").
+ * The SOL reserve (PLAN.md section 2), as decided on 7 Dec 2026. The rule,
+ * word for word, so it can be compared with the transaction checker that
+ * enforces it on the simulated result:
+ *
+ *   SOL the user spends other than the network fee and priority fee
+ *   (transfers, wraps, account deposits) must leave at least 0.005 SOL in the
+ *   wallet; the network and priority fee itself may come out of the reserve,
+ *   up to the fee cap.
+ *
+ * So a wallet already under the reserve can still move its tokens out: the
+ * reserve exists to pay fees.
  */
 export const SOL_RESERVE_LAMPORTS = 5_000_000n;
 
+/**
+ * The most a transaction's network and priority fee may be: 0.001 SOL, 200
+ * times the 5,000-lamport base fee of one signature. A placeholder until the
+ * transaction checker sets its fee limit, which this must then equal.
+ */
+export const FEE_CAP_LAMPORTS = 1_000_000n;
+
 const SOL_DECIMALS = 9;
 
-/** How a transaction moves the wallet's SOL, in lamports. */
-export interface SolFlow {
+/** How a transaction spends the wallet's SOL, in lamports. */
+export interface SolSpend {
   /** The wallet's SOL balance before the transaction. */
   readonly balance: bigint;
-  /** SOL the transaction moves out: the amount sent, or swapped from SOL. 0n for a token send or a swap from a token. */
-  readonly outgoing: bigint;
   /**
-   * Everything else it takes in SOL: the network and priority fees, and the
-   * rent of any account it creates and doesn't close. 0n when someone else
-   * pays, as in Jupiter's gasless swaps.
+   * SOL spent other than the fee: the amount sent, or swapped from SOL, SOL
+   * wrapped, and the deposit of any account the transaction creates and
+   * doesn't close. 0n for a token send to an existing token account.
    */
-  readonly fees: bigint;
-  /** SOL it is sure to bring in, such as a swap's minimum output when that is SOL. Defaults to 0n. */
-  readonly incoming?: bigint;
+  readonly outgoing: bigint;
+  /** The network fee plus the priority fee. 0n when someone else pays, as in Jupiter's gasless swaps. */
+  readonly fee: bigint;
 }
 
 export type ReserveVerdict =
@@ -30,56 +43,51 @@ export type ReserveVerdict =
   | {
       readonly ok: false;
       readonly reason: 'sol_reserve';
-      /** The most SOL that could go out with these fees, in lamports; 0n when none can. */
+      /** The most SOL that could be spent other than the fee, in lamports; 0n when none can. */
       readonly largestOutgoing: bigint;
-    };
+    }
+  | { readonly ok: false; readonly reason: 'fee_over_cap' };
 
 /**
- * The largest amount of SOL that can go out while the reserve and the fees
- * stay covered: the answer to "send everything" (or "swap all my SOL"). 0n
- * when the balance doesn't cover the reserve and the fees.
+ * The most SOL a transaction may spend other than its fee: everything above
+ * the reserve, since the fee may come out of the reserve. The answer to
+ * "send everything" (or "swap all my SOL"); 0n at or under the reserve.
  */
-export function largestSolOutgoing(balance: bigint, fees: bigint): bigint {
-  assertLamports(balance, fees);
-  const spare = balance - fees - SOL_RESERVE_LAMPORTS;
-  return spare > 0n ? spare : 0n;
+export function largestSolOutgoing(balance: bigint): bigint {
+  assertLamports(balance);
+  return balance > SOL_RESERVE_LAMPORTS ? balance - SOL_RESERVE_LAMPORTS : 0n;
+}
+
+/** Whether a transaction keeps to the rule above. */
+export function checkSolReserve({ balance, outgoing, fee }: SolSpend): ReserveVerdict {
+  assertLamports(balance, outgoing, fee);
+  if (fee > FEE_CAP_LAMPORTS) return { ok: false, reason: 'fee_over_cap' };
+  const leavesReserve = outgoing === 0n || balance - outgoing >= SOL_RESERVE_LAMPORTS;
+  if (leavesReserve && outgoing + fee <= balance) return { ok: true };
+  return { ok: false, reason: 'sol_reserve', largestOutgoing: largestSolOutgoing(balance) };
 }
 
 /**
- * Whether a transaction leaves the reserve in place. It passes when the
- * wallet holds at least 0.005 SOL afterwards, or when it ends with no less
- * SOL than it started with, so a wallet already under the reserve can still
- * swap into SOL or receive.
+ * The spend to check once the transaction has been simulated: the exact SOL
+ * balance before and after, and the fee the transaction sets. Whatever else
+ * left the wallet (transfers, wraps, deposits) is the outgoing part; a
+ * transaction that brought SOL in has none.
  */
-export function checkSolReserve(flow: SolFlow): ReserveVerdict {
-  const { balance, outgoing, fees, incoming = 0n } = flow;
-  assertLamports(balance, outgoing, fees, incoming);
-  const after = balance - outgoing - fees + incoming;
-  if (after >= balance || after >= SOL_RESERVE_LAMPORTS) return { ok: true };
-  return {
-    ok: false,
-    reason: 'sol_reserve',
-    largestOutgoing: largestSolOutgoing(balance + incoming, fees),
-  };
-}
-
-/**
- * The flow to check once the transaction has been simulated: the exact SOL
- * balance before and after, rent and fees included, so nothing is estimated.
- */
-export function simulatedSolFlow(before: bigint, after: bigint): SolFlow {
-  return after <= before
-    ? { balance: before, outgoing: before - after, fees: 0n }
-    : { balance: before, outgoing: 0n, fees: 0n, incoming: after - before };
+export function simulatedSolSpend(before: bigint, after: bigint, fee: bigint): SolSpend {
+  assertLamports(before, after, fee);
+  const spent = before - after - fee;
+  return { balance: before, outgoing: spent > 0n ? spent : 0n, fee };
 }
 
 /** A key under "Limits" in the message files, and the amount to put in it. */
 export type ReserveMessage =
   | { readonly key: 'sol_reserve'; readonly values: { readonly max: string } }
-  | { readonly key: 'sol_reserve_empty' };
+  | { readonly key: 'sol_reserve_empty' }
+  | { readonly key: 'fee_over_cap' };
 
-/** The message for a refusal: how much SOL can go, or that none can. */
+/** The message for a refusal: how much SOL can go, that none can, or that the fee is too high. */
 export function reserveMessage(verdict: Extract<ReserveVerdict, { ok: false }>): ReserveMessage {
+  if (verdict.reason === 'fee_over_cap') return { key: 'fee_over_cap' };
   if (verdict.largestOutgoing === 0n) return { key: 'sol_reserve_empty' };
   return {
     key: 'sol_reserve',

@@ -41,19 +41,24 @@ export function capMessage(
   usdRates: Readonly<Record<string, number>>,
 ): CapMessage {
   if (verdict.reason === 'value_unknown') return { key: 'value_unknown' };
-  const rupees = { cap: verdict.capInr, value: verdict.valueInr };
+  // Rupees as numbers, for formatting only: the cap itself was checked in paise.
+  const rupees = { cap: rupeesOf(verdict.capPaise), value: rupeesOf(verdict.valuePaise) };
   if (currency === 'INR') return { key: 'over_cap', amounts: rupees };
   const perRupee = unitsPerRupee(currency, usdRates);
   if (perRupee === null) return { key: 'over_cap', amounts: rupees };
   return {
     key: 'over_cap_converted',
     amounts: {
-      cap: verdict.capInr,
-      capLocal: verdict.capInr * perRupee,
-      valueLocal: verdict.valueInr * perRupee,
+      cap: rupees.cap,
+      capLocal: rupees.cap * perRupee,
+      valueLocal: rupees.value * perRupee,
     },
     currency,
   };
+}
+
+function rupeesOf(paise: bigint): number {
+  return Number(paise) / 100;
 }
 
 /** Units of `currency` per rupee, through the dollar, or null without both rates. */
