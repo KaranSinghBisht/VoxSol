@@ -56,10 +56,12 @@ type PortfolioAnswer = Holdings & { readonly asOf: string };
 interface PortfolioQuery {
   readonly address: Address;
   readonly currency: CurrencyCode;
+  /** `fresh=1`: skip the balances kept for this address, as the app asks right after a send. */
+  readonly fresh: boolean;
 }
 
 /**
- * GET /api/portfolio?address=<base58>&currency=<code>: a wallet's balances,
+ * GET /api/portfolio?address=<base58>&currency=<code>[&fresh=1]: a wallet's balances,
  * valued in one of the supported currencies. Signed-in users only, checked
  * exactly as /api/me checks them, and each within a request budget (429
  * with Retry-After once it is spent). Never cached by the browser; upstream
@@ -105,13 +107,19 @@ export async function handlePortfolioRequest(
   return respond(holdings, request.signal, log);
 }
 
-/** One valid Solana address and one supported currency code, each given exactly once. */
+/**
+ * One valid Solana address and one supported currency code, each given
+ * exactly once, and optionally `fresh=1` once. The request budget already
+ * bounds how often anyone can make the server read balances anew.
+ */
 function readQuery(params: URLSearchParams): PortfolioQuery | null {
   const address = onlyValue(params, 'address');
   const currency = onlyValue(params, 'currency');
   if (address === null || !isAddress(address)) return null;
   if (currency === null || !isSupportedCurrency(currency)) return null;
-  return { address, currency };
+  const fresh = params.getAll('fresh');
+  if (fresh.length > 1 || (fresh.length === 1 && fresh[0] !== '1')) return null;
+  return { address, currency, fresh: fresh.length === 1 };
 }
 
 function onlyValue(params: URLSearchParams, name: string): string | null {
@@ -144,13 +152,13 @@ async function respond(
 }
 
 async function loadHoldings(
-  { address, currency }: PortfolioQuery,
+  { address, currency, fresh }: PortfolioQuery,
   keys: PortfolioKeys,
   sources: PortfolioSources,
   log: ServerLog,
 ): Promise<PortfolioAnswer> {
   const [balances, valuation] = await Promise.all([
-    loadBalances(address, keys.helius, sources, log),
+    loadBalances(address, keys.helius, fresh, sources, log),
     loadValuation(currency, keys.jupiter, sources, log),
   ]);
   const holdings =
@@ -165,11 +173,15 @@ async function loadHoldings(
 async function loadBalances(
   address: Address,
   heliusKey: string,
+  fresh: boolean,
   sources: PortfolioSources,
   log: ServerLog,
 ): Promise<WalletBalances> {
   try {
-    return await sources.balances(address, heliusKey);
+    // Only a fresh read says so: an ordinary one calls the source exactly as before.
+    return await (fresh
+      ? sources.balances(address, heliusKey, { fresh: true })
+      : sources.balances(address, heliusKey));
   } catch (error) {
     if (error instanceof UpstreamError) log('portfolio.upstream_unavailable', logFields(error));
     throw error;

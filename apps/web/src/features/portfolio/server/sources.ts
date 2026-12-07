@@ -8,7 +8,12 @@ import { createTtlCache, type TtlCache } from './ttl-cache';
 
 /** Where the portfolio's data comes from. Tests pass stand-ins, so no test touches the network. */
 export interface PortfolioSources {
-  readonly balances: (address: Address, heliusApiKey: string) => Promise<WalletBalances>;
+  /** `fresh` skips any balances kept for the address: asked for right after a send. */
+  readonly balances: (
+    address: Address,
+    heliusApiKey: string,
+    options?: { readonly fresh?: boolean },
+  ) => Promise<WalletBalances>;
   readonly usdPrices: (mints: readonly string[], jupiterApiKey: string) => Promise<UsdPrices>;
   readonly usdRates: () => Promise<UsdRates>;
 }
@@ -51,11 +56,15 @@ export function cachedSources(
   });
   return {
     // Stamped when read, so a reused answer says how old it is, not "just now".
-    balances: (address, apiKey) =>
-      balances(address, async () => ({
-        ...(await sources.balances(address, apiKey)),
-        fetchedAt: now(),
-      })),
+    balances: (address, apiKey, options) =>
+      balances(
+        address,
+        async () => ({
+          ...(await sources.balances(address, apiKey)),
+          fetchedAt: now(),
+        }),
+        { refresh: options?.fresh === true },
+      ),
     usdPrices: (mints, apiKey) =>
       pricesPerMint(prices, mints, () => sources.usdPrices(mints, apiKey)),
     usdRates: sources.usdRates,

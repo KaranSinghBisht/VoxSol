@@ -9,8 +9,17 @@ export interface TtlCacheOptions {
   readonly now?: () => number;
 }
 
+export interface TtlReadOptions {
+  /** Skip a kept answer and load anew (the new answer is then kept), as after a send. */
+  readonly refresh?: boolean;
+}
+
 /** Answers `key` from the cache, or by calling `load` and keeping its answer. */
-export type TtlCache<V> = (key: string, load: () => Promise<V>) => Promise<V>;
+export type TtlCache<V> = (
+  key: string,
+  load: () => Promise<V>,
+  options?: TtlReadOptions,
+) => Promise<V>;
 
 interface Entry<V> {
   readonly answer: Promise<V>;
@@ -38,12 +47,13 @@ export function createTtlCache<V>(options: TtlCacheOptions): TtlCache<V> {
   const now = options.now ?? Date.now;
   const entries = new Map<string, Entry<V>>();
 
-  return (key, load) => {
+  return (key, load, read = {}) => {
     const cached = entries.get(key);
     const at = now();
     // A clock that stepped back to before the answer arrived can't say how
     // old it is, so it is asked for again rather than reused for too long.
-    if (cached !== undefined && at >= cached.since && at < cached.expiresAt) return cached.answer;
+    const usable = cached !== undefined && at >= cached.since && at < cached.expiresAt;
+    if (usable && read.refresh !== true) return cached.answer;
 
     const answer = load();
     entries.delete(key);

@@ -7,6 +7,7 @@ import { ok, unavailable, type ApiOutcome } from '@/features/auth/api-outcome';
 import { useSessionReports } from '@/features/auth/session-reports';
 import { useAutomaticRetry } from '@/features/auth/use-automatic-retry';
 import type { CurrencyCode } from './currencies';
+import { freshBalancesRead, holdingsQuery, wantsFreshBalances } from './fresh-balances';
 import type { Holdings } from './holdings';
 import { readAsOf, readHoldingsResponse } from './holdings-response';
 import {
@@ -84,11 +85,11 @@ async function fetchHoldings(
   currency: CurrencyCode,
   signal: AbortSignal,
 ): Promise<FetchedHoldings> {
-  const query = new URLSearchParams({ address, currency });
+  const fresh = wantsFreshBalances(address);
   let asOf: number | null = null;
   const outcome = await callApi(
     {
-      path: `/api/portfolio?${query.toString()}`,
+      path: `/api/portfolio?${holdingsQuery(address, currency, fresh)}`,
       signal,
       read: (body) => {
         asOf = readAsOf(body);
@@ -97,6 +98,7 @@ async function fetchHoldings(
     },
     { getToken: getAccessToken },
   );
+  if (fresh && outcome.kind === 'ok') freshBalancesRead(address);
   return { outcome, asOf };
 }
 
