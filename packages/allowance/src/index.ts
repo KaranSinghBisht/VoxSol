@@ -61,6 +61,7 @@ export { availableAt, refillSlot, spend, windowSlots } from './windows';
 export type { RecurringCounter, SpendResult, WindowRule } from './windows';
 
 export * from './plan/index';
+export * from './check/index';
 
 export { readAllowance } from './read/allowance';
 export type { AllowanceView, ContactView, RoleView, TokenView, WindowView } from './read/allowance';
