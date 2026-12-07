@@ -3,7 +3,10 @@ import type { NewAuditEntry } from '../src/audit/audit-entry.ts';
 import { auditHash, GENESIS_HASH } from '../src/audit/audit-hash.ts';
 import { appendAudit, verifyAuditChain } from '../src/audit/audit-log.ts';
 import { toDbError } from '../src/errors.ts';
+import type { NewLedgerEntry } from '../src/ledger/ledger-input.ts';
+import { recordLedgerEntry } from '../src/ledger/ledger.ts';
 import { createProposal } from '../src/proposals/proposals.ts';
+import { getUser } from '../src/users/users.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import {
   expectDbError,
@@ -331,5 +334,41 @@ describe('verifyAuditChain', () => {
       length: 0,
       head: null,
     });
+  });
+});
+
+function receivedUsdc(label: string): NewLedgerEntry {
+  return {
+    signature: signature(label),
+    kind: 'receive',
+    proposalId: null,
+    status: 'finalized',
+    finalizedSlot: '1',
+    feeLamports: null,
+    valuation: null,
+    movements: [{ direction: 'in', mint: USDC_MINT, amount: '1', usdPrice: null, fiatValue: null }],
+  };
+}
+
+describe('erasing a user, as the README describes', () => {
+  it("removes every row of theirs and leaves everyone else's chain whole", async () => {
+    const leaving = await userWithTrail();
+    const staying = await userWithTrail();
+    await recordLedgerEntry(database.app, leaving, receivedUsdc('erase'), T0);
+    await database.asOwner(async (sql) => {
+      await sql`alter table voxsol.audit_log disable trigger audit_log_never_change`;
+      await sql`alter table voxsol.ledger_movements disable trigger ledger_movements_never_change`;
+      await sql`delete from voxsol.audit_log where user_id = ${leaving}`;
+      await sql`delete from voxsol.ledger_movements where user_id = ${leaving}`;
+      await sql`delete from voxsol.ledger_entries where user_id = ${leaving}`;
+      await sql`delete from voxsol.proposals where user_id = ${leaving}`;
+      await sql`delete from voxsol.contacts where user_id = ${leaving}`;
+      await sql`delete from voxsol.invite_redemptions where user_id = ${leaving}`;
+      await sql`delete from voxsol.users where id = ${leaving}`;
+      await sql`alter table voxsol.audit_log enable trigger audit_log_never_change`;
+      await sql`alter table voxsol.ledger_movements enable trigger ledger_movements_never_change`;
+    });
+    expect(await getUser(database.app, leaving)).toBeNull();
+    expect(await verifyAuditChain(database.app, staying)).toMatchObject({ ok: true, length: 6 });
   });
 });
