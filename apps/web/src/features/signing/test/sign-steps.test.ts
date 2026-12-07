@@ -1,64 +1,13 @@
-import { getAddressDecoder, signBytes, type Address } from '@solana/kit';
-import type { ContactRecord } from '@voxsol/solana/message';
+import { signBytes } from '@solana/kit';
 import type { CheckedTransaction } from '@voxsol/solana/verify';
-import { describe, expect, it, vi } from 'vitest';
-import {
-  signMessageSteps,
-  signTransactionSteps,
-  type SigningDeps,
-  type WalletSigner,
-} from '../sign-steps';
+import { describe, expect, it } from 'vitest';
+import { signMessageSteps, signTransactionSteps } from '../sign-steps';
 import { checkedSend, signLikePrivy, throwawayWallet } from './checked-send';
-
-const FRIEND = getAddressDecoder().decode(new Uint8Array(32).fill(7));
+import { FRIEND, contactFor, depsWith, honestSigner } from './signers';
 const PRIVY_CANCEL = Object.assign(new Error('MFA canceled'), { type: 'client_error' });
 const PRIVY_MFA_FAILED = Object.assign(new Error('MFA verification failed, retry.'), {
   type: 'missing_or_invalid_mfa',
 });
-
-type Wallet = Awaited<ReturnType<typeof throwawayWallet>>;
-
-function contactFor(wallet: Address): ContactRecord {
-  return {
-    kind: 'contact_record',
-    wallet,
-    name: 'Mummy',
-    address: FRIEND,
-    signedAt: '2026-12-07T10:15:30.000Z',
-  };
-}
-
-/** A clock that moves 10 ms each time it is read. */
-function steppingClock() {
-  let time = 0;
-  return () => (time += 10);
-}
-
-/** A signer over a real key that does what Privy's embedded wallet does, and records the order. */
-function honestSigner(wallet: Wallet, overrides: Partial<WalletSigner> = {}) {
-  const steps: string[] = [];
-  const signer: WalletSigner = {
-    wallet: wallet.address,
-    promptMfa: vi.fn(() => {
-      steps.push('mfa');
-      return Promise.resolve();
-    }),
-    signMessage: vi.fn(async (bytes: Uint8Array) => {
-      steps.push('sign');
-      return Uint8Array.from(await signBytes(wallet.keys.privateKey, bytes));
-    }),
-    signTransaction: vi.fn((bytes: Uint8Array) => {
-      steps.push('sign');
-      return signLikePrivy(bytes, wallet.keys, wallet.address);
-    }),
-    ...overrides,
-  };
-  return { signer, steps };
-}
-
-function depsWith(signer: WalletSigner | null, supported = true): SigningDeps {
-  return { signer, supported, now: steppingClock() };
-}
 
 describe('signMessageSteps', () => {
   it('prompts for MFA, then signs, verifies, and says how long each took', async () => {

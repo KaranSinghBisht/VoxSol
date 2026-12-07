@@ -3,6 +3,7 @@
 import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useId } from 'react';
+import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
 import { PrivyGuide } from '@/features/auth/privy-guide';
 import type { Signer } from '@/features/signing/use-signer';
 import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
@@ -14,13 +15,30 @@ import { useFirstUse } from './use-first-use';
  * The short screen a new user sees before anything else: tick three
  * statements (18 or older, the Terms, the privacy notice), then sign them
  * with the passkey. The signed statement goes to the server, which keeps it
- * as the record of acceptance. `onDone` once it is stored.
+ * as the record of acceptance. `onDone` once it is stored. Without a
+ * passkey or authenticator app nothing can be signed, so the safety
+ * checklist that enrolls one shows right below.
  */
 export function FirstUseScreen({ onDone }: { readonly onDone: () => void }) {
+  const { signerStatus, ...firstUse } = useFirstUse(onDone);
+  return (
+    <>
+      <FirstUseCard {...firstUse} signerStatus={signerStatus} />
+      {signerStatus === 'no-mfa' && <SafetyChecklist />}
+    </>
+  );
+}
+
+function FirstUseCard({
+  state,
+  dispatch,
+  signerStatus,
+  canConfirm,
+  confirm,
+}: ReturnType<typeof useFirstUse>) {
   const t = useTranslations('Onboarding');
   const titleId = useId();
   const { logout } = usePrivy();
-  const { state, dispatch, signerStatus, canConfirm, confirm } = useFirstUse(onDone);
 
   return (
     <section aria-labelledby={titleId} className={CARD}>
@@ -74,6 +92,7 @@ function FirstUseStatus({ state, signerStatus }: FirstUseStatusProps) {
   if (state.phase !== 'ticking') return <p role="status">{t(state.phase)}</p>;
   if (state.problem !== null) return <ProblemAlert problem={state.problem} />;
   if (signerStatus === 'unsupported') return <p role="alert">{tFailure('not_supported')}</p>;
+  if (signerStatus === 'no-mfa') return <p role="alert">{tFailure('mfa_not_enrolled')}</p>;
   if (signerStatus !== 'ready') return <p role="status">{t('preparing')}</p>;
   return allTicked(state.ticks) ? null : <p className="text-sm">{t('tickAll')}</p>;
 }

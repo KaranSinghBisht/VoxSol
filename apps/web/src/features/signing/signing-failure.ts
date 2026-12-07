@@ -3,7 +3,11 @@
  * each and a log can carry it as a code; Privy's own messages never reach
  * the screen.
  * - cancelled: the user closed the passkey or MFA prompt;
- * - mfa_failed: the passkey or code was wrong, too many tries, or timed out;
+ * - mfa_not_enrolled: no passkey or authenticator app is enrolled, so
+ *   Privy would sign without asking for one; nothing is asked of the wallet;
+ * - mfa_failed: the passkey or code was wrong, too many tries, or Privy's
+ *   own MFA timeout;
+ * - timed_out: the MFA prompt or the signature didn't settle in time;
  * - wallet_unavailable: no embedded wallet to sign with, or Privy failed;
  * - not_supported: this browser can't verify signatures (no Ed25519 in
  *   WebCrypto), so nothing is signed that couldn't be checked;
@@ -14,7 +18,9 @@
  */
 export const SIGNING_FAILURES = [
   'cancelled',
+  'mfa_not_enrolled',
   'mfa_failed',
+  'timed_out',
   'wallet_unavailable',
   'not_supported',
   'changed_after_signing',

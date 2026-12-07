@@ -73,6 +73,7 @@ function ReviewStatus({ state, signerStatus }: Omit<AddContactReviewProps, 'disp
   if (state.phase !== 'reviewing') return <p role="status">{t(state.phase)}</p>;
   if (state.problem !== null) return <p role="alert">{problemText(state.problem, t, tFailure)}</p>;
   if (signerStatus === 'unsupported') return <p role="alert">{tFailure('not_supported')}</p>;
+  if (signerStatus === 'no-mfa') return <p role="alert">{tFailure('mfa_not_enrolled')}</p>;
   return signerStatus === 'ready' ? null : <p role="status">{t('preparing')}</p>;
 }
 

@@ -20,12 +20,20 @@ import {
 } from './sign-steps';
 import { useSignatureSupport, type SignatureSupport } from './use-signature-support';
 
+/** The clock signing is timed with, read only when a step starts or ends. */
+function monotonicNow(): number {
+  return performance.now();
+}
+
 /** Our own screen is the approval surface: Privy's confirmation sheet stays hidden. */
 const HIDE_PRIVY_SCREEN = { uiOptions: { showWalletUIs: false } } as const;
 
 export interface Signer {
-  /** 'ready' once the browser can verify signatures and the embedded wallet can sign. */
-  readonly status: SignatureSupport | 'ready' | 'no-wallet';
+  /**
+   * 'ready' once the browser can verify signatures, the embedded wallet can
+   * sign and a passkey or authenticator app is enrolled ('no-mfa' until then).
+   */
+  readonly status: SignatureSupport | 'ready' | 'no-wallet' | 'no-mfa';
   /** The session's wallet, from Privy in this browser, or null while there is none. */
   readonly wallet: Address | null;
   /**
@@ -34,6 +42,12 @@ export interface Signer {
    */
   readonly signMessage: (message: SignedMessage) => Promise<Signed<MessageSignature>>;
   readonly signCheckedTransaction: (checked: CheckedTransaction) => Promise<Signed<string>>;
+}
+
+function statusOf(support: SignatureSupport, signer: WalletSigner | null): Signer['status'] {
+  if (support !== 'supported') return support;
+  if (signer === null) return 'no-wallet';
+  return signer.mfaEnrolled ? 'ready' : 'no-mfa';
 }
 
 /** Privy's embedded wallet in the list of connected wallets: same address, and Privy's own. */
@@ -51,9 +65,11 @@ function connectedEmbedded(
  * "Sign this message" and "sign this checked transaction" with the
  * session's embedded wallet, for our own approval screens.
  *
- * Each first calls Privy's promptMfa, which in Privy 3.52.1 always asks for
- * a fresh passkey or code (it is not skipped inside the 2-minute window), so
- * every approval is a passkey approval. Privy's MFA screen starts the
+ * Nothing is signed unless a passkey or authenticator app is enrolled:
+ * Privy 3.52.1's promptMfa returns at once without one. With one, each call
+ * first runs promptMfa, which then always asks for a fresh passkey or code
+ * (it is not skipped inside the 2-minute window), so every approval is a
+ * passkey approval. Each step has a deadline (STEP_DEADLINE_MS). Privy's MFA screen starts the
  * passkey prompt by itself once it has asked Privy's API for a challenge;
  * no user gesture of ours reaches that far, so the prompt is started as the
  * first thing the tap does. A browser that refuses a passkey prompt without
@@ -63,7 +79,7 @@ function connectedEmbedded(
  */
 export function useSigner(): Signer {
   const { user } = usePrivy();
-  const { promptMfa } = useMfa();
+  const { promptMfa, cancel: cancelMfa } = useMfa();
   const { ready, wallets } = useWallets();
   const messageSigner = useSignMessage();
   const transactionSigner = useSignTransaction();
@@ -72,12 +88,17 @@ export function useSigner(): Signer {
   const embedded = findEmbeddedSolanaWallet(user);
   const address = embedded !== null && isAddress(embedded.address) ? embedded.address : null;
   const connected = ready ? connectedEmbedded(wallets, address ?? undefined) : null;
+  // SMS doesn't count: a SIM swap would pass it. Read from the session, as Privy reports it.
+  const mfaEnrolled =
+    user?.mfaMethods.includes('passkey') === true || user?.mfaMethods.includes('totp') === true;
   const signer: WalletSigner | null =
     connected === null || address === null
       ? null
       : {
           wallet: address,
+          mfaEnrolled,
           promptMfa,
+          cancelMfa,
           signMessage: async (message) =>
             (
               await messageSigner.signMessage({
@@ -97,8 +118,8 @@ export function useSigner(): Signer {
             ).signedTransaction,
         };
 
-  const deps = { signer, supported: support === 'supported', now: () => performance.now() };
-  const status = support !== 'supported' ? support : signer === null ? 'no-wallet' : 'ready';
+  const deps = { signer, supported: support === 'supported', now: monotonicNow };
+  const status = statusOf(support, signer);
   return {
     status,
     wallet: address,

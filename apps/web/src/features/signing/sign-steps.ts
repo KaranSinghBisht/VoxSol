@@ -5,14 +5,25 @@ import {
   type SignedMessage,
 } from '@voxsol/solana/message';
 import { confirmSignedTransaction, type CheckedTransaction } from '@voxsol/solana/verify';
-import { signingFailureOf, type SigningFailure } from './signing-failure';
+import { fail, promptThenSign, STEP_DEADLINE_MS, type Signed } from './prompt-then-sign';
+
+export { STEP_DEADLINE_MS, type Signed, type SigningTiming } from './prompt-then-sign';
 
 /** The session's embedded wallet, as Privy offers it to sign with. */
 export interface WalletSigner {
   /** Its address, from the Privy session in this browser, never from a server. */
   readonly wallet: Address;
+  /**
+   * Whether the user has a passkey or an authenticator app enrolled for
+   * MFA. Privy 3.52.1's promptMfa returns at once without one, and with
+   * Privy's sheet hidden the signature would then come back without any
+   * prompt, so nothing is signed until one is enrolled.
+   */
+  readonly mfaEnrolled: boolean;
   /** Privy's MFA prompt: resolves once a passkey or code is verified. */
   readonly promptMfa: () => Promise<void>;
+  /** Closes Privy's MFA prompt, for a prompt that ran out of time. */
+  readonly cancelMfa: () => void;
   /** Signs exactly these bytes, with Privy's own screen hidden. */
   readonly signMessage: (bytes: Uint8Array) => Promise<Uint8Array>;
   /** Signs this transaction, with Privy's own screen hidden, and returns the whole of it. */
@@ -26,48 +37,26 @@ export interface SigningDeps {
   readonly supported: boolean;
   /** A monotonic clock in milliseconds, such as performance.now. */
   readonly now: () => number;
+  /** How long each step may take; STEP_DEADLINE_MS unless a test says otherwise. */
+  readonly deadlineMs?: number;
 }
 
-/** How long each step took: Privy's MFA prompt, then the signature itself. */
-export interface SigningTiming {
-  readonly mfaMs: number;
-  readonly signMs: number;
+/** The signer, or the failure that stops signing before the wallet is asked anything. */
+function signerOf(deps: SigningDeps): WalletSigner | Signed<never> {
+  if (!deps.supported) return fail('not_supported');
+  if (deps.signer === null) return fail('wallet_unavailable');
+  if (!deps.signer.mfaEnrolled) return fail('mfa_not_enrolled');
+  return deps.signer;
 }
 
-export type Signed<T> =
-  | { readonly ok: true; readonly value: T; readonly timing: SigningTiming }
-  | { readonly ok: false; readonly failure: SigningFailure };
-
-function fail<T>(failure: SigningFailure): Signed<T> {
-  return { ok: false, failure };
-}
-
-/**
- * Privy's MFA prompt, then the signature, each timed. The prompt is the
- * first thing that waits, so a tap that starts signing also starts Privy's
- * passkey screen (see use-signer.ts). Every rejection becomes a fixed failure.
- */
-async function promptThenSign(
-  deps: SigningDeps & { readonly signer: WalletSigner },
-  sign: () => Promise<Uint8Array>,
-): Promise<Signed<Uint8Array>> {
-  const started = deps.now();
-  try {
-    await deps.signer.promptMfa();
-  } catch (error) {
-    return fail(signingFailureOf(error));
-  }
-  const verified = deps.now();
-  try {
-    const value = await sign();
-    return {
-      ok: true,
-      value,
-      timing: { mfaMs: verified - started, signMs: deps.now() - verified },
-    };
-  } catch (error) {
-    return fail(signingFailureOf(error));
-  }
+function stepsFor(deps: SigningDeps, signer: WalletSigner, sign: () => Promise<Uint8Array>) {
+  return {
+    promptMfa: signer.promptMfa,
+    cancelMfa: signer.cancelMfa,
+    sign,
+    now: deps.now,
+    deadlineMs: deps.deadlineMs ?? STEP_DEADLINE_MS,
+  };
 }
 
 export interface MessageSignature {
@@ -86,13 +75,12 @@ export async function signMessageSteps(
   deps: SigningDeps,
   message: SignedMessage,
 ): Promise<Signed<MessageSignature>> {
-  if (!deps.supported) return fail('not_supported');
-  const { signer } = deps;
-  if (signer === null) return fail('wallet_unavailable');
+  const signer = signerOf(deps);
+  if ('ok' in signer) return signer;
   const built = buildSignedMessage(message);
   if (!built.ok || message.wallet !== signer.wallet) return fail('not_checked');
   const bytes = built.value;
-  const signed = await promptThenSign({ ...deps, signer }, () => signer.signMessage(bytes));
+  const signed = await promptThenSign(stepsFor(deps, signer, () => signer.signMessage(bytes)));
   if (!signed.ok) return signed;
   const expected = { kind: message.kind, wallet: signer.wallet };
   const verified = await verifySignedMessage(bytes, signed.value, expected);
@@ -124,12 +112,12 @@ export async function signTransactionSteps(
   deps: SigningDeps,
   checked: CheckedTransaction,
 ): Promise<Signed<string>> {
-  if (!deps.supported) return fail('not_supported');
-  const { signer } = deps;
-  if (signer === null) return fail('wallet_unavailable');
+  const signer = signerOf(deps);
+  if ('ok' in signer) return signer;
   if (!(await isUnsignedCheck(checked, signer.wallet))) return fail('not_checked');
   const unsigned = Uint8Array.from(getBase64Encoder().encode(checked.transaction.wire));
-  const signed = await promptThenSign({ ...deps, signer }, () => signer.signTransaction(unsigned));
+  const sign = () => signer.signTransaction(unsigned);
+  const signed = await promptThenSign(stepsFor(deps, signer, sign));
   if (!signed.ok) return signed;
   const signedWire = getBase64Decoder().decode(signed.value);
   const confirmed = await confirmSignedTransaction(checked, signedWire);

@@ -181,7 +181,9 @@
   },
   "SigningFailure": {
     "cancelled": "You closed the passkey prompt, so nothing was signed.",
+    "mfa_not_enrolled": "Set up a passkey or an authenticator app first, under \"Keep your wallet safe\", so that every signature asks for one. Nothing was signed.",
     "mfa_failed": "Your passkey or code couldn't be verified, so nothing was signed. Please try again.",
+    "timed_out": "Your wallet didn't respond in time, so nothing was signed. Please try again.",
     "wallet_unavailable": "Your wallet couldn't sign just now. Please try again.",
     "not_supported": "This browser can't check signatures, so VoxSol won't sign anything here.",
     "changed_after_signing": "What your wallet returned wasn't exactly what you approved, so VoxSol discarded it. Nothing was saved or sent.",
