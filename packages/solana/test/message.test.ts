@@ -213,8 +213,8 @@ describe('building', () => {
   it.each([
     ['a line feed', 'Mummy\nAddress: x'],
     ['a carriage return', 'Mummy\rWallet'],
-    ['a line separator', 'Mummy Address'],
-    ['a paragraph separator', 'Mummy Address'],
+    ['a line separator', 'Mummy\u2028Address'],
+    ['a paragraph separator', 'Mummy\u2029Address'],
     ['an address', `Mummy ${FRIEND}`],
     ['outer spaces', ' Mummy'],
     ['nothing', ''],

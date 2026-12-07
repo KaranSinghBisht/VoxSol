@@ -209,5 +209,71 @@
       "slow_down": "Too many tries. Please wait a moment and try again.",
       "unavailable": "Couldn't reach VoxSol. Please try again."
     }
+  },
+  "Sections": {
+    "label": "Sections",
+    "home": "Home",
+    "contacts": "Contacts"
+  },
+  "Contacts": {
+    "title": "Contacts",
+    "intro": "You sign every contact with your passkey, so VoxSol's server can't change the address a name pays.",
+    "loading": "Loading your contacts…",
+    "notAvailable": "Contacts aren't available yet.",
+    "failed": "Couldn't load your contacts.",
+    "empty": "No contacts yet.",
+    "add": "Add a contact",
+    "addTitle": "New contact",
+    "nameLabel": "Name",
+    "nameHint": "The name you'll use when you pay them, such as Mummy or Ravi Sharma.",
+    "addressLabel": "Solana address",
+    "addressHint": "Paste the address from the person or the app you're paying. Never type it from memory or from a voice message.",
+    "review": "Review",
+    "cancel": "Cancel",
+    "back": "Back",
+    "reviewTitle": "Check the address",
+    "reviewIntro": "Compare the full address with the one you copied, every character. Payment previews will show it in short as {short}.",
+    "reviewName": "Name",
+    "reviewAddress": "Full address",
+    "reviewShort": "In payment previews",
+    "save": "Save with your passkey",
+    "preparing": "Getting your wallet ready to sign…",
+    "signing": "Waiting for your passkey…",
+    "saving": "Saving the contact…",
+    "saved": "{name} is saved.",
+    "remove": "Remove",
+    "removeLabel": "Remove {name}",
+    "removing": "Removing…",
+    "removeFailed": "Couldn't remove the contact. Please try again.",
+    "signedOn": "Signed on {date}",
+    "invalid": "This contact's signature doesn't check out, so it can't be used. Remove it, then add it again if you still need it.",
+    "duplicate": "Two contacts have this name, so neither can be used. Remove the one you don't need.",
+    "unreadableName": "A contact whose name can't be shown",
+    "nameProblems": {
+      "empty": "Enter a name.",
+      "too_long": "Use a name of at most 64 characters.",
+      "hidden_character": "Use plain letters, without invisible or control characters.",
+      "address": "A name can't contain an address, or anything that looks like part of one. For a long name with a number, try a shorter one.",
+      "long_number": "A name can't contain a phone or account number.",
+      "line_break": "Keep the name on one line.",
+      "taken": "You already have a contact with this name. Choose another, for example with a surname."
+    },
+    "addressProblems": {
+      "empty": "Paste the address.",
+      "not_an_address": "This isn't a Solana address. Copy it again from where you got it.",
+      "own_wallet": "This is your own wallet's address."
+    },
+    "saveProblems": {
+      "name_taken": "You already have a contact with this name.",
+      "address_is_wallet": "This is your own wallet's address.",
+      "limit_reached": "You have as many contacts as the beta allows. Remove one to add another.",
+      "address_blocked": "VoxSol can't save this address.",
+      "onboarding_required": "Please confirm the first-use statement first. Reload the page to see it.",
+      "clock": "Your device's clock seems to be wrong. Set the correct time and try again.",
+      "rejected": "VoxSol couldn't accept this contact. Please try again.",
+      "slow_down": "Too many tries. Please wait a moment and try again.",
+      "not_available": "Contacts aren't available yet.",
+      "unavailable": "Couldn't reach VoxSol. Please try again."
+    }
   }
 }
