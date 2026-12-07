@@ -8,6 +8,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
+    "./check": "./src/check/index.ts",
     "./decode": "./src/decode/index.ts",
     "./jupiter": {
       "browser": null,
@@ -26,6 +27,8 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@solana-program/system": "catalog:",
+    "@solana-program/token": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

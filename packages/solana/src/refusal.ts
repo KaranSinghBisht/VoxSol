@@ -17,6 +17,14 @@ export const REFUSAL_REASONS = [
   'lookup_index_out_of_range',
   /** An instruction's program comes from a lookup table, which the runtime forbids. */
   'program_from_lookup_table',
+
+  // The allowlist (@voxsol/solana/check)
+  /** A top-level instruction calls a program the checker does not know. */
+  'program_not_allowed',
+  /** A known program, but an instruction this action may not carry. */
+  'instruction_not_allowed',
+  /** Two limits or two prices, a limit above the maximum, or a price without a limit. */
+  'compute_budget_invalid',
 ] as const;
 
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];
