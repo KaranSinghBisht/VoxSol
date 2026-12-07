@@ -5,6 +5,7 @@ import {
   type AddContactEvent,
   type AddContactState,
 } from '../add-contact-flow';
+import type { PreparedChange } from '../book-change';
 import { checkNewContact } from '../new-contact';
 import { addressOf } from './helpers';
 
@@ -12,6 +13,12 @@ const WALLET = addressOf(1);
 const FRIEND = addressOf(7);
 const CONTACT = { name: 'Mummy', address: FRIEND };
 const CONTEXT = { wallet: WALLET, namesInUse: [] };
+const PREPARED: PreparedChange = {
+  action: 'add',
+  ...CONTACT,
+  change: 1,
+  bookAfter: '8ec5c3154202827a532eca1c780697592b193ab82d048dee251f9dd9243beaa9',
+};
 
 function after(...events: AddContactEvent[]): AddContactState {
   return events.reduce(addContactAfter, ADD_CONTACT_START);
@@ -26,6 +33,7 @@ const reviewed: AddContactEvent[] = [
   ...typed,
   { type: 'review', check: checkNewContact({ name: 'Mummy', address: FRIEND }, CONTEXT) },
 ];
+const ready: AddContactEvent[] = [...reviewed, { type: 'prepared', prepared: PREPARED }];
 
 describe('the add-contact flow', () => {
   it('opens an empty form and keeps what is typed', () => {
@@ -49,54 +57,57 @@ describe('the add-contact flow', () => {
     });
   });
 
+  it('can’t start signing until the change is prepared', () => {
+    expect(after(...reviewed)).toEqual({
+      phase: 'reviewing',
+      contact: CONTACT,
+      prepared: null,
+      problem: null,
+    });
+    expect(after(...reviewed, { type: 'start' }).phase).toBe('reviewing');
+  });
+
   it('reviews, signs, saves, and closes saying which contact was saved', () => {
-    expect(after(...reviewed)).toEqual({ phase: 'reviewing', contact: CONTACT, problem: null });
-    expect(after(...reviewed, { type: 'start' })).toEqual({ phase: 'signing', contact: CONTACT });
-    expect(after(...reviewed, { type: 'start' }, { type: 'signed' })).toEqual({
+    expect(after(...ready, { type: 'start' })).toEqual({ phase: 'signing', contact: CONTACT });
+    expect(after(...ready, { type: 'start' }, { type: 'signed' })).toEqual({
       phase: 'saving',
       contact: CONTACT,
     });
-    expect(after(...reviewed, { type: 'start' }, { type: 'signed' }, { type: 'saved' })).toEqual({
+    expect(after(...ready, { type: 'start' }, { type: 'signed' }, { type: 'saved' })).toEqual({
       phase: 'closed',
       saved: 'Mummy',
     });
   });
 
-  it('goes back to the review with the reason when signing or saving fails', () => {
-    expect(
-      after(...reviewed, { type: 'start' }, { type: 'sign_failed', failure: 'cancelled' }),
-    ).toEqual({
+  it('goes back to the review with the reason, to be prepared again, when signing or saving fails', () => {
+    const signFailure = { step: 'sign', failure: 'cancelled' } as const;
+    expect(after(...ready, { type: 'start' }, { type: 'failed', failure: signFailure })).toEqual({
       phase: 'reviewing',
       contact: CONTACT,
-      problem: { step: 'sign', failure: 'cancelled' },
+      prepared: null,
+      problem: signFailure,
     });
-    const saveFailed = after(
-      ...reviewed,
+    const saveFailure = { step: 'save', problem: 'changed_elsewhere' } as const;
+    const saved = after(
+      ...ready,
       { type: 'start' },
       { type: 'signed' },
-      {
-        type: 'save_failed',
-        problem: 'not_available',
-      },
+      { type: 'failed', failure: saveFailure },
     );
-    expect(saveFailed).toEqual({
-      phase: 'reviewing',
-      contact: CONTACT,
-      problem: { step: 'save', problem: 'not_available' },
-    });
+    expect(saved).toMatchObject({ phase: 'reviewing', prepared: null, problem: saveFailure });
   });
 
   it('sends a name or address the server refused back to the form, with that field marked', () => {
-    const signedThen = [...reviewed, { type: 'start' }, { type: 'signed' }] as AddContactEvent[];
-    expect(after(...signedThen, { type: 'save_failed', problem: 'name_taken' })).toEqual({
+    const signedThen = [...ready, { type: 'start' }, { type: 'signed' }] as AddContactEvent[];
+    const taken = { step: 'save', problem: 'name_taken' } as const;
+    expect(after(...signedThen, { type: 'failed', failure: taken })).toEqual({
       phase: 'editing',
       draft: CONTACT,
       nameProblem: 'taken',
       addressProblem: null,
     });
-    expect(
-      after(...signedThen, { type: 'save_failed', problem: 'address_is_wallet' }),
-    ).toMatchObject({
+    const own = { step: 'save', problem: 'address_is_wallet' } as const;
+    expect(after(...signedThen, { type: 'failed', failure: own })).toMatchObject({
       phase: 'editing',
       addressProblem: 'own_wallet',
     });
@@ -112,11 +123,12 @@ describe('the add-contact flow', () => {
   });
 
   it('ignores events out of turn: nothing changes while signing', () => {
-    const signing = after(...reviewed, { type: 'start' });
+    const signing = after(...ready, { type: 'start' });
     for (const event of [
       { type: 'close' },
       { type: 'back' },
       { type: 'edit', field: 'name', value: 'x' },
+      { type: 'prepared', prepared: PREPARED },
       { type: 'saved' },
       { type: 'start' },
     ] as AddContactEvent[]) {

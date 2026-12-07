@@ -1,5 +1,5 @@
 import { getAddressDecoder, signBytes, type Address } from '@solana/kit';
-import type { ContactRecord } from '@voxsol/solana/message';
+import type { AddressBookChange } from '@voxsol/solana/message';
 import { vi } from 'vitest';
 import type { SigningDeps, WalletSigner } from '../sign-steps';
 import { signLikePrivy, throwawayWallet } from './checked-send';
@@ -9,12 +9,16 @@ export const FRIEND = getAddressDecoder().decode(new Uint8Array(32).fill(7));
 
 export type Wallet = Awaited<ReturnType<typeof throwawayWallet>>;
 
-export function contactFor(wallet: Address): ContactRecord {
+/** Adding Mummy as a book's first change, for `wallet`. */
+export function contactFor(wallet: Address): AddressBookChange {
   return {
-    kind: 'contact_record',
+    kind: 'address_book_change',
     wallet,
+    action: 'add',
     name: 'Mummy',
     address: FRIEND,
+    change: 1,
+    bookAfter: '8ec5c3154202827a532eca1c780697592b193ab82d048dee251f9dd9243beaa9',
     signedAt: '2026-12-07T10:15:30.000Z',
   };
 }

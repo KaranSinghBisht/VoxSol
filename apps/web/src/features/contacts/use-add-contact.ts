@@ -1,20 +1,16 @@
 'use client';
 
-import { getAccessToken } from '@privy-io/react-auth';
-import type { Address } from '@solana/kit';
 import { useEffect, useReducer, type Dispatch } from 'react';
-import { useSessionReports } from '@/features/auth/session-reports';
-import type { Signer } from '@/features/signing/use-signer';
 import {
   ADD_CONTACT_START,
   addContactAfter,
   type AddContactEvent,
   type AddContactState,
 } from './add-contact-flow';
-import { saveContact } from './contacts-api';
-import type { AddContactRequest } from './contract';
-import { checkNewContact } from './new-contact';
-import { runAddContact } from './run-add-contact';
+import { prepareChange } from './book-change';
+import { checkNewContact, type NewContact } from './new-contact';
+import { useBookChange, type BookChangeOptions } from './use-book-change';
+import type { BookEntry } from './verify-book';
 
 export interface AddContact {
   readonly state: AddContactState;
@@ -25,48 +21,56 @@ export interface AddContact {
   readonly save: () => void;
 }
 
-interface AddContactOptions {
-  readonly userId: string;
-  readonly wallet: Address;
-  readonly signer: Signer;
-  /** Every name in the address book now, for the in-use check. */
-  readonly namesInUse: readonly string[];
-  /** Called once a contact is saved, to reload the list. */
-  readonly onSaved: () => void;
+/** The verified book a change is made to. */
+export interface UsableBook {
+  readonly entries: readonly BookEntry[];
+  readonly change: number;
+}
+
+/**
+ * Prepares the change for the contact under review, and again whenever the
+ * book it applies to changes. A contact that no longer applies (its name
+ * taken in the meantime) goes back to the form, where Review says why.
+ */
+function usePreparedAdd(
+  state: AddContactState,
+  book: UsableBook,
+  dispatch: Dispatch<AddContactEvent>,
+): void {
+  const reviewing = state.phase === 'reviewing' ? state : null;
+  const contact: NewContact | null = reviewing?.contact ?? null;
+  const stale = reviewing !== null && reviewing.prepared?.change !== book.change + 1;
+  useEffect(() => {
+    if (!stale || contact === null) return;
+    let current = true;
+    void prepareChange(book, { action: 'add', ...contact }).then((prepared) => {
+      if (current) dispatch(prepared === null ? { type: 'back' } : { type: 'prepared', prepared });
+    });
+    return () => {
+      current = false;
+    };
+  }, [stale, contact, book, dispatch]);
 }
 
 /** The add-contact flow's state and its two actions. */
-export function useAddContact(options: AddContactOptions): AddContact {
-  const { userId, wallet, signer, namesInUse, onSaved } = options;
-  const { report } = useSessionReports();
+export function useAddContact(
+  options: BookChangeOptions & { readonly book: UsableBook },
+): AddContact {
+  const { wallet, signer, book } = options;
   const [state, dispatch] = useReducer(addContactAfter, ADD_CONTACT_START);
-
-  const saved = state.phase === 'closed' ? state.saved : null;
-  useEffect(() => {
-    if (saved !== null) onSaved();
-  }, [saved, onSaved]);
+  const run = useBookChange(options);
+  usePreparedAdd(state, book, dispatch);
 
   const review = () => {
     if (state.phase !== 'editing') return;
+    const namesInUse = book.entries.map((entry) => entry.name);
     dispatch({ type: 'review', check: checkNewContact(state.draft, { wallet, namesInUse }) });
   };
 
   const save = () => {
-    if (state.phase !== 'reviewing' || signer.status !== 'ready') return;
+    if (state.phase !== 'reviewing' || state.prepared === null || signer.status !== 'ready') return;
     dispatch({ type: 'start' });
-    const post = async (request: AddContactRequest) => {
-      const outcome = await saveContact(request, new AbortController().signal, {
-        getToken: getAccessToken,
-      });
-      report(userId, outcome);
-      return outcome;
-    };
-    // Signing opens the passkey prompt before anything here is awaited.
-    void runAddContact(
-      { sign: signer.signMessage, save: post, now: () => new Date(), dispatch },
-      wallet,
-      state.contact,
-    );
+    run(state.prepared, dispatch);
   };
 
   return { state, dispatch, review, save };

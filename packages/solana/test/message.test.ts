@@ -19,10 +19,11 @@ import {
   buildSignedMessage,
   parseSignedMessage,
   verifySignedMessage,
-  type ContactRecord,
+  type AddressBookChange,
   type FirstUseStatement,
   type SignedMessage,
 } from '../src/message/index';
+import { MAX_MESSAGE_BYTES, unwrapText } from '../src/message/envelope';
 import { NO_TABLES } from './helpers/transactions';
 
 /** RFC 8032, section 7.1, TEST 1: a published test key, never anyone's wallet. */
@@ -37,11 +38,17 @@ const fromHex = (hex: string) => Uint8Array.from(Buffer.from(hex, 'hex'));
 const utf8 = (text: string) => new TextEncoder().encode(text);
 const concat = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap((part) => [...part]));
 
-const CONTACT: ContactRecord = {
-  kind: 'contact_record',
+/** SHA-256 of "Mummy", a tab and FRIEND: the book after adding Mummy to an empty one. */
+const BOOK_AFTER = '8ec5c3154202827a532eca1c780697592b193ab82d048dee251f9dd9243beaa9';
+
+const CONTACT: AddressBookChange = {
+  kind: 'address_book_change',
   wallet: WALLET,
+  action: 'add',
   name: 'Mummy',
   address: FRIEND,
+  change: 1,
+  bookAfter: BOOK_AFTER,
   signedAt: SIGNED_AT,
 };
 
@@ -55,10 +62,13 @@ const FIRST_USE: FirstUseStatement = {
 };
 
 const CONTACT_TEXT = [
-  'VoxSol contact record',
-  'I add this contact to my VoxSol address book.',
+  'VoxSol address book change',
+  'I make this change to my VoxSol address book.',
+  'Action: add',
   'Name: Mummy',
   `Address: ${FRIEND}`,
+  'Change number: 1',
+  `Address book after this change: ${BOOK_AFTER}`,
   `Wallet: ${WALLET}`,
   `Signed at: ${SIGNED_AT}`,
 ].join('\n');
@@ -133,7 +143,7 @@ describe('the off-chain envelope', () => {
 describe('signatures, with the deterministic RFC 8032 key', () => {
   /** Ed25519 is deterministic: these never change for these bytes and this key. */
   const CONTACT_SIGNATURE =
-    'TikXK2kVHur9ht3gaLwog5Mpf9hGaBoEx1McdQjbSrDXyYf3u4uVZYc3cDB22c1cYcWzJfJ7kpuQ64k15ieG568';
+    '4VsnKiLjcbUcDyYoZaK6Homa472G3kF92o1QxNCusBXzR7F2EjA1QKTFay4Uip84Pn4ht9w7uWc6JcZrXnX46U6T';
   const FIRST_USE_SIGNATURE =
     '3msHEw9CcgCNmhTptxr6yMTXfvWvYduGJeYjQgXFY8LJ7ioR9hNmsJzVy9PDU4bwtqwCSYQ1oM8DV7cZcYpTMXLb';
   const signatureOf = (base58: string) => Uint8Array.from(getBase58Encoder().encode(base58));
@@ -150,7 +160,7 @@ describe('signatures, with the deterministic RFC 8032 key', () => {
 
   it('verifies each pinned signature for its own kind and wallet', async () => {
     const contact = await verifySignedMessage(built(CONTACT), signatureOf(CONTACT_SIGNATURE), {
-      kind: 'contact_record',
+      kind: 'address_book_change',
       wallet: WALLET,
     });
     expect(contact).toEqual({ ok: true, value: CONTACT });
@@ -170,14 +180,14 @@ describe('signatures, with the deterministic RFC 8032 key', () => {
     const asContact = await verifySignedMessage(
       built(FIRST_USE),
       signatureOf(FIRST_USE_SIGNATURE),
-      { kind: 'contact_record', wallet: WALLET },
+      { kind: 'address_book_change', wallet: WALLET },
     );
     expect(asContact).toEqual({ ok: false, problem: 'wrong_kind' });
   });
 
   it('refuses a message for another wallet than the session’s', async () => {
     const result = await verifySignedMessage(built(CONTACT), signatureOf(CONTACT_SIGNATURE), {
-      kind: 'contact_record',
+      kind: 'address_book_change',
       wallet: FRIEND,
     });
     expect(result).toEqual({ ok: false, problem: 'wrong_wallet' });
@@ -186,7 +196,7 @@ describe('signatures, with the deterministic RFC 8032 key', () => {
   it('refuses a signature by any other key, a changed byte, or the wrong length', async () => {
     const stranger = await generateKeyPair();
     const bytes = built(CONTACT);
-    const expected = { kind: 'contact_record', wallet: WALLET } as const;
+    const expected = { kind: 'address_book_change', wallet: WALLET } as const;
     const theirs = await signBytes(stranger.privateKey, bytes);
     expect(await verifySignedMessage(bytes, theirs, expected)).toEqual({
       ok: false,
@@ -202,7 +212,7 @@ describe('signatures, with the deterministic RFC 8032 key', () => {
   it('refuses the right signature over bytes that changed after signing', async () => {
     const other = built({ ...CONTACT, name: 'Papa' });
     const result = await verifySignedMessage(other, signatureOf(CONTACT_SIGNATURE), {
-      kind: 'contact_record',
+      kind: 'address_book_change',
       wallet: WALLET,
     });
     expect(result).toEqual({ ok: false, problem: 'signature_invalid' });
@@ -215,9 +225,11 @@ describe('building', () => {
     ['a carriage return', 'Mummy\rWallet'],
     ['a line separator', 'Mummy\u2028Address'],
     ['a paragraph separator', 'Mummy\u2029Address'],
-    ['an address', `Mummy ${FRIEND}`],
+    ['a tab', 'Mummy\tPapa'],
+    ['an invisible filler', 'Mum\u3164my'],
     ['outer spaces', ' Mummy'],
     ['nothing', ''],
+    ['65 characters', 'x'.repeat(65)],
   ])('refuses a name with %s', (_case, name) => {
     expect(buildSignedMessage({ ...CONTACT, name })).toEqual({
       ok: false,
@@ -253,7 +265,7 @@ describe('building', () => {
   });
 
   it('writes only the fields its layout names, whatever else the object carries', () => {
-    const extra = { ...CONTACT, note: '\nWallet: x' } as ContactRecord;
+    const extra = { ...CONTACT, note: '\nWallet: x' } as AddressBookChange;
     expect(built(extra)).toEqual(built(CONTACT));
   });
 });
@@ -270,9 +282,16 @@ describe('parsing is strict', () => {
     ['Windows line endings', CONTACT_TEXT.replaceAll('\n', '\r\n')],
     ['an extra line', `${CONTACT_TEXT}\nNote: hi`],
     ['a missing line', lines.slice(0, -1).join('\n')],
-    ['two lines swapped', [lines[0], lines[1], lines[3], lines[2], lines[4], lines[5]].join('\n')],
+    ['two lines swapped', [...lines.slice(0, 3), lines[4], lines[3], ...lines.slice(5)].join('\n')],
     ['another label', CONTACT_TEXT.replace('Name: ', 'Nickname: ')],
-    ['another purpose', CONTACT_TEXT.replace('VoxSol contact record', 'VoxSol contact')],
+    ['another purpose', CONTACT_TEXT.replace('VoxSol address book change', 'VoxSol address book')],
+    ['another action', CONTACT_TEXT.replace('Action: add', 'Action: replace')],
+    [
+      'a change number with a leading zero',
+      CONTACT_TEXT.replace('Change number: 1', 'Change number: 01'),
+    ],
+    ['change number 0', CONTACT_TEXT.replace('Change number: 1', 'Change number: 0')],
+    ['an upper-case hash', CONTACT_TEXT.replace(BOOK_AFTER, BOOK_AFTER.toUpperCase())],
     ['a space before a value', CONTACT_TEXT.replace('Name: ', 'Name:  ')],
   ])('refuses %s', (_case, text) => {
     expect(parseSignedMessage(rawEnvelope([WALLET], text))).toEqual({
@@ -285,8 +304,10 @@ describe('parsing is strict', () => {
     expect(parseSignedMessage(rawEnvelope([FRIEND], CONTACT_TEXT)).ok).toBe(false);
   });
 
-  it('refuses two signers', () => {
-    expect(parseSignedMessage(rawEnvelope([WALLET, FRIEND], CONTACT_TEXT)).ok).toBe(false);
+  it('refuses two signers, even when the first is the message’s own wallet', () => {
+    // 32 bytes of 0xff sort after the wallet's key (0xd7...), so the wallet comes first.
+    const last = getAddressDecoder().decode(new Uint8Array(32).fill(0xff));
+    expect(parseSignedMessage(rawEnvelope([WALLET, last], CONTACT_TEXT)).ok).toBe(false);
   });
 
   it('refuses a version 0 envelope with the same text', () => {
@@ -305,8 +326,17 @@ describe('parsing is strict', () => {
     expect(parseSignedMessage(concat(bytes, Uint8Array.of(0xc3))).ok).toBe(false);
   });
 
-  it('refuses bytes that are no envelope, and oversized ones', () => {
+  it('refuses bytes that are no envelope', () => {
     expect(parseSignedMessage(utf8(CONTACT_TEXT)).ok).toBe(false);
-    expect(parseSignedMessage(new Uint8Array(4096).fill(0xff)).ok).toBe(false);
+  });
+
+  it('refuses an envelope over the size limit before decoding, though it is valid', () => {
+    const long = rawEnvelope([WALLET], 'x'.repeat(MAX_MESSAGE_BYTES));
+    expect(unwrapText(long)).toBeNull();
+    const short = rawEnvelope([WALLET], 'x'.repeat(MAX_MESSAGE_BYTES - 100));
+    expect(unwrapText(short)).toEqual({
+      signer: WALLET,
+      text: 'x'.repeat(MAX_MESSAGE_BYTES - 100),
+    });
   });
 });

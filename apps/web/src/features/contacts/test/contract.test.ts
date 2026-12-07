@@ -1,98 +1,82 @@
-import {
-  generateKeyPair,
-  getAddressDecoder,
-  getAddressFromPublicKey,
-  signBytes,
-} from '@solana/kit';
-import { buildSignedMessage, verifySignedMessage } from '@voxsol/solana/message';
+import { addressBookHash, buildSignedMessage, verifySignedMessage } from '@voxsol/solana/message';
 import { describe, expect, it } from 'vitest';
-import { base58Of, signatureBytesOf } from '@/features/signing/wire-fields';
+import { signatureBytesOf } from '@/features/signing/wire-fields';
 import {
-  AddContactRequest,
+  BookChangeRequest,
+  BookResponse,
   CONTACT_ERRORS,
   ContactErrorBody,
-  ContactsResponse,
   MAX_CONTACTS,
-  contactPath,
-  contactRecordOf,
+  bookChangeOf,
 } from '../contract';
+import { addressOf, servedBook, servedChange, throwawayWallet } from './helpers';
 
-const FRIEND = getAddressDecoder().decode(new Uint8Array(32).fill(7));
+const MUMMY = { name: 'Mummy', address: addressOf(7) };
 
 async function signedRequest() {
-  const keys = await generateKeyPair();
-  const wallet = await getAddressFromPublicKey(keys.publicKey);
-  const fields = { name: 'Mummy', address: FRIEND, signedAt: '2026-12-07T10:15:30.000Z' };
-  const built = buildSignedMessage(contactRecordOf(wallet, fields));
-  if (!built.ok) throw new Error(built.problem);
-  const signature = base58Of(await signBytes(keys.privateKey, built.value));
-  return { wallet, body: { ...fields, wallet, signature } };
+  const wallet = await throwawayWallet();
+  const bookAfter = (await addressBookHash([MUMMY])) ?? '';
+  const change = await servedChange({ action: 'add', ...MUMMY, change: 1, bookAfter }, wallet);
+  return { wallet, body: { ...change, wallet: wallet.address } };
 }
 
-describe('POST /api/contacts', () => {
+describe('POST /api/contacts/changes', () => {
   it('lets the server rebuild exactly the bytes the wallet signed, and verify them', async () => {
     const { wallet, body } = await signedRequest();
-    const request = AddContactRequest.parse(JSON.parse(JSON.stringify(body)));
-    const rebuilt = buildSignedMessage(contactRecordOf(request.wallet, request));
+    const request = BookChangeRequest.parse(JSON.parse(JSON.stringify(body)));
+    const rebuilt = buildSignedMessage(bookChangeOf(request));
     if (!rebuilt.ok) throw new Error(rebuilt.problem);
     const verified = await verifySignedMessage(rebuilt.value, signatureBytesOf(request.signature), {
-      kind: 'contact_record',
-      wallet,
+      kind: 'address_book_change',
+      wallet: wallet.address,
     });
     expect(verified.ok).toBe(true);
   });
 
   it.each([
+    ['another action', { action: 'replace' }],
+    ['change number 0', { change: 0 }],
+    ['a fractional change number', { change: 1.5 }],
+    ['a change number past 2^53', { change: 2 ** 53 }],
+    ['an upper-case hash', { bookAfter: 'A'.repeat(64) }],
+    ['a short hash', { bookAfter: 'a'.repeat(63) }],
     ['a name with a line break', { name: 'Mummy\nAddress: x' }],
-    ['a name holding an address', { name: `Mummy ${FRIEND}` }],
-    ['a name with outer spaces', { name: ' Mummy' }],
+    ['a name with a tab', { name: 'Mum\tmy' }],
     ['an address that is no address', { address: 'O0O0O0O0O0O0O0O0O0O0O0O0O0O0O0O0' }],
     ['a signature in another encoding', { signature: 'aGVsbG8=' }],
     ['an extra field', { verified: true }],
   ])('refuses %s', async (_case, change) => {
     const { body } = await signedRequest();
-    expect(AddContactRequest.safeParse({ ...body, ...change }).success).toBe(false);
+    expect(BookChangeRequest.safeParse({ ...body, ...change }).success).toBe(false);
   });
 });
 
 describe('GET /api/contacts', () => {
-  const stored = {
-    id: 'c_1',
-    name: 'Mummy',
-    address: FRIEND,
-    signedAt: '2026-12-07T10:15:30.000Z',
-    signature: 'x',
-  };
-
-  it('reads the list without vouching for any field but the ID', () => {
-    expect(ContactsResponse.parse({ contacts: [stored] })).toEqual({ contacts: [stored] });
-    expect(
-      ContactsResponse.parse({ contacts: [{ ...stored, name: 'line\nbreak' }] }).contacts,
-    ).toHaveLength(1);
+  it('reads the contacts and the latest change, bounding but not vouching for them', async () => {
+    const wallet = await throwawayWallet();
+    const book = await servedBook([{ action: 'add', ...MUMMY }], wallet);
+    expect(BookResponse.parse(JSON.parse(JSON.stringify(book)))).toEqual(book);
+    const odd = { ...book, contacts: [{ name: 'line\nbreak', address: 'x' }] };
+    expect(BookResponse.parse(odd).contacts).toHaveLength(1);
   });
 
-  it('refuses an ID that would not be safe in a path, and a list over the limit', () => {
-    expect(ContactsResponse.safeParse({ contacts: [{ ...stored, id: '../me' }] }).success).toBe(
-      false,
-    );
-    const many = Array.from({ length: MAX_CONTACTS + 1 }, (_, index) => ({
-      ...stored,
-      id: `c${String(index)}`,
-    }));
-    expect(ContactsResponse.safeParse({ contacts: many }).success).toBe(false);
+  it('reads a book never changed, and refuses one over the limit', () => {
+    expect(BookResponse.parse({ contacts: [], latestChange: null })).toEqual({
+      contacts: [],
+      latestChange: null,
+    });
+    const many = Array.from({ length: MAX_CONTACTS + 1 }, () => MUMMY);
+    expect(BookResponse.safeParse({ contacts: many, latestChange: null }).success).toBe(false);
   });
 });
 
-describe('the contact routes’ errors and paths', () => {
+describe('the contact routes’ errors', () => {
   it('names a status for every fixed error code, and reads only those codes', () => {
     for (const [code, status] of Object.entries(CONTACT_ERRORS)) {
       expect(status).toBeGreaterThanOrEqual(400);
       expect(ContactErrorBody.parse({ error: code })).toEqual({ error: code });
     }
+    expect(CONTACT_ERRORS.change_conflict).toBe(409);
     expect(ContactErrorBody.safeParse({ error: 'not_found' }).success).toBe(false);
-  });
-
-  it('builds the path of one contact for DELETE', () => {
-    expect(contactPath('c_1-x')).toBe('/api/contacts/c_1-x');
   });
 });

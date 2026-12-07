@@ -1,76 +1,100 @@
-import type { Address } from '@solana/kit';
-import type { ContactRecord } from '@voxsol/solana/message';
+import type { AddressBookChange } from '@voxsol/solana/message';
 import { z } from 'zod';
-import {
-  Base58Address,
-  Base58Signature,
-  IsoTime,
-  SignableContactName,
-} from '@/features/signing/wire-fields';
+import { Base58Address, Base58Signature, BookName, IsoTime } from '@/features/signing/wire-fields';
 
 /**
  * The API contract for the signed address book, shared by the browser and
  * the server routes. Every body is JSON; every error is
  * `{ "error": <code> }` with one of the fixed codes below and its status;
- * nothing is cached. Each contact carries the wallet's signature over its
- * contact record (@voxsol/solana/message), which the browser verifies
- * against the session's own wallet before it treats the contact as usable,
- * so the server is trusted to store contacts, never to vouch for them.
+ * nothing is cached.
+ *
+ * The book is a numbered list of changes, each signed by the user's wallet
+ * with the state of the whole book after it (@voxsol/solana/message: the
+ * `address_book_change` message, its canonical form addressBookText and
+ * hash addressBookHash, and bookAfterChange). The server stores the changes
+ * and the contacts they leave; it is trusted to store them, never to vouch
+ * for them: the browser checks the latest change's signature against the
+ * session's own wallet, recomputes the hash from the contacts it is served,
+ * and refuses a change number older than it has seen.
  */
 
 /** The most contacts one user keeps during the beta. */
 export const MAX_CONTACTS = 100;
 
-/** The server's ID for a stored contact: safe in a URL path as it is. */
-export const ContactId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/** The largest change number: 2^53 - 1, so it is exact as a JSON number. */
+export const MAX_CHANGE_NUMBER = Number.MAX_SAFE_INTEGER;
+
+export const BOOK_ACTIONS = ['add', 'remove'] as const;
+
+/** A change number: 1 for a book's first change, then the previous one plus 1. */
+export const ChangeNumber = z.number().int().min(1).max(MAX_CHANGE_NUMBER);
+
+/** addressBookHash: SHA-256 of the canonical form, 64 lowercase hex digits. */
+export const BookHash = z.string().regex(/^[0-9a-f]{64}$/);
 
 /**
- * A contact as the server returns it. Its fields are only bounded here, not
- * validated: the browser rebuilds the contact record from them and checks
- * the signature itself, and anything that fails is shown as invalid and can
- * only be removed. The wallet is not sent back: the browser uses its own.
+ * A contact in the book as the server returns it. Only bounded here: the
+ * browser recomputes the book's hash from exactly these strings.
  */
-export const StoredContact = z.object({
-  id: ContactId,
+export const ServedContact = z.object({
   name: z.string().max(256),
   address: z.string().max(64),
+});
+export type ServedContact = z.infer<typeof ServedContact>;
+
+/** The latest change as the server returns it, bounded only: the browser verifies it. */
+export const ServedChange = z.object({
+  action: z.string().max(16),
+  name: z.string().max(256),
+  address: z.string().max(64),
+  change: z.number(),
+  bookAfter: z.string().max(64),
   signedAt: z.string().max(64),
   signature: z.string().max(128),
 });
-export type StoredContact = z.infer<typeof StoredContact>;
-
-/** GET /api/contacts, 200: the user's contacts, oldest first. */
-export const ContactsResponse = z.object({
-  contacts: z.array(StoredContact).max(MAX_CONTACTS),
-});
+export type ServedChange = z.infer<typeof ServedChange>;
 
 /**
- * POST /api/contacts: the contact record's fields and the wallet's
- * signature. The server rebuilds the exact bytes with
- * `buildSignedMessage(contactRecordOf(body))` and verifies them with
- * `verifySignedMessage(bytes, signature, { kind: 'contact_record', wallet })`,
- * after checking that `wallet` is the session user's embedded wallet, that
- * no stored name has the same contactNameKey (features/contacts/name-key.ts)
- * and that `signedAt` is recent. It stores the fields and the signature.
+ * GET /api/contacts, 200: the contacts the latest change leaves, in any
+ * order, and that change with its signature. A book that was never changed
+ * has no contacts and `latestChange: null`. The wallet is not sent back:
+ * the browser uses its own.
  */
-export const AddContactRequest = z.strictObject({
-  name: SignableContactName,
+export const BookResponse = z.object({
+  contacts: z.array(ServedContact).max(MAX_CONTACTS),
+  latestChange: ServedChange.nullable(),
+});
+export type BookResponse = z.infer<typeof BookResponse>;
+
+/**
+ * POST /api/contacts/changes: one signed change. The server rebuilds the
+ * exact bytes with `buildSignedMessage(bookChangeOf(body))` and verifies
+ * them with `verifySignedMessage(bytes, signature, { kind:
+ * 'address_book_change', wallet })`, after checking that `wallet` is the
+ * session user's embedded wallet and `signedAt` is recent. Then, in one
+ * transaction: `change` must be the stored latest number plus 1 (1 for a
+ * new book), `bookAfterChange(storedContacts, body)` must apply, and
+ * `addressBookHash` of its result must equal `bookAfter`; it stores the
+ * change and the contacts it leaves. A change number is never reused.
+ */
+export const BookChangeRequest = z.strictObject({
+  action: z.enum(BOOK_ACTIONS),
+  name: BookName,
   address: Base58Address,
+  change: ChangeNumber,
+  bookAfter: BookHash,
   wallet: Base58Address,
   signedAt: IsoTime,
   signature: Base58Signature,
 });
-export type AddContactRequest = z.infer<typeof AddContactRequest>;
+export type BookChangeRequest = z.infer<typeof BookChangeRequest>;
 
-/** POST /api/contacts, 201: the contact as stored. */
-export const AddContactResponse = z.object({ contact: StoredContact });
-
-/** DELETE /api/contacts/{id}, 200: the contact is gone. Removing needs no signature. */
-export const RemoveContactResponse = z.object({ deleted: ContactId });
+/** POST /api/contacts/changes, 201: the change is stored and is now the latest. */
+export const BookChangeResponse = z.object({ change: ChangeNumber });
 
 /** Every error the contact routes may answer with, and its status. */
 export const CONTACT_ERRORS = {
-  /** The body isn't JSON, or doesn't match AddContactRequest; or the ID is malformed. */
+  /** The body isn't JSON, or doesn't match BookChangeRequest. */
   invalid_request: 400,
   /** No valid access token. */
   unauthorized: 401,
@@ -78,15 +102,21 @@ export const CONTACT_ERRORS = {
   onboarding_required: 403,
   /** `wallet` is not the session user's embedded wallet. */
   wrong_wallet: 403,
-  /** DELETE: no contact with this ID belongs to the user. Unlike a missing route, it says so. */
-  contact_not_found: 404,
-  /** Another contact already has this name, compared by contactNameKey. */
+  /** `change` is not the stored latest number plus 1: another device changed the book. Reload. */
+  change_conflict: 409,
+  /** `bookAfter` is not the hash of the stored book with this change applied. */
+  book_mismatch: 409,
+  /** Adding: another contact already has this name, compared by contactNameKey. */
   name_taken: 409,
-  /** The address is the user's own wallet. */
+  /** Adding: the name fails today's contact-name rule (contactNameProblem in @voxsol/intents). */
+  invalid_name: 422,
+  /** Removing: the book holds no contact with exactly this name and address. */
+  contact_not_found: 409,
+  /** Adding the user's own wallet. */
   address_is_wallet: 409,
-  /** The user already has MAX_CONTACTS contacts. */
+  /** Adding past MAX_CONTACTS. */
   limit_reached: 409,
-  /** Sanctions screening lists the address, or can't say. */
+  /** Adding an address sanctions screening lists, or can't say about. */
   address_blocked: 422,
   /** `signedAt` is too far in the past or the future. */
   stale_signature: 422,
@@ -103,22 +133,16 @@ export const ContactErrorBody = z.object({
   error: z.enum(Object.keys(CONTACT_ERRORS) as [ContactError, ...ContactError[]]),
 });
 
-/** The path of one contact, for DELETE. */
-export function contactPath(id: string): string {
-  return `/api/contacts/${encodeURIComponent(id)}`;
-}
-
-/** The record a contact stands for, for `wallet`, ready for buildSignedMessage. */
-export function contactRecordOf(
-  wallet: Address,
-  contact: { readonly name: string; readonly address: string; readonly signedAt: string },
-): ContactRecord {
+/** The message a request stands for, ready for buildSignedMessage. */
+export function bookChangeOf(request: BookChangeRequest): AddressBookChange {
   return {
-    kind: 'contact_record',
-    wallet,
-    name: contact.name,
-    // Typed only: buildSignedMessage checks every field again, the address included.
-    address: contact.address as Address,
-    signedAt: contact.signedAt,
+    kind: 'address_book_change',
+    wallet: request.wallet,
+    action: request.action,
+    name: request.name,
+    address: request.address,
+    change: request.change,
+    bookAfter: request.bookAfter,
+    signedAt: request.signedAt,
   };
 }

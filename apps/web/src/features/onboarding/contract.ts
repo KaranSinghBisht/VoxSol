@@ -23,6 +23,11 @@ export const CURRENT_PRIVACY_VERSION = '2026-12-02';
  * `required` until it has stored a valid first-use statement for the
  * current versions, then `done`. A server that doesn't support it yet
  * leaves the field out, and the app behaves as before.
+ *
+ * The first-use screen in the browser is a courtesy only: it can be
+ * skipped by anyone who calls the API directly. Every server route that
+ * needs first use, sends and swaps included, must check for a stored
+ * statement itself and refuse with `onboarding_required` (403) without one.
  */
 export const ONBOARDING_STATES = ['required', 'done'] as const;
 export type OnboardingState = (typeof ONBOARDING_STATES)[number];

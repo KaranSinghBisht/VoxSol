@@ -1,24 +1,11 @@
 import type { SigningFailure } from '@/features/signing/signing-failure';
+import type { PreparedChange } from './book-change';
+import type { ChangeProblem } from './contacts-api';
 import type { AddressProblem, NameProblem, NewContact, NewContactCheck } from './new-contact';
 
-/** Why the server didn't save the contact, as the screen explains it. */
-export const CONTACT_SAVE_PROBLEMS = [
-  'name_taken',
-  'address_is_wallet',
-  'limit_reached',
-  'address_blocked',
-  'onboarding_required',
-  'clock',
-  'rejected',
-  'slow_down',
-  'not_available',
-  'unavailable',
-] as const;
-export type ContactSaveProblem = (typeof CONTACT_SAVE_PROBLEMS)[number];
-
-export type AddProblem =
+export type ChangeFailure =
   | { readonly step: 'sign'; readonly failure: SigningFailure }
-  | { readonly step: 'save'; readonly problem: ContactSaveProblem };
+  | { readonly step: 'save'; readonly problem: ChangeProblem };
 
 export interface Draft {
   readonly name: string;
@@ -28,9 +15,10 @@ export interface Draft {
 /**
  * Adding a contact: closed; editing (a name and a pasted address, with what
  * is wrong with them); reviewing (the address in full and in short, to
- * compare with the source); signing; saving. A failure to sign or save goes
- * back to the review with the reason, except a name or address the server
- * refused, which goes back to editing with that field marked.
+ * compare with the source, while the signed change is prepared); signing;
+ * saving. A failure to sign or save goes back to the review with the
+ * reason, except a name or address the server refused, which goes back to
+ * editing with that field marked.
  */
 export type AddContactState =
   | { readonly phase: 'closed'; readonly saved: string | null }
@@ -43,7 +31,9 @@ export type AddContactState =
   | {
       readonly phase: 'reviewing';
       readonly contact: NewContact;
-      readonly problem: AddProblem | null;
+      /** The change to sign, once prepared; null until then, or after the book changed. */
+      readonly prepared: PreparedChange | null;
+      readonly problem: ChangeFailure | null;
     }
   | { readonly phase: 'signing' | 'saving'; readonly contact: NewContact };
 
@@ -52,12 +42,12 @@ export type AddContactEvent =
   | { readonly type: 'close' }
   | { readonly type: 'edit'; readonly field: keyof Draft; readonly value: string }
   | { readonly type: 'review'; readonly check: NewContactCheck }
+  | { readonly type: 'prepared'; readonly prepared: PreparedChange | null }
   | { readonly type: 'back' }
   | { readonly type: 'start' }
   | { readonly type: 'signed' }
-  | { readonly type: 'sign_failed'; readonly failure: SigningFailure }
-  | { readonly type: 'saved' }
-  | { readonly type: 'save_failed'; readonly problem: ContactSaveProblem };
+  | { readonly type: 'failed'; readonly failure: ChangeFailure }
+  | { readonly type: 'saved' };
 
 export const ADD_CONTACT_START: AddContactState = { phase: 'closed', saved: null };
 
@@ -69,19 +59,39 @@ function editing(
   return { phase: 'editing', draft, nameProblem, addressProblem };
 }
 
-/** A save the server refused for the name or the address goes back to that field. */
-function afterSaveFailure(contact: NewContact, problem: ContactSaveProblem): AddContactState {
-  if (problem === 'name_taken') return editing(contact, 'taken');
-  if (problem === 'address_is_wallet') return editing(contact, null, 'own_wallet');
-  return { phase: 'reviewing', contact, problem: { step: 'save', problem } };
+function reviewing(contact: NewContact, problem: ChangeFailure | null = null): AddContactState {
+  return { phase: 'reviewing', contact, prepared: null, problem };
+}
+
+/** A failure goes back to the review, or to the form for a name or address the server refused. */
+function afterFailure(contact: NewContact, failure: ChangeFailure): AddContactState {
+  if (failure.step === 'save' && failure.problem === 'name_taken') return editing(contact, 'taken');
+  if (failure.step === 'save' && failure.problem === 'address_is_wallet') {
+    return editing(contact, null, 'own_wallet');
+  }
+  return reviewing(contact, failure);
 }
 
 function whileEditing(state: AddContactState, event: AddContactEvent): AddContactState {
   if (state.phase !== 'editing') return state;
   if (event.type === 'edit') return editing({ ...state.draft, [event.field]: event.value });
   if (event.type !== 'review') return state;
-  if (event.check.ok) return { phase: 'reviewing', contact: event.check.contact, problem: null };
+  if (event.check.ok) return reviewing(event.check.contact);
   return editing(state.draft, event.check.name, event.check.address);
+}
+
+function whileReviewing(state: AddContactState, event: AddContactEvent): AddContactState {
+  if (state.phase !== 'reviewing') return state;
+  switch (event.type) {
+    case 'prepared':
+      return { ...state, prepared: event.prepared };
+    case 'back':
+      return editing(state.contact);
+    case 'start':
+      return state.prepared === null ? state : { phase: 'signing', contact: state.contact };
+    default:
+      return state;
+  }
 }
 
 /** The flow after `event`. Anything out of turn changes nothing. */
@@ -94,22 +104,16 @@ export function addContactAfter(state: AddContactState, event: AddContactEvent):
     case 'edit':
     case 'review':
       return whileEditing(state, event);
+    case 'prepared':
     case 'back':
-      return state.phase === 'reviewing' ? editing(state.contact) : state;
     case 'start':
-      return state.phase === 'reviewing' ? { phase: 'signing', contact: state.contact } : state;
+      return whileReviewing(state, event);
     case 'signed':
       return state.phase === 'signing' ? { phase: 'saving', contact: state.contact } : state;
-    case 'sign_failed':
-      if (state.phase !== 'signing') return state;
-      return {
-        phase: 'reviewing',
-        contact: state.contact,
-        problem: { step: 'sign', failure: event.failure },
-      };
+    case 'failed':
+      if (state.phase !== 'signing' && state.phase !== 'saving') return state;
+      return afterFailure(state.contact, event.failure);
     case 'saved':
       return state.phase === 'saving' ? { phase: 'closed', saved: state.contact.name } : state;
-    case 'save_failed':
-      return state.phase === 'saving' ? afterSaveFailure(state.contact, event.problem) : state;
   }
 }

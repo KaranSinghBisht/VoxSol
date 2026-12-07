@@ -1,5 +1,9 @@
 import { isAddress } from '@solana/kit';
-import { contactNameProblem } from '@voxsol/intents/contact-name';
+import {
+  MAX_CONTACT_NAME_LENGTH,
+  containsHiddenCharacter,
+  contactNameProblem,
+} from '@voxsol/intents/contact-name';
 
 /**
  * Checks for the values a signed message carries. Each value fills the rest
@@ -25,12 +29,32 @@ export function isWalletAddress(value: string): boolean {
 }
 
 /**
- * A contact name under the one rule `@voxsol/intents` applies everywhere
- * (no control or invisible characters, no address, no long number, already
- * normalized), and with no line or paragraph separator either.
+ * A contact name under the one rule `@voxsol/intents` applies to new names
+ * (no control or invisible characters, no address, no long number, one
+ * script, already normalized), and with no line or paragraph separator
+ * either. What a name must pass to be added.
  */
 export function isContactNameLine(value: string): boolean {
   return contactNameProblem(value) === null && !LINE_SEPARATOR.test(value);
+}
+
+/**
+ * A name as an address book change and the book's canonical form carry it:
+ * 1 to 64 characters, already normalized (NFKC, trimmed), with nothing a
+ * reader can't see and no line break or tab of any kind, so it fills
+ * exactly one line and the signed text shows all of it. Looser than
+ * isContactNameLine on purpose: a contact added under an older rule can
+ * still be removed, and its book still hashed, after the rule grows
+ * stricter. Adding a contact still requires isContactNameLine.
+ */
+export function isBookName(value: string): boolean {
+  return (
+    value.length > 0 &&
+    value.length <= MAX_CONTACT_NAME_LENGTH &&
+    value === value.normalize('NFKC').trim() &&
+    !containsHiddenCharacter(value) &&
+    !LINE_SEPARATOR.test(value)
+  );
 }
 
 /** A time Date can read back to the same string, so 2026-02-30 is refused. */
@@ -46,4 +70,19 @@ export function isPrivyUserId(value: string): boolean {
 
 export function isDocumentVersion(value: string): boolean {
   return DOCUMENT_VERSION.test(value);
+}
+
+/** What an address book change does to one contact. */
+export function isBookAction(value: string): value is 'add' | 'remove' {
+  return value === 'add' || value === 'remove';
+}
+
+/** A change number as a line writes it: 1 or more, in decimal, no leading zero, below 2^53. */
+export function isChangeNumber(value: string): boolean {
+  return /^[1-9][0-9]{0,15}$/.test(value) && Number.isSafeInteger(Number(value));
+}
+
+/** A SHA-256 digest as 64 lowercase hex digits. */
+export function isBookHash(value: string): boolean {
+  return /^[0-9a-f]{64}$/.test(value);
 }

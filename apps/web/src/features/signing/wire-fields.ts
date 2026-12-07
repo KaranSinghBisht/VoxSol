@@ -5,12 +5,7 @@ import {
   isSignature,
   type Signature,
 } from '@solana/kit';
-import {
-  isContactNameLine,
-  isDocumentVersion,
-  isIsoTime,
-  isPrivyUserId,
-} from '@voxsol/solana/message';
+import { isBookName, isDocumentVersion, isIsoTime, isPrivyUserId } from '@voxsol/solana/message';
 import { z } from 'zod';
 
 /**
@@ -42,8 +37,12 @@ export const PrivyUserId = z.string().max(80).refine(isPrivyUserId);
 /** A document version such as 2026-12-02. */
 export const DocumentVersion = z.string().max(32).refine(isDocumentVersion);
 
-/** A contact name that may be signed: the @voxsol/intents rule, and no line break of any kind. */
-export const SignableContactName = z.string().max(64).refine(isContactNameLine);
+/**
+ * A contact name as an address book change carries it: one line, nothing
+ * hidden (isBookName). Adding a name also needs today's contact-name rule,
+ * which bookAfterChange applies.
+ */
+export const BookName = z.string().max(64).refine(isBookName);
 
 /** The 64 signature bytes a base58 signature stands for. */
 export function signatureBytesOf(base58: string): Uint8Array {

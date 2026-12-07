@@ -1,29 +1,25 @@
 'use client';
 
-import type { Address } from '@solana/kit';
 import { useTranslations } from 'next-intl';
-import type { Signer } from '@/features/signing/use-signer';
 import { SECONDARY_BUTTON } from '@/ui/styles';
 import { AddContactForm } from './add-contact-form';
 import { AddContactReview } from './add-contact-review';
-import { useAddContact } from './use-add-contact';
+import { useAddContact, type UsableBook } from './use-add-contact';
+import type { BookChangeOptions } from './use-book-change';
 
 interface AddContactPanelProps {
-  readonly userId: string;
-  readonly wallet: Address;
-  readonly signer: Signer;
-  readonly namesInUse: readonly string[];
-  readonly onSaved: () => void;
+  readonly book: UsableBook;
+  readonly change: BookChangeOptions;
 }
 
 /**
  * "Add a contact": a name and a pasted address, a review of the address in
  * full and in the short form previews use, then the passkey signs the
- * contact record and the server stores it.
+ * change to the book and the server stores it.
  */
-export function AddContactPanel(props: AddContactPanelProps) {
+export function AddContactPanel({ book, change }: AddContactPanelProps) {
   const t = useTranslations('Contacts');
-  const { state, dispatch, review, save } = useAddContact(props);
+  const { state, dispatch, review, save } = useAddContact({ ...change, book });
   switch (state.phase) {
     case 'closed':
       return (
@@ -48,7 +44,7 @@ export function AddContactPanel(props: AddContactPanelProps) {
       return (
         <AddContactReview
           state={state}
-          signerStatus={props.signer.status}
+          signerStatus={change.signer.status}
           dispatch={dispatch}
           onSave={save}
         />

@@ -1,100 +1,116 @@
 'use client';
 
 import { shortAddress } from '@voxsol/spoken-preview';
-import { useFormatter, useTranslations } from 'next-intl';
-import { useState } from 'react';
-import { SECONDARY_BUTTON } from '@/ui/styles';
-import type { ContactView } from './verify-contacts';
+import { useTranslations } from 'next-intl';
+import { PrivyGuide } from '@/features/auth/privy-guide';
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { ChangeStatus } from './change-status';
+import type { RemoveState } from './remove-contact-flow';
+import type { UsableBook } from './use-add-contact';
+import type { BookChangeOptions } from './use-book-change';
+import { useRemoveContact, type RemoveContact } from './use-remove-contact';
+import type { BookEntry } from './verify-book';
 
 interface ContactListProps {
-  readonly contacts: readonly ContactView[];
-  readonly onRemove: (id: string) => Promise<boolean>;
+  readonly book: UsableBook;
+  readonly change: BookChangeOptions;
 }
 
-/** Every contact: usable ones with their address in short and in full, invalid ones marked. */
-export function ContactList({ contacts, onRemove }: ContactListProps) {
+/** Every contact of a verified book, each with its address in short and in full, and Remove. */
+export function ContactList({ book, change }: ContactListProps) {
   const t = useTranslations('Contacts');
-  if (contacts.length === 0) return <p className="text-muted-foreground">{t('empty')}</p>;
+  const removal = useRemoveContact({ ...change, book });
+  if (book.entries.length === 0) return <p className="text-muted-foreground">{t('empty')}</p>;
   return (
     <ul className="flex flex-col gap-3">
-      {contacts.map((contact) => (
-        <ContactRow key={contact.id} contact={contact} onRemove={onRemove} />
+      {book.entries.map((entry) => (
+        <ContactRow
+          key={`${entry.name}\t${entry.address}`}
+          entry={entry}
+          removal={removal}
+          signerStatus={change.signer.status}
+        />
       ))}
     </ul>
   );
 }
 
-interface ContactRowProps {
-  readonly contact: ContactView;
-  readonly onRemove: (id: string) => Promise<boolean>;
+function isThisEntry(state: RemoveState, entry: BookEntry): boolean {
+  if (state.phase === 'idle') return false;
+  return state.entry.name === entry.name && state.entry.address === entry.address;
 }
 
-/** One contact and its Remove button, which stays mounted (aria-disabled) while it runs. */
-function ContactRow({ contact, onRemove }: ContactRowProps) {
+interface ContactRowProps {
+  readonly entry: BookEntry;
+  readonly removal: RemoveContact;
+  readonly signerStatus: BookChangeOptions['signer']['status'];
+}
+
+function ContactRow({ entry, removal, signerStatus }: ContactRowProps) {
   const t = useTranslations('Contacts');
-  const [removal, setRemoval] = useState<'idle' | 'removing' | 'failed'>('idle');
-  const name = contact.name ?? t('unreadableName');
-  const remove = () => {
-    if (removal === 'removing') return;
-    setRemoval('removing');
-    // On success the list reloads without this row.
-    void onRemove(contact.id).then((removed) => {
-      if (!removed) setRemoval('failed');
-    });
-  };
+  const mine = isThisEntry(removal.state, entry);
   return (
     <li className="flex flex-col gap-2 rounded-md border border-border p-3">
-      {contact.status === 'usable' ? (
-        <UsableContact contact={contact} />
+      <p className="font-semibold">
+        {entry.name} <span className="font-mono font-normal">({shortAddress(entry.address)})</span>
+      </p>
+      <p className="font-mono text-sm break-all select-all">{entry.address}</p>
+      {entry.setAside !== null && <p role="note">{t(`setAside.${entry.setAside}`)}</p>}
+      {mine ? (
+        <RemoveConfirmation entry={entry} removal={removal} signerStatus={signerStatus} />
       ) : (
-        <InvalidContact name={name} reason={contact.reason} />
+        <button
+          type="button"
+          className={`${SECONDARY_BUTTON} self-start`}
+          aria-label={t('removeLabel', { name: entry.name })}
+          onClick={() => {
+            removal.dispatch({ type: 'ask', entry });
+          }}
+        >
+          {t('remove')}
+        </button>
       )}
-      <button
-        type="button"
-        className={`${SECONDARY_BUTTON} self-start aria-disabled:opacity-60`}
-        aria-disabled={removal === 'removing'}
-        aria-label={t('removeLabel', { name })}
-        onClick={remove}
-      >
-        {removal === 'removing' ? t('removing') : t('remove')}
-      </button>
-      {removal === 'failed' && <p role="alert">{t('removeFailed')}</p>}
     </li>
   );
 }
 
-function UsableContact({
-  contact,
-}: {
-  readonly contact: Extract<ContactView, { status: 'usable' }>;
-}) {
+/** "Remove {name}?" with the passkey button, which signs the removal as a change to the book. */
+function RemoveConfirmation({ entry, removal, signerStatus }: ContactRowProps) {
   const t = useTranslations('Contacts');
-  const format = useFormatter();
-  const date = format.dateTime(new Date(contact.signedAt), { dateStyle: 'medium' });
+  const { state } = removal;
+  const busy = state.phase !== 'confirming' || state.prepared === null;
   return (
-    <>
-      <p className="font-semibold">
-        {contact.name}{' '}
-        <span className="font-mono font-normal">({shortAddress(contact.address)})</span>
-      </p>
-      <p className="font-mono text-sm break-all select-all">{contact.address}</p>
-      <p className="text-sm text-muted-foreground">{t('signedOn', { date })}</p>
-    </>
-  );
-}
-
-function InvalidContact({
-  name,
-  reason,
-}: {
-  readonly name: string;
-  readonly reason: 'signature' | 'duplicate';
-}) {
-  const t = useTranslations('Contacts');
-  return (
-    <>
-      <p className="font-semibold">{name}</p>
-      <p role="note">{reason === 'signature' ? t('invalid') : t('duplicate')}</p>
-    </>
+    <div className="flex flex-col gap-2">
+      <p>{t('removeConfirm', { name: entry.name, short: shortAddress(entry.address) })}</p>
+      <PrivyGuide screen="approve">
+        {(describedBy) => (
+          <button
+            type="button"
+            className={`${PRIMARY_BUTTON} self-start aria-disabled:opacity-60`}
+            aria-disabled={busy || signerStatus !== 'ready'}
+            aria-describedby={describedBy}
+            onClick={removal.confirm}
+          >
+            {t('removeSave')}
+          </button>
+        )}
+      </PrivyGuide>
+      <button
+        type="button"
+        className={`${SECONDARY_BUTTON} self-start aria-disabled:opacity-60`}
+        aria-disabled={state.phase !== 'confirming'}
+        onClick={() => {
+          removal.dispatch({ type: 'cancel' });
+        }}
+      >
+        {t('cancel')}
+      </button>
+      <ChangeStatus
+        phase={state.phase === 'idle' ? 'confirming' : state.phase}
+        problem={state.phase === 'confirming' ? state.problem : null}
+        prepared={state.phase === 'confirming' && state.prepared !== null}
+        signerStatus={signerStatus}
+      />
+    </div>
   );
 }

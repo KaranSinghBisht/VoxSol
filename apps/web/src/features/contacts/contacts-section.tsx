@@ -2,26 +2,42 @@
 
 import { usePrivy } from '@privy-io/react-auth';
 import type { Address } from '@solana/kit';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import { useId } from 'react';
 import { RetryNotice } from '@/features/auth/retry-notice';
 import { useSigner, type Signer } from '@/features/signing/use-signer';
 import { CARD } from '@/ui/styles';
 import { AddContactPanel } from './add-contact';
 import { ContactList } from './contact-list';
-import { useContacts, type ContactsView } from './use-contacts';
-import type { ContactView } from './verify-contacts';
+import { useAddressBook } from './use-address-book';
+import type { BookChangeOptions } from './use-book-change';
+import type { BookState } from './verify-book';
 
 /**
- * The address book: the user's contacts, each verified in this browser
- * against the session's wallet, with a way to add and remove them. Says so
- * plainly while the server has no contacts yet.
+ * The address book: the user's contacts, verified in this browser against
+ * the session's wallet, with a way to add and remove them, each a change
+ * signed with the passkey. Says so plainly while the server has no contacts
+ * yet, when the book can't be trusted, and on a browser that can't verify it.
  */
 export function ContactsSection() {
+  const t = useTranslations('Contacts');
+  const titleId = useId();
   const { user } = usePrivy();
   const signer = useSigner();
-  if (user === null || signer.wallet === null) return null;
-  return <AddressBook userId={user.id} wallet={signer.wallet} signer={signer} />;
+  const ready = user !== null && signer.wallet !== null;
+  return (
+    <section aria-labelledby={titleId} className={CARD}>
+      <h2 id={titleId} className="text-lg font-semibold">
+        {t('title')}
+      </h2>
+      <p className="text-muted-foreground">{t('intro')}</p>
+      {signer.status === 'unsupported' ? (
+        <p role="alert">{t('cannotVerify')}</p>
+      ) : (
+        ready && <AddressBook userId={user.id} wallet={signer.wallet} signer={signer} />
+      )}
+    </section>
+  );
 }
 
 interface AddressBookProps {
@@ -33,38 +49,8 @@ interface AddressBookProps {
 
 function AddressBook({ userId, wallet, signer }: AddressBookProps) {
   const t = useTranslations('Contacts');
-  const titleId = useId();
-  const { view, reload, remove } = useContacts(userId, wallet);
-  return (
-    <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="text-lg font-semibold">
-        {t('title')}
-      </h2>
-      <p className="text-muted-foreground">{t('intro')}</p>
-      <AddressBookBody
-        view={view}
-        onRetry={reload}
-        onRemove={remove}
-        add={{ userId, wallet, signer, onSaved: reload }}
-      />
-    </section>
-  );
-}
-
-/** The names a new contact may not take: every name shown, usable or not. */
-function namesOf(contacts: readonly ContactView[]): string[] {
-  return contacts.flatMap((contact) => (contact.name === null ? [] : [contact.name]));
-}
-
-interface AddressBookBodyProps {
-  readonly view: ContactsView;
-  readonly onRetry: () => void;
-  readonly onRemove: (id: string) => Promise<boolean>;
-  readonly add: AddressBookProps & { readonly onSaved: () => void };
-}
-
-function AddressBookBody({ view, onRetry, onRemove, add }: AddressBookBodyProps) {
-  const t = useTranslations('Contacts');
+  const { view, reload, remember } = useAddressBook(userId, wallet);
+  const change = { userId, wallet, signer, remember, reload };
   switch (view.state) {
     case 'loading':
       return <p role="status">{t('loading')}</p>;
@@ -76,15 +62,37 @@ function AddressBookBody({ view, onRetry, onRemove, add }: AddressBookBodyProps)
           message={t('failed')}
           retryingMessage={t('loading')}
           retrying={false}
-          onRetry={onRetry}
+          onRetry={reload}
         />
       );
-    case 'ready':
-      return (
-        <>
-          <ContactList contacts={view.contacts} onRemove={onRemove} />
-          <AddContactPanel {...add} namesInUse={namesOf(view.contacts)} />
-        </>
-      );
+    case 'verified':
+      return <VerifiedBook book={view.book} change={change} />;
   }
+}
+
+interface VerifiedBookProps {
+  readonly book: BookState;
+  readonly change: BookChangeOptions;
+}
+
+/** A usable book's contacts and the add panel; an unusable one only says why, as a whole. */
+function VerifiedBook({ book, change }: VerifiedBookProps) {
+  const t = useTranslations('Contacts');
+  const format = useFormatter();
+  if (book.status === 'unusable') return <p role="alert">{t(`unusable.${book.reason}`)}</p>;
+  const date =
+    book.signedAt === null
+      ? null
+      : format.dateTime(new Date(book.signedAt), { dateStyle: 'medium', timeStyle: 'short' });
+  return (
+    <>
+      <ContactList book={book} change={change} />
+      {date !== null && (
+        <p className="text-sm text-muted-foreground">
+          {t('lastChange', { change: book.change, date })}
+        </p>
+      )}
+      <AddContactPanel book={book} change={change} />
+    </>
+  );
 }
