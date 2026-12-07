@@ -120,8 +120,10 @@ export async function startSend(
     flow.set(token, answer.state);
     return;
   }
-  const { proposalId } = answer.value;
-  flow.deps.signed.markPlanned(proposalId);
+  const { proposalId, facts } = answer.value;
+  // The facts it answered with, which the check below holds to the user's choice.
+  const planned = { token: facts.token, recipient: facts.recipient, amount: BigInt(facts.amount) };
+  flow.deps.signed.markPlanned(proposalId, planned);
   flow.set(token, { phase: 'checking', choice, proposalId });
   const prepared = await prepareFromPlan(choice, answer.value, context.language, flow.deps);
   settle(flow, token, prepared, proposalId, null);

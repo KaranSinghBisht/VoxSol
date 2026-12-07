@@ -58,7 +58,12 @@ function waitingOf(open: OpenSend, flow: Flow): WaitingSend {
     recipient: open.facts.recipient,
     expiresAt: Date.parse(open.expiresAt),
     prices: open.prices,
-    plannedHere: flow.deps.signed.plannedHere(open.proposalId),
+    // Planned here, and listed with exactly the token, amount and recipient planned.
+    plannedHere: flow.deps.signed.plannedHere(open.proposalId, {
+      token: open.facts.token,
+      amount: BigInt(open.facts.amount),
+      recipient: open.facts.recipient,
+    }),
   };
 }
 

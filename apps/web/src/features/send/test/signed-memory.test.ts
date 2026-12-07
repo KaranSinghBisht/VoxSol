@@ -8,6 +8,9 @@ import { MAX_SIGNED, storageSignedMemory } from '../signed-memory';
 const SIGNATURE = '5'.repeat(88);
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
+/** What a planned send sends, as the mark keeps it. */
+const FACTS = { token: 'SOL', amount: 50_000_000n, recipient: '1'.repeat(32) } as const;
+
 function fakeStorage(initial: Record<string, string> = {}) {
   const items = new Map(Object.entries(initial));
   return {
@@ -15,6 +18,9 @@ function fakeStorage(initial: Record<string, string> = {}) {
     getItem: (key: string) => items.get(key) ?? null,
     setItem: (key: string, value: string) => {
       items.set(key, value);
+    },
+    removeItem: (key: string) => {
+      items.delete(key);
     },
   };
 }
@@ -43,13 +49,13 @@ describe('the signatures this browser made', () => {
     const memory = storageSignedMemory(storage);
     for (let n = 1; n <= MAX_SIGNED + 5; n += 1) {
       memory.remember(id(n), { signature: SIGNATURE, lifeBound: BigInt(n), verdict: null });
-      memory.markPlanned(id(n));
+      memory.markPlanned(id(n), FACTS);
     }
     const reloaded = storageSignedMemory(storage);
     expect(reloaded.recall(id(5))).toBeNull();
-    expect(reloaded.plannedHere(id(5))).toBe(false);
+    expect(reloaded.plannedHere(id(5), FACTS)).toBe(false);
     expect(reloaded.recall(id(6))?.lifeBound).toBe(6n);
-    expect(reloaded.plannedHere(id(6))).toBe(true);
+    expect(reloaded.plannedHere(id(6), FACTS)).toBe(true);
     expect(reloaded.recall(id(MAX_SIGNED + 5))?.lifeBound).toBe(BigInt(MAX_SIGNED + 5));
   });
 
@@ -61,7 +67,7 @@ describe('the signatures this browser made', () => {
       'voxsol.planned-sends': JSON.stringify(['not a uuid']),
     });
     expect(storageSignedMemory(tampered).recall(id(1))).toBeNull();
-    expect(storageSignedMemory(tampered).plannedHere('not a uuid')).toBe(false);
+    expect(storageSignedMemory(tampered).plannedHere('not a uuid', FACTS)).toBe(false);
     expect(storageSignedMemory(fakeStorage({ 'voxsol.signed-sends': '{' })).recall(id(1))).toBe(
       null,
     );
@@ -75,13 +81,69 @@ describe('the signatures this browser made', () => {
       setItem: () => {
         throw new Error('blocked');
       },
+      removeItem: () => {
+        throw new Error('blocked');
+      },
     };
     const memory = storageSignedMemory(blocked);
+    memory.markPlanned(id(1), FACTS);
+    expect(memory.plannedHere(id(1), FACTS)).toBe(true);
     memory.remember(id(1), { signature: SIGNATURE, lifeBound: 1n, verdict: null });
-    memory.markPlanned(id(1));
-    expect([memory.recall(id(1))?.signature, memory.plannedHere(id(1))]).toEqual([SIGNATURE, true]);
+    expect(memory.recall(id(1))?.signature).toBe(SIGNATURE);
     const reloaded = storageSignedMemory(blocked);
-    expect([reloaded.recall(id(1)), reloaded.plannedHere(id(1))]).toEqual([null, false]);
+    expect([reloaded.recall(id(1)), reloaded.plannedHere(id(1), FACTS)]).toEqual([null, false]);
+  });
+
+  it('drops the planned mark when the signature can’t be stored, so a reload never offers Review', () => {
+    const storage = fakeStorage();
+    const memory = storageSignedMemory(storage);
+    memory.markPlanned(id(1), FACTS);
+    memory.markPlanned(id(2), FACTS);
+    const full = {
+      ...storage,
+      setItem: (key: string, value: string) => {
+        if (key === 'voxsol.signed-sends') throw new Error('QuotaExceededError');
+        storage.setItem(key, value);
+      },
+    };
+    storageSignedMemory(full).remember(id(1), {
+      signature: SIGNATURE,
+      lifeBound: 1n,
+      verdict: null,
+    });
+    const reloaded = storageSignedMemory(storage);
+    expect(reloaded.recall(id(1))).toBeNull();
+    expect(reloaded.plannedHere(id(1), FACTS)).toBe(false);
+    expect(reloaded.plannedHere(id(2), FACTS)).toBe(true);
+  });
+
+  it('removes every mark when even dropping one can’t be written', () => {
+    const storage = fakeStorage();
+    storageSignedMemory(storage).markPlanned(id(1), FACTS);
+    const stuck = {
+      ...storage,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    storageSignedMemory(stuck).remember(id(1), {
+      signature: SIGNATURE,
+      lifeBound: 1n,
+      verdict: null,
+    });
+    expect(storageSignedMemory(storage).plannedHere(id(1), FACTS)).toBe(false);
+  });
+
+  it('offers a planned send only with the token, amount and recipient it was planned with', () => {
+    const storage = fakeStorage();
+    storageSignedMemory(storage).markPlanned(id(1), FACTS);
+    const reloaded = storageSignedMemory(storage);
+    expect(reloaded.plannedHere(id(1), FACTS)).toBe(true);
+    expect(reloaded.plannedHere(id(1), { ...FACTS, token: 'USDC' })).toBe(false);
+    expect(reloaded.plannedHere(id(1), { ...FACTS, amount: 50_000_001n })).toBe(false);
+    expect(reloaded.plannedHere(id(1), { ...FACTS, recipient: '2'.repeat(32) })).toBe(false);
+    const oldMarks = fakeStorage({ 'voxsol.planned-sends': JSON.stringify([id(1)]) });
+    expect(storageSignedMemory(oldMarks).plannedHere(id(1), FACTS)).toBe(false);
   });
 
   it('prefers what storage holds, so another tab’s later verdict is seen', () => {

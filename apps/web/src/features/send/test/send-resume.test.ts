@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { unavailable } from '@/features/auth/api-outcome';
+import { ok, unavailable } from '@/features/auth/api-outcome';
 import { POLL_INTERVAL_MS } from '../send-state';
 import { pageSignedMemory } from '../signed-memory';
 import {
@@ -168,6 +168,39 @@ describe('a reload with a send waiting for approval', () => {
     const state = second.getState();
     expect(state.phase === 'waiting' && state.waiting.plannedHere).toBe(true);
     expect(first.controller.getState().phase).toBe('ready');
+  });
+
+  it('offers a send it planned for cancelling only when the server lists other facts under its ID', async () => {
+    const world = await makeWorld();
+    const { signed } = await plannedThenReload(world);
+    const honest = apiOver(world);
+    const changes = [
+      { amount: '50000001' },
+      { token: 'USDC' as const },
+      { recipient: world.wallet.address },
+    ];
+    for (const change of changes) {
+      const api: RecordedApi = {
+        ...honest,
+        list: async () => {
+          const answer = await honest.list();
+          if (answer.kind !== 'ok' || answer.value.kind !== 'ok') return answer;
+          const sends = answer.value.value.sends.map((send) => ({
+            ...send,
+            facts: { ...send.facts, ...change },
+          }));
+          return ok({ kind: 'ok', value: { sends } });
+        },
+      };
+      const { controller } = controllerOver(world, { api, signed });
+      controller.resume();
+      await until(controller, 'waiting');
+      const state = controller.getState();
+      expect(state.phase === 'waiting' && state.waiting.plannedHere).toBe(false);
+      controller.review(contact(world), 'en');
+      await until(controller, 'waiting');
+      expect(api.calls).not.toContain('reissue');
+    }
   });
 
   it('offers a send this browser never planned for cancelling only: Review does nothing', async () => {
