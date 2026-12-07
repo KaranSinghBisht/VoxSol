@@ -8,7 +8,9 @@ import { userTokenAccountsOf } from '../derive';
 import type { ObservationRpc } from '../observe/rpc';
 import { observeTransaction } from '../observe/simulate';
 import type { ObservedChange } from '../observe/types';
-import { passes, type Checked } from '../refusal';
+import type { RawAccount } from '../observe/accounts';
+import { passes, refuse, type Checked } from '../refusal';
+import { checkRecipient } from '../send/recipient';
 import { validateApproval, type Approval, type SendApproval, type SwapApproval } from './approval';
 import { sendAccountsOf, verifySendInstructions, type SendAccounts } from './send-instructions';
 import { verifySendOutcome } from './send';
@@ -58,6 +60,27 @@ async function observe(
   return observeTransaction(request, rpc);
 }
 
+/**
+ * What the chain says the contact's address is, read on the browser's own
+ * RPC, under the same rule the send builders apply: a wallet, never a
+ * program, a token account or a program-derived address.
+ */
+async function checkRecipientOnChain(
+  approval: SendApproval,
+  rpc: ObservationRpc,
+): Promise<Checked<null>> {
+  let account: RawAccount | null;
+  try {
+    const snapshot = await rpc.getAccounts([approval.recipient]);
+    if (snapshot.accounts.length !== 1) return refuse('simulation_unavailable');
+    account = snapshot.accounts[0] ?? null;
+  } catch {
+    // An outage or a malformed answer: a fixed code only, never the RPC's text.
+    return refuse('simulation_unavailable');
+  }
+  return checkRecipient(approval.wallet, approval.recipient, account);
+}
+
 async function checkSend(
   transaction: DecodedTransaction,
   allowed: AllowedInstructions,
@@ -66,6 +89,8 @@ async function checkSend(
 ): Promise<Checked<ObservedChange>> {
   const signers = checkSigners(transaction, { wallet: approval.wallet });
   if (!signers.ok) return signers;
+  const recipient = await checkRecipientOnChain(approval, rpc);
+  if (!recipient.ok) return recipient;
   const accounts: SendAccounts = await sendAccountsOf(approval);
   const bound = verifySendInstructions(allowed.instructions, approval, accounts);
   if (!bound.ok) return bound;

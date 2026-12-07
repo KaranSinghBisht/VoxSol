@@ -74,7 +74,7 @@ Newer nodes also return `fee`, `preBalances`, `preTokenBalances` and `loadedAddr
 
 ## What is checked against the approval
 
-**Send.** Exactly one transfer, of the approved token: a System transfer for SOL, or a `TransferChecked` with the registry's mint and decimals from the wallet's associated token account. It goes to the contact or to the contact's associated token account, which the check derives, for exactly the approved amount. At most one account creation, for that recipient, paid by the wallet. After simulating: exactly that amount leaves and arrives there; the only other SOL that leaves is the deposit for the recipient's new account, no more than the user heard; the wallet pays the fee, under the cap.
+**Send.** The contact's address is read on the browser's own RPC and must be a wallet: not a program, a token account, another program's account or an address off the Ed25519 curve (a program-derived address, even with nothing stored there yet). Exactly one transfer, of the approved token: a System transfer for SOL, or a `TransferChecked` with the registry's mint and decimals from the wallet's associated token account. It goes to the contact or to the contact's associated token account, which the check derives, for exactly the approved amount. At most one account creation, for that recipient, paid by the wallet. After simulating: exactly that amount leaves and arrives there; the only other SOL that leaves is the deposit for the recipient's new account, no more than the user heard; the wallet pays the fee, under the cap.
 
 **Swap.** At most the approved input leaves. At least the approved minimum arrives. The fee plus any tips stay under one cap: when the input is SOL, tips can't be told apart from input, so input plus what is left of the cap is the limit. Deposits into the user's own new accounts stay under another cap. A gasless sponsor may send SOL only to pay for the user's new accounts. No other token moves, and only wrapped SOL accounts may close (that is how a route unwraps SOL).
 
@@ -82,48 +82,48 @@ Newer nodes also return `fee`, `preBalances`, `preTokenBalances` and `loadedAddr
 
 ## Refusal reasons
 
-| Reason                       | Step    | Meaning                                                                                           |
-| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| `malformed_transaction`      | decode  | Not canonical base64, over 1,232 bytes, bytes left over, a broken header or an index out of range |
-| `unsupported_version`        | decode  | Not legacy or v0 (v1 transactions put the message first)                                          |
-| `duplicate_account`          | decode  | An address appears twice                                                                          |
-| `lookup_table_unavailable`   | decode  | The browser's loader can't supply a table the message names                                       |
-| `lookup_index_out_of_range`  | decode  | An index past the end of a table                                                                  |
-| `program_from_lookup_table`  | decode  | A program loaded from a table, which the runtime forbids                                          |
-| `program_not_allowed`        | check   | A top-level instruction calls an unknown program                                                  |
-| `instruction_not_allowed`    | check   | A known program, but an instruction this action may not carry                                     |
-| `compute_budget_invalid`     | check   | Two limits or prices, a limit over 1,400,000, or a price without a limit                          |
-| `unexpected_fee_payer`       | check   | The fee payer is neither the wallet nor a counterparty allowed to pay                             |
-| `wallet_not_signer`          | check   | The wallet doesn't sign the transaction                                                           |
-| `unexpected_signer`          | check   | A required signer the approval doesn't name                                                       |
-| `signed_message_changed`     | signed  | The signed transaction's message differs from the checked one                                     |
-| `signature_missing`          | signed  | The wallet's slot is still empty after signing                                                    |
-| `unexpected_signature`       | signed  | Another slot changed during signing, or the wallet's slot was already filled when checked         |
-| `signature_invalid`          | signed  | The wallet's slot doesn't hold the wallet's signature over the exact message                      |
-| `transaction_not_checked`    | signed  | The object given was not one `checkTransaction` passed                                            |
-| `simulation_failed`          | observe | The simulation reported an error                                                                  |
-| `simulation_unavailable`     | observe | The RPC failed or answered badly                                                                  |
-| `observation_incomplete`     | observe | The observation leaves out the wallet or a writable account                                       |
-| `lookup_table_mismatch`      | observe | The RPC loaded other table addresses than the browser's loader                                    |
-| `state_changed`              | observe | Balances moved between the read and the simulation                                                |
-| `fee_mismatch`               | observe | The simulation charged another fee than the transaction implies                                   |
-| `invalid_approval`           | verify  | The approval itself is malformed                                                                  |
-| `wrong_recipient`            | verify  | The tokens go elsewhere than the contact or the contact's own token account                       |
-| `wrong_token`                | verify  | Another token, or not the registry's decimals                                                     |
-| `wrong_amount`               | verify  | Not exactly the approved amount                                                                   |
-| `unexpected_movement`        | verify  | Something moves that the approval doesn't cover                                                   |
-| `input_too_high`             | verify  | A swap takes more input than approved                                                             |
-| `output_too_low`             | verify  | A swap returns less than the approved minimum                                                     |
-| `fee_too_high`               | verify  | Fees (and tips) over the cap                                                                      |
-| `deposit_too_high`           | verify  | An account deposit the user didn't hear, or a larger one                                          |
-| `authority_changed`          | verify  | A new owner, delegate or close authority on something the user controls                           |
-| `account_closed`             | verify  | One of the user's accounts closes (other than wrapped SOL in a swap)                              |
-| `sol_reserve`                | verify  | Spending other than fees would leave under 0.005 SOL                                              |
-| `invalid_request`            | send    | A malformed send request                                                                          |
-| `recipient_is_sender`        | send    | The recipient is the wallet itself                                                                |
-| `recipient_is_program`       | send    | The recipient is a program or a program's data                                                    |
-| `recipient_is_token_account` | send    | The recipient is a token account, not a wallet                                                    |
-| `recipient_not_wallet`       | send    | The recipient is another program's account                                                        |
+| Reason                       | Step         | Meaning                                                                                           |
+| ---------------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
+| `malformed_transaction`      | decode       | Not canonical base64, over 1,232 bytes, bytes left over, a broken header or an index out of range |
+| `unsupported_version`        | decode       | Not legacy or v0 (v1 transactions put the message first)                                          |
+| `duplicate_account`          | decode       | An address appears twice                                                                          |
+| `lookup_table_unavailable`   | decode       | The browser's loader can't supply a table the message names                                       |
+| `lookup_index_out_of_range`  | decode       | An index past the end of a table                                                                  |
+| `program_from_lookup_table`  | decode       | A program loaded from a table, which the runtime forbids                                          |
+| `program_not_allowed`        | check        | A top-level instruction calls an unknown program                                                  |
+| `instruction_not_allowed`    | check        | A known program, but an instruction this action may not carry                                     |
+| `compute_budget_invalid`     | check        | Two limits or prices, a limit over 1,400,000, or a price without a limit                          |
+| `unexpected_fee_payer`       | check        | The fee payer is neither the wallet nor a counterparty allowed to pay                             |
+| `wallet_not_signer`          | check        | The wallet doesn't sign the transaction                                                           |
+| `unexpected_signer`          | check        | A required signer the approval doesn't name                                                       |
+| `signed_message_changed`     | signed       | The signed transaction's message differs from the checked one                                     |
+| `signature_missing`          | signed       | The wallet's slot is still empty after signing                                                    |
+| `unexpected_signature`       | signed       | Another slot changed during signing, or the wallet's slot was already filled when checked         |
+| `signature_invalid`          | signed       | The wallet's slot doesn't hold the wallet's signature over the exact message                      |
+| `transaction_not_checked`    | signed       | The object given was not one `checkTransaction` passed                                            |
+| `simulation_failed`          | observe      | The simulation reported an error                                                                  |
+| `simulation_unavailable`     | observe      | The RPC failed or answered badly                                                                  |
+| `observation_incomplete`     | observe      | The observation leaves out the wallet or a writable account                                       |
+| `lookup_table_mismatch`      | observe      | The RPC loaded other table addresses than the browser's loader                                    |
+| `state_changed`              | observe      | Balances moved between the read and the simulation                                                |
+| `fee_mismatch`               | observe      | The simulation charged another fee than the transaction implies                                   |
+| `invalid_approval`           | verify       | The approval itself is malformed                                                                  |
+| `wrong_recipient`            | verify       | The tokens go elsewhere than the contact or the contact's own token account                       |
+| `wrong_token`                | verify       | Another token, or not the registry's decimals                                                     |
+| `wrong_amount`               | verify       | Not exactly the approved amount                                                                   |
+| `unexpected_movement`        | verify       | Something moves that the approval doesn't cover                                                   |
+| `input_too_high`             | verify       | A swap takes more input than approved                                                             |
+| `output_too_low`             | verify       | A swap returns less than the approved minimum                                                     |
+| `fee_too_high`               | verify       | Fees (and tips) over the cap                                                                      |
+| `deposit_too_high`           | verify       | An account deposit the user didn't hear, or a larger one                                          |
+| `authority_changed`          | verify       | A new owner, delegate or close authority on something the user controls                           |
+| `account_closed`             | verify       | One of the user's accounts closes (other than wrapped SOL in a swap)                              |
+| `sol_reserve`                | verify       | Spending other than fees would leave under 0.005 SOL                                              |
+| `invalid_request`            | send         | A malformed send request                                                                          |
+| `recipient_is_sender`        | send, verify | The recipient is the wallet itself                                                                |
+| `recipient_is_program`       | send, verify | The recipient is a program or a program's data                                                    |
+| `recipient_is_token_account` | send, verify | The recipient is a token account, not a wallet                                                    |
+| `recipient_not_wallet`       | send, verify | The recipient is another program's account, or off the Ed25519 curve                              |
 
 ## The allowlist
 
