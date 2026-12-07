@@ -33,6 +33,15 @@ function feeSentences(diff: BalanceDiff, voice: Voice): string[] {
     const fee = amountPhrase(diff.routingFee, 'leaving', voice);
     sentences.push(PHRASES[voice.lang].routingFee(fee, voice.mode));
   }
+  if (diff.accountDeposit !== undefined) {
+    const { lamports, value } = diff.accountDeposit;
+    const deposit = amountPhrase(
+      { mint: TOKENS.SOL.mint, baseUnits: lamports, value },
+      'leaving',
+      voice,
+    );
+    sentences.push(PHRASES[voice.lang].accountDeposit(deposit, voice.mode));
+  }
   return sentences;
 }
 

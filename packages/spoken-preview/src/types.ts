@@ -80,12 +80,23 @@ export interface NetworkFee {
   readonly value: Valuation | null;
 }
 
+/**
+ * SOL that opens a token account, such as the recipient's when they have no
+ * account for the token yet. Not a network fee: it stays in the new account.
+ */
+export interface AccountDeposit {
+  readonly lamports: bigint;
+  readonly value: Valuation | null;
+}
+
 /** The balance changes a transaction simulation reported for the user's wallet. */
 export interface BalanceDiff {
   readonly movements: readonly TokenMovement[];
   readonly networkFee: NetworkFee;
   /** A routing fee charged in a token, such as Jupiter's on a swap. */
   readonly routingFee?: ValuedTokenAmount;
+  /** The deposit that opens a token account, when the transaction opens one. */
+  readonly accountDeposit?: AccountDeposit;
 }
 
 export function assertLanguage(lang: string): asserts lang is Language {

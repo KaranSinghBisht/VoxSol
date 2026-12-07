@@ -44,17 +44,20 @@ describeBalanceDiff(diff, 'hi', 'speech');
 
 A swap sends its outgoing tokens to `{ kind: 'swap', venue: 'Jupiter' }` and lists what arrives with `direction: 'in'`: "You swap 0.5 SOL (about ₹3,450) on Jupiter and receive at least 41.236612 USDC (about ₹3,812)." It can also carry a `routingFee` (a token amount and its value), which adds "Routing fee: 0.041234 USDC (about ₹4)." When nothing moves but the fee: "No tokens leave or arrive. You pay only the network fee: 0.000005 SOL (about ₹0.03)."
 
+A send to someone with no account for the token yet also opens one for them. The lamports that account holds are not a network fee, so `accountDeposit` states them apart: "Deposit to open a token account: 0.00148844 SOL (about ₹0.11)." In Hindi: "टोकन खाता खोलने के लिए जमा राशि 0.00148844 SOL (लगभग ₹0.11) लगेगी।" The same sentence describes a swap that opens the user's own account for what arrives.
+
 ## Input
 
-| Field                   | What it holds                                                                                       |
-| ----------------------- | --------------------------------------------------------------------------------------------------- |
-| `movements[]`           | Every token that leaves or arrives: `mint`, `baseUnits` (a `bigint`), `direction`, `value`          |
-| `mint`                  | A mint from the token registry in `@voxsol/intents`. SOL, native or wrapped, uses `TOKENS.SOL.mint` |
-| `direction: 'out'`      | Needs a `counterparty`: `{ kind: 'contact', name, address }` or `{ kind: 'swap', venue }`           |
-| `direction: 'in'`       | The minimum the transaction guarantees. Takes no counterparty                                       |
-| `value`                 | `{ amount, currency: 'INR' }`, an estimate read with "about", or `null` when no price is known      |
-| `networkFee`            | `{ lamports, value }`: the exact fee in lamports, read as SOL, and its value or `null`              |
-| `routingFee` (optional) | `mint`, `baseUnits`, `value`                                                                        |
+| Field                       | What it holds                                                                                       |
+| --------------------------- | --------------------------------------------------------------------------------------------------- |
+| `movements[]`               | Every token that leaves or arrives: `mint`, `baseUnits` (a `bigint`), `direction`, `value`          |
+| `mint`                      | A mint from the token registry in `@voxsol/intents`. SOL, native or wrapped, uses `TOKENS.SOL.mint` |
+| `direction: 'out'`          | Needs a `counterparty`: `{ kind: 'contact', name, address }` or `{ kind: 'swap', venue }`           |
+| `direction: 'in'`           | The minimum the transaction guarantees. Takes no counterparty                                       |
+| `value`                     | `{ amount, currency: 'INR' }`, an estimate read with "about", or `null` when no price is known      |
+| `networkFee`                | `{ lamports, value }`: the exact fee in lamports, read as SOL, and its value or `null`              |
+| `routingFee` (optional)     | `mint`, `baseUnits`, `value`                                                                        |
+| `accountDeposit` (optional) | `{ lamports, value }`: SOL that opens a token account, such as the recipient's. Needs a movement    |
 
 A token is named by its mint alone. The preview reads its symbol and decimals from the registry, so 1,000,000 base units of the USDC mint always read "1 USDC": no caller's metadata can make a payment sound 1,000 times smaller. An unknown mint is refused, and so is an amount that still carries a `symbol` or `decimals`.
 
@@ -80,7 +83,7 @@ The contact must be the one verified against the user's signed address book, wit
 - **Speech says when it rounds.** Speech keeps at most 4 significant digits below 1,000 tokens and whole tokens from 1,000 up. Money leaving (fees included) rounds up and, when the figure is not exact, says "at most" ("ज़्यादा से ज़्यादा"). Money arriving rounds down; it is the guaranteed minimum, so it always reads "at least" ("कम से कम"). An exact figure leaving gets no qualifier.
 - **Rounding never depends on the browser.** It happens on the bigint base units. `Intl.NumberFormat` only groups a whole number passed as a bigint and supplies the decimal separator; `roundingMode`, which older browsers ignore, is never used.
 - **The recipient is part of the confirmation.** Text shows the contact's name and short address ("Mummy (7xKX…gAsU)"); speech says the name. Two contacts never get the same text or speech, as long as their names differ.
-- **Fees.** The network fee is stated in SOL with its value, or "price unavailable" when the value is `null`. "No tokens leave or arrive" and "no network fee" are separate sentences, so a fee-only transaction still says what it costs.
+- **Fees.** The network fee is stated in SOL with its value, or "price unavailable" when the value is `null`. "No tokens leave or arrive" and "no network fee" are separate sentences, so a fee-only transaction still says what it costs. A deposit that opens a token account gets its own sentence after the fees, rounded up in speech like a fee.
 - **About rupees.** Values are estimates: whole rupees from ₹1 up and paise below that; anything under a paisa reads "less than ₹0.01".
 - **Indian numbers.** Lakh and crore in both languages, never million. Decimals are read digit by digit after "point" or "दशमलव": `2.05` is "two point zero five".
 - **Speech mode** contains no digits or symbols, so text-to-speech cannot misread them. Tickers are spelled out from a fixed map.

@@ -165,6 +165,15 @@ function assertNetworkFee(value: unknown, label: string): void {
   assertValuation(fields.value, `${label}.value`);
 }
 
+/** A deposit opens an account for tokens that move, so it needs a movement and more than zero lamports. */
+function assertAccountDeposit(value: unknown, movementCount: number): void {
+  if (movementCount === 0) throw new RangeError('accountDeposit needs tokens that move.');
+  const fields = fieldsOf(value, 'accountDeposit');
+  const lamports = required(fields, 'lamports', 'accountDeposit');
+  assertBaseUnits(lamports, 'accountDeposit.lamports', false);
+  assertValuation(fields.value, 'accountDeposit.value');
+}
+
 /** Throws a TypeError or RangeError on any input a preview could misstate. */
 export function assertBalanceDiff(diff: unknown): asserts diff is BalanceDiff {
   const fields = fieldsOf(diff, 'diff');
@@ -174,6 +183,9 @@ export function assertBalanceDiff(diff: unknown): asserts diff is BalanceDiff {
     assertMovement(movement, `movements[${String(index)}]`);
   }
   assertNetworkFee(required(fields, 'networkFee', 'diff'), 'networkFee');
+  if (fields.accountDeposit !== undefined) {
+    assertAccountDeposit(fields.accountDeposit, movements.length);
+  }
   if (fields.routingFee === undefined) return;
   if (movements.length === 0) {
     throw new RangeError('routingFee needs a swap, but no tokens move.');

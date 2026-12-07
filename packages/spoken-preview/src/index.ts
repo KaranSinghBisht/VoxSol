@@ -12,6 +12,7 @@ export { formatTokenAmount, tokenAmountToWords } from './token-amount';
 export {
   CURRENCIES,
   LANGUAGES,
+  type AccountDeposit,
   type BalanceDiff,
   type ContactCounterparty,
   type Counterparty,
