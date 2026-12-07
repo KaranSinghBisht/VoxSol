@@ -191,3 +191,42 @@ describe('guaranteedOutput: the conservative on-chain floor', () => {
     ).toBe(0n);
   });
 });
+
+describe('parseRouteArgs: route plans with every shape the schema uses', () => {
+  const head = routeV2Data({ inAmount: 1n, quotedOutAmount: 1n, slippageBps: 0 }).slice(0, 30);
+  const u32 = (value: number) => [value & 0xff, (value >> 8) & 0xff, 0, 0];
+  /** A route_v2 whose plan is the given steps, each `swap` bytes then 100% from token 0 to 1. */
+  const withPlan = (...swaps: number[][]) =>
+    Uint8Array.from([
+      ...head,
+      ...u32(swaps.length),
+      ...swaps.flatMap((swap) => [...swap, 0x10, 0x27, 0, 1]),
+    ]);
+  const zeros = (count: number) => new Array<number>(count).fill(0);
+  const parses = (data: Uint8Array) => parseRouteArgs('jupiter.route_v2', data) !== null;
+
+  it('parses a fixed array of u64s (Swap variant 123)', () => {
+    expect(parses(withPlan([123, ...zeros(5 * 8), ...zeros(8)]))).toBe(true);
+  });
+
+  it('parses fixed byte arrays and a bool (Swap variant 185)', () => {
+    expect(parses(withPlan([185, ...zeros(8), ...zeros(32), ...zeros(16), 1]))).toBe(true);
+  });
+
+  it('parses nesting nine deep: a DynamicV1 candidate carrying remaining-accounts info', () => {
+    // Swap 111 (DynamicV1): one CandidateSwap of variant 10 (bool, Some(RemainingAccountsInfo
+    // with one slice)), then best_position None.
+    const candidate = [10, 1, 1, ...u32(1), 2, 3];
+    expect(parses(withPlan([111, ...u32(1), ...candidate, 0]))).toBe(true);
+  });
+
+  it('refuses a bool that is neither 0 nor 1', () => {
+    expect(parses(withPlan([8, 1]))).toBe(true);
+    expect(parses(withPlan([8, 7]))).toBe(false);
+  });
+
+  it('refuses an option tag that is neither 0 nor 1', () => {
+    expect(parses(withPlan([47, 0, 0]))).toBe(true);
+    expect(parses(withPlan([47, 0, 2]))).toBe(false);
+  });
+});

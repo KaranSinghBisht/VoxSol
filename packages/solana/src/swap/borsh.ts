@@ -16,8 +16,14 @@ const SIZES: Readonly<Record<string, number>> = {
   pubkey: 32,
 };
 
-/** Deeper than any route plan nests; a cycle would recurse forever without it. */
-const MAX_DEPTH = 8;
+/**
+ * Deeper than any route plan nests (a DynamicV1 step whose candidate carries
+ * remaining-accounts info reaches 9); a cycle would recurse forever without it.
+ */
+const MAX_DEPTH = 12;
+
+/** `arr:N:T`: N values of T in a row, with no length prefix. */
+const FIXED_ARRAY = /^arr:(\d+):(.+)$/;
 
 /** A cursor over instruction data. Every read checks the bounds. */
 interface Cursor {
@@ -58,6 +64,23 @@ function skipDefined(cursor: Cursor, name: string, offset: number, depth: number
   return skipFields(cursor, variant === '' ? [] : variant.split(','), offset + 1, depth);
 }
 
+function skipArray(cursor: Cursor, type: string, offset: number, depth: number): number | null {
+  const [, count, inner] = FIXED_ARRAY.exec(type) ?? [];
+  if (count === undefined || inner === undefined) return null;
+  let at: number | null = offset;
+  for (let index = 0; index < Number(count) && at !== null; index += 1) {
+    at = skipType(cursor, inner, at, depth + 1);
+  }
+  return at;
+}
+
+/** A primitive: in bounds, and for a bool exactly 0 or 1, as Borsh requires. */
+function skipPrimitive(cursor: Cursor, type: string, size: number, offset: number) {
+  if (offset + size > cursor.data.length) return null;
+  if (type === 'bool' && (cursor.data[offset] ?? 2) > 1) return null;
+  return offset + size;
+}
+
 function skipOption(cursor: Cursor, inner: string, offset: number, depth: number) {
   const tag = cursor.data[offset];
   if (tag === 0) return offset + 1;
@@ -67,12 +90,12 @@ function skipOption(cursor: Cursor, inner: string, offset: number, depth: number
 /**
  * The offset just past one value of `type` starting at `offset`, or null when
  * the data is too short or holds something the type can't (an unknown enum
- * variant, an option tag other than 0 or 1).
+ * variant, an option tag or a bool other than 0 or 1).
  */
 function skipType(cursor: Cursor, type: string, offset: number, depth: number): number | null {
   if (depth > MAX_DEPTH) return null;
   const size = SIZES[type];
-  if (size !== undefined) return offset + size <= cursor.data.length ? offset + size : null;
+  if (size !== undefined) return skipPrimitive(cursor, type, size, offset);
   if (type === 'bytes') {
     const length = u32At(cursor, offset);
     return length !== null && offset + 4 + length <= cursor.data.length
@@ -82,6 +105,7 @@ function skipType(cursor: Cursor, type: string, offset: number, depth: number): 
   if (type.startsWith('opt:')) return skipOption(cursor, type.slice(4), offset, depth);
   if (type.startsWith('vec:')) return skipVec(cursor, type.slice(4), offset, depth);
   if (type.startsWith('def:')) return skipDefined(cursor, type.slice(4), offset, depth);
+  if (type.startsWith('arr:')) return skipArray(cursor, type, offset, depth);
   return null;
 }
 
