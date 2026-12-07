@@ -1,6 +1,7 @@
 import { getTranslations } from 'next-intl/server';
 import { HomeAccount } from '@/features/auth/home-account';
 import { readPrivyPublicEnv } from '@/features/auth/public-env';
+import { readSolanaRpcUrls } from '@/features/chain/endpoints';
 import { HearExample } from '@/features/hear-example/hear-example';
 import { LegalFooter } from '@/features/legal/legal-footer';
 import { LanguageSwitch } from '@/i18n/language-switch';
@@ -10,6 +11,8 @@ export default async function HomePage() {
   // Per request, like the layout, which shows the setup notice instead of
   // this page when the IDs are missing.
   const privy = readPrivyPublicEnv(process.env);
+  // Per request too, like the policy proxy.ts sends: the browser's own Solana RPC.
+  const rpcUrls = readSolanaRpcUrls(process.env);
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
@@ -25,6 +28,7 @@ export default async function HomePage() {
           <HomeAccount
             appId={privy.appId}
             clientId={privy.clientId}
+            rpcUrls={rpcUrls}
             signedOutContent={<HearExample />}
           />
         )}

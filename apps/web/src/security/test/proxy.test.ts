@@ -111,6 +111,31 @@ describe('proxy: violation reports', () => {
   });
 });
 
+describe('proxy: the browser’s Solana RPC', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const connectSrc = (response: Response) =>
+    (response.headers.get('content-security-policy') ?? '')
+      .split(';')
+      .map((directive) => directive.trim())
+      .find((directive) => directive.startsWith('connect-src '));
+
+  it("lets the page reach PublicNode's endpoint by default", () => {
+    expect(connectSrc(run('/en'))).toBe(
+      "connect-src 'self' https://auth.privy.io https://*.rpc.privy.systems https://solana-rpc.publicnode.com",
+    );
+  });
+
+  it('lets the page reach exactly the configured endpoints, read per request', () => {
+    vi.stubEnv('NEXT_PUBLIC_SOLANA_RPC_URLS', 'https://rpc.example.invalid/?api-key=public');
+    expect(connectSrc(run('/en'))).toBe(
+      "connect-src 'self' https://auth.privy.io https://*.rpc.privy.systems https://rpc.example.invalid",
+    );
+  });
+});
+
 describe('proxy matcher', () => {
   // The sources as plain regular expressions. Next.js wraps each in a little
   // more (data and transport suffixes); the smoke test checks the real build.

@@ -168,5 +168,10 @@
     "sol_reserve_empty": "VoxSol always leaves 0.005 SOL in your wallet to pay fees, and there isn't enough SOL above that for this. Add a little SOL first.",
     "fee_over_cap": "The network fee is unusually high right now, so nothing was sent or swapped. Please try again in a minute.",
     "fee_short": "There isn't enough SOL in your wallet to pay the network fee for this. Add a little SOL first."
+  },
+  "Chain": {
+    "unreachable": "Couldn't reach the Solana network. Check your connection and try again.",
+    "refused": "The Solana network turned the request down. Please try again in a moment.",
+    "malformed": "The Solana network sent an answer VoxSol can't use. Please try again."
   }
 }

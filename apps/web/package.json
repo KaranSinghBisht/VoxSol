@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "smoke": "node scripts/smoke.ts",
+    "rpc:shape": "node scripts/rpc-shape.ts",
     "typegen": "next typegen",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run"
@@ -23,6 +24,7 @@
     "@upstash/ratelimit": "catalog:",
     "@upstash/redis": "catalog:",
     "@voxsol/intents": "workspace:*",
+    "@voxsol/solana": "workspace:*",
     "@voxsol/spoken-preview": "workspace:*",
     "jose": "catalog:",
     "next": "catalog:",

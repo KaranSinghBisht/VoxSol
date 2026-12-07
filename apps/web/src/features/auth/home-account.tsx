@@ -12,6 +12,8 @@ import { usePrivyAccount, type PrivyAccountLoad } from './use-privy-account';
 export interface HomeAccountProps {
   readonly appId: string;
   readonly clientId?: string;
+  /** The browser's own Solana RPC endpoints, read by the page for this request. */
+  readonly rpcUrls: readonly string[];
   /**
    * Shown under the account card to signed-out visitors only, such as the
    * spoken example. The page renders it on the server and passes it in, so
@@ -30,7 +32,7 @@ export interface HomeAccountProps {
  * The signed-out content keeps one place in the tree, after the account,
  * so it stays mounted (and keeps speaking) while Privy takes over the card.
  */
-export function HomeAccount({ appId, clientId, signedOutContent }: HomeAccountProps) {
+export function HomeAccount({ appId, clientId, rpcUrls, signedOutContent }: HomeAccountProps) {
   // Null on the server and while hydrating: only the browser knows.
   const signedInBefore = useSyncExternalStore(subscribeToNothing, readSignedInFlag, unknown);
   const [requested, setRequested] = useState(false);
@@ -44,6 +46,7 @@ export function HomeAccount({ appId, clientId, signedOutContent }: HomeAccountPr
         <privy.Account
           appId={appId}
           clientId={clientId}
+          rpcUrls={rpcUrls}
           openLogin={requested}
           onSignedInChange={setPrivySignedIn}
         />

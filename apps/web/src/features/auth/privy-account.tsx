@@ -3,6 +3,7 @@
 import { useLogin, usePrivy } from '@privy-io/react-auth';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
+import { ChainProvider } from '@/features/chain/chain-provider';
 import { PortfolioCard } from '@/features/portfolio/portfolio-card';
 import { AuthProvider } from './auth-provider';
 import { SessionPanel } from './session-panel';
@@ -12,6 +13,8 @@ import { rememberSignedIn } from './signed-in-flag';
 export interface PrivyAccountProps {
   readonly appId: string;
   readonly clientId?: string;
+  /** The browser's own Solana RPC endpoints, for the transaction check. */
+  readonly rpcUrls: readonly string[];
   /** Open Privy's login as soon as it is ready: "Sign in" was tapped before it loaded. */
   readonly openLogin: boolean;
   /** Told whether someone is signed in, each time Privy's answer is new. */
@@ -23,10 +26,18 @@ export interface PrivyAccountProps {
  * and the safety checklist. Only use-privy-account.ts imports this, with a
  * dynamic import, so none of it is in the page's first download.
  */
-export function PrivyAccount({ appId, clientId, openLogin, onSignedInChange }: PrivyAccountProps) {
+export function PrivyAccount({
+  appId,
+  clientId,
+  rpcUrls,
+  openLogin,
+  onSignedInChange,
+}: PrivyAccountProps) {
   return (
     <AuthProvider appId={appId} clientId={clientId}>
-      <Account openLogin={openLogin} onSignedInChange={onSignedInChange} />
+      <ChainProvider rpcUrls={rpcUrls}>
+        <Account openLogin={openLogin} onSignedInChange={onSignedInChange} />
+      </ChainProvider>
     </AuthProvider>
   );
 }

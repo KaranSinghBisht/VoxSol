@@ -1,6 +1,7 @@
 import createMiddleware from 'next-intl/middleware';
 import { NextResponse, type NextRequest } from 'next/server';
 import { routing } from './i18n/routing';
+import { readSolanaRpcUrls, rpcOriginsOf } from './features/chain/endpoints';
 import { readSentryConfig } from './observability/sentry-config';
 import { buildContentSecurityPolicy, createNonce, REPORTING_ENDPOINTS } from './security/csp';
 
@@ -34,10 +35,13 @@ export default function proxy(request: NextRequest): NextResponse {
   const nonce = createNonce();
   // Violation reports go to Sentry, so the policy asks for them only once a DSN is set.
   const reportViolations = readSentryConfig(process.env) !== null;
+  // The same endpoint list the page passes to the browser, read for this request.
+  const rpcOrigins = rpcOriginsOf(readSolanaRpcUrls(process.env));
   const csp = buildContentSecurityPolicy(
     nonce,
     process.env.NODE_ENV === 'development',
     reportViolations,
+    rpcOrigins,
   );
   request.headers.set('x-nonce', nonce);
   request.headers.set('content-security-policy', csp);

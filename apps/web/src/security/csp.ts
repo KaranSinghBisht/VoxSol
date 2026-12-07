@@ -54,15 +54,23 @@ export const REPORTING_ENDPOINTS = `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"`;
  * Same-origin, so connect-src needs no Sentry host and Sentry never sees a
  * visitor's address.
  *
- * Still to add, each when it lands:
- * - A Privy base domain, if one is enabled: that instance, e.g. https://privy.voxsol.app.
- * - The Helius secure RPC URL the browser simulates through, in connect-src.
- * Jupiter's API stays server-side and needs nothing here.
+ * `rpcOrigins` are the origins of the browser's own Solana RPC endpoints
+ * (features/chain/endpoints.ts, rpcOriginsOf): the transaction check reads
+ * accounts and simulates there before any signature, never through VoxSol's
+ * server. Exactly those origins join connect-src, after Privy's; by default
+ * that is PublicNode's alone. The page and this policy read the same list
+ * for the same request, so the browser can reach every endpoint it is given
+ * and nothing else.
+ *
+ * Still to add when it lands: a Privy base domain, if one is enabled (that
+ * instance, e.g. https://privy.voxsol.app). Jupiter's API stays server-side
+ * and needs nothing here.
  */
 export function buildContentSecurityPolicy(
   nonce: string,
   isDev: boolean,
-  reportViolations = false,
+  reportViolations: boolean,
+  rpcOrigins: readonly string[],
 ): string {
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
@@ -75,7 +83,7 @@ export function buildContentSecurityPolicy(
     'style-src': ["'self'", "'unsafe-inline'"],
     'img-src': ["'self'", 'blob:', 'data:'],
     'font-src': ["'self'"],
-    'connect-src': ["'self'", PRIVY_AUTH, PRIVY_RPC],
+    'connect-src': ["'self'", PRIVY_AUTH, PRIVY_RPC, ...rpcOrigins],
     'worker-src': ["'self'"],
     'manifest-src': ["'self'"],
     'frame-src': [PRIVY_AUTH, TURNSTILE],

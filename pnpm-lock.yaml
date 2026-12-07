@@ -352,6 +352,9 @@ importers:
       '@voxsol/intents':
         specifier: workspace:*
         version: link:../../packages/intents
+      '@voxsol/solana':
+        specifier: workspace:*
+        version: link:../../packages/solana
       '@voxsol/spoken-preview':
         specifier: workspace:*
         version: link:../../packages/spoken-preview

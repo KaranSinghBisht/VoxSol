@@ -24,6 +24,13 @@
  * features/auth/setup-notice.tsx), and CI has none. This run gives the server
  * a dummy ID in the right shape, so pages render as they do when deployed.
  * Nothing here signs in or runs Privy's script, so no real Privy app is used.
+ *
+ * The policy's connect-src also names the browser's own Solana RPC origins
+ * (features/chain/endpoints.ts). This test expects the list in its own
+ * NEXT_PUBLIC_SOLANA_RPC_URLS, PublicNode's by default, and gives a local
+ * server exactly that, so a value in .env.local can't change what it checks.
+ * Against a deployment with another list, set the same value here:
+ *   NEXT_PUBLIC_SOLANA_RPC_URLS=<list> pnpm --filter @voxsol/web smoke <origin>
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -33,6 +40,11 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 // Node runs this file as it is, so the import names the .ts file.
+import {
+  readSolanaRpcUrls,
+  rpcOriginsOf,
+  SOLANA_RPC_URLS_ENV,
+} from '../src/features/chain/endpoints.ts';
 import { buildContentSecurityPolicy, REPORTING_ENDPOINTS } from '../src/security/csp.ts';
 
 const APP_DIR = fileURLToPath(new URL('..', import.meta.url));
@@ -42,6 +54,9 @@ const DUMMY_PRIVY_APP_ID = 'smoketest0000000000000000';
 /** A Sentry DSN in the accepted shape, for --reporting. Not a real project. */
 const FAKE_SENTRY_DSN = 'https://00000000000000000000000000000001@o1.ingest.sentry.io/1';
 const NO_OUTBOUND_FETCH = fileURLToPath(new URL('no-outbound-fetch.ts', import.meta.url));
+/** The browser RPC list the site should use, as this process's environment says: blank is the default. */
+const RPC_URLS_SETTING = process.env[SOLANA_RPC_URLS_ENV] ?? '';
+const RPC_ORIGINS = rpcOriginsOf(readSolanaRpcUrls({ [SOLANA_RPC_URLS_ENV]: RPC_URLS_SETTING }));
 const STARTUP_TIMEOUT_MS = 30_000;
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
@@ -101,7 +116,8 @@ function page(path: string, status: number, mustContain: readonly string[] = [])
         ...expectStatus(response, status),
         ...expectType(response, 'text/html'),
         ...(nonce === undefined ? ['no Content-Security-Policy with a script nonce'] : []),
-        ...(nonce !== undefined && csp !== buildContentSecurityPolicy(nonce, false, reporting)
+        ...(nonce !== undefined &&
+        csp !== buildContentSecurityPolicy(nonce, false, reporting, RPC_ORIGINS)
           ? ['the Content-Security-Policy is not the one csp.ts builds for production']
           : []),
         ...expectReportingEndpoints(response, reporting),
@@ -402,6 +418,7 @@ function startServer(port: number, reporting: boolean): ChildProcess {
     env: {
       ...process.env,
       NEXT_PUBLIC_PRIVY_APP_ID: DUMMY_PRIVY_APP_ID,
+      [SOLANA_RPC_URLS_ENV]: RPC_URLS_SETTING,
       NEXT_TELEMETRY_DISABLED: '1',
       ...reportingEnv(reporting),
     },
@@ -458,7 +475,10 @@ async function reportingMode(origin: string): Promise<boolean> {
 async function runChecks(origin: string, expected?: boolean): Promise<number> {
   const reporting = await reportingMode(origin);
   process.stdout.write(
-    `Error reporting: ${reporting ? 'on (the policy asks for violation reports)' : 'off (no Sentry DSN)'}\n\n`,
+    `Error reporting: ${reporting ? 'on (the policy asks for violation reports)' : 'off (no Sentry DSN)'}\n`,
+  );
+  process.stdout.write(
+    `Browser Solana RPC origins expected: ${RPC_ORIGINS.join(' ') || 'none'}\n\n`,
   );
   if (expected !== undefined && reporting !== expected) {
     process.stdout.write(

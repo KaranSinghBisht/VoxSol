@@ -1,0 +1,100 @@
+// scripts/rpc-shape.ts imports this file under plain Node: only packages and
+// relative imports with their extension.
+import { isAddress, isBlockhash } from '@solana/kit';
+import { z } from 'zod';
+
+/**
+ * The answers the browser accepts from its RPC, one schema per method, in
+ * the shapes Kit 8.6's types and Agave's RPC describe (checked 7 Dec 2026
+ * against PublicNode with scripts/rpc-shape.ts). Integers arrive as bigints
+ * (json.ts). Only what the check uses is required; anything else an account
+ * carries (rentEpoch, space) is dropped, except in a simulation, whose
+ * optional cross-check fields (fee, preBalances, loadedAddresses) the
+ * checker reads itself.
+ */
+
+const slot = z.bigint().nonnegative();
+const address = z.string().refine((value) => isAddress(value));
+const blockhash = z.string().refine((value) => isBlockhash(value));
+
+/** An account read with base64 data, or null where none exists. */
+export const accountSchema = z
+  .object({
+    data: z.tuple([z.string(), z.literal('base64')]),
+    executable: z.boolean(),
+    lamports: z.bigint().nonnegative(),
+    owner: address,
+  })
+  .nullable();
+
+const context = z.object({ slot });
+
+/** The JSON-RPC 2.0 envelope of an answer: a result or an error, for this request's ID. */
+export const envelopeSchema = z.union([
+  z.object({ jsonrpc: z.literal('2.0'), id: z.bigint(), result: z.unknown() }),
+  z.object({
+    jsonrpc: z.literal('2.0'),
+    id: z.bigint().nullable(),
+    error: z.object({ code: z.bigint(), message: z.string() }),
+  }),
+]);
+
+/** The parameters of each method the browser may call. */
+type Params = readonly unknown[];
+
+/** How many addresses a getMultipleAccounts call asked for. */
+function requestedCount(params: Params): number | null {
+  const [addresses] = params;
+  return Array.isArray(addresses) ? addresses.length : null;
+}
+
+/** How many post-states a simulation asked for, from its `accounts.addresses`. */
+function simulatedCount(params: Params): number | null {
+  const config = z
+    .object({ accounts: z.object({ addresses: z.array(z.string()) }) })
+    .safeParse(params[1]);
+  return config.success ? config.data.accounts.addresses.length : null;
+}
+
+const multipleAccounts = z.object({ context, value: z.array(accountSchema) });
+
+const simulation = z.object({
+  context,
+  value: z.looseObject({ err: z.unknown(), accounts: z.array(accountSchema).nullable() }),
+});
+
+const latestBlockhash = z.object({
+  context,
+  value: z.object({ blockhash, lastValidBlockHeight: z.bigint().nonnegative() }),
+});
+
+/**
+ * Each method the browser calls, with the result it must return. A result
+ * of the wrong shape, or with another number of accounts than asked for, is
+ * malformed. No other method can be sent.
+ */
+export const METHODS = {
+  getMultipleAccounts: {
+    parse: (result: unknown, params: Params) => {
+      const parsed = multipleAccounts.parse(result);
+      if (parsed.value.length !== requestedCount(params)) throw new RangeError('account count');
+      return parsed;
+    },
+  },
+  simulateTransaction: {
+    parse: (result: unknown, params: Params) => {
+      const parsed = simulation.parse(result);
+      const accounts = parsed.value.accounts;
+      if (accounts !== null && accounts.length !== simulatedCount(params)) {
+        throw new RangeError('account count');
+      }
+      return parsed;
+    },
+  },
+  getLatestBlockhash: {
+    parse: (result: unknown) => latestBlockhash.parse(result),
+  },
+} as const;
+
+export type RpcMethod = keyof typeof METHODS;
+export type RpcResult<M extends RpcMethod> = ReturnType<(typeof METHODS)[M]['parse']>;
