@@ -220,6 +220,26 @@ describe('the shared limiter', () => {
     expect(error.code).toBe('rate_limited');
     expect(error.retryAtMs).toBe(resetAt * 1000);
   });
+
+  it('never pauses longer than the 60-second window, whatever the reset header says', async () => {
+    const clock = new ManualClock();
+    const bogus: Answer = {
+      status: 200,
+      body: ROUTING_FEE_ORDER,
+      headers: { 'x-ratelimit-remaining': '-1', 'x-ratelimit-reset': '99999999999' },
+    };
+    const { transport } = fakeTransport([bogus]);
+    const limiter = createRateLimiter({ clock, maxWaitMs: 120_000 });
+    await createJupiterClient({ transport, apiKey: API_KEY, clock, limiter }).order(SOL_TO_USDC);
+    let startedAt = 0;
+    const next = limiter.acquire().then(() => {
+      startedAt = clock.now();
+    });
+    const pausedAt = clock.now();
+    clock.advance(60_000);
+    await next;
+    expect(startedAt).toBe(pausedAt + 60_000);
+  });
 });
 
 describe('createJupiterClient', () => {

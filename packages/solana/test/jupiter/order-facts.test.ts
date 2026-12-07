@@ -1,7 +1,7 @@
 import { getBase64Decoder, getBase64Encoder } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 import { JupiterError, parseShape } from '../../src/jupiter/errors';
-import { notBuildableReason, summarizeOrder } from '../../src/jupiter/order-facts';
+import { describeOrder, notBuildableReason, summarizeOrder } from '../../src/jupiter/order-facts';
 import { OrderResponse } from '../../src/jupiter/order-schema';
 import { JUPITER_GAS_SPONSOR } from '../../src/jupiter/order-signers';
 import type { SwapRequest } from '../../src/jupiter/pair';
@@ -419,5 +419,26 @@ describe('OrderResponse: a malformed response', () => {
   it('refuses a router it does not know', () => {
     const other = { ...ROUTING_FEE_ORDER, router: 'newrouter' };
     expect(failure(() => parseShape(OrderResponse, other)).code).toBe('shape');
+  });
+});
+
+describe('describeOrder', () => {
+  it('gives fixed words only: no address, signature, amount or request ID', () => {
+    const routed = summarize(ROUTING_FEE_ORDER).facts;
+    const rfq = summarize(MARKET_MAKER_ORDER).facts;
+    const gasless = summarize(GASLESS_ORDER).facts;
+    expect(describeOrder(routed)).toBe(
+      'order metis ultra fee_payer=taker gasless=false signers=taker fee=stated',
+    );
+    expect(describeOrder(rfq)).toBe(
+      'order jupiterz ultra fee_payer=market_maker gasless=true signers=market_maker,taker,jupiter_gas_sponsor fee=stated',
+    );
+    expect(describeOrder(gasless)).toContain('fee=rate_only');
+    for (const facts of [routed, rfq, gasless]) {
+      const text = describeOrder(facts);
+      for (const secret of [TAKER, MAKER, facts.requestId, '200000', '73185204']) {
+        expect(text).not.toContain(secret);
+      }
+    }
   });
 });

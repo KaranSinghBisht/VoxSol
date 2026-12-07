@@ -1,11 +1,12 @@
 import { JupiterError, type NotBuildableReason } from './errors';
-import { orderExpiry, type OrderExpiry } from './order-expiry';
+import { orderExpiry } from './order-expiry';
 import { routingFee, type RoutingFee } from './order-fees';
 import type { OrderResponse, Router } from './order-schema';
 import { orderSigners, type NetworkFees, type OrderSigner } from './order-signers';
 import { checkQuotedSwap, type CheckedSwap, type SwapRequest } from './pair';
 import { deepFreeze, venueLabels } from './primitives';
 import { decodeTransaction } from './signers';
+import type { OrderExpiry } from './timing';
 
 /**
  * The license (clause 2.3) requires the API used to be named on screen:
@@ -121,4 +122,23 @@ function marketMakerOf(signers: readonly OrderSigner[]): OrderFacts['marketMaker
   return maker === undefined
     ? null
     : { address: maker.address, alreadySigned: maker.alreadySigned };
+}
+
+/**
+ * An order in fixed words, safe to log: the router and mode, who pays the
+ * network fee, whether it is gasless, the signers' roles and whether the
+ * routing fee has a stated total. Never an address, signature, amount or
+ * request ID. Such as "order metis ultra fee_payer=taker gasless=false
+ * signers=taker fee=stated".
+ */
+export function describeOrder(facts: OrderFacts): string {
+  const signers = facts.signers.map((signer) => signer.role).join(',');
+  const { routingFee: fee } = facts;
+  const feeWord = fee === null ? 'none' : fee.total.amount === null ? 'rate_only' : 'stated';
+  const { signature, gasless } = facts.networkFees;
+  return [
+    `order ${facts.router} ${facts.mode ?? 'unstated'}`,
+    `fee_payer=${signature.payer} gasless=${String(gasless)}`,
+    `signers=${signers} fee=${feeWord}`,
+  ].join(' ');
 }

@@ -18,9 +18,8 @@ import { orderQuery, type OrderRequest } from './order-request';
 import { OrderResponse } from './order-schema';
 import {
   createRateLimiter,
-  resetMs,
+  exhaustedUntil,
   retryAtFromHeaders,
-  windowExhausted,
   type RateLimiter,
 } from './rate-limit';
 import { send, type RawResponse, type SendOptions, type Transport } from './transport';
@@ -132,8 +131,8 @@ function readAnswer(raw: RawResponse, limiter: RateLimiter, nowMs: number): unkn
     throw new JupiterError('unauthorized', { detail: status });
   }
   if (raw.status < 200 || raw.status > 299) throw new JupiterError('status', { detail: status });
-  const reset = windowExhausted(raw.headers) ? resetMs(raw.headers) : null;
-  if (reset !== null) limiter.pauseUntil(reset);
+  const pause = exhaustedUntil(raw.headers, nowMs);
+  if (pause !== null) limiter.pauseUntil(pause);
   if (raw.bodyProblem !== null) throw new JupiterError('body', { detail: 'not JSON' });
   return raw.body;
 }

@@ -1,13 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { buildQuery, BuildResponse, summarizeBuild } from '../../src/jupiter/build';
 import { JupiterError, parseShape } from '../../src/jupiter/errors';
-import {
-  blocksLeft,
-  msLeftOnQuote,
-  orderExpiry,
-  parseExpireAt,
-} from '../../src/jupiter/order-expiry';
+import { orderExpiry, parseExpireAt } from '../../src/jupiter/order-expiry';
+import { blocksLeft, msLeftOnQuote } from '../../src/jupiter/timing';
 import { SOL, SOL_TO_USDC, TAKER, USDC } from './fixtures';
 import { placeholderAddress } from './helpers';
 
@@ -135,14 +133,31 @@ describe('build', () => {
   });
 });
 
+/**
+ * Resolves a specifier the way Node does from this package, with or without
+ * the "browser" condition that bundlers use for client code. Returns the
+ * resolved path, or the error code.
+ */
+function resolveAs(specifier: string, browser: boolean): string {
+  const script = `try { process.stdout.write(import.meta.resolve(${JSON.stringify(specifier)})) } catch (e) { process.stdout.write('error ' + e.code) }`;
+  const conditions = browser ? ['--conditions=browser'] : [];
+  const result = spawnSync(process.execPath, [...conditions, '--input-type=module', '-e', script], {
+    cwd: fileURLToPath(new URL('../..', import.meta.url)),
+    encoding: 'utf8',
+  });
+  return result.stdout;
+}
+
 describe('package exports', () => {
-  it('maps @voxsol/solana/jupiter to nothing in a browser bundle', () => {
-    const manifest = JSON.parse(
-      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
-    ) as { exports: Record<string, unknown> };
-    expect(manifest.exports['./jupiter']).toEqual({
-      browser: null,
-      default: './src/jupiter/index.ts',
-    });
+  it('resolves @voxsol/solana/jupiter for server code and refuses it under "browser"', () => {
+    expect(resolveAs('@voxsol/solana/jupiter', false)).toMatch(/\/src\/jupiter\/index\.ts$/);
+    expect(resolveAs('@voxsol/solana/jupiter', true)).toBe('error ERR_PACKAGE_PATH_NOT_EXPORTED');
+  });
+
+  it('lets a browser import the timing helpers, which import nothing', () => {
+    expect(resolveAs('@voxsol/solana/jupiter/timing', true)).toMatch(/\/src\/jupiter\/timing\.ts$/);
+    const source = readFileSync(new URL('../../src/jupiter/timing.ts', import.meta.url), 'utf8');
+    expect(source).not.toMatch(/^\s*(import|export \*|export \{[^}]*\} from)\b/m);
+    expect(source).not.toMatch(/\brequire\(|\bimport\(/);
   });
 });

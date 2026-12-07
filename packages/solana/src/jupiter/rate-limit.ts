@@ -103,3 +103,17 @@ export function windowExhausted(headers: { get(name: string): string | null }): 
   const value = headers.get('x-ratelimit-remaining')?.trim();
   return value !== undefined && /^-?\d{1,9}$/.test(value) && Number(value) <= 0;
 }
+
+/**
+ * When a successful answer says the window is used up: until its
+ * `x-ratelimit-reset`, held between now and 60 seconds from now like a 429's
+ * wait, so a bogus header can't stall every caller. Null when the window
+ * isn't used up or names no reset.
+ */
+export function exhaustedUntil(
+  headers: { get(name: string): string | null },
+  nowMs: number,
+): number | null {
+  const reset = windowExhausted(headers) ? resetMs(headers) : null;
+  return reset === null ? null : Math.min(Math.max(reset, nowMs), nowMs + MAX_BACKOFF_MS);
+}

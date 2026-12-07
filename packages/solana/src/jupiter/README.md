@@ -2,19 +2,23 @@
 
 The server-side client for Jupiter's Swap API V2 (`https://api.jup.ag/swap/v2`). It asks for quotes, hands signed swaps to Jupiter to land, and fetches raw Metis instructions for the AI allowance. It never holds or uses a key that can sign.
 
-Everything here was checked against Jupiter's developer docs on 7 Dec 2026 (links below). The response shapes in `test/jupiter/fixtures.ts` are written from those docs and still need one live confirmation: run `JUPITER_API_KEY=... pnpm --filter @voxsol/solana jupiter:shape` (add `JUPITER_SHAPE_TAKER=<throwaway wallet>` for a built transaction). It prints field names and types only.
+Everything here was checked against Jupiter's developer docs on 7 Dec 2026 (links below). The response shapes in `test/jupiter/fixtures.ts` are written from those docs and still need one live confirmation: run `JUPITER_API_KEY=... pnpm --filter @voxsol/solana jupiter:shape`. Add `JUPITER_SHAPE_TAKER=<throwaway wallet>` for a built transaction, and `JUPITER_SHAPE_PAIR` and `JUPITER_SHAPE_AMOUNT` (base units) for other paths: gasless needs a taker with under 0.01 SOL and about USD 10, such as `USDC-SOL` and `10000000`. It prints field names, types and yes/no relations between fields (total against platform rate, which mint the fee is in, whether the fee amount is the input or output times the rate, whether the output is before or after the fee, which signer slot is whose and whether any is filled), never a value or a map's keys.
 
 ## Use
 
 ```ts
 import { createJupiterClient, createRateLimiter, systemClock } from '@voxsol/solana/jupiter';
 
-// One limiter per server instance, shared by every call that uses the key (Price V3 too).
+// One limiter per server process, shared by every Jupiter caller in it (Price V3 too).
 const limiter = createRateLimiter({ clock: systemClock });
 const jupiter = createJupiterClient({ transport: fetch, apiKey, clock: systemClock, limiter });
+
+// claim: the proposal's status moving to "executing" in one conditional database update.
+const outcome = await jupiter.execute({ order, signedTransaction, claim });
 ```
 
 - **Server only.** `package.json` maps `@voxsol/solana/jupiter` to nothing under the `browser` condition, so a client component that imports it fails to build, and `createJupiterClient` throws where a `document` exists.
+- **The browser's entry** is `@voxsol/solana/jupiter/timing`: `OrderExpiry`, `MIN_SIGNING_MARGIN_MS`, `msLeftOnQuote` and `blocksLeft`. It imports nothing, so no key, transport or server code can come with it.
 - **The key** travels in the `x-api-key` header, never in a URL.
 - **Errors** are `JupiterError` with a fixed `code` (see `JUPITER_ERROR_CODES`). Messages carry our own words only: never a body, a field name or Jupiter's error text. Shape errors name zod's issue code and a masked path, such as `* (depth 1): invalid_type`.
 - **Amounts** are bigints in base units. No amount ever passes through a JavaScript number.
@@ -48,7 +52,7 @@ PLAN.md section 3, "Swaps": `/order`, simulate, preview, passkey, browser check,
 
 ### Timing
 
-- **RFQ (`router: "jupiterz"`)**: `expireAt` is the market maker's expiry. A JupiterZ quote lives 55 seconds, and Jupiter forwards the signed swap to the maker only while 20 seconds remain, so the user has about 35 seconds from the quote. `msLeftOnQuote(facts.expiry, now)` gives the time left.
+- **RFQ (`router: "jupiterz"`)**: `expireAt` is the market maker's expiry. A JupiterZ quote lives 55 seconds, and Jupiter forwards the signed swap to the maker only while 20 seconds remain, so the user has about 35 seconds from the quote. `msLeftOnQuote(facts.expiry, now)`, from `@voxsol/solana/jupiter/timing`, gives the time left.
 - **Aggregator routes (`metis`, `dflow`, `okx`)**: `lastValidBlockHeight` is the hard expiry: once the chain passes that height, the transaction can never land. `blocksLeft(facts.expiry, currentBlockHeight)` gives the blocks left; the browser, which holds an RPC connection, turns blocks into time.
 - **Sign with at least 15 seconds left** (`MIN_SIGNING_MARGIN_MS`), otherwise re-quote under the rule below. Verifying the passkey before step 2 keeps Privy's 2-minute MFA window open for the signature.
 
@@ -115,6 +119,10 @@ Codes from [the error code table](https://developers.jup.ag/docs/swap/order-and-
 
 The lookup may also run while waiting, to show "landed" sooner, but "not found" counts only after step 1.
 
+## What may be logged
+
+`OrderFacts`, `Order` and `ExecuteOutcome` carry the wallet address, signatures and amounts, so none of them goes into a log line. Log `describeOrder(facts)` and `describeOutcome(outcome)` instead: fixed words and documented codes only, such as `order metis ultra fee_payer=taker gasless=false signers=taker fee=stated` and `unknown failed_to_land (-1000)`. A `JupiterError`'s message is safe to log as it is.
+
 ## Fees
 
 VoxSol takes no fee and refuses any order that says an integrator fee is taken: a non-empty `referralAccount` is `integrator_fee`. The docs say the total rate (`feeBps`) is the platform fee plus "additional charges, such as gasless support cost recoup"; the one extra they name is the gas Jupiter's sponsor (`gasTzr94Pmp4Gf8vknQnqxeYxdgwFjbgdJa4msYRpnB`) pays and recoups. So a total above the platform rate is accepted only when that sponsor pays the network fee; otherwise it is `unexplained_fee`.
@@ -142,8 +150,9 @@ Jupiter's estimator sets the slippage on `/order`. An order whose guaranteed min
 
 - The Free plan allows 1 request a second (60 a minute, over a 60-second sliding window), per organisation, shared by Swap, Price and Tokens calls. `/execute` has its own bucket (50 a second on Free) and costs no credits, so it is not limited here.
 - A 429 carries `x-ratelimit-reset` (the Unix second when a slot frees); the docs don't mention `Retry-After`. The client honours `Retry-After` if present, then `x-ratelimit-reset`, then waits one second, never more than 60. It pauses the shared limiter until then and throws `rate_limited` with `retryAtMs`; it does not retry by itself.
-- A successful answer whose `x-ratelimit-remaining` is 0 or below pauses the limiter until `x-ratelimit-reset`.
-- The limiter lives in one server instance. Instances don't share it, so a 429 is the backstop.
+- A successful answer whose `x-ratelimit-remaining` is 0 or below pauses the limiter until `x-ratelimit-reset`, also capped at 60 seconds, so a bogus header can't stall every caller.
+- **One limiter instance must be shared by every Jupiter caller in a server process**: every Jupiter client, and the portfolio's Price V3 calls, which use the same key and the same bucket. Pass it as `limiter`; a client given none makes its own, which then spaces only its own calls.
+- **The limit across server instances is not enforced.** Each instance keeps its own limiter, so several busy instances can together exceed 1 request a second; Jupiter's 429 is then the backstop.
 
 ## `/build` (the AI allowance, a later week)
 

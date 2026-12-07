@@ -47,6 +47,18 @@ describe('createRateLimiter', () => {
     expect((refused as JupiterError).retryAtMs).toBe(clock.now() + 2000);
     clock.advance(1000);
     await waiting;
+    // Had the refused caller taken the slot at +2 s, this one would start at +3 s, not +2 s.
+    let startedAt = 0;
+    const next = limiter.acquire().then(() => {
+      startedAt = clock.now();
+    });
+    clock.advance(999);
+    await flush();
+    expect(startedAt).toBe(0);
+    clock.advance(1);
+    await next;
+    expect(startedAt).toBe(clock.now());
+    expect(clock.pendingTimers).toBe(0);
   });
 
   it('holds everyone until a pause ends', async () => {

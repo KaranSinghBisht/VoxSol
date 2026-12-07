@@ -11,7 +11,8 @@
     "./jupiter": {
       "browser": null,
       "default": "./src/jupiter/index.ts"
-    }
+    },
+    "./jupiter/timing": "./src/jupiter/timing.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

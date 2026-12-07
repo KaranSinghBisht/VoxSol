@@ -33,8 +33,14 @@ export {
   type PendingLookup,
 } from './execute-outcome';
 export type { ClaimExecution, ExecuteRequest } from './execute-request';
-export { MIN_SIGNING_MARGIN_MS, blocksLeft, msLeftOnQuote, type OrderExpiry } from './order-expiry';
-export { ORDER_ENGINE_LABEL, summarizeOrder, type Order, type OrderFacts } from './order-facts';
+export { MIN_SIGNING_MARGIN_MS, blocksLeft, msLeftOnQuote, type OrderExpiry } from './timing';
+export {
+  ORDER_ENGINE_LABEL,
+  describeOrder,
+  summarizeOrder,
+  type Order,
+  type OrderFacts,
+} from './order-facts';
 export type { RoutingFee } from './order-fees';
 export type { OrderRequest } from './order-request';
 export { ROUTERS, type Router } from './order-schema';
