@@ -165,13 +165,24 @@ describe('summarizeOrder: a market-maker order', () => {
   });
 
   it('states a total above the platform rate (30 against 2 bps) only as a rate', () => {
-    // 28 bps of 1 SOL is 2,800,000 lamports; others pay 2,044,280: within twice that.
+    // 28 bps of 1 SOL is 2,800,000 lamports; the sponsor pays 2,039,280: within twice that.
     const { routingFee } = summarize({ ...MARKET_MAKER_ORDER, feeBps: 30 }).facts;
     expect(routingFee?.total).toEqual({ kind: 'rate_only', bps: '30' });
     expect(routingFee?.platform).toEqual({ bps: '2', amount: 200_000n });
   });
 
-  it('refuses that total when the lamports others pay cannot explain it', () => {
+  it("refuses an extra that only the market maker's lamports could justify", () => {
+    // The maker pays 3,005,000 lamports, which would cover 2,800,000 twice over, but
+    // Jupiter recoups only its sponsor's costs, and the sponsor pays 0 here.
+    const makerPays = { ...MARKET_MAKER_ORDER, feeBps: 30, prioritizationFeeLamports: 3_000_000 };
+    expect(codeOf({ ...makerPays, rentFeeLamports: 0 })).toBe('unexplained_fee');
+    expect(codeOf({ ...makerPays, rentFeePayer: MAKER })).toBe('unexplained_fee');
+    // In USDC no lamports can value the extra, so the sponsor paying nothing is what refuses it.
+    const inUsdc = { feeMint: USDC, platformFee: { amount: '14637', feeBps: 2, feeMint: USDC } };
+    expect(codeOf({ ...makerPays, ...inUsdc, rentFeePayer: MAKER })).toBe('unexplained_fee');
+  });
+
+  it('refuses that total when the lamports the sponsor pays cannot explain it', () => {
     expect(codeOf({ ...MARKET_MAKER_ORDER, feeBps: 30, rentFeeLamports: 0 })).toBe(
       'unexplained_fee',
     );
@@ -227,7 +238,20 @@ describe('summarizeOrder: a gasless order', () => {
   it('refuses an absurd total rate, whoever pays', () => {
     const absurd = { feeBps: 9999, platformFee: { amount: '27300', feeBps: 2, feeMint: SOL } };
     expect(gasless(absurd)).toBe('fee_too_high');
-    expect(gasless({ feeBps: 200.000001 })).toBe('fee_too_high');
+    expect(gasless({ feeBps: 2500.000001 })).toBe('fee_too_high');
+  });
+
+  it('passes an ordinary USD 10 gasless order that pays a token account rent, at SOL USD 200', () => {
+    // 10 USDC buys 0.05 SOL; the sponsor pays 2,109,280 lamports, 422 bps of the output.
+    const dearSol = {
+      outAmount: '50000000',
+      otherAmountThreshold: '49975000',
+      feeBps: 424,
+      platformFee: { amount: '10000', feeBps: 2, feeMint: SOL },
+      rentFeeLamports: 2039280,
+    };
+    const { routingFee } = summarize({ ...GASLESS_ORDER, ...dearSol }, USDC_TO_SOL).facts;
+    expect(routingFee?.total).toEqual({ kind: 'rate_only', bps: '424' });
   });
 
   it('refuses an extra worth plainly more than the gas the sponsor paid', () => {

@@ -16,27 +16,33 @@ import { rateMicros } from './primitives';
  *   10 bps for most pairs and 50 bps for tokens under a day old.
  * - `feeBps` is the total rate charged: the platform fee plus "additional
  *   charges, such as gasless support cost recoup" (their example: 5 bps
- *   plus 7 bps of recoup). So a total above the platform rate is accepted
- *   only on a gasless order, within `MAX_TOTAL_FEE_BPS`, and, where the
- *   fee is in SOL and the lamports are stated, only as large as a recoup of
- *   the gas someone else paid.
+ *   plus 7 bps of recoup). Jupiter recoups what its own gas sponsor pays,
+ *   not what a market maker pays. So a total above the platform rate is
+ *   accepted only on a gasless order where the sponsor pays something; where
+ *   the fee is in SOL and the sponsor's lamports are stated, the extra may be
+ *   worth at most `MAX_RECOUP_MULTIPLE` times them; and no total may pass
+ *   `MAX_TOTAL_FEE_BPS`, an outer sanity limit.
  * - With a referral, Jupiter takes 20% of the integrator's fee and charges no
  *   separate platform fee, and the response names the `referralAccount`.
  */
 
 /**
- * The most an order may charge in total, platform fee and recoup together:
- * 200 bps (2%). The docs' highest platform fee is 50 bps (new tokens; the
- * beta's pairs pay 0 or 2), and the costliest recoup they describe is gas
- * plus a new token account's rent. At the smallest gasless trade (about
- * USD 10), one account's rent of about 0.0015 SOL is roughly 110 bps; 200
- * covers that with room, and anything above it is no fee the docs describe.
+ * An outer sanity limit on the total rate, 2,500 bps (25%), for what the
+ * lamport bound can't value: a fee in a stablecoin, or unstated lamports.
+ * The costliest ordinary gasless order is the smallest one (about USD 10,
+ * the docs' minimum) that creates a token account: rent of 2,039,280
+ * lamports plus up to about 110,000 of fees, some 2,150,000 lamports. As a
+ * share of USD 10 that is about 2.15 bps for each US dollar of SOL's price,
+ * so 2,500 bps refuses no such order until SOL passes about USD 1,160,
+ * about sixteen times its price of USD 73 on 1 Dec 2026. (Mainnet rent read
+ * 1,488,440 lamports on 4 Dec; the higher figure is used to stay safe.)
  */
-export const MAX_TOTAL_FEE_BPS = 200n;
+export const MAX_TOTAL_FEE_BPS = 2_500n;
 
 /**
  * The extra above the platform fee may be worth at most this many times
- * the lamports others paid for the user. Jupiter's lamport figures are
+ * the lamports Jupiter's gas sponsor pays for the user. It scales with the
+ * order, so SOL's price doesn't move it. Jupiter's lamport figures are
  * estimates, so the bound is loose; it catches an extra that is plainly
  * not a recoup, not a rounding difference.
  */
@@ -81,8 +87,9 @@ export interface FeeFields {
 /**
  * The routing fee to show, or null when no rate applies. Throws
  * 'integrator_fee' for a referral; 'unexplained_fee' for a total above the
- * platform rate on an order that isn't gasless, or one worth plainly more
- * than the gas it recoups; 'fee_too_high' above `MAX_TOTAL_FEE_BPS`; and
+ * platform rate on an order that isn't gasless, where the sponsor pays
+ * nothing, or worth plainly more than what the sponsor pays;
+ * 'fee_too_high' above `MAX_TOTAL_FEE_BPS`; and
  * 'fee_unreadable' when a fee is charged but its amount or mint can't be
  * stated, or a rate and its amount disagree about whether there is a fee.
  */
@@ -138,10 +145,12 @@ function checkRates(
 }
 
 /**
- * Where the fee is in SOL and the lamports others paid are all stated, the
- * extra rate, valued on the SOL side of the swap, must be within
- * `MAX_RECOUP_MULTIPLE` of those lamports. A fee in a stablecoin can't be
- * valued in lamports without a price, so only `MAX_TOTAL_FEE_BPS` bounds it.
+ * The extra is a recoup of what Jupiter's gas sponsor pays, so the sponsor
+ * must pay at least one of the fees; a market maker's costs are not
+ * recouped and don't count. Where the fee is in SOL and the sponsor's
+ * lamports are all stated, the extra, valued on the SOL side of the swap,
+ * must be within `MAX_RECOUP_MULTIPLE` of them. A fee in a stablecoin can't
+ * be valued in lamports without a price, so only `MAX_TOTAL_FEE_BPS` bounds it.
  */
 function checkRecoup(
   extraMicros: bigint,
@@ -149,25 +158,22 @@ function checkRecoup(
   swap: CheckedSwap,
   networkFees: NetworkFees,
 ): void {
+  const fees = [networkFees.signature, networkFees.priority, networkFees.rent];
+  const sponsor = fees.filter((fee) => fee.payer === 'jupiter_gas_sponsor');
+  if (sponsor.length === 0) {
+    throw new JupiterError('unexplained_fee', { detail: 'the sponsor pays nothing to recoup' });
+  }
   if (feeMint !== TOKENS.SOL.mint) return;
-  const sponsored = sponsoredLamports(networkFees);
-  if (sponsored === null) return;
+  let sponsored = 0n;
+  for (const fee of sponsor) {
+    if (fee.lamports === null) return;
+    sponsored += fee.lamports;
+  }
   const base = feeMint === swap.input.mint ? swap.input.amount : swap.output.quoted;
   const extraLamports = (base * extraMicros) / (BPS_PER_WHOLE * MICROS_PER_BPS);
   if (extraLamports > sponsored * MAX_RECOUP_MULTIPLE) {
     throw new JupiterError('unexplained_fee', { detail: 'the extra is more than a recoup' });
   }
-}
-
-/** The lamports someone other than the taker pays, or null if any of them is unstated. */
-function sponsoredLamports(networkFees: NetworkFees): bigint | null {
-  let sum = 0n;
-  for (const fee of [networkFees.signature, networkFees.priority, networkFees.rent]) {
-    if (fee.payer === 'taker' || fee.payer === 'unstated') continue;
-    if (fee.lamports === null) return null;
-    sum += fee.lamports;
-  }
-  return sum;
 }
 
 /** The fee's mint, which must be stated, consistent, and one of the swap's two mints. */

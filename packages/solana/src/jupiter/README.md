@@ -129,8 +129,8 @@ The lookup may also run while waiting, to show "landed" sooner, but "not found" 
 
 VoxSol takes no fee and refuses any order that says an integrator fee is taken: a non-empty `referralAccount` is `integrator_fee`. The docs say the total rate (`feeBps`) is the platform fee plus "additional charges, such as gasless support cost recoup" (their example: 5 bps plus 7 of recoup). So a total above the platform rate is accepted only when `networkFees.gasless` is true (otherwise `unexplained_fee`), and it is bounded twice:
 
-- **`MAX_TOTAL_FEE_BPS`, 200 bps**: no total above it, whoever pays (`fee_too_high`). The docs' highest platform fee is 50 bps (new tokens; the beta's pairs pay 0 or 2), and the costliest recoup they describe is gas plus a new token account's rent, about 0.0015 SOL, roughly 110 bps of the smallest gasless trade (about USD 10).
-- **The recoup bound**: when the fee is in SOL and the lamports others pay are all stated, the extra rate, valued on the SOL side of the swap, may be at most `MAX_RECOUP_MULTIPLE` (2) times those lamports; more is plainly not a recoup (`unexplained_fee`). A fee in a stablecoin can't be valued in lamports without a price, so only the cap bounds it.
+- **The recoup bound**: the extra is a recoup of what Jupiter's gas sponsor pays (a market maker's costs are not recouped), so the sponsor must pay at least one of the fees. When the fee is in SOL and the sponsor's lamports are all stated, the extra rate, valued on the SOL side of the swap, may be at most `MAX_RECOUP_MULTIPLE` (2) times those lamports; more is plainly not a recoup (`unexplained_fee`). This bound scales with the order, so SOL's price doesn't move it.
+- **`MAX_TOTAL_FEE_BPS`, 2,500 bps**: an outer sanity limit on any total, whoever pays (`fee_too_high`), and the only bound on a fee in a stablecoin or with unstated lamports. The costliest ordinary gasless order is the smallest (about USD 10) that creates a token account: 2,039,280 lamports of rent plus up to about 110,000 of fees, about 2.15 bps for each US dollar of SOL's price. 2,500 bps refuses no such order until SOL passes about USD 1,160, some sixteen times its 1 Dec price of USD 73.
 
 Jupiter's own fee is shown in every preview, from `facts.routingFee`:
 
@@ -158,6 +158,19 @@ Jupiter's estimator sets the slippage on `/order`. An order whose guaranteed min
 - A successful answer whose `x-ratelimit-remaining` is 0 or below pauses the limiter until `x-ratelimit-reset`, also capped at 60 seconds, so a bogus header can't stall every caller.
 - **One limiter instance must be shared by every Jupiter caller in a server process**: every Jupiter client, and the portfolio's Price V3 calls, which use the same key and the same bucket. Pass it as `limiter`; a client given none makes its own, which then spaces only its own calls.
 - **The limit across server instances is not enforced.** Each instance keeps its own limiter, so several busy instances can together exceed 1 request a second; Jupiter's 429 is then the backstop.
+
+## Open questions for a live call
+
+The shapes come from the docs; these need a real response (`jupiter:shape`) or a real swap on a throwaway wallet.
+
+- The format of `expireAt` (Unix seconds, milliseconds or ISO 8601), and whether JupiterZ orders carry `lastValidBlockHeight`.
+- Whether `outAmount` is before or after the fee when the fee is in the output mint.
+- Whether `platformFee` appears on 0 bps pairs, and whether `referralAccount` is absent or `""` without a referral.
+- Whether a 429 carries `Retry-After`.
+- On JupiterZ: the signer order, whether `maker` equals `signatureFeePayer`, whether any slot is filled before `/execute`, and whether a fill through Metis (`rfq_v2`) adds a maker signer.
+- **Whether a JupiterZ fee can appear only in the fill instruction and not in the order response.** The docs say the RFQ fee is "contained in the message both taker and maker sign" (the fill's `fee_bps` and `integrator_fee_bps`), and this client reads only the response; a fee there that the response leaves out would go unreported. Needs a live call; until then the browser check's simulation is what shows the real output.
+- How long `/execute` takes, what a repeated `requestId` returns, and what a transaction that landed but failed on chain returns.
+- The program IDs of the Dflow and OKX routers, for the checker's allowlist.
 
 ## `/build` (the AI allowance, a later week)
 
