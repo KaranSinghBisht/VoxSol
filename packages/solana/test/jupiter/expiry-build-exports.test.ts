@@ -97,9 +97,13 @@ describe('build', () => {
     expect(query.get('wrapAndUnwrapSol')).toBe('false');
   });
 
-  it('refuses options outside their documented ranges', () => {
+  it('refuses options outside their ranges, and slippage above the 300 bps cap', () => {
     expect(() => buildQuery({ ...SOL_TO_USDC, maxAccounts: 65 })).toThrow(JupiterError);
-    expect(() => buildQuery({ ...SOL_TO_USDC, slippageBps: 10_001 })).toThrow(JupiterError);
+    expect(() => buildQuery({ ...SOL_TO_USDC, slippageBps: 301 })).toThrow('slippage outside');
+    expect(() => buildQuery({ ...SOL_TO_USDC, slippageBps: 2.5 })).toThrow('slippage outside');
+    expect(
+      new URLSearchParams(buildQuery({ ...SOL_TO_USDC, slippageBps: 300 })).get('slippageBps'),
+    ).toBe('300');
   });
 
   it('returns Metis instructions, lookup tables and the blockhash', () => {

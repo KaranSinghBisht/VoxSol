@@ -3,22 +3,18 @@ import type { Router } from './order-schema';
 import type { DecodedTransaction } from './signers';
 
 /**
- * Who signs an /order transaction and who pays its network fee. From the
- * docs (7 Dec 2026, https://developers.jup.ag/docs/swap/advanced/gasless.md):
+ * Who signs an /order transaction and who pays its fees. From the docs
+ * (7 Dec 2026, https://developers.jup.ag/docs/swap/advanced/gasless.md):
  * the fee payer is the taker, Jupiter's gas sponsor (automatic gasless), or
  * on a JupiterZ route the market maker, which signs during /execute.
- * VoxSol never sets `payer`, so no integrator pays.
+ * VoxSol never sets `payer`, so no integrator pays, and every signer must be
+ * one of those three: anyone else is refused.
  */
 
-/** Jupiter's gas sponsor, the fee payer of automatically gasless orders. */
+/** Jupiter's gas sponsor, named in the docs as the payer of automatically gasless orders. */
 export const JUPITER_GAS_SPONSOR = 'gasTzr94Pmp4Gf8vknQnqxeYxdgwFjbgdJa4msYRpnB';
 
-export const SIGNER_ROLES = [
-  'taker',
-  'market_maker',
-  'jupiter_gas_sponsor',
-  'unidentified',
-] as const;
+export const SIGNER_ROLES = ['taker', 'market_maker', 'jupiter_gas_sponsor'] as const;
 export type SignerRole = (typeof SIGNER_ROLES)[number];
 
 export interface OrderSigner {
@@ -28,32 +24,50 @@ export interface OrderSigner {
   readonly alreadySigned: boolean;
 }
 
-export interface NetworkFee {
-  /** True when someone other than the taker pays the signature and priority fees. */
+/** Who pays one kind of fee, and how much, as the response states it. */
+export interface PaidBy {
+  /** 'unstated' when the response names no payer for it. */
+  readonly payer: SignerRole | 'unstated';
+  readonly payerAddress: string | null;
+  /** Jupiter's estimate in lamports, or null when it gives none. */
+  readonly lamports: bigint | null;
+}
+
+export interface NetworkFees {
+  /** True when someone other than the taker pays both the signature and the priority fee. */
   readonly gasless: boolean;
-  /** Who pays them: the transaction's fee payer, its first signer. */
-  readonly payer: Exclude<SignerRole, 'unidentified'>;
-  readonly payerAddress: string;
+  /** The base fee. Its payer is the transaction's fee payer, its first signer, so always known. */
+  readonly signature: PaidBy & { readonly payer: SignerRole; readonly payerAddress: string };
+  /** Priority fees and tips (Jito, Nozomi). */
+  readonly priority: PaidBy;
+  /** Rent for accounts the transaction creates, such as the output token account. */
+  readonly rent: PaidBy;
 }
 
 export interface SignerFields {
   readonly router: Router;
   readonly taker: string;
-  readonly signatureFeePayer?: string | null | undefined;
+  readonly maker?: string | null | undefined;
   readonly gasless?: boolean | undefined;
-  readonly maker?: string | undefined;
+  readonly signatureFeePayer?: string | null | undefined;
+  readonly signatureFeeLamports?: bigint | undefined;
+  readonly prioritizationFeePayer?: string | null | undefined;
+  readonly prioritizationFeeLamports?: bigint | undefined;
+  readonly rentFeePayer?: string | null | undefined;
+  readonly rentFeeLamports?: bigint | undefined;
 }
 
 /**
- * Names every required signer and the fee payer. Throws 'unexpected_signer'
- * when the taker can't sign (absent, or its slot already filled) or the fee
- * payer is nobody the docs explain, and 'response_mismatch' when the
- * response's `signatureFeePayer` or `gasless` contradicts the transaction.
+ * Names every required signer and who pays what. Throws 'unexpected_signer'
+ * for a signer nobody can identify, a market maker on a route that isn't
+ * JupiterZ, or a taker who can't sign (absent, or its slot already filled);
+ * 'response_mismatch' when the response's payers or `gasless` contradict
+ * the transaction.
  */
 export function orderSigners(
   transaction: DecodedTransaction,
   fields: SignerFields,
-): { signers: readonly OrderSigner[]; networkFee: NetworkFee } {
+): { signers: readonly OrderSigner[]; networkFees: NetworkFees } {
   const maker = marketMaker(fields);
   const signers = transaction.signers.map((slot) => ({
     address: slot.address,
@@ -65,40 +79,72 @@ export function orderSigners(
   if (taker.alreadySigned) {
     throw new JupiterError('unexpected_signer', { detail: 'the taker slot is filled' });
   }
-  const networkFee = feePayer(signers, fields);
-  return { signers: Object.freeze(signers), networkFee };
+  const known = signers.map((signer) => ({ ...signer, role: knownRole(signer.role) }));
+  return { signers: known, networkFees: networkFees(known, fields) };
 }
 
 /**
- * The market maker: `maker` when given; on a JupiterZ route the docs also
- * name it as the `signatureFeePayer` ("MM addresses vary per quote").
+ * The market maker, on JupiterZ routes only: `maker` when given, else the
+ * `signatureFeePayer`, which the docs name as the maker on those routes. A
+ * `maker` on any other route is refused.
  */
 function marketMaker(fields: SignerFields): string | null {
-  if (fields.maker !== undefined) return fields.maker;
+  const named = fields.maker ?? '';
+  if (fields.router !== 'jupiterz') {
+    if (named !== '') throw new JupiterError('unexpected_signer', { detail: 'maker off RFQ' });
+    return null;
+  }
+  if (named !== '') return named;
   const payer = fields.signatureFeePayer ?? null;
-  const isMaker = fields.router === 'jupiterz' && payer !== fields.taker;
-  return isMaker && payer !== JUPITER_GAS_SPONSOR ? payer : null;
+  return payer === fields.taker || payer === JUPITER_GAS_SPONSOR ? null : payer;
 }
 
-function roleOf(address: string, taker: string, maker: string | null): SignerRole {
+function roleOf(address: string, taker: string, maker: string | null): SignerRole | null {
   if (address === taker) return 'taker';
   if (address === maker) return 'market_maker';
   if (address === JUPITER_GAS_SPONSOR) return 'jupiter_gas_sponsor';
-  return 'unidentified';
+  return null;
 }
 
-function feePayer(signers: readonly OrderSigner[], fields: SignerFields): NetworkFee {
-  const first = signers[0];
-  if (first === undefined || first.role === 'unidentified') {
-    throw new JupiterError('unexpected_signer', { detail: 'the fee payer is not explained' });
+function knownRole(role: SignerRole | null): SignerRole {
+  if (role === null) {
+    throw new JupiterError('unexpected_signer', { detail: 'an unidentified signer' });
   }
+  return role;
+}
+
+function networkFees(signers: readonly OrderSigner[], fields: SignerFields): NetworkFees {
+  const first = signers[0];
+  if (first === undefined) throw new JupiterError('unexpected_signer', { detail: 'no signers' });
   const stated = fields.signatureFeePayer ?? null;
   if (stated !== null && stated !== first.address) {
     throw new JupiterError('response_mismatch', { detail: 'another fee payer' });
   }
-  const gasless = first.role !== 'taker';
+  const signature = { payer: first.role, payerAddress: first.address };
+  const priority = statedPayer(signers, fields.prioritizationFeePayer);
+  const rent = statedPayer(signers, fields.rentFeePayer);
+  const gasless =
+    signature.payer !== 'taker' && priority.payer !== 'taker' && priority.payer !== 'unstated';
   if (fields.gasless !== undefined && fields.gasless !== gasless) {
-    throw new JupiterError('response_mismatch', { detail: 'gasless contradicts the fee payer' });
+    throw new JupiterError('response_mismatch', { detail: 'gasless contradicts the payers' });
   }
-  return { gasless, payer: first.role, payerAddress: first.address };
+  return {
+    gasless,
+    signature: { ...signature, lamports: fields.signatureFeeLamports ?? null },
+    priority: { ...priority, lamports: fields.prioritizationFeeLamports ?? null },
+    rent: { ...rent, lamports: fields.rentFeeLamports ?? null },
+  };
+}
+
+/** A named payer must be one of the transaction's signers: paying takes a signature. */
+function statedPayer(
+  signers: readonly OrderSigner[],
+  address: string | null | undefined,
+): Omit<PaidBy, 'lamports'> {
+  if (address === undefined || address === null) return { payer: 'unstated', payerAddress: null };
+  const signer = signers.find((candidate) => candidate.address === address);
+  if (signer === undefined) {
+    throw new JupiterError('response_mismatch', { detail: 'a named payer does not sign' });
+  }
+  return { payer: signer.role, payerAddress: address };
 }

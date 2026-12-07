@@ -18,8 +18,48 @@ export const U64String = z
 /** A Solana address: base58 that decodes to exactly 32 bytes. */
 export const Address = z.string().refine(isSolanaAddress);
 
-/** Basis points, 0 to 10,000. */
+/** Whole basis points, 0 to 10,000: for rates VoxSol sends. */
 export const Bps = z.number().int().min(0).max(10_000);
+
+/** A rate as its shortest decimal: up to 10,000 with at most six decimal places. */
+const RATE_TEXT = /^(0|[1-9][0-9]{0,4})(?:\.([0-9]{1,6}))?$/;
+
+/**
+ * A basis-point rate Jupiter sends as a JSON "number", kept exactly as a
+ * decimal string ("2", "12.5"), never used as a float. A fractional rate is
+ * read, not refused; one beyond six decimal places or 10,000 bps is.
+ */
+export const Rate = z
+  .number()
+  .min(0)
+  .max(10_000)
+  .refine((value) => RATE_TEXT.test(String(value)))
+  .transform((value) => String(value));
+
+/** A rate from `Rate` in millionths of a basis point, for exact comparison. */
+export function rateMicros(rate: string): bigint {
+  const match = RATE_TEXT.exec(rate);
+  if (match === null) throw new RangeError('not a rate');
+  return BigInt(match[1] ?? '0') * 1_000_000n + BigInt((match[2] ?? '').padEnd(6, '0'));
+}
+
+/** Lamports, a whole number Jupiter sends as a JSON number, read as a bigint. */
+export const Lamports = z
+  .number()
+  .int()
+  .min(0)
+  .max(Number.MAX_SAFE_INTEGER)
+  .transform((value) => BigInt(value));
+
+/**
+ * Freezes plain objects and arrays all the way down. Byte arrays are left
+ * as they are: a typed array with elements can't be frozen.
+ */
+export function deepFreeze<T>(value: T): T {
+  if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
 
 /** Canonical base64: whole groups of four, padding only at the end. */
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;

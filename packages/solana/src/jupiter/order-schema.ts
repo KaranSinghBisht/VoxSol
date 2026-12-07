@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Bps, RequestId, U64String, base64Up } from './primitives';
+import { Lamports, Rate, RequestId, U64String, base64Up } from './primitives';
 
 /**
  * The 200 answer of GET /swap/v2/order, as documented on 7 Dec 2026 at
@@ -21,7 +21,7 @@ const RouteStep = z.object({ swapInfo: z.object({ label: z.string() }) });
 /** Jupiter's own platform fee: the "routing fee" every preview shows. */
 const PlatformFee = z.object({
   amount: U64String,
-  feeBps: Bps,
+  feeBps: Rate,
   feeMint: z.string().optional(),
 });
 
@@ -39,18 +39,21 @@ export const OrderResponse = z.object({
   /** The minimum output after slippage, which the transaction enforces. */
   otherAmountThreshold: U64String,
   swapMode: z.string(),
-  slippageBps: Bps.optional(),
+  slippageBps: Rate.optional(),
   routePlan: z.array(RouteStep).max(64).optional(),
   /** Set only when a referral (integrator) fee applies. VoxSol never sets one. */
   referralAccount: z.string().nullish(),
   feeMint: z.string().optional(),
-  /** The total fee rate: Jupiter's platform fee plus extras such as gasless recoup. */
-  feeBps: Bps,
+  /** The total fee rate: Jupiter's platform fee plus extras "such as" gasless recoup. */
+  feeBps: Rate,
   platformFee: PlatformFee.nullish(),
-  /** Who pays signature fees, and priority fees and rent. */
+  /** Who pays the signature fee, the priority fee (tips included) and rent, and how much. */
   signatureFeePayer: z.string().nullish(),
+  signatureFeeLamports: Lamports.optional(),
   prioritizationFeePayer: z.string().nullish(),
+  prioritizationFeeLamports: Lamports.optional(),
   rentFeePayer: z.string().nullish(),
+  rentFeeLamports: Lamports.optional(),
   router: z.enum(ROUTERS),
   transactionVersion: z.union([z.literal(0), z.literal(1)]).optional(),
   /** Base64. Null without a taker; "" when the router priced but could not build. */
@@ -61,7 +64,7 @@ export const OrderResponse = z.object({
   requestId: RequestId,
   taker: z.string().nullish(),
   /** RFQ (JupiterZ) only: the market maker and its quote's expiry. */
-  maker: z.string().optional(),
+  maker: z.string().nullish(),
   expireAt: z.string().max(64).optional(),
   /** Present when `transaction` is "": read together with `router`. */
   errorCode: z.number().int().optional(),

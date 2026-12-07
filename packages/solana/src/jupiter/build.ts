@@ -2,13 +2,14 @@ import { getBase64Encoder } from '@solana/kit';
 import { z } from 'zod';
 import { JupiterError } from './errors';
 import {
+  MAX_SLIPPAGE_BPS,
   checkQuotedSwap,
   checkSwapRequest,
   queryString,
   type CheckedSwap,
   type SwapRequest,
 } from './pair';
-import { Address, Bps, U64String, base64Up, venueLabels } from './primitives';
+import { Address, Rate, U64String, base64Up, deepFreeze, venueLabels } from './primitives';
 
 /**
  * GET /swap/v2/build: Metis routing only, raw instructions, no Jupiter swap
@@ -23,7 +24,7 @@ import { Address, Bps, U64String, base64Up, venueLabels } from './primitives';
 export const BUILD_ENGINE_LABEL = 'Metis';
 
 export interface BuildRequest extends SwapRequest {
-  /** Fixed slippage in bps, or "rtse" for Jupiter's estimate. Jupiter's default is 50. */
+  /** Fixed slippage in whole bps up to `MAX_SLIPPAGE_BPS`, or "rtse" for Jupiter's estimate. Jupiter's default is 50. */
   readonly slippageBps?: number | 'rtse';
   /** At most this many accounts in the route, 1 to 64, to leave room for a wrapper. */
   readonly maxAccounts?: number;
@@ -42,8 +43,8 @@ export function buildQuery(request: BuildRequest): string {
   };
   const { slippageBps, maxAccounts, wrapAndUnwrapSol } = request;
   if (slippageBps !== undefined) {
-    if (slippageBps !== 'rtse' && !Bps.safeParse(slippageBps).success) {
-      throw new JupiterError('invalid_request', { detail: 'slippage outside 0 to 10,000 bps' });
+    if (slippageBps !== 'rtse' && !allowedSlippage(slippageBps)) {
+      throw new JupiterError('invalid_request', { detail: 'slippage outside 0 to 300 bps' });
     }
     params.slippageBps = String(slippageBps);
   }
@@ -55,6 +56,11 @@ export function buildQuery(request: BuildRequest): string {
   }
   if (wrapAndUnwrapSol !== undefined) params.wrapAndUnwrapSol = String(wrapAndUnwrapSol);
   return queryString(params);
+}
+
+/** Whole basis points from 0 up to the cap every quote is held to. */
+function allowedSlippage(bps: number): boolean {
+  return Number.isInteger(bps) && bps >= 0 && BigInt(bps) <= MAX_SLIPPAGE_BPS;
 }
 
 const Instruction = z.object({
@@ -74,7 +80,7 @@ export const BuildResponse = z.object({
   outAmount: U64String,
   otherAmountThreshold: U64String,
   swapMode: z.string().optional(),
-  slippageBps: Bps.optional(),
+  slippageBps: Rate.optional(),
   routePlan: z
     .array(z.object({ swapInfo: z.object({ label: z.string() }) }))
     .max(64)
@@ -110,7 +116,7 @@ export interface BuildInstruction {
 export interface Build extends CheckedSwap {
   readonly engine: typeof BUILD_ENGINE_LABEL;
   readonly taker: string;
-  readonly slippageBps: number | null;
+  readonly slippageBps: string | null;
   readonly venues: readonly string[];
   readonly instructions: {
     readonly computeBudget: readonly BuildInstruction[];
@@ -143,7 +149,7 @@ export function summarizeBuild(
     throw new JupiterError('response_mismatch', { detail: 'not version 0' });
   }
   const { blockhash, lastValidBlockHeight } = response.blockhashWithMetadata;
-  return Object.freeze({
+  return deepFreeze({
     ...swap,
     engine: BUILD_ENGINE_LABEL,
     taker: request.taker,

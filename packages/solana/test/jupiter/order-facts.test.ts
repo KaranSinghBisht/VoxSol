@@ -1,3 +1,4 @@
+import { getBase64Decoder, getBase64Encoder } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 import { JupiterError, parseShape } from '../../src/jupiter/errors';
 import { notBuildableReason, summarizeOrder } from '../../src/jupiter/order-facts';
@@ -41,6 +42,8 @@ function failure(run: () => unknown): JupiterError {
   throw new Error('expected a JupiterError');
 }
 
+const codeOf = (fixture: unknown): string => failure(() => summarize(fixture)).code;
+
 describe('summarizeOrder: a routed order', () => {
   const { facts, transaction } = summarize(ROUTED_ORDER, USDC_TO_USDT);
 
@@ -59,14 +62,20 @@ describe('summarizeOrder: a routed order', () => {
     expect(facts.router).toBe('metis');
     expect(facts.mode).toBe('ultra');
     expect(facts.venues).toEqual(['Meteora DLMM']);
+    expect(facts.slippageBps).toBe('1');
   });
 
   it('has no routing fee on a pair Jupiter charges nothing for', () => {
     expect(facts.routingFee).toBeNull();
   });
 
-  it('says the taker pays the network fee and is the only signer', () => {
-    expect(facts.networkFee).toEqual({ gasless: false, payer: 'taker', payerAddress: TAKER });
+  it('says the taker pays every fee, in lamports, and is the only signer', () => {
+    expect(facts.networkFees).toEqual({
+      gasless: false,
+      signature: { payer: 'taker', payerAddress: TAKER, lamports: 5000n },
+      priority: { payer: 'taker', payerAddress: TAKER, lamports: 2114n },
+      rent: { payer: 'taker', payerAddress: TAKER, lamports: 0n },
+    });
     expect(facts.signers).toEqual([{ address: TAKER, role: 'taker', alreadySigned: false }]);
     expect(facts.marketMaker).toBeNull();
   });
@@ -81,25 +90,62 @@ describe('summarizeOrder: a routed order', () => {
     expect(transaction).toBe(ROUTED_ORDER.transaction);
   });
 
-  it('cannot be changed after the fact', () => {
-    expect(Object.isFrozen(facts)).toBe(true);
+  it('cannot be changed after the fact, at any depth', () => {
+    for (const part of [facts, facts.output, facts.networkFees.signature, facts.signers[0]]) {
+      expect(Object.isFrozen(part)).toBe(true);
+    }
+    expect(() => {
+      Object.assign(facts.output, { minimum: 1n });
+    }).toThrow(TypeError);
+    expect(facts.output.minimum).toBe(24_994_012n);
   });
 });
 
-describe('summarizeOrder: a market-maker order with a signature already present', () => {
+describe('summarizeOrder: a market-maker order', () => {
   const { facts } = summarize(MARKET_MAKER_ORDER);
 
-  it('names the market maker, its address and that it has already signed', () => {
+  it("names the market maker and its address; as the docs say, it hasn't signed yet", () => {
     expect(facts.router).toBe('jupiterz');
-    expect(facts.marketMaker).toEqual({ address: MAKER, alreadySigned: true });
-    expect(facts.signers).toEqual([
-      { address: MAKER, role: 'market_maker', alreadySigned: true },
-      { address: TAKER, role: 'taker', alreadySigned: false },
+    expect(facts.marketMaker).toEqual({ address: MAKER, alreadySigned: false });
+    expect(facts.signers.map((signer) => signer.role)).toEqual([
+      'market_maker',
+      'taker',
+      'jupiter_gas_sponsor',
     ]);
   });
 
-  it('is gasless, with the market maker paying the network fee', () => {
-    expect(facts.networkFee).toEqual({ gasless: true, payer: 'market_maker', payerAddress: MAKER });
+  it('says so when a signature is already present in a slot', () => {
+    const presigned = wireTransaction([
+      { address: MAKER, signed: true },
+      { address: TAKER, signed: false },
+      { address: JUPITER_GAS_SPONSOR, signed: false },
+    ]);
+    const { facts: signed } = summarize({ ...MARKET_MAKER_ORDER, transaction: presigned });
+    expect(signed.marketMaker).toEqual({ address: MAKER, alreadySigned: true });
+  });
+
+  it('is gasless with the maker paying the network fee and the sponsor the rent', () => {
+    expect(facts.networkFees).toEqual({
+      gasless: true,
+      signature: { payer: 'market_maker', payerAddress: MAKER, lamports: 5000n },
+      priority: { payer: 'market_maker', payerAddress: MAKER, lamports: 0n },
+      rent: {
+        payer: 'jupiter_gas_sponsor',
+        payerAddress: JUPITER_GAS_SPONSOR,
+        lamports: 2_039_280n,
+      },
+    });
+  });
+
+  it('shows that the taker pays the rent when the response says so, though it is gasless', () => {
+    const transaction = wireTransaction([
+      { address: MAKER, signed: false },
+      { address: TAKER, signed: false },
+    ]);
+    const takerRent = { ...MARKET_MAKER_ORDER, rentFeePayer: TAKER, transaction };
+    const { networkFees } = summarize(takerRent).facts;
+    expect(networkFees.gasless).toBe(true);
+    expect(networkFees.rent).toEqual({ payer: 'taker', payerAddress: TAKER, lamports: 2_039_280n });
   });
 
   it('expires at the quote expiry, 35 seconds after receipt', () => {
@@ -109,16 +155,16 @@ describe('summarizeOrder: a market-maker order with a signature already present'
 
   it('finds the market maker from the fee payer when `maker` is absent, as the docs allow', () => {
     const { facts: withoutMaker } = summarize({ ...MARKET_MAKER_ORDER, maker: undefined });
-    expect(withoutMaker.marketMaker).toEqual({ address: MAKER, alreadySigned: true });
+    expect(withoutMaker.marketMaker).toEqual({ address: MAKER, alreadySigned: false });
   });
 
   it('is refused without a readable quote expiry', () => {
-    expect(failure(() => summarize({ ...MARKET_MAKER_ORDER, expireAt: undefined })).code).toBe(
-      'expiry_unreadable',
-    );
-    expect(failure(() => summarize({ ...MARKET_MAKER_ORDER, expireAt: 'soon' })).code).toBe(
-      'expiry_unreadable',
-    );
+    expect(codeOf({ ...MARKET_MAKER_ORDER, expireAt: undefined })).toBe('expiry_unreadable');
+    expect(codeOf({ ...MARKET_MAKER_ORDER, expireAt: 'soon' })).toBe('expiry_unreadable');
+  });
+
+  it('is refused when its total rate is above the platform rate (30 against 2 bps)', () => {
+    expect(codeOf({ ...MARKET_MAKER_ORDER, feeBps: 30 })).toBe('unexplained_fee');
   });
 });
 
@@ -126,44 +172,37 @@ describe('summarizeOrder: a gasless order', () => {
   const { facts } = summarize(GASLESS_ORDER);
 
   it("says Jupiter's sponsor pays the network fee", () => {
-    expect(facts.networkFee).toEqual({
-      gasless: true,
+    expect(facts.networkFees.gasless).toBe(true);
+    expect(facts.networkFees.signature).toEqual({
       payer: 'jupiter_gas_sponsor',
       payerAddress: JUPITER_GAS_SPONSOR,
-    });
-    expect(facts.signers[0]).toEqual({
-      address: JUPITER_GAS_SPONSOR,
-      role: 'jupiter_gas_sponsor',
-      alreadySigned: false,
+      lamports: 5000n,
     });
   });
 
-  it('shows the total rate, which includes the recouped gas, beside the platform fee', () => {
+  it('splits the fee: the stated platform part, and the total rate with no invented amount', () => {
     expect(facts.routingFee).toEqual({
       mint: SOL,
       symbol: 'SOL',
-      amount: 200_000n,
-      platformBps: 2,
-      totalBps: 12,
+      platform: { bps: '2', amount: 200_000n },
+      total: { bps: '12', amount: null },
     });
   });
 
   it('is refused when the response calls it gasless but the taker pays', () => {
-    const lie = { ...ROUTING_FEE_ORDER, gasless: true };
-    expect(failure(() => summarize(lie)).code).toBe('response_mismatch');
+    expect(codeOf({ ...ROUTING_FEE_ORDER, gasless: true })).toBe('response_mismatch');
   });
 });
 
 describe('summarizeOrder: an order with a routing fee', () => {
   const { facts } = summarize(ROUTING_FEE_ORDER);
 
-  it("states Jupiter's fee: mint, amount and rate", () => {
+  it("states Jupiter's fee: mint, and the same rate and amount for platform and total", () => {
     expect(facts.routingFee).toEqual({
       mint: SOL,
       symbol: 'SOL',
-      amount: 200_000n,
-      platformBps: 2,
-      totalBps: 2,
+      platform: { bps: '2', amount: 200_000n },
+      total: { bps: '2', amount: 200_000n },
     });
   });
 
@@ -171,41 +210,129 @@ describe('summarizeOrder: an order with a routing fee', () => {
     expect(facts.venues).toEqual(['SolFi', 'Raydium CLMM']);
   });
 
-  it('is refused when a fee is charged but its amount is not stated', () => {
-    const noAmount = { ...ROUTING_FEE_ORDER, platformFee: undefined };
-    expect(failure(() => summarize(noAmount)).code).toBe('fee_unreadable');
+  it('reads a fractional rate exactly, without refusing the order', () => {
+    const half = {
+      ...ROUTING_FEE_ORDER,
+      feeBps: 2.5,
+      platformFee: { amount: '250000', feeBps: 2.5 },
+    };
+    expect(summarize(half).facts.routingFee?.total).toEqual({ bps: '2.5', amount: 250_000n });
+    const tooFine = { ...ROUTING_FEE_ORDER, feeBps: 0.0000001 };
+    expect(failure(() => parseShape(OrderResponse, tooFine)).code).toBe('shape');
   });
 
-  it('is refused when the fee is in a third mint', () => {
+  it('is refused when a fee is charged but its amount is not stated', () => {
+    expect(codeOf({ ...ROUTING_FEE_ORDER, platformFee: undefined })).toBe('fee_unreadable');
+  });
+
+  it('is refused when a nonzero rate comes with an amount of 0', () => {
+    const zero = { ...ROUTING_FEE_ORDER, platformFee: { amount: '0', feeBps: 2, feeMint: SOL } };
+    expect(codeOf(zero)).toBe('fee_unreadable');
+  });
+
+  it('is refused when the fee is in a third mint, or two mints are named', () => {
     const third = {
       ...ROUTING_FEE_ORDER,
       feeMint: USDT,
       platformFee: { amount: '1', feeBps: 2, feeMint: USDT },
     };
-    expect(failure(() => summarize(third)).code).toBe('fee_unreadable');
+    expect(codeOf(third)).toBe('fee_unreadable');
+    const two = {
+      ...ROUTING_FEE_ORDER,
+      platformFee: { amount: '200000', feeBps: 2, feeMint: USDC },
+    };
+    expect(codeOf(two)).toBe('fee_unreadable');
   });
 
-  it('is refused when the total rate exceeds the platform fee and nothing is gasless', () => {
-    const extra = { ...ROUTING_FEE_ORDER, feeBps: 7 };
-    expect(failure(() => summarize(extra)).code).toBe('unexplained_fee');
+  it('is refused when the platform rate is above the total', () => {
+    const above = { ...ROUTING_FEE_ORDER, feeBps: 1 };
+    expect(codeOf(above)).toBe('fee_unreadable');
+  });
+
+  it("is refused when the total exceeds the platform rate and Jupiter's sponsor doesn't pay", () => {
+    expect(codeOf({ ...ROUTING_FEE_ORDER, feeBps: 7 })).toBe('unexplained_fee');
   });
 });
 
 describe('summarizeOrder: an order carrying an integrator fee', () => {
   it('is refused', () => {
-    const error = failure(() => summarize(INTEGRATOR_FEE_ORDER));
-    expect(error.code).toBe('integrator_fee');
+    expect(codeOf(INTEGRATOR_FEE_ORDER)).toBe('integrator_fee');
   });
 
   it('is refused whatever the fee rate says, once a referral account is named', () => {
     const quiet = { ...ROUTING_FEE_ORDER, referralAccount: INTEGRATOR_FEE_ORDER.referralAccount };
-    expect(failure(() => summarize(quiet)).code).toBe('integrator_fee');
+    expect(codeOf(quiet)).toBe('integrator_fee');
   });
 
   it('accepts an empty referral field, which names no account', () => {
     expect(
       summarize({ ...ROUTING_FEE_ORDER, referralAccount: '' }).facts.routingFee,
     ).not.toBeNull();
+  });
+});
+
+describe('summarizeOrder: signers and payers', () => {
+  const strangerFirst = wireTransaction([
+    { address: STRANGER, signed: false },
+    { address: TAKER, signed: false },
+  ]);
+
+  it('refuses a stranger named as `maker` on a route that is not JupiterZ', () => {
+    const disguised = {
+      ...ROUTING_FEE_ORDER,
+      feeBps: 40,
+      maker: STRANGER,
+      signatureFeePayer: STRANGER,
+      gasless: true,
+      transaction: strangerFirst,
+    };
+    expect(codeOf(disguised)).toBe('unexpected_signer');
+    expect(codeOf({ ...ROUTING_FEE_ORDER, maker: STRANGER })).toBe('unexpected_signer');
+  });
+
+  it('refuses a fee payer nobody explains', () => {
+    const other = { ...ROUTING_FEE_ORDER, signatureFeePayer: STRANGER, transaction: strangerFirst };
+    expect(codeOf(other)).toBe('unexpected_signer');
+  });
+
+  it('refuses an extra signer nobody can identify, even one that pays nothing', () => {
+    const extra = wireTransaction([
+      { address: TAKER, signed: false },
+      { address: STRANGER, signed: false },
+    ]);
+    expect(codeOf({ ...ROUTING_FEE_ORDER, transaction: extra })).toBe('unexpected_signer');
+  });
+
+  it('refuses a response naming another fee payer than the transaction has', () => {
+    expect(codeOf({ ...ROUTING_FEE_ORDER, signatureFeePayer: JUPITER_GAS_SPONSOR })).toBe(
+      'response_mismatch',
+    );
+  });
+
+  it('refuses a named payer that does not sign the transaction', () => {
+    expect(codeOf({ ...ROUTING_FEE_ORDER, rentFeePayer: JUPITER_GAS_SPONSOR })).toBe(
+      'response_mismatch',
+    );
+  });
+
+  it('refuses a transaction whose signature slots do not match its signers', () => {
+    const two = getBase64Encoder().encode(
+      wireTransaction([
+        { address: JUPITER_GAS_SPONSOR, signed: false },
+        { address: TAKER, signed: false },
+      ]),
+    );
+    // One slot dropped: the message still names two signers.
+    const short = getBase64Decoder().decode(Uint8Array.from([1, ...two.slice(1 + 64)]));
+    expect(codeOf({ ...GASLESS_ORDER, transaction: short })).toBe('transaction_unreadable');
+  });
+
+  it('refuses a transaction the taker has already signed or cannot sign', () => {
+    const signed = wireTransaction([{ address: TAKER, signed: true }]);
+    expect(codeOf({ ...ROUTING_FEE_ORDER, transaction: signed })).toBe('unexpected_signer');
+    const absent = wireTransaction([{ address: STRANGER, signed: false }]);
+    const noTaker = { ...ROUTING_FEE_ORDER, signatureFeePayer: undefined, transaction: absent };
+    expect(codeOf(noTaker)).toBe('unexpected_signer');
   });
 });
 
@@ -217,45 +344,35 @@ describe('summarizeOrder: a mint outside the beta list', () => {
   });
 
   it('is refused when the answer is for another pair of beta tokens', () => {
-    expect(failure(() => summarize(ROUTED_ORDER)).code).toBe('response_mismatch');
+    expect(codeOf(ROUTED_ORDER)).toBe('response_mismatch');
   });
 });
 
 describe('summarizeOrder: other refusals', () => {
-  it('refuses another input amount', () => {
-    const other = { ...ROUTING_FEE_ORDER, inAmount: '999999999' };
-    expect(failure(() => summarize(other)).code).toBe('response_mismatch');
+  it('refuses another input amount, and another taker', () => {
+    expect(codeOf({ ...ROUTING_FEE_ORDER, inAmount: '999999999' })).toBe('response_mismatch');
+    expect(codeOf({ ...ROUTING_FEE_ORDER, taker: STRANGER })).toBe('response_mismatch');
   });
 
   it('refuses a minimum above the quoted output', () => {
-    const other = { ...ROUTING_FEE_ORDER, otherAmountThreshold: '73185205' };
-    expect(failure(() => summarize(other)).code).toBe('response_mismatch');
-  });
-
-  it('refuses a fee payer nobody explains', () => {
-    const transaction = wireTransaction([
-      { address: STRANGER, signed: false },
-      { address: TAKER, signed: false },
-    ]);
-    const other = { ...ROUTING_FEE_ORDER, signatureFeePayer: STRANGER, transaction };
-    expect(failure(() => summarize(other)).code).toBe('unexpected_signer');
-  });
-
-  it('refuses a transaction the taker has already signed or cannot sign', () => {
-    const signed = wireTransaction([{ address: TAKER, signed: true }]);
-    expect(failure(() => summarize({ ...ROUTING_FEE_ORDER, transaction: signed })).code).toBe(
-      'unexpected_signer',
+    expect(codeOf({ ...ROUTING_FEE_ORDER, otherAmountThreshold: '73185205' })).toBe(
+      'response_mismatch',
     );
-    const absent = wireTransaction([{ address: STRANGER, signed: false }]);
-    const noTaker = { ...ROUTING_FEE_ORDER, signatureFeePayer: undefined, transaction: absent };
-    expect(failure(() => summarize(noTaker)).code).toBe('unexpected_signer');
+  });
+
+  it('refuses a minimum more than 300 bps below the quote, such as 1 base unit', () => {
+    // 3% of 73,185,204 is 2,195,556.12: a minimum of 70,989,648 is just within it, 70,989,647 is not.
+    const atCap = { ...ROUTING_FEE_ORDER, otherAmountThreshold: '70989648' };
+    expect(summarize(atCap).facts.output.minimum).toBe(70_989_648n);
+    expect(codeOf({ ...ROUTING_FEE_ORDER, otherAmountThreshold: '70989647' })).toBe(
+      'slippage_too_high',
+    );
+    expect(codeOf({ ...ROUTING_FEE_ORDER, otherAmountThreshold: '1' })).toBe('slippage_too_high');
   });
 
   it('refuses a v1 transaction and bytes that are not a transaction', () => {
-    const v1 = { ...ROUTING_FEE_ORDER, transactionVersion: 1 };
-    expect(failure(() => summarize(v1)).code).toBe('transaction_unreadable');
-    const junk = { ...ROUTING_FEE_ORDER, transaction: 'AAAA' };
-    expect(failure(() => summarize(junk)).code).toBe('transaction_unreadable');
+    expect(codeOf({ ...ROUTING_FEE_ORDER, transactionVersion: 1 })).toBe('transaction_unreadable');
+    expect(codeOf({ ...ROUTING_FEE_ORDER, transaction: 'AAAA' })).toBe('transaction_unreadable');
   });
 
   it('says why an order was priced but not built', () => {
@@ -266,9 +383,7 @@ describe('summarizeOrder: other refusals', () => {
   });
 
   it('refuses a quote that came back without a transaction', () => {
-    expect(failure(() => summarize({ ...ROUTING_FEE_ORDER, transaction: null })).code).toBe(
-      'no_transaction',
-    );
+    expect(codeOf({ ...ROUTING_FEE_ORDER, transaction: null })).toBe('no_transaction');
   });
 });
 

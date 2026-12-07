@@ -26,6 +26,8 @@ export const JUPITER_ERROR_CODES = [
   'shape',
   /** The answer is not for what we asked: another pair, amount, taker or mode. */
   'response_mismatch',
+  /** The guaranteed minimum is further below the quote than `MAX_SLIPPAGE_BPS` allows. */
+  'slippage_too_high',
   /** The response says a referral or integrator fee is being taken. */
   'integrator_fee',
   /** A fee above Jupiter's own platform fee that gasless support does not explain. */

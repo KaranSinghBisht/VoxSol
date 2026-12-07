@@ -48,6 +48,14 @@ export function checkSwapRequest(request: SwapRequest): { input: BetaToken; outp
   return { input, output };
 }
 
+/**
+ * The furthest the guaranteed minimum may sit below the quoted output, in
+ * basis points (3%). Jupiter's estimator picks the slippage on /order; a
+ * minimum further down than this is refused rather than shown to the user.
+ * The beta's pairs (SOL, USDC, USDT) are deep markets.
+ */
+export const MAX_SLIPPAGE_BPS = 300n;
+
 /** What a quote said about the pair and amounts, whichever endpoint gave it. */
 export interface QuotedSwap {
   readonly inputMint: string;
@@ -84,6 +92,10 @@ export function checkQuotedSwap(quote: QuotedSwap, request: SwapRequest): Checke
   const { outAmount, otherAmountThreshold } = quote;
   if (otherAmountThreshold <= 0n || otherAmountThreshold > outAmount) {
     throw new JupiterError('response_mismatch', { detail: 'minimum not within the quote' });
+  }
+  // (quoted - minimum) / quoted > cap / 10,000, in integers.
+  if ((outAmount - otherAmountThreshold) * 10_000n > outAmount * MAX_SLIPPAGE_BPS) {
+    throw new JupiterError('slippage_too_high', { detail: 'minimum too far below the quote' });
   }
   return {
     input: { ...input, amount: quote.inAmount },

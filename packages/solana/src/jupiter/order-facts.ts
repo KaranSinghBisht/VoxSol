@@ -2,9 +2,9 @@ import { JupiterError, type NotBuildableReason } from './errors';
 import { orderExpiry, type OrderExpiry } from './order-expiry';
 import { routingFee, type RoutingFee } from './order-fees';
 import type { OrderResponse, Router } from './order-schema';
-import { orderSigners, type NetworkFee, type OrderSigner } from './order-signers';
+import { orderSigners, type NetworkFees, type OrderSigner } from './order-signers';
 import { checkQuotedSwap, type CheckedSwap, type SwapRequest } from './pair';
-import { venueLabels } from './primitives';
+import { deepFreeze, venueLabels } from './primitives';
 import { decodeTransaction } from './signers';
 
 /**
@@ -24,12 +24,14 @@ export interface OrderFacts extends CheckedSwap {
   /** "ultra" when no optional parameter changed routing, which is always VoxSol's case. */
   readonly mode: 'ultra' | 'manual' | null;
   readonly taker: string;
-  readonly slippageBps: number | null;
-  /** Jupiter's own fee, shown in every preview; null when the pair has none. */
+  /** Jupiter's stated slippage in basis points, an exact decimal; the minimum output is what binds. */
+  readonly slippageBps: string | null;
+  /** Jupiter's own fee, shown in every preview; null only when no rate applies. */
   readonly routingFee: RoutingFee | null;
   /** The venues the route passed through, such as "Raydium CLMM". */
   readonly venues: readonly string[];
-  readonly networkFee: NetworkFee;
+  /** Who pays the signature fee, priority fees and tips, and rent, in lamports. */
+  readonly networkFees: NetworkFees;
   /** Every required signer, the taker included, in transaction order. */
   readonly signers: readonly OrderSigner[];
   /** The RFQ market maker among the signers, if any. */
@@ -46,8 +48,9 @@ export interface Order {
 /**
  * Turns a parsed /order answer into facts, checking it against the request.
  * Throws a JupiterError for anything VoxSol must not show or sign: a mint
- * outside the beta list, another pair or amount, an integrator fee, an
- * unexplained signer, an unreadable expiry or transaction.
+ * outside the beta list, another pair, amount or taker, a minimum too far
+ * below the quote, an integrator or unexplained fee, a signer or payer
+ * nobody can identify, an unreadable expiry or transaction.
  */
 export function summarizeOrder(
   response: OrderResponse,
@@ -60,7 +63,7 @@ export function summarizeOrder(
     throw new JupiterError('response_mismatch', { detail: 'another taker' });
   }
   const transaction = builtTransaction(response);
-  const { signers, networkFee } = orderSigners(decodeTransaction(transaction), {
+  const { signers, networkFees } = orderSigners(decodeTransaction(transaction), {
     ...response,
     taker: request.taker,
   });
@@ -72,14 +75,14 @@ export function summarizeOrder(
     mode: response.mode === 'ultra' || response.mode === 'manual' ? response.mode : null,
     taker: request.taker,
     slippageBps: response.slippageBps ?? null,
-    routingFee: routingFee(response, swap, networkFee.gasless),
+    routingFee: routingFee(response, swap, networkFees.signature.payer),
     venues: venueLabels((response.routePlan ?? []).map((step) => step.swapInfo.label)),
-    networkFee,
+    networkFees,
     signers,
     marketMaker: marketMakerOf(signers),
     expiry: orderExpiry(response, receivedAtMs),
   };
-  return Object.freeze({ facts: Object.freeze(facts), transaction });
+  return deepFreeze({ facts, transaction });
 }
 
 /** The transaction to sign, or why there is none. */

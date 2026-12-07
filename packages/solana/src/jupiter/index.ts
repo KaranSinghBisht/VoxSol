@@ -41,11 +41,12 @@ export { ROUTERS, type Router } from './order-schema';
 export {
   JUPITER_GAS_SPONSOR,
   SIGNER_ROLES,
-  type NetworkFee,
+  type NetworkFees,
+  type PaidBy,
   type OrderSigner,
   type SignerRole,
 } from './order-signers';
-export type { BetaToken, SwapRequest } from './pair';
+export { MAX_SLIPPAGE_BPS, type BetaToken, type SwapRequest } from './pair';
 export {
   DEFAULT_MAX_WAIT_MS,
   FREE_PLAN_INTERVAL_MS,

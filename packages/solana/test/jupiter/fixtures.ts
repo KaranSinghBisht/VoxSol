@@ -118,22 +118,27 @@ export const ROUTING_FEE_ORDER = {
 };
 
 /**
- * A JupiterZ (RFQ) order. The market maker is the fee payer, and in this
- * fixture its slot already carries a signature, as the brief asks to cover;
- * the docs say the maker signs during /execute.
+ * A JupiterZ (RFQ) order. The market maker pays the network fee and, as the
+ * docs say, signs during /execute, so its slot is still empty. Jupiter's gas
+ * sponsor pays the rent for the taker's output token account, so it signs
+ * too.
  */
 export const MARKET_MAKER_ORDER = {
   ...ROUTING_FEE_ORDER,
   routePlan: [{ swapInfo: { label: 'JupiterZ' }, percent: 100, bps: 10000 }],
   swapType: 'rfq',
   router: 'jupiterz',
+  signatureFeeLamports: 5000,
   signatureFeePayer: MAKER,
+  prioritizationFeeLamports: 0,
   prioritizationFeePayer: MAKER,
+  rentFeeLamports: 2039280,
   rentFeePayer: JUPITER_GAS_SPONSOR,
   gasless: true,
   transaction: wireTransaction([
-    { address: MAKER, signed: true },
+    { address: MAKER, signed: false },
     { address: TAKER, signed: false },
+    { address: JUPITER_GAS_SPONSOR, signed: false },
   ]),
   lastValidBlockHeight: undefined,
   quoteId: '6a4f1d4e-90b2-4c8e-9d61-0f6c0b5a7e31',
