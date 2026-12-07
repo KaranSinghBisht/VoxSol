@@ -1,0 +1,50 @@
+name: Swig live program
+
+# The plan's "alert on any Swig program upgrade". Daily, and by hand, reads the
+# Swig program live on mainnet (keyless, read-only), compares its executable
+# hash and deployment slot with packages/allowance/swig-live.json, and runs the
+# allowance tests against it. A failed run means Swig changed the program or
+# the allowance no longer behaves as tested: pause the AI until it is reviewed.
+# GitHub runs schedules only on the default branch, so the daily run starts
+# once this file is on main; until then, start it by hand on v2.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swig-live
+  cancel-in-progress: false
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+
+jobs:
+  live:
+    name: Live Swig program matches the pinned build and passes the allowance tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Actions are pinned to commit SHAs; the comment names the release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      # Same corepack step as ci.yml: Node 22's corepack cannot start pnpm 12.
+      - name: Enable pnpm through corepack
+        run: |
+          npm install --global corepack@0.34.7
+          corepack enable
+          pnpm --version
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @voxsol/allowance test:live
