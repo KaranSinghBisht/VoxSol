@@ -33,6 +33,20 @@ async function signatureIsValid(
 }
 
 /**
+ * Whether `checked` is an object checkTransaction passed, for `wallet`, with
+ * the wallet's signature slot empty when it was checked. Synchronous and
+ * reads only the private record of the check, so a signer can call it in
+ * the tap that approves, before the passkey prompt, with nothing awaited
+ * between the tap and the prompt. It proves nothing about what comes back:
+ * confirmSignedTransaction still checks that, after signing.
+ */
+export function isCheckedAndUnsigned(checked: CheckedTransaction, wallet: Address): boolean {
+  const record = issuedRecord(checked);
+  if (record === undefined) return false;
+  return record.wallet === wallet && record.walletSlot >= 0 && record.walletSlotWasEmpty;
+}
+
+/**
  * For the app to call after signing, before sending. `checked` must be what
  * checkTransaction returned (anything else is `transaction_not_checked`), and
  * `signedWire` what came back from the signer: Privy's embedded wallet signs

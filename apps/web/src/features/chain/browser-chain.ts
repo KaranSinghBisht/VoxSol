@@ -13,13 +13,36 @@ export interface LatestBlockhash {
 }
 
 /**
+ * Where a signature stands, as this browser's own RPC sees it, with the
+ * cluster's history searched: unknown, landed but not yet finalized, or
+ * finalized (with whether the transaction failed; its error is never kept).
+ */
+export type SignatureSeen =
+  | { readonly state: 'not_found' }
+  | { readonly state: 'pending' }
+  | { readonly state: 'finalized'; readonly failed: boolean };
+
+/**
  * The browser's own connection to Solana: everything the transaction check
  * needs from a chain, on the endpoints this page was given, never VoxSol's
- * server. `check` goes straight into checkTransaction.
+ * server. `check` goes straight into checkTransaction. After a signature,
+ * the browser reads where it stands itself (getSignatureStatus and
+ * getFinalizedBlockHeight), so a server's word alone never says a send went
+ * through, or that nothing left the wallet.
  */
 export interface BrowserChain {
   readonly check: CheckDependencies;
   getLatestBlockhash(): Promise<ChainResult<LatestBlockhash>>;
+  /** getSignatureStatuses([signature], { searchTransactionHistory: true }). */
+  getSignatureStatus(signature: string): Promise<ChainResult<SignatureSeen>>;
+  /** getBlockHeight at `finalized`. */
+  getFinalizedBlockHeight(): Promise<ChainResult<bigint>>;
+}
+
+function seenOf(status: { err: unknown; confirmationStatus: string | null } | null): SignatureSeen {
+  if (status === null) return { state: 'not_found' };
+  if (status.confirmationStatus !== 'finalized') return { state: 'pending' };
+  return { state: 'finalized', failed: status.err !== null };
 }
 
 /** Thrown into the checker, which turns any throw into a fixed refusal code. */
@@ -77,5 +100,13 @@ export function createBrowserChain(urls: readonly string[], deps: JsonRpcDeps = 
         },
       };
     },
+    async getSignatureStatus(signature) {
+      const params = [[signature], { searchTransactionHistory: true }];
+      const answer = await callRpc(urls, 'getSignatureStatuses', params, deps);
+      if (!answer.ok) return answer;
+      return { ok: true, value: seenOf(answer.value.value[0] ?? null) };
+    },
+    getFinalizedBlockHeight: () =>
+      callRpc(urls, 'getBlockHeight', [{ commitment: 'finalized' }], deps),
   };
 }

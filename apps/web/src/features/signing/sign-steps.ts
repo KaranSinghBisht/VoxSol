@@ -4,7 +4,11 @@ import {
   verifySignedMessage,
   type SignedMessage,
 } from '@voxsol/solana/message';
-import { confirmSignedTransaction, type CheckedTransaction } from '@voxsol/solana/verify';
+import {
+  confirmSignedTransaction,
+  isCheckedAndUnsigned,
+  type CheckedTransaction,
+} from '@voxsol/solana/verify';
 import { fail, promptThenSign, STEP_DEADLINE_MS, type Signed } from './prompt-then-sign';
 
 export { STEP_DEADLINE_MS, type Signed, type SigningTiming } from './prompt-then-sign';
@@ -89,19 +93,6 @@ export async function signMessageSteps(
 }
 
 /**
- * Whether `checked` is an object checkTransaction passed, for this wallet,
- * with the wallet's signature slot still empty. confirmSignedTransaction on
- * the unsigned bytes answers exactly that: `signature_missing` for a passed
- * check, `transaction_not_checked` for anything else. It reads no key and
- * calls no network, so it runs before the wallet is asked.
- */
-async function isUnsignedCheck(checked: CheckedTransaction, wallet: Address): Promise<boolean> {
-  if (checked.wallet !== wallet) return false;
-  const before = await confirmSignedTransaction(checked, checked.transaction.wire);
-  return !before.ok && before.reason === 'signature_missing';
-}
-
-/**
  * Signs a transaction the browser check passed, and only such a one. Privy
  * returns the whole transaction (its servers sign TEE wallets), so before it
  * is used confirmSignedTransaction must find the same message, only the
@@ -114,7 +105,8 @@ export async function signTransactionSteps(
 ): Promise<Signed<string>> {
   const signer = signerOf(deps);
   if ('ok' in signer) return signer;
-  if (!(await isUnsignedCheck(checked, signer.wallet))) return fail('not_checked');
+  // Synchronous, so nothing is awaited between the tap and the MFA prompt.
+  if (!isCheckedAndUnsigned(checked, signer.wallet)) return fail('not_checked');
   const unsigned = Uint8Array.from(getBase64Encoder().encode(checked.transaction.wire));
   const sign = () => signer.signTransaction(unsigned);
   const signed = await promptThenSign(stepsFor(deps, signer, sign));

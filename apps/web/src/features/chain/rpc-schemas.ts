@@ -77,6 +77,27 @@ const latestBlockhash = z.object({
 });
 
 /**
+ * One signature's status, or null when no node in the cluster knows it
+ * (with searchTransactionHistory, nor its ledger). `err` is null for a
+ * transaction that ran without error, or the error, which is never kept.
+ */
+const signatureStatus = z
+  .object({
+    slot,
+    err: z.unknown(),
+    confirmationStatus: z.enum(['processed', 'confirmed', 'finalized']).nullable(),
+  })
+  .nullable();
+
+const signatureStatuses = z.object({ context, value: z.array(signatureStatus) });
+
+/** How many signatures a getSignatureStatuses call asked about. */
+function signaturesAsked(params: Params): number | null {
+  const [signatures] = params;
+  return Array.isArray(signatures) ? signatures.length : null;
+}
+
+/**
  * Each method the browser calls, with the result it must return. A result
  * of the wrong shape, or with another number of accounts than asked for, is
  * malformed. No other method can be sent.
@@ -105,6 +126,16 @@ export const METHODS = {
   },
   getLatestBlockhash: {
     parse: (result: unknown) => latestBlockhash.parse(result),
+  },
+  getSignatureStatuses: {
+    parse: (result: unknown, params: Params) => {
+      const parsed = signatureStatuses.parse(result);
+      if (parsed.value.length !== signaturesAsked(params)) throw new RangeError('status count');
+      return parsed;
+    },
+  },
+  getBlockHeight: {
+    parse: (result: unknown) => u64.parse(result),
   },
 } as const;
 

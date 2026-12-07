@@ -15,6 +15,7 @@ import { buildSolTransfer } from '../src/send/index';
 import {
   checkTransaction,
   confirmSignedTransaction,
+  isCheckedAndUnsigned,
   type CheckedTransaction,
   type SendApproval,
 } from '../src/verify/index';
@@ -267,5 +268,20 @@ describe('confirmSignedTransaction', () => {
     expect(await confirmSignedTransaction(checked.value, withSlot(wire, walletSlot, mine))).toEqual(
       { ok: true, value: null },
     );
+  });
+});
+
+describe('isCheckedAndUnsigned', () => {
+  it('answers at once: yes for a passed check of the wallet’s, with its slot empty', async () => {
+    const { checked, wallet } = await checkedSend();
+    expect(isCheckedAndUnsigned(checked, wallet.address)).toBe(true);
+  });
+
+  it('says no for another wallet, an object it never returned, and a slot filled when checked', async () => {
+    const { checked } = await checkedSend();
+    expect(isCheckedAndUnsigned(checked, FRIEND)).toBe(false);
+    expect(isCheckedAndUnsigned({ ...checked }, checked.wallet)).toBe(false);
+    const prefilled = await checkedSend(new Uint8Array(64).fill(1));
+    expect(isCheckedAndUnsigned(prefilled.checked, prefilled.wallet.address)).toBe(false);
   });
 });

@@ -12,7 +12,7 @@ export {
   type CheckedTransaction,
 } from './check-transaction';
 export { canVerifySignatures } from './capability';
-export { confirmSignedTransaction } from './signed';
+export { confirmSignedTransaction, isCheckedAndUnsigned } from './signed';
 export { verifySendOutcome } from './send';
 export { sendAccountsOf, verifySendInstructions, type SendAccounts } from './send-instructions';
 export { verifySwapOutcome } from './swap';
