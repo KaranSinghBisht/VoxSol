@@ -18,12 +18,15 @@ Status: sign-in, account safety, the portfolio and the receive screen work, and 
 
 ## Monorepo layout
 
-| Path                      | What it is                                                                                                                                   |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web`                | Next.js 16 app: a mobile-first PWA shell in English and Hindi, with a nonce-based Content-Security-Policy                                    |
-| `packages/intents`        | Typed intents with strict tool-use JSON Schemas, exact decimal amounts, the token registry (mints, decimals) and the contact-name rule       |
-| `packages/spoken-preview` | Turns a simulated balance change into Hindi or English, using decimals from the registry: exact on screen, "at most" or "at least" in speech |
-| `packages/solana`         | Placeholder for the Solana Kit helpers, the Jupiter client, the Swig adapter and the transaction checker                                     |
+| Path                      | What it is                                                                                                                                                     |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`                | Next.js 16 app: a mobile-first PWA shell in English and Hindi, with a nonce-based Content-Security-Policy                                                      |
+| `packages/intents`        | Typed intents with strict tool-use JSON Schemas, exact decimal amounts, the token registry (mints, decimals) and the contact-name rule                         |
+| `packages/spoken-preview` | Turns a simulated balance change into Hindi or English, using decimals from the registry: exact on screen, "at most" or "at least" in speech                   |
+| `packages/solana`         | The check the browser runs before any signature (decode, instruction allowlist, simulation, verification), signed messages, and the server-only Jupiter client |
+| `packages/commands`       | A rule-based parser from Hindi, English and Hinglish commands to typed intents, with its evaluation set                                                        |
+| `packages/db`             | The Postgres schema and queries: users, the signed address book, proposals, the ledger, the hash-chained audit log, the sanctions list                         |
+| `packages/allowance`      | The AI allowance on Swig: hand-written instruction builders and tests that run the real program (see its README for the findings)                              |
 
 ## Run it locally
 
@@ -57,8 +60,9 @@ pnpm build
 
 The beta runs at https://voxsol.app and is invite-only: an allowlist in Privy decides who can sign up.
 
-- **Hosting.** Vercel builds `apps/web` from the `v2` branch (`main` after launch). A production build goes live only after the CI job on GitHub has passed for the same commit. Functions run in Mumbai (`bom1`) on Node 22.
-- **Environment.** Production has three variables, set in Vercel and nowhere else: `NEXT_PUBLIC_PRIVY_APP_ID` (the production Privy app, separate from the development one) and the secrets `HELIUS_API_KEY` and `JUPITER_API_KEY`. The Privy app secret is deliberately not set: the server checks sign-ins against Privy's public keys and needs no secret. Preview builds have none, so they show a setup notice and sign nobody in.
+- **Hosting.** Vercel builds `apps/web` from the `v2` branch (`main` after launch). A production build goes live only after both CI jobs on GitHub have passed for the same commit: the main job, and the database race tests on a real Postgres. Functions run in Mumbai (`bom1`) on Node 22.
+- **Environment.** Production has four variables, set in Vercel and nowhere else: `NEXT_PUBLIC_PRIVY_APP_ID` (the production Privy app, separate from the development one) and the secrets `HELIUS_API_KEY`, `JUPITER_API_KEY` and `CRON_SECRET` (the daily jobs answer only to it). The Privy app secret is deliberately not set: the server checks sign-ins against Privy's public keys and needs no secret. `DATABASE_URL` is not set yet, so the routes that need the database answer "not configured". Preview builds have no variables, so they show a setup notice and sign nobody in. `apps/web/.env.example` documents every variable.
+- **Daily jobs.** Vercel runs three (`apps/web/vercel.json`): the sanctions list refresh, a check of the beta tokens' issuer powers, and clean-up.
 - **One address.** `www.voxsol.app` and the project's `vercel.app` address redirect to `https://voxsol.app`, the only origin the production Privy app accepts.
 - **Search engines** are asked not to index the site until sign-ups open.
 
