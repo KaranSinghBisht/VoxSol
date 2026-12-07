@@ -20,8 +20,6 @@ export const INSTRUCTION_KINDS = [
   'token.close_account',
   'token_2022.transfer_checked',
   'associated_token.create_idempotent',
-  'jupiter.route',
-  'jupiter.shared_accounts_route',
   'jupiter.route_v2',
   'jupiter.shared_accounts_route_v2',
   'order_engine.fill',
@@ -152,30 +150,20 @@ const SHAPES: ReadonlyMap<Address, readonly Shape[]> = new Map([
   ],
   [
     JUPITER_AGGREGATOR_V6,
-    // ExactIn routes only. Each takes its named accounts, then the route's accounts.
+    // ExactIn v2 routes only: their fixed arguments come before the route plan,
+    // so they can be read from the front (src/swap/jupiter-route.ts). Each takes
+    // its named accounts, then the accounts its route plan uses.
     [
-      {
-        kind: 'jupiter.route',
-        discriminator: anchor('e517cb977ae3ad2a'),
-        data: atLeast(8),
-        accounts: atLeast(9),
-      },
-      {
-        kind: 'jupiter.shared_accounts_route',
-        discriminator: anchor('c1209b3341d69c81'),
-        data: atLeast(8),
-        accounts: atLeast(13),
-      },
       {
         kind: 'jupiter.route_v2',
         discriminator: anchor('bb64facc31c4af14'),
-        data: atLeast(8),
+        data: atLeast(8 + 22 + 4),
         accounts: atLeast(10),
       },
       {
         kind: 'jupiter.shared_accounts_route_v2',
         discriminator: anchor('d19853937cfed8e9'),
-        data: atLeast(8),
+        data: atLeast(9 + 22 + 4),
         accounts: atLeast(12),
       },
     ],

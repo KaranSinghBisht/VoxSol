@@ -160,14 +160,46 @@ describe('the swap allowlist', () => {
   });
 
   it.each([
-    ['route', 'e517cb977ae3ad2a', 9],
-    ['shared_accounts_route', 'c1209b3341d69c81', 13],
-    ['route_v2', 'bb64facc31c4af14', 10],
-    ['shared_accounts_route_v2', 'd19853937cfed8e9', 12],
-  ])('passes Jupiter %s', async (_name, discriminator, accounts) => {
-    const route = raw(JUPITER_AGGREGATOR_V6, [...hex(discriminator), 1, 2, 3], accounts);
+    ['route_v2', 'bb64facc31c4af14', 10, 26],
+    ['shared_accounts_route_v2', 'd19853937cfed8e9', 12, 27],
+  ])('passes Jupiter %s', async (_name, discriminator, accounts, bytes) => {
+    const route = raw(
+      JUPITER_AGGREGATOR_V6,
+      [...hex(discriminator), ...new Array<number>(bytes).fill(0)],
+      accounts,
+    );
     expect(await reasonFor([route], 'swap')).toBe('passes');
   });
+
+  it.each([
+    ['route', 'e517cb977ae3ad2a'],
+    ['shared_accounts_route', 'c1209b3341d69c81'],
+  ])(
+    'refuses Jupiter %s, whose fixed arguments follow the route plan',
+    async (_name, discriminator) => {
+      const route = raw(
+        JUPITER_AGGREGATOR_V6,
+        [...hex(discriminator), ...new Array<number>(40).fill(0)],
+        16,
+      );
+      expect(await reasonFor([route], 'swap')).toBe('instruction_not_allowed');
+    },
+  );
+
+  it.each([
+    ['route_v2', 'bb64facc31c4af14', 25],
+    ['shared_accounts_route_v2', 'd19853937cfed8e9', 26],
+  ])(
+    'refuses Jupiter %s too short to hold its fixed arguments',
+    async (_name, discriminator, bytes) => {
+      const route = raw(
+        JUPITER_AGGREGATOR_V6,
+        [...hex(discriminator), ...new Array<number>(bytes).fill(0)],
+        12,
+      );
+      expect(await reasonFor([route], 'swap')).toBe('instruction_not_allowed');
+    },
+  );
 
   it.each([
     ['claim', '3ec6d6c1d59f6cd2'],

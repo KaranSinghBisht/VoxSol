@@ -37,8 +37,6 @@ export const ALLOWED_INSTRUCTIONS: Readonly<Record<ApprovedAction, readonly Inst
     'token.sync_native',
     // Unwrapping SOL at the end of a route.
     'token.close_account',
-    'jupiter.route',
-    'jupiter.shared_accounts_route',
     'jupiter.route_v2',
     'jupiter.shared_accounts_route_v2',
     'order_engine.fill',

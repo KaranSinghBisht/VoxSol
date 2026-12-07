@@ -27,6 +27,7 @@ const SWAP: SwapApproval = {
   output: { token: 'USDC', minAmount: 1n },
   maxFeesAndTips: 0n,
   maxAccountDeposit: 0n,
+  maxRoutingFeeBps: 0,
   counterparties: [{ address: FRIEND, mayPayFee: true }],
 };
 
@@ -68,6 +69,8 @@ describe('validateApproval', () => {
         counterparties: [1, 2, 3].map((n) => ({ address: addressOf(80 + n), mayPayFee: false })),
       },
     ],
+    ['a routing fee cap above 10,000 bps', { ...SWAP, maxRoutingFeeBps: 10_001 }],
+    ['a fractional routing fee cap', { ...SWAP, maxRoutingFeeBps: 1.5 }],
     ['an unknown kind', { ...SEND, kind: 'stake' }],
     ['nothing at all', null],
   ])('refuses %s', (_label, value) => {

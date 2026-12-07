@@ -45,6 +45,11 @@ export interface SwapApproval {
   readonly maxFeesAndTips: bigint;
   /** The most the user may put into opening their own token accounts, in lamports. */
   readonly maxAccountDeposit: bigint;
+  /**
+   * The highest routing fee rate the user was shown, in basis points: the
+   * order's total `feeBps`. A route charging more is refused.
+   */
+  readonly maxRoutingFeeBps: number;
   /** Co-signers named in the order response: a JupiterZ market maker, a gasless sponsor. */
   readonly counterparties: readonly Counterparty[];
 }
@@ -77,6 +82,7 @@ const swapApproval = z
     output: z.strictObject({ token, minAmount: amount }),
     maxFeesAndTips: lamports,
     maxAccountDeposit: lamports,
+    maxRoutingFeeBps: z.number().int().min(0).max(10_000),
     counterparties: z.array(z.strictObject({ address, mayPayFee: z.boolean() })).max(2),
   })
   .refine((approval) => approval.input.token !== approval.output.token)

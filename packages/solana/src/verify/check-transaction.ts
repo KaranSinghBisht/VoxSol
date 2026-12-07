@@ -12,6 +12,7 @@ import { validateApproval, type Approval, type SendApproval, type SwapApproval }
 import { sendAccountsOf, verifySendInstructions, type SendAccounts } from './send-instructions';
 import { verifySendOutcome } from './send';
 import { verifySwapOutcome } from './swap';
+import { swapAccountsOf, verifySwapRoute } from '../swap/bind-route';
 
 /** What the browser check needs from the browser: its own loader and RPC connection. */
 export interface CheckDependencies {
@@ -61,6 +62,8 @@ async function checkSwap(
   approval: SwapApproval,
   rpc: ObservationRpc,
 ): Promise<Checked<ObservedChange>> {
+  const bound = verifySwapRoute(allowed.instructions, approval, await swapAccountsOf(approval));
+  if (!bound.ok) return bound;
   const observed = await observe(transaction, allowed, approval, rpc);
   if (!observed.ok) return observed;
   const verified = verifySwapOutcome(observed.value, approval);

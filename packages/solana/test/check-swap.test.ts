@@ -7,7 +7,7 @@ import {
 import { AccountRole, createNoopSigner, type Address, type Instruction } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 import { associatedTokenAddress } from '../src/observe/index';
-import { JUPITER_AGGREGATOR_V6, JUPITER_ORDER_ENGINE } from '../src/programs';
+import { JUPITER_ORDER_ENGINE } from '../src/programs';
 import { checkTransaction, type SwapApproval } from '../src/verify/index';
 import {
   ONE_SOL,
@@ -17,14 +17,20 @@ import {
   tokenAccount,
   walletAccount,
 } from './helpers/accounts';
-import { hex, limit, price } from './helpers/instructions';
+import { limit, price } from './helpers/instructions';
+import {
+  fillInstruction,
+  routeV2,
+  sharedRouteV2,
+  type RouteArgsInput,
+  type RouteParties,
+} from './helpers/routes';
 import { scriptedRpc, type AccountChange } from './helpers/scenario';
 import { NO_TABLES, addressOf, wireOf } from './helpers/transactions';
 
 const WALLET = addressOf(1);
 const MAKER = addressOf(70);
-const SPONSOR = addressOf(71);
-const POOL = addressOf(72);
+const ATTACKER = addressOf(66);
 const FEE = 5_000n;
 const signer = createNoopSigner(WALLET);
 
@@ -35,62 +41,66 @@ const APPROVAL: SwapApproval = {
   output: { token: 'USDC', minAmount: 41_000_000n },
   maxFeesAndTips: 1_000_000n,
   maxAccountDeposit: RENT,
+  maxRoutingFeeBps: 10,
   counterparties: [],
 };
 
-/** Instruction accounts: the named ones as given, padded with pool accounts the route reads. */
-function accountsFor(named: readonly { address: Address; role: AccountRole }[], total: number) {
-  const pad = Array.from({ length: total - named.length }, (_, index) => ({
-    address: addressOf(110 + index),
-    role: AccountRole.READONLY,
-  }));
-  return [...named, ...pad];
+/** A floor of floor(41,500,000 × 9,900 / 10,000) = 41,085,000, then 10 bps off: 41,043,915. */
+const HONEST_ARGS: RouteArgsInput = {
+  inAmount: 500_000_000n,
+  quotedOutAmount: 41_500_000n,
+  slippageBps: 100,
+  platformFeeBps: 10,
+};
+
+interface Accounts {
+  readonly wsol: Address;
+  readonly usdc: Address;
 }
 
-/** A Metis route that wraps SOL, swaps it for USDC and closes the wrapped SOL account. */
-async function metisSwap(): Promise<{ instructions: Instruction[]; usdc: Address }> {
+async function accounts(): Promise<Accounts> {
   const [wsol, usdc] = await Promise.all([
     associatedTokenAddress(WALLET, SOL_MINT),
     associatedTokenAddress(WALLET, USDC_MINT),
   ]);
-  const route: Instruction = {
-    programAddress: JUPITER_AGGREGATOR_V6,
-    accounts: accountsFor(
-      [
-        { address: WALLET, role: AccountRole.READONLY_SIGNER },
-        { address: wsol, role: AccountRole.WRITABLE },
-        { address: usdc, role: AccountRole.WRITABLE },
-        { address: POOL, role: AccountRole.WRITABLE },
-      ],
-      12,
-    ),
-    data: Uint8Array.from([...hex('bb64facc31c4af14'), ...new Array<number>(30).fill(0)]),
-  };
-  const instructions = [
+  return { wsol, usdc };
+}
+
+const parties = (a: Accounts, overrides: Partial<RouteParties> = {}): RouteParties => ({
+  authority: WALLET,
+  source: a.wsol,
+  destination: a.usdc,
+  sourceMint: SOL_MINT,
+  destinationMint: USDC_MINT,
+  ...overrides,
+});
+
+/** A Metis route that wraps SOL, swaps it for USDC and closes the wrapped SOL account. */
+function metisSwap(a: Accounts, route: Instruction): Instruction[] {
+  return [
     limit(300_000),
     price(1_000n),
     getCreateAssociatedTokenIdempotentInstruction({
       payer: signer,
-      ata: wsol,
+      ata: a.wsol,
       owner: WALLET,
       mint: SOL_MINT,
     }),
     getCreateAssociatedTokenIdempotentInstruction({
       payer: signer,
-      ata: usdc,
+      ata: a.usdc,
       owner: WALLET,
       mint: USDC_MINT,
     }),
-    getTransferSolInstruction({ source: signer, destination: wsol, amount: 500_000_000n }),
-    getSyncNativeInstruction({ account: wsol }),
+    getTransferSolInstruction({ source: signer, destination: a.wsol, amount: 500_000_000n }),
+    getSyncNativeInstruction({ account: a.wsol }),
     route,
-    getCloseAccountInstruction({ account: wsol, destination: WALLET, owner: signer }),
+    getCloseAccountInstruction({ account: a.wsol, destination: WALLET, owner: signer }),
   ];
-  return { instructions, usdc };
 }
 
 /** What the route does on chain: 0.5 SOL out, the USDC account opened with 41.2 USDC. */
-function metisOutcome(usdc: Address, received = 41_200_000n): AccountChange[] {
+function metisOutcome(a: Accounts, received = 41_200_000n): AccountChange[] {
   const priority = 300n;
   return [
     {
@@ -99,34 +109,11 @@ function metisOutcome(usdc: Address, received = 41_200_000n): AccountChange[] {
       after: walletAccount(ONE_SOL - 500_000_000n - RENT - FEE - priority),
     },
     {
-      address: usdc,
+      address: a.usdc,
       before: null,
       after: tokenAccount({ mint: USDC_MINT, owner: WALLET, amount: received }),
     },
   ];
-}
-
-/** A JupiterZ fill: the taker (the wallet) and the market maker sign; the maker pays the fee. */
-function fill(): Instruction {
-  return {
-    programAddress: JUPITER_ORDER_ENGINE,
-    accounts: accountsFor(
-      [
-        { address: WALLET, role: AccountRole.WRITABLE_SIGNER },
-        { address: MAKER, role: AccountRole.WRITABLE_SIGNER },
-      ],
-      11,
-    ),
-    data: Uint8Array.from([
-      ...hex('a860b7a35c0a28a0'),
-      ...new Array<number>(24).fill(0),
-      10,
-      0,
-      0,
-      0,
-      0,
-    ]),
-  };
 }
 
 async function reasonFor(wire: string, approval: SwapApproval, changes: readonly AccountChange[]) {
@@ -137,69 +124,175 @@ async function reasonFor(wire: string, approval: SwapApproval, changes: readonly
   return result.ok ? 'passes' : result.reason;
 }
 
-describe('checkTransaction: swaps', () => {
-  it('passes a Metis route that wraps and unwraps SOL', async () => {
-    const { instructions, usdc } = await metisSwap();
-    expect(await reasonFor(wireOf(WALLET, instructions), APPROVAL, metisOutcome(usdc))).toBe(
-      'passes',
+async function routeReason(route: (a: Accounts) => Instruction, approval: SwapApproval = APPROVAL) {
+  const a = await accounts();
+  return reasonFor(wireOf(WALLET, metisSwap(a, route(a))), approval, metisOutcome(a));
+}
+
+describe('checkTransaction: Jupiter routes are bound to the approval', () => {
+  it('passes a route_v2 whose on-chain floor is above the approved minimum', async () => {
+    expect(await routeReason((a) => routeV2(parties(a), HONEST_ARGS))).toBe('passes');
+  });
+
+  it('passes a shared_accounts_route_v2 with the same floor', async () => {
+    expect(await routeReason((a) => sharedRouteV2(parties(a), HONEST_ARGS))).toBe('passes');
+  });
+
+  it.each([
+    ['a floor of 0', { ...HONEST_ARGS, quotedOutAmount: 0n }],
+    ['a slippage of 10,000 bps', { ...HONEST_ARGS, slippageBps: 10_000 }],
+    [
+      'a floor one unit below the approved minimum',
+      { ...HONEST_ARGS, quotedOutAmount: 41_414_141n, slippageBps: 100, platformFeeBps: 0 },
+    ],
+  ])('refuses %s, though the simulation shows enough arriving', async (_label, args) => {
+    expect(await routeReason((a) => routeV2(parties(a), args))).toBe('output_too_low');
+  });
+
+  it('passes the floor exactly at the approved minimum', async () => {
+    // floor(41,414,142 × 9,900 / 10,000) = 41,000,000.
+    const args = { ...HONEST_ARGS, quotedOutAmount: 41_414_142n, platformFeeBps: 0 };
+    expect(await routeReason((a) => routeV2(parties(a), args))).toBe('passes');
+  });
+
+  it('refuses a routing fee above the rate the user was shown', async () => {
+    expect(
+      await routeReason((a) => routeV2(parties(a), { ...HONEST_ARGS, platformFeeBps: 11 })),
+    ).toBe('fee_too_high');
+  });
+
+  it('refuses any positive-slippage fee', async () => {
+    expect(
+      await routeReason((a) => routeV2(parties(a), { ...HONEST_ARGS, positiveSlippageBps: 1 })),
+    ).toBe('fee_too_high');
+  });
+
+  it('refuses a route that takes more input than approved', async () => {
+    expect(
+      await routeReason((a) => routeV2(parties(a), { ...HONEST_ARGS, inAmount: 500_000_001n })),
+    ).toBe('input_too_high');
+  });
+
+  it('refuses bytes after the route plan', async () => {
+    expect(await routeReason((a) => routeV2(parties(a), { ...HONEST_ARGS, trailing: [0] }))).toBe(
+      'instruction_not_allowed',
     );
   });
 
-  it('refuses the same route when one unit under the minimum arrives', async () => {
-    const { instructions, usdc } = await metisSwap();
+  it.each([
+    ['another destination', (a: Accounts) => ({ destination: a.wsol }), 'wrong_recipient'],
+    [
+      'an optional destination that is not the user’s',
+      () => ({ optionalDestination: ATTACKER }),
+      'wrong_recipient',
+    ],
+    // The other authority must sign, so the signer check refuses it first.
+    ['another transfer authority', () => ({ authority: ATTACKER }), 'unexpected_signer'],
+    ['another source', (a: Accounts) => ({ source: a.usdc }), 'unexpected_movement'],
+    ['another output mint', () => ({ destinationMint: SOL_MINT }), 'wrong_token'],
+  ])('refuses %s', async (_label, override, reason) => {
+    expect(await routeReason((a) => routeV2(parties(a, override(a)), HONEST_ARGS))).toBe(reason);
+  });
+
+  it('refuses a shared route paying another destination', async () => {
     expect(
-      await reasonFor(wireOf(WALLET, instructions), APPROVAL, metisOutcome(usdc, 40_999_999n)),
-    ).toBe('output_too_low');
+      await routeReason((a) => sharedRouteV2(parties(a, { destination: ATTACKER }), HONEST_ARGS)),
+    ).toBe('wrong_recipient');
+  });
+
+  it('refuses two routes, and a swap with no route at all', async () => {
+    const a = await accounts();
+    const two = metisSwap(a, routeV2(parties(a), HONEST_ARGS));
+    two.splice(6, 0, routeV2(parties(a), HONEST_ARGS));
+    expect(await reasonFor(wireOf(WALLET, two), APPROVAL, metisOutcome(a))).toBe(
+      'unexpected_movement',
+    );
+    const none = metisSwap(a, routeV2(parties(a), HONEST_ARGS)).filter(
+      (_each, index) => index !== 6,
+    );
+    expect(await reasonFor(wireOf(WALLET, none), APPROVAL, metisOutcome(a))).toBe('output_too_low');
+  });
+
+  it('refuses one unit under the minimum arriving in the simulation, too', async () => {
+    const a = await accounts();
+    const wire = wireOf(WALLET, metisSwap(a, routeV2(parties(a), HONEST_ARGS)));
+    expect(await reasonFor(wire, APPROVAL, metisOutcome(a, 40_999_999n))).toBe('output_too_low');
   });
 
   it('refuses the route with a System Assign of the wallet added', async () => {
-    const { instructions, usdc } = await metisSwap();
+    const a = await accounts();
     const assign: Instruction = {
       programAddress: '11111111111111111111111111111111' as Address,
       accounts: [{ address: WALLET, role: AccountRole.WRITABLE_SIGNER }],
       data: Uint8Array.from([1, 0, 0, 0, ...new Array<number>(32).fill(9)]),
     };
-    expect(
-      await reasonFor(wireOf(WALLET, [...instructions, assign]), APPROVAL, metisOutcome(usdc)),
-    ).toBe('instruction_not_allowed');
+    const wire = wireOf(WALLET, [...metisSwap(a, routeV2(parties(a), HONEST_ARGS)), assign]);
+    expect(await reasonFor(wire, APPROVAL, metisOutcome(a))).toBe('instruction_not_allowed');
   });
+});
 
+describe('checkTransaction: JupiterZ fills are bound to the approval', () => {
   const usdcForSol: SwapApproval = {
     ...APPROVAL,
     input: { token: 'USDC', maxAmount: 50_000_000n },
     output: { token: 'SOL', minAmount: 400_000_000n },
+    counterparties: [{ address: MAKER, mayPayFee: true }],
   };
-  const rfqOutcome = async (): Promise<AccountChange[]> => {
-    const usdc = await associatedTokenAddress(WALLET, USDC_MINT);
-    return [
+
+  async function fillReason(amounts: { input: bigint; output: bigint }, overrides: object = {}) {
+    const a = await accounts();
+    const fill = fillInstruction(
+      {
+        taker: WALLET,
+        maker: MAKER,
+        takerInput: a.usdc,
+        takerOutput: JUPITER_ORDER_ENGINE,
+        inputMint: USDC_MINT,
+        outputMint: SOL_MINT,
+        ...overrides,
+      },
+      amounts,
+    );
+    const outcome: AccountChange[] = [
       {
         address: WALLET,
         before: walletAccount(ONE_SOL),
-        after: walletAccount(ONE_SOL + 410_000_000n),
+        after: walletAccount(ONE_SOL + amounts.output),
       },
       {
-        address: usdc,
-        before: tokenAccount({ mint: USDC_MINT, owner: WALLET, amount: 50_000_000n }),
-        after: tokenAccount({ mint: USDC_MINT, owner: WALLET, amount: 0n }),
+        address: a.usdc,
+        before: tokenAccount({ mint: USDC_MINT, owner: WALLET, amount: 60_000_000n }),
+        after: tokenAccount({
+          mint: USDC_MINT,
+          owner: WALLET,
+          amount: 60_000_000n - amounts.input,
+        }),
       },
     ];
-  };
+    return reasonFor(wireOf(MAKER, [fill]), usdcForSol, outcome);
+  }
 
-  it('passes a JupiterZ fill whose named market maker pays the fee and has not signed', async () => {
-    const approval = { ...usdcForSol, counterparties: [{ address: MAKER, mayPayFee: true }] };
-    expect(await reasonFor(wireOf(MAKER, [fill()]), approval, await rfqOutcome())).toBe('passes');
+  it('passes a fill of exactly the approved amounts', async () => {
+    expect(await fillReason({ input: 50_000_000n, output: 410_000_000n })).toBe('passes');
   });
 
-  it('refuses the same fill when the market maker is not named', async () => {
-    expect(await reasonFor(wireOf(MAKER, [fill()]), usdcForSol, await rfqOutcome())).toBe(
-      'unexpected_fee_payer',
-    );
+  it('refuses a fill paying one lamport under the minimum', async () => {
+    expect(await fillReason({ input: 50_000_000n, output: 399_999_999n })).toBe('output_too_low');
   });
 
-  it('refuses a market maker named for a different address', async () => {
-    const approval = { ...usdcForSol, counterparties: [{ address: SPONSOR, mayPayFee: true }] };
-    expect(await reasonFor(wireOf(MAKER, [fill()]), approval, await rfqOutcome())).toBe(
-      'unexpected_fee_payer',
-    );
+  it('refuses a fill taking more input than approved', async () => {
+    expect(await fillReason({ input: 50_000_001n, output: 410_000_000n })).toBe('input_too_high');
+  });
+
+  it('refuses a fill paying the output to someone else', async () => {
+    expect(
+      await fillReason({ input: 50_000_000n, output: 410_000_000n }, { takerOutput: ATTACKER }),
+    ).toBe('wrong_recipient');
+  });
+
+  it('refuses a fill with another taker', async () => {
+    expect(
+      await fillReason({ input: 50_000_000n, output: 410_000_000n }, { taker: ATTACKER }),
+    ).toBe('wallet_not_signer');
   });
 });

@@ -153,6 +153,7 @@ describe('verifySwapOutcome', () => {
     output: { token: 'USDC', minAmount: 41_000_000n },
     maxFeesAndTips: 1_000_000n,
     maxAccountDeposit: RENT,
+    maxRoutingFeeBps: 0,
     counterparties: [],
   };
   const usdcToUsdt: SwapApproval = {
