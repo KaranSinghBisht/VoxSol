@@ -41,6 +41,20 @@ export const REFUSAL_REASONS = [
   'signature_missing',
   /** A signature slot other than the wallet's changed during signing. */
   'unexpected_signature',
+
+  // Simulation (@voxsol/solana/observe)
+  /** The simulation reported an error (an expired blockhash, a failing instruction). */
+  'simulation_failed',
+  /** The RPC could not be reached, or its answer was incomplete or malformed. */
+  'simulation_unavailable',
+  /** The observation leaves out the wallet or an account the transaction can write. */
+  'observation_incomplete',
+  /** The RPC loaded different lookup-table addresses from the browser's loader. */
+  'lookup_table_mismatch',
+  /** Balances moved between the check's read and the simulation. Try again. */
+  'state_changed',
+  /** The simulation charged a fee other than the one the transaction implies. */
+  'fee_mismatch',
 ] as const;
 
 export type RefusalReason = (typeof REFUSAL_REASONS)[number];

@@ -14,7 +14,8 @@
       "browser": null,
       "default": "./src/jupiter/index.ts"
     },
-    "./jupiter/timing": "./src/jupiter/timing.ts"
+    "./jupiter/timing": "./src/jupiter/timing.ts",
+    "./observe": "./src/observe/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -30,6 +31,7 @@
     "@solana-program/system": "catalog:",
     "@solana-program/token": "catalog:",
     "@types/node": "catalog:",
+    "litesvm": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"

@@ -2,3 +2,4 @@
 // (`@voxsol/solana/decode`, ...), so its bundle holds only what it uses.
 export * from './check/index';
 export * from './decode/index';
+export * from './observe/index';
