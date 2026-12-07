@@ -19,7 +19,9 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 // Node runs this file as it is, so the import names the .ts file.
@@ -245,8 +247,41 @@ function legalPage(path: string, heading: string, notice: string): Check {
   return page(path, 200, [`<h1`, heading, notice]);
 }
 
-const EN_NOTICE = 'beta draft dated 2 December 2026';
-const HI_NOTICE = '2 दिसंबर 2026 का beta ड्राफ़्ट';
+const EN_NOTICE =
+  'beta draft dated 2 December 2026. It is still under legal review and may change. It describes VoxSol as planned for the beta';
+const HI_NOTICE = '2 दिसंबर 2026 का बीटा ड्राफ़्ट है';
+
+/** The legal documents the pages read at request time, which a serverless function needs traced. */
+const LEGAL_FILES = ['terms', 'privacy', 'disclaimer'].flatMap((name) =>
+  ['en', 'hi'].map((locale) => `${name}.${locale}.md`),
+);
+
+/**
+ * Each legal route's file trace from `next build` must list all six
+ * documents: without them the deployed page would fail on the first request.
+ * A deployment has no build output here, so this runs against the local build only.
+ */
+function legalTraces(): Check {
+  return {
+    name: 'legal file traces',
+    run: async (origin) => {
+      if (!origin.startsWith('http://127.0.0.1')) {
+        return { detail: 'skipped: a deployment has no local build output', problems: [] };
+      }
+      const problems: string[] = [];
+      for (const route of ['terms', 'privacy', 'disclaimer']) {
+        const trace = join(APP_DIR, '.next/server/app/[locale]', route, 'page.js.nft.json');
+        const listed = await readFile(trace, 'utf8').catch(() => '');
+        for (const file of LEGAL_FILES.filter(
+          (name) => !listed.includes(`content/legal/${name}`),
+        )) {
+          problems.push(`the trace of /${route} does not list content/legal/${file}`);
+        }
+      }
+      return { detail: `${String(LEGAL_FILES.length)} files in 3 traces`, problems };
+    },
+  };
+}
 
 const CHECKS: readonly Check[] = [
   page('/en', 200, ['href="/en/terms"', 'href="/en/privacy"', 'href="/en/disclaimer"']),
@@ -255,8 +290,8 @@ const CHECKS: readonly Check[] = [
   legalPage('/hi/terms', 'VoxSol सेवा की शर्तें', HI_NOTICE),
   legalPage('/en/privacy', 'VoxSol Privacy Notice', EN_NOTICE),
   legalPage('/hi/privacy', 'VoxSol गोपनीयता सूचना', HI_NOTICE),
-  legalPage('/en/disclaimer', 'Risk disclaimer', EN_NOTICE),
-  legalPage('/hi/disclaimer', 'जोखिम की चेतावनी', HI_NOTICE),
+  legalPage('/en/disclaimer', 'Crypto products and NFTs are unregulated', EN_NOTICE),
+  legalPage('/hi/disclaimer', 'क्रिप्टो उत्पाद और NFT अनियमित', HI_NOTICE),
   page('/en/no-such-page', 404),
   page('/en/missing.txt', 404),
   page('/missing.txt', 404),
@@ -275,6 +310,7 @@ const CHECKS: readonly Check[] = [
   file('/icon.svg', 'image/svg+xml'),
   file('/apple-icon.png', 'image/png'),
   securityTxt(),
+  legalTraces(),
 ];
 
 async function freePort(): Promise<number> {

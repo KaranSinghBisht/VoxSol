@@ -20,8 +20,12 @@ export async function LegalPage({ name }: { readonly name: LegalDocumentName }) 
         <LanguageSwitch />
       </header>
       <main className="flex flex-1 flex-col gap-4 py-8 break-words">
-        <p role="note" className="rounded-lg border border-border bg-card p-4 font-medium">
-          {t('notice')}
+        {/* A bold lead and a thick amber edge: the colour is not the only signal. */}
+        <p
+          role="note"
+          className="rounded-lg border-2 border-l-8 border-amber-600 bg-card p-4 dark:border-amber-400"
+        >
+          <strong>{t('noticeLead')}</strong> {t('notice')}
         </p>
         <RenderBlocks blocks={document.blocks} tableLabel={t('tableLabel')} />
       </main>

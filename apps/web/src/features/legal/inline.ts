@@ -20,7 +20,7 @@ const LINK = /^\[([^[\]*`<>\\]+)\]\(([^()\s]+)\)/;
 const SAME_SITE_PATH = /^\/(?![/\\])[^\s\\]*$/;
 const MAILTO = /^mailto:[^\s@?#]+@[^\s@?#]+$/;
 /** Characters that start Markdown or HTML this renderer does not support. */
-const UNSUPPORTED = /[*`<>\\[\]]/;
+const UNSUPPORTED = /[*_~&`<>\\[\]]/;
 
 /** Links go to https: addresses, mailto: addresses and paths on this site. Nothing else. */
 export function assertSafeHref(href: string): void {
@@ -39,8 +39,10 @@ interface Read {
 function readStrong(line: string, start: number): Read {
   const end = line.indexOf('**', start + 2);
   const text = end === -1 ? '' : line.slice(start + 2, end);
-  if (text === '' || UNSUPPORTED.test(text)) {
-    throw new MarkdownError(`Bold text is empty, unclosed or holds other markup: ${line}`);
+  if (text === '' || text !== text.trim() || UNSUPPORTED.test(text)) {
+    throw new MarkdownError(
+      `Bold text is empty, unclosed, padded inside the markers or holds other markup: ${line}`,
+    );
   }
   return { inline: { kind: 'strong', text }, next: end + 2 };
 }

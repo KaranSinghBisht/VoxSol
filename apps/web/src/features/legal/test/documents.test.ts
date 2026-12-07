@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../../messages/en.json';
 import hi from '../../../../messages/hi.json';
 import {
-  countSections,
   LEGAL_DIRECTORY,
   LEGAL_DOCUMENTS,
   parseDocument,
@@ -51,7 +50,7 @@ describe('the published documents', () => {
     expect(text).not.toMatch(/^DRAFT\b/m);
     // A link is the only use of "[", and the documents have none.
     expect(text).not.toContain('[');
-    expect(text).not.toContain('—');
+    expect(text).not.toContain('\u2014');
   });
 
   it.each(DATED)('$name.$locale shows the 2 December 2026 date', async ({ name, locale }) => {
@@ -64,7 +63,6 @@ describe('the published documents', () => {
       LOCALES.map(async (locale) => parseDocument(await source(name, locale))),
     );
     if (english === undefined || hindi === undefined) throw new Error('missing document');
-    expect(countSections(hindi)).toBe(countSections(english));
     // Same kinds of blocks in the same order, so a paragraph or row dropped from one language shows up.
     expect(outline(hindi)).toEqual(outline(english));
   });
@@ -72,7 +70,9 @@ describe('the published documents', () => {
   it('counts the "##" sections: the terms have 20 and the privacy notice 11', async () => {
     const terms = parseDocument(await source('terms', 'en'));
     const privacy = parseDocument(await source('privacy', 'en'));
-    expect([countSections(terms), countSections(privacy)]).toEqual([20, 11]);
+    const sections = (document: LegalDocument) =>
+      outline(document).filter((part) => part === 'h2').length;
+    expect([sections(terms), sections(privacy)]).toEqual([20, 11]);
   });
 });
 

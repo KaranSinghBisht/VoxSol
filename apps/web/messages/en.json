@@ -111,12 +111,16 @@
   },
   "Legal": {
     "home": "Back to home",
-    "notice": "This is a beta draft dated 2 December 2026. It is still under legal review and may change.",
+    "noticeLead": "Beta draft.",
+    "notice": "This is a beta draft dated 2 December 2026. It is still under legal review and may change. It describes VoxSol as planned for the beta: some features it covers, such as swaps, sending, voice commands and the AI allowance, are not live yet. Today you can sign in, see your portfolio and receive money.",
     "tableLabel": "Table. Scroll sideways if it is wider than the screen.",
     "termsTitle": "Terms of Service",
     "privacyTitle": "Privacy Notice",
     "disclaimerTitle": "Risk disclaimer",
-    "agreement": "By signing in you agree to the <terms>Terms</terms> and the <privacy>privacy notice</privacy>."
+    "agreement": "By signing in you agree to the <terms>Terms</terms> and have read the <privacy>privacy notice</privacy>.",
+    "errorTitle": "Something went wrong",
+    "errorBody": "This page could not be shown. Please try again in a moment.",
+    "retry": "Try again"
   },
   "Footer": {
     "label": "Legal",

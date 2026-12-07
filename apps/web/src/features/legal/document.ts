@@ -27,11 +27,6 @@ export function parseDocument(source: string): LegalDocument {
   return { title, blocks };
 }
 
-/** How many "##" sections a document has: the English and Hindi versions must agree. */
-export function countSections(document: LegalDocument): number {
-  return document.blocks.filter((block) => block.kind === 'heading' && block.level === 2).length;
-}
-
 /** The copies of the documents, in apps/web/content/legal/<name>.<locale>.md. */
 export const LEGAL_DIRECTORY = path.join(process.cwd(), 'content', 'legal');
 

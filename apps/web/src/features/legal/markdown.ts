@@ -23,7 +23,7 @@ interface Read {
 const HEADING = /^(#+) (\S.*)$/;
 const TABLE_SEPARATOR = /^\|(?:\s*-{3,}\s*\|)+$/;
 /** Line starts that mean Markdown this renderer does not support. */
-const UNSUPPORTED_START = /^(?:\s|>|[*+]\s|\d+[.)]\s|`{3}|~{3}|-{3,}|={3,}|#(?!#* ))/;
+const UNSUPPORTED_START = /^(?:\s|>|[-*+]\s|\d+[.)]\s|`{3}|~{3}|-+$|=+$|#)/;
 
 function lineAt(lines: readonly string[], index: number): string {
   return lines[index] ?? '';
@@ -42,7 +42,9 @@ function readHeading(line: string, index: number): Read {
     throw new MarkdownError(`Only "#" and "##" headings are supported: "${line}"`);
   }
   // Section numbers like "1. Part" are fine here, so only a trailing space is checked.
-  if (/\s$/.test(match[2])) throw new MarkdownError(`A heading ends with a space: "${line}"`);
+  if (/\s$/.test(match[2]) || /\s#+$/.test(match[2])) {
+    throw new MarkdownError(`A heading ends with a space or closing "#": "${line}"`);
+  }
   return { block: { kind: 'heading', level, content: parseInline(match[2]) }, next: index + 1 };
 }
 
@@ -104,6 +106,9 @@ function readTable(lines: readonly string[], start: number): Read {
     );
   }
   const header = splitRow(lineAt(rows, 0));
+  if (splitRow(lineAt(rows, 1)).length !== header.length) {
+    throw new MarkdownError(`A table's separator row must have as many columns as its header`);
+  }
   const body = rows.slice(2).map(splitRow);
   if (body.some((row) => row.length !== header.length)) {
     throw new MarkdownError(`A table row has a different number of cells than its header`);

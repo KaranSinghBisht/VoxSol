@@ -62,8 +62,10 @@ describe('parseInline: links', () => {
   });
 
   it.each([
-    ['javascript:alert(1)'],
-    ['data:text/html,x'],
+    ['javascript:alert%281%29'],
+    ['JavaScript:alert%281%29'],
+    ['data:text/html,hello'],
+    ['//evil.example/path'],
     ['http://voxsol.app'],
     ['//evil.example'],
     ['/\\evil.example'],
@@ -99,6 +101,18 @@ describe('parseMarkdown: constructs it does not know', () => {
     ['an aligned table column', '| A |\n|:---|\n| 1 |'],
     ['trailing spaces', 'a line  '],
     ['an indented line', '    indented'],
+    ['underscore emphasis', 'some _italic_ text'],
+    ['double underscore bold', 'some __bold__ text'],
+    ['strikethrough', 'some ~~struck~~ text'],
+    ['an HTML entity', 'fish &amp; chips'],
+    ['bold with padding inside', 'a ** spaced ** b'],
+    ['a table separator with fewer columns', '| A | B |\n|---|\n| 1 | 2 |'],
+    ['a table separator with more columns', '| A |\n|---|---|\n| 1 |'],
+    ['a list inside a list item', '- - x'],
+    ['a heading inside a list item', '- # x'],
+    ['a closing-hash heading', '## Title ##'],
+    ['a setext heading with dashes', 'Title\n--'],
+    ['a setext heading with equals signs', 'Title\n=='],
   ])('throws for %s', (_name, source) => {
     expect(() => parseMarkdown(source)).toThrow(MarkdownError);
   });
