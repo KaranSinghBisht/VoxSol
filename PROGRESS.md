@@ -66,6 +66,20 @@ Notes on the VoxSol v2 build for the 2026 Solana Microgrant. A new entry lands e
 - **Reviewed.** The independent review approved after fixes, all made and reviewed again. The most important: the fee note had implied that your own SOL pays when an exchange sends you USDC; a failed sign-in message vanished as soon as Privy's sheet closed, so nobody saw it; and the example's button could be left saying "Stop" over silence. Checked in Chrome signed in and signed out, in English and Hindi. 1,347 tests pass, and the smoke test passes 19 of 19.
 - **Still open from that review.** Its three questions for the next score are the plan's weeks 2 to 4, not this pass: catching a wrong recipient or amount from a Hindi preview and correcting it, the guarantee that the signed transaction matches the approved preview, and a test agent refused on-chain when it passes its allowance.
 
+## Week 2: 7 to 13 Dec 2026
+
+### 7 Dec 2026
+
+Each piece below was built in its own branch, reviewed by an independent reviewer, fixed, and reviewed again before it merged. Nothing here signs or sends a transaction yet: these are the parts the send and swap screens are built from next.
+
+- **From week 1: the legal pages.** The Terms, the privacy notice and the risk disclaimer are pages in English and Hindi (`/terms`, `/privacy`, `/disclaimer`), each opening with a notice that it is a beta draft, not final, and that it describes features that are not live yet. The sign-in card and a new footer link to them. The text is the 2 Dec draft unchanged, minus five notes meant for a lawyer; Karan has not read them on the site yet.
+- **From week 1: CAPTCHA and error reporting, both ready and both off.** The app now works with Privy's CAPTCHA switched on (it is still off in Privy's dashboard). Sentry error reporting is built and stays inert until a key is set: the real key never reaches the browser, reports go through our own address, wallet addresses, emails and tokens are stripped first, and broken-policy reports go the same way.
+- **The check the browser runs before any signature** (`packages/solana`). It decodes the transaction, allows only a short list of instructions, checks who signs and pays, simulates on its own connection, and passes only if what changes for the user is what they approved. For a swap it also reads Jupiter's own on-chain guarantee and refuses unless that guarantee, at its most pessimistic reading, covers the approved minimum. The security review mattered here: the first version passed a swap whose on-chain floor was zero, which a hostile server could have used to drain most of a swap between the check and landing. That was fixed before merging, and the review's third pass deleted checks one by one to confirm a test fails for each.
+- **The Jupiter swap client** (server only). It asks for an order, refuses any integrator or referral fee, reports the whole fee the user bears (including what Jupiter recovers on "gasless" swaps), and cannot send one signed swap twice: sending needs a claim from shared storage first, and anything short of a certain answer is "unknown", never "failed".
+- **Sanctions screening, token warnings and limits.** Screening reads OFAC's own list and answers clear, listed or cannot say, and "cannot say" refuses. A list is never replaced by a smaller or older one. USDC and USDT carry a plain warning that their issuer can freeze them. The ₹10,000 beta cap and the 0.005 SOL reserve are exact integer checks.
+- **Housekeeping.** GitHub's private vulnerability reporting is on. The old v1 project on Vercel no longer builds `v2` pushes.
+- **Tests.** 2,434 pass, and the smoke test passes 29 of 29 with error reporting off and on.
+
 ### Follow-ups for the next pass
 
 - Exchange rates: on a cold start during a Frankfurter outage, every request waits for the 8-second timeout. Pause retries for a minute even when nothing is cached.
@@ -73,7 +87,6 @@ Notes on the VoxSol v2 build for the 2026 Solana Microgrant. A new entry lands e
 - Spoken previews read amounts in rupees only. Speak them in the user's chosen currency, like the portfolio.
 - Before HttpOnly cookies go on in production, check that `getAccessToken()` still returns a token in cookie mode. If it doesn't, `/api/me` must read the `privy-token` cookie, and every route that changes state needs CSRF protection (SameSite=Strict and an Origin check).
 - Before the first route that changes state: a signed-out session's token still works until it expires (up to an hour), so decide whether to check the session ID against Privy.
-- Send CSP violation reports to Sentry once it is set up.
 - Privy 3.52.1's email-linking screen makes React warn in development (`stacked` passed to an HTML element). It's inside Privy, harmless, and absent from production builds; recheck on the next Privy upgrade.
 - `@voxsol/spoken-preview` bundles what it uses from `@voxsol/intents` before it is published to npm.
 - Contacts: speech names a contact without its address, so two contacts with the same name sound alike. The address book must require names that are unique and hard to confuse, and the browser check must bind the full address, since a ground vanity address can match a short 4 + 4 form.
@@ -89,15 +102,22 @@ Notes on the VoxSol v2 build for the 2026 Solana Microgrant. A new entry lands e
 - Check with a real account: force a 401 on a portfolio refresh (the card hides and "Sign in again" shows once), block prices (balances stay, with "Prices are unavailable"), break a refresh after a good load (old balances stay with their time), and switch currency back and forth quickly.
 - Privy: the live app runs in Privy's development mode (150 users, no card on file), because moving it to production mode asks for a credit card even on the free plan, billed past 500 monthly users. Decide before sign-ups open. Check first whether HttpOnly cookies need production mode.
 - Before the beta: our own Google sign-in client (today Google's screen names Privy), and separate Helius and Jupiter keys for production (today it shares the development keys).
-- The old v1 Vercel project (`vox-sol`) still builds a preview of every `v2` push with v1's server keys in its environment. Stop those builds, replace v1 with a static page, and delete the keys (waiting on Karan).
+- The old v1 Vercel project (`vox-sol`) builds only `main` since 7 Dec. Still to do: replace v1 with a static page, and delete v1's keys from its environment once Karan confirms nothing of value sits behind them.
 - When sign-ups open: remove the `noindex` in the locale layout and its check in the smoke test.
 - Vercel's free plan keeps runtime logs for one hour and has no log drains. Errors need Sentry, and the 180-day log rule needs a store of our own, before the beta.
 - DNS, from the review of the live site: add a DMARC record (`v=DMARC1; p=reject`, since nothing sends mail as @voxsol.app, so nobody can pose as support@voxsol.app) and a CAA record that lets only Let's Encrypt issue certificates (waiting on Karan).
-- Privy's CAPTCHA is off. Without it a script can make Privy send VoxSol-branded login codes to any email address. Turn on Cloudflare Turnstile in Privy before the beta, add `https://challenges.cloudflare.com` to `frame-src`, and pass the nonce to Privy as `scriptNonce` (the notes are in `csp.ts`).
-- GitHub's private vulnerability reporting is off, though SECURITY.md offers it. Switch it on in the repository's security settings (waiting on Karan).
+- Privy's CAPTCHA is still off in the dashboard. The app is ready for it (7 Dec): switch it on, then check a sign-in in a browser with the checklist in SECURITY.md.
 - At launch: `security.txt` links the policy on the `v2` branch. Point it at `main` once v2 is merged.
 - The home page example is spoken by the browser's voice. When the voice feature lands, play VoxSol's own voice instead (a recorded clip of the same sentences, with a test that the clip was made from the library's current words).
 - When sends ship: remove the note beside "Add money" that says money can't be sent out, and update "Working today" in the beta notice.
 - A way out before sends: key export is planned for week 4. Shipping it with sends in week 2 would give every user an exit from day one (Karan's call).
 - Privy dashboard: point the allowlist refusal screen's button at `mailto:support@voxsol.app`, so Privy's own "not allowed" screen offers the same contact (waiting on Karan).
+- Error reporting: create the Sentry project and set `SENTRY_DSN` in Vercel only after a daily cap exists (a shared counter in Upstash, or a rate limit on the key in Sentry): today one address could use up Sentry's free 5,000 events a month in a few days. No source maps are uploaded, so browser stack traces are minified.
+- The browser's own RPC connection: Helius's browser-safe URLs are for paid plans, and Solana's public endpoint refuses requests from a website. PublicNode's keyless endpoint answers from a browser and serves what the check needs (tested 7 Dec); use it for the beta, add a second provider with a domain-locked key, and fail closed when neither answers.
+- Jupiter, questions only a live call can settle (run `pnpm --filter @voxsol/solana jupiter:shape` with a funded test wallet): whether the quoted and minimum output are before or after a fee taken in the output token; whether a fee in the input token is inside the input amount; how a gasless order reports the recovered gas; whether a market-maker fee can appear only in the fill instruction; the format of the expiry field.
+- Jupiter and its order engine are upgradeable programs and the browser check pins their layouts as read on 7 Dec. Watch for an upgrade (as for Swig) and stop swaps until the layout is re-checked.
+- Swaps: refuse or loudly flag an order whose total fee is above a few percent at the app level; the client's own outer limit is deliberately loose.
+- Sanctions list refresh, when the daily job is wired: a route with a cron secret, the Postgres store, an alert when a stored address disappears, and alerts only when the set of warnings changes plus a weekly reminder.
+- Signing needs WebCrypto Ed25519 (Chrome or Edge 137, Firefox 129, Safari 17, or later). Tell the user at start-up on an older browser (`canVerifySignatures`).
+- Legal pages: Karan reads them on the site; a lawyer sees the five removed notes (court clause, DPDP dates, Bedrock region, cross-border transfers, breach notice); the Terms and privacy notice describe account deletion in the app, which does not exist yet.
 - Run with a real account before launch: "Manage" in Privy's MFA modal, "Change backup email" swapping only after the code, a forced 401 showing "Sign in again", a 503 with Retry-After retrying once, "Create my Solana wallet", and a mistyped then corrected backup code.
