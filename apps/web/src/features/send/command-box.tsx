@@ -1,0 +1,69 @@
+'use client';
+
+import type { UnknownReason } from '@voxsol/intents';
+import { useTranslations } from 'next-intl';
+import { useId, useState } from 'react';
+import { SECONDARY_BUTTON } from '@/ui/styles';
+import type { SendChoice } from './approval';
+import { MAX_COMMAND_LENGTH, readCommand, type PayableContact } from './command';
+
+type Note =
+  | { readonly kind: 'unknown'; readonly reason: UnknownReason }
+  | { readonly kind: 'not_a_send' | 'cleared' };
+
+interface CommandBoxProps {
+  readonly contacts: readonly PayableContact[];
+  readonly onSend: (choice: SendChoice) => void;
+}
+
+/**
+ * A typed command, read by the rule-based parser in this browser (no
+ * model): "Mummy ko 500 rupaye bhejo" starts the same send the form would.
+ * A command it doesn't fully understand says why in words and leaves the
+ * form as it was; nothing is guessed.
+ */
+export function CommandBox({ contacts, onSend }: CommandBoxProps) {
+  const t = useTranslations('Send');
+  const reasons = useTranslations('UnknownReason');
+  const id = useId();
+  const [text, setText] = useState('');
+  const [note, setNote] = useState<Note | null>(null);
+  const submit = (event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    const reading = readCommand(text, contacts);
+    if (reading.kind === 'send') {
+      setNote(null);
+      onSend(reading.choice);
+      return;
+    }
+    if (reading.kind === 'cancel') setText('');
+    if (reading.kind === 'unknown') setNote(reading);
+    else setNote({ kind: reading.kind === 'cancel' ? 'cleared' : 'not_a_send' });
+  };
+  const message =
+    note === null
+      ? null
+      : note.kind === 'unknown'
+        ? reasons(note.reason)
+        : t(note.kind === 'cleared' ? 'commandCleared' : 'commandNotSend');
+  return (
+    <form className="flex flex-col gap-2" onSubmit={submit}>
+      <label htmlFor={id}>{t('commandLabel')}</label>
+      <input
+        id={id}
+        className="min-h-11 rounded-md border border-border bg-background px-3"
+        placeholder={t('commandHint')}
+        maxLength={MAX_COMMAND_LENGTH}
+        autoComplete="off"
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value);
+        }}
+      />
+      {message !== null && <p role="status">{message}</p>}
+      <button type="submit" className={`${SECONDARY_BUTTON} self-start`}>
+        {t('commandRead')}
+      </button>
+    </form>
+  );
+}

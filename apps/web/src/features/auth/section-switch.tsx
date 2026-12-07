@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 
-export const SECTIONS = ['home', 'contacts'] as const;
+export const SECTIONS = ['home', 'send', 'contacts'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 interface SectionSwitchProps {
@@ -11,7 +11,7 @@ interface SectionSwitchProps {
   readonly onChange: (section: Section) => void;
 }
 
-/** A plain way between the home cards and the address book: two toggle buttons, today's styles. */
+/** A plain way between the home cards, sending and the address book: toggle buttons, today's styles. */
 export function SectionSwitch({ value, onChange }: SectionSwitchProps) {
   const t = useTranslations('Sections');
   return (
