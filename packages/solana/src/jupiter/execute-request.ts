@@ -1,3 +1,4 @@
+import type { Clock } from './clock';
 import { JupiterError, describeThrown } from './errors';
 import type { ExecuteContext } from './execute-outcome';
 import type { Order } from './order-facts';
@@ -97,25 +98,40 @@ export function createSubmittedOrders(): SubmittedOrders {
   };
 }
 
+/** The shared claim must answer within 5 seconds, or nothing is sent. */
+export const CLAIM_TIMEOUT_MS = 5000;
+
+const TIMED_OUT = Symbol('timed out');
+
 /**
  * Claims the order in memory, then in shared storage. 'already_claimed'
- * from either means nothing may be sent. A shared claim that throws or
- * answers anything else throws 'claim_failed', and nothing is sent.
+ * from either means nothing may be sent. A shared claim that throws,
+ * answers anything else, or doesn't answer within `CLAIM_TIMEOUT_MS` on
+ * `clock` throws 'claim_failed', and nothing is sent.
  */
 export async function claimOnce(
   requestId: string,
   shared: ClaimExecution,
   local: SubmittedOrders,
+  clock: Clock,
 ): Promise<'claimed' | 'already_claimed'> {
   if (!local.claim(requestId)) return 'already_claimed';
+  const timer = new AbortController();
   let answer: unknown;
   try {
-    answer = await shared(requestId);
+    const pending = Promise.resolve().then(() => shared(requestId));
+    // A claim that answers or fails after the deadline is ignored.
+    pending.catch(() => undefined);
+    const deadline = clock.sleep(CLAIM_TIMEOUT_MS, timer.signal).then(() => TIMED_OUT);
+    answer = await Promise.race([pending, deadline]);
   } catch (error) {
     local.release(requestId);
     throw new JupiterError('claim_failed', { detail: describeThrown(error) });
+  } finally {
+    timer.abort();
   }
   if (answer === 'claimed' || answer === 'already_claimed') return answer;
   local.release(requestId);
-  throw new JupiterError('claim_failed', { detail: 'unexpected answer' });
+  const detail = answer === TIMED_OUT ? 'no answer in time' : 'unexpected answer';
+  throw new JupiterError('claim_failed', { detail });
 }

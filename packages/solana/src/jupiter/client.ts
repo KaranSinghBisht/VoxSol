@@ -96,7 +96,7 @@ export function createJupiterClient(options: JupiterClientOptions): JupiterClien
     },
     async execute(request) {
       const prepared = prepareExecution(request);
-      const claimed = await claimOnce(prepared.context.requestId, request.claim, submitted);
+      const claimed = await claimOnce(prepared.context.requestId, request.claim, submitted, clock);
       // Someone already handed this order over: send nothing, look it up instead.
       if (claimed === 'already_claimed')
         return unansweredOutcome('already_claimed', prepared.context);
@@ -152,5 +152,5 @@ async function postExecute(
     const reason = code === 'timeout' ? 'timeout' : code === 'body' ? 'unreadable' : 'network';
     return unansweredOutcome(reason, context);
   }
-  return classifyExecute(raw, context, options.clock.now());
+  return classifyExecute(raw, context);
 }

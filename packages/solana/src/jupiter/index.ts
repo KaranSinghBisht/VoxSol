@@ -32,7 +32,7 @@ export {
   type ExecutedAmounts,
   type PendingLookup,
 } from './execute-outcome';
-export type { ClaimExecution, ExecuteRequest } from './execute-request';
+export { CLAIM_TIMEOUT_MS, type ClaimExecution, type ExecuteRequest } from './execute-request';
 export { MIN_SIGNING_MARGIN_MS, blocksLeft, msLeftOnQuote, type OrderExpiry } from './timing';
 export {
   ORDER_ENGINE_LABEL,
@@ -41,7 +41,12 @@ export {
   type Order,
   type OrderFacts,
 } from './order-facts';
-export type { RoutingFee } from './order-fees';
+export {
+  MAX_RECOUP_MULTIPLE,
+  MAX_TOTAL_FEE_BPS,
+  type RoutingFee,
+  type TotalFee,
+} from './order-fees';
 export type { OrderRequest } from './order-request';
 export { ROUTERS, type Router } from './order-schema';
 export {

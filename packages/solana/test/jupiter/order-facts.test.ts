@@ -21,6 +21,7 @@ import {
   TAKER,
   UNBUILDABLE_ORDER,
   USDC,
+  USDC_TO_SOL,
   USDC_TO_USDT,
   USDT,
 } from './fixtures';
@@ -163,30 +164,86 @@ describe('summarizeOrder: a market-maker order', () => {
     expect(codeOf({ ...MARKET_MAKER_ORDER, expireAt: 'soon' })).toBe('expiry_unreadable');
   });
 
-  it('is refused when its total rate is above the platform rate (30 against 2 bps)', () => {
-    expect(codeOf({ ...MARKET_MAKER_ORDER, feeBps: 30 })).toBe('unexplained_fee');
+  it('states a total above the platform rate (30 against 2 bps) only as a rate', () => {
+    // 28 bps of 1 SOL is 2,800,000 lamports; others pay 2,044,280: within twice that.
+    const { routingFee } = summarize({ ...MARKET_MAKER_ORDER, feeBps: 30 }).facts;
+    expect(routingFee?.total).toEqual({ kind: 'rate_only', bps: '30' });
+    expect(routingFee?.platform).toEqual({ bps: '2', amount: 200_000n });
+  });
+
+  it('refuses that total when the lamports others pay cannot explain it', () => {
+    expect(codeOf({ ...MARKET_MAKER_ORDER, feeBps: 30, rentFeeLamports: 0 })).toBe(
+      'unexplained_fee',
+    );
   });
 });
 
 describe('summarizeOrder: a gasless order', () => {
-  const { facts } = summarize(GASLESS_ORDER);
+  const { facts } = summarize(GASLESS_ORDER, USDC_TO_SOL);
+  const gasless = (changes: object): string =>
+    failure(() => summarize({ ...GASLESS_ORDER, ...changes }, USDC_TO_SOL)).code;
 
   it("says Jupiter's sponsor pays the network fee", () => {
     expect(facts.networkFees.gasless).toBe(true);
     expect(facts.networkFees.signature).toEqual({
       payer: 'jupiter_gas_sponsor',
       payerAddress: JUPITER_GAS_SPONSOR,
-      lamports: 5000n,
+      lamports: 10_000n,
     });
   });
 
-  it('splits the fee: the stated platform part, and the total rate with no invented amount', () => {
+  it('splits the fee: the stated platform part, and the total as a rate only', () => {
     expect(facts.routingFee).toEqual({
       mint: SOL,
       symbol: 'SOL',
-      platform: { bps: '2', amount: 200_000n },
-      total: { bps: '12', amount: null },
+      platform: { bps: '2', amount: 27_300n },
+      total: { kind: 'rate_only', bps: '7' },
     });
+  });
+
+  it('refuses an extra fee when the sponsor pays only the signature fee', () => {
+    const takerPriority = { prioritizationFeePayer: TAKER, gasless: false, feeBps: 50 };
+    expect(gasless(takerPriority)).toBe('unexplained_fee');
+    const unnamed = { prioritizationFeePayer: undefined, gasless: undefined, feeBps: 50 };
+    expect(gasless(unnamed)).toBe('unexplained_fee');
+    // Without lamports to value it against, only the gasless rule stands in the way.
+    const noLamports = { ...takerPriority, signatureFeeLamports: undefined };
+    expect(gasless(noLamports)).toBe('unexplained_fee');
+  });
+
+  it('refuses it on a stablecoin fee too, which lamports cannot value', () => {
+    const stable = {
+      ...ROUTED_ORDER,
+      feeBps: 50,
+      signatureFeePayer: JUPITER_GAS_SPONSOR,
+      transaction: wireTransaction([
+        { address: JUPITER_GAS_SPONSOR, signed: false },
+        { address: TAKER, signed: false },
+      ]),
+    };
+    expect(failure(() => summarize(stable, USDC_TO_USDT)).code).toBe('unexplained_fee');
+  });
+
+  it('refuses an absurd total rate, whoever pays', () => {
+    const absurd = { feeBps: 9999, platformFee: { amount: '27300', feeBps: 2, feeMint: SOL } };
+    expect(gasless(absurd)).toBe('fee_too_high');
+    expect(gasless({ feeBps: 200.000001 })).toBe('fee_too_high');
+  });
+
+  it('refuses an extra worth plainly more than the gas the sponsor paid', () => {
+    // 18 bps of 0.1365 SOL is 245,700 lamports, against 70,000 sponsored.
+    expect(gasless({ feeBps: 20 })).toBe('unexplained_fee');
+  });
+
+  it('bounds the extra by the cap alone when the lamports are not stated', () => {
+    const unstated = {
+      feeBps: 20,
+      signatureFeeLamports: undefined,
+      prioritizationFeeLamports: undefined,
+      rentFeeLamports: undefined,
+    };
+    const { routingFee } = summarize({ ...GASLESS_ORDER, ...unstated }, USDC_TO_SOL).facts;
+    expect(routingFee?.total).toEqual({ kind: 'rate_only', bps: '20' });
   });
 
   it('is refused when the response calls it gasless but the taker pays', () => {
@@ -202,7 +259,7 @@ describe('summarizeOrder: an order with a routing fee', () => {
       mint: SOL,
       symbol: 'SOL',
       platform: { bps: '2', amount: 200_000n },
-      total: { bps: '2', amount: 200_000n },
+      total: { kind: 'amount', bps: '2', amount: 200_000n },
     });
   });
 
@@ -216,7 +273,11 @@ describe('summarizeOrder: an order with a routing fee', () => {
       feeBps: 2.5,
       platformFee: { amount: '250000', feeBps: 2.5 },
     };
-    expect(summarize(half).facts.routingFee?.total).toEqual({ bps: '2.5', amount: 250_000n });
+    expect(summarize(half).facts.routingFee?.total).toEqual({
+      kind: 'amount',
+      bps: '2.5',
+      amount: 250_000n,
+    });
     const tooFine = { ...ROUTING_FEE_ORDER, feeBps: 0.0000001 };
     expect(failure(() => parseShape(OrderResponse, tooFine)).code).toBe('shape');
   });
@@ -309,10 +370,27 @@ describe('summarizeOrder: signers and payers', () => {
     );
   });
 
-  it('refuses a named payer that does not sign the transaction', () => {
-    expect(codeOf({ ...ROUTING_FEE_ORDER, rentFeePayer: JUPITER_GAS_SPONSOR })).toBe(
-      'response_mismatch',
-    );
+  it('refuses a payer named for a nonzero amount that does not sign the transaction', () => {
+    const paying = {
+      ...ROUTING_FEE_ORDER,
+      rentFeePayer: JUPITER_GAS_SPONSOR,
+      rentFeeLamports: 2039280,
+    };
+    expect(codeOf(paying)).toBe('response_mismatch');
+  });
+
+  it('accepts a known payer named for 0 lamports without a signer slot, as on RFQ routes', () => {
+    const transaction = wireTransaction([
+      { address: MAKER, signed: false },
+      { address: TAKER, signed: false },
+    ]);
+    const existingAccount = { ...MARKET_MAKER_ORDER, rentFeeLamports: 0, transaction };
+    expect(summarize(existingAccount).facts.networkFees.rent).toEqual({
+      payer: 'jupiter_gas_sponsor',
+      payerAddress: JUPITER_GAS_SPONSOR,
+      lamports: 0n,
+    });
+    expect(codeOf({ ...existingAccount, rentFeePayer: STRANGER })).toBe('unexpected_signer');
   });
 
   it('refuses a transaction whose signature slots do not match its signers', () => {
@@ -324,7 +402,10 @@ describe('summarizeOrder: signers and payers', () => {
     );
     // One slot dropped: the message still names two signers.
     const short = getBase64Decoder().decode(Uint8Array.from([1, ...two.slice(1 + 64)]));
-    expect(codeOf({ ...GASLESS_ORDER, transaction: short })).toBe('transaction_unreadable');
+    const unreadable = failure(() =>
+      summarize({ ...GASLESS_ORDER, transaction: short }, USDC_TO_SOL),
+    );
+    expect(unreadable.code).toBe('transaction_unreadable');
   });
 
   it('refuses a transaction the taker has already signed or cannot sign', () => {
@@ -426,12 +507,12 @@ describe('describeOrder', () => {
   it('gives fixed words only: no address, signature, amount or request ID', () => {
     const routed = summarize(ROUTING_FEE_ORDER).facts;
     const rfq = summarize(MARKET_MAKER_ORDER).facts;
-    const gasless = summarize(GASLESS_ORDER).facts;
+    const gasless = summarize(GASLESS_ORDER, USDC_TO_SOL).facts;
     expect(describeOrder(routed)).toBe(
-      'order metis ultra fee_payer=taker gasless=false signers=taker fee=stated',
+      'order metis ultra fee_payer=taker gasless=false signers=taker fee=amount',
     );
     expect(describeOrder(rfq)).toBe(
-      'order jupiterz ultra fee_payer=market_maker gasless=true signers=market_maker,taker,jupiter_gas_sponsor fee=stated',
+      'order jupiterz ultra fee_payer=market_maker gasless=true signers=market_maker,taker,jupiter_gas_sponsor fee=amount',
     );
     expect(describeOrder(gasless)).toContain('fee=rate_only');
     for (const facts of [routed, rfq, gasless]) {

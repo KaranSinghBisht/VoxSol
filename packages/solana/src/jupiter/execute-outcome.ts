@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { U64String, isSignature } from './primitives';
-import { retryAtFromHeaders } from './rate-limit';
 import type { RawResponse } from './transport';
 
 /**
@@ -8,12 +7,14 @@ import type { RawResponse } from './transport';
  * https://developers.jup.ag/docs/api-reference/swap/execute.md and
  * https://developers.jup.ag/docs/swap/order-and-execute.md#execute-error-codes
  *
- * An answer is final only when the docs make it certain: 'landed', 'failed'
- * (only code -1005, "expired before it landed") and 'not_sent' (the API
- * gateway refused before /execute saw the request). Everything else,
- * including "order not found", which can mean the order was already used,
- * is 'unknown': the caller looks the transaction up on chain (README,
- * "Execute outcomes") and fetches no new order until it knows.
+ * Only 'landed' is final as it stands. 'failed' (code -1005 only, "expired
+ * before it landed") is final once the caller has confirmed on chain that
+ * the blockhash in its lookup is no longer valid. Everything else is
+ * 'unknown', including "order not found" (it can mean the order was already
+ * used) and HTTP 429, 401 and 403 (the docs say what those mean, not that
+ * the request never reached /execute): the caller looks the transaction up
+ * on chain (README, "Execute outcomes") and fetches no new order until it
+ * knows.
  */
 export type ExecuteOutcome =
   | {
@@ -24,10 +25,16 @@ export type ExecuteOutcome =
       readonly amounts: ExecutedAmounts | null;
     }
   | {
-      /** Final: this transaction can never land. A new order may be fetched. */
+      /**
+       * Jupiter says the blockhash expired before it landed. Final once the
+       * caller has confirmed that `lookup.recentBlockhash` is no longer
+       * valid (or the chain is past `lookup.lastValidBlockHeight`); only then
+       * may a new order be fetched.
+       */
       readonly kind: 'failed';
       readonly reason: ExecuteFailure;
       readonly code: number;
+      readonly lookup: PendingLookup;
     }
   | {
       /** Not final: look the transaction up on chain before anything else. */
@@ -35,12 +42,6 @@ export type ExecuteOutcome =
       readonly reason: ExecuteUnknown;
       readonly code: number | null;
       readonly lookup: PendingLookup;
-    }
-  | {
-      /** Final: the API gateway refused before the request reached /execute, so nothing was sent. */
-      readonly kind: 'not_sent';
-      readonly reason: 'rate_limited' | 'unauthorized';
-      readonly retryAtMs: number | null;
     };
 
 export const EXECUTE_FAILURES = ['expired'] as const;
@@ -49,6 +50,10 @@ export type ExecuteFailure = (typeof EXECUTE_FAILURES)[number];
 export const EXECUTE_UNKNOWNS = [
   /** The order was already claimed, here or by another server instance: nothing was sent now. */
   'already_claimed',
+  /** HTTP 429: a rate limit, of the plan or a firewall rule. */
+  'rate_limited',
+  /** HTTP 401 or 403: a bad key, or no permission, or a firewall rule. */
+  'unauthorized',
   'order_not_found',
   'invalid_transaction',
   'not_fully_signed',
@@ -141,20 +146,11 @@ export type ExecuteContext = Omit<PendingLookup, 'transactionId'> & {
  * Reads an /execute answer. Never throws: once a signed transaction has
  * been handed over, every answer is an outcome.
  */
-export function classifyExecute(
-  raw: RawResponse,
-  context: ExecuteContext,
-  nowMs: number,
-): ExecuteOutcome {
-  // 429, 401 and 403 come from the API gateway, before /execute sees the request
-  // (https://developers.jup.ag/docs/portal/responses.md).
-  if (raw.status === 429) {
-    const retryAtMs = retryAtFromHeaders(raw.headers, nowMs);
-    return { kind: 'not_sent', reason: 'rate_limited', retryAtMs };
-  }
-  if (raw.status === 401 || raw.status === 403) {
-    return { kind: 'not_sent', reason: 'unauthorized', retryAtMs: null };
-  }
+export function classifyExecute(raw: RawResponse, context: ExecuteContext): ExecuteOutcome {
+  // The docs say what 429, 401 and 403 mean, not that /execute never saw the
+  // request, so they stay unknown; the claim is held, so nothing resends it.
+  if (raw.status === 429) return unansweredOutcome('rate_limited', context);
+  if (raw.status === 401 || raw.status === 403) return unansweredOutcome('unauthorized', context);
   return classifyAnswer(raw, context);
 }
 
@@ -175,7 +171,9 @@ function classifyAnswer(raw: RawResponse, context: ExecuteContext): ExecuteOutco
   if (raw.status !== 200 && raw.status !== 400) return unknown('unrecognised_code');
   const mapped = code === null ? undefined : CODE_OUTCOMES.get(code);
   if (code === null || mapped === undefined) return unknown('unrecognised_code');
-  if (mapped === 'expired') return { kind: 'failed', reason: mapped, code };
+  if (mapped === 'expired') {
+    return { kind: 'failed', reason: mapped, code, lookup: lookupOf(context, returned) };
+  }
   return unknown(mapped);
 }
 
@@ -205,15 +203,22 @@ function unknownOutcome(
   context: ExecuteContext,
   returned: string | null,
 ): ExecuteOutcome {
-  const { expectedTransactionId, ...lookup } = context;
-  // When the taker pays the fee its signature is the ID for certain; a returned one is a lead.
-  const transactionId = expectedTransactionId ?? returned;
-  return { kind: 'unknown', reason, code, lookup: { ...lookup, transactionId } };
+  return { kind: 'unknown', reason, code, lookup: lookupOf(context, returned) };
 }
 
-/** The outcome when the request never got a complete answer, or was never sent because the order was already claimed. */
+/** When the taker pays the fee its signature is the ID for certain; a returned one is a lead. */
+function lookupOf(context: ExecuteContext, returned: string | null): PendingLookup {
+  const { expectedTransactionId, ...lookup } = context;
+  return { ...lookup, transactionId: expectedTransactionId ?? returned };
+}
+
+/**
+ * The outcome without a readable answer: none came, the gateway refused,
+ * or nothing was sent because the order was already claimed.
+ */
 export function unansweredOutcome(
-  reason: 'timeout' | 'network' | 'unreadable' | 'already_claimed',
+  reason:
+    'timeout' | 'network' | 'unreadable' | 'already_claimed' | 'rate_limited' | 'unauthorized',
   context: ExecuteContext,
 ): ExecuteOutcome {
   return unknownOutcome(reason, null, context, null);
@@ -226,7 +231,6 @@ export function unansweredOutcome(
  */
 export function describeOutcome(outcome: ExecuteOutcome): string {
   if (outcome.kind === 'landed') return 'landed';
-  if (outcome.kind === 'not_sent') return `not_sent ${outcome.reason}`;
   const code =
     outcome.code !== null && CODE_OUTCOMES.has(outcome.code) ? ` (${String(outcome.code)})` : '';
   return `${outcome.kind} ${outcome.reason}${code}`;

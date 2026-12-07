@@ -76,7 +76,7 @@ export function summarizeOrder(
     mode: response.mode === 'ultra' || response.mode === 'manual' ? response.mode : null,
     taker: request.taker,
     slippageBps: response.slippageBps ?? null,
-    routingFee: routingFee(response, swap, networkFees.signature.payer),
+    routingFee: routingFee(response, swap, networkFees),
     venues: venueLabels((response.routePlan ?? []).map((step) => step.swapInfo.label)),
     networkFees,
     signers,
@@ -127,14 +127,14 @@ function marketMakerOf(signers: readonly OrderSigner[]): OrderFacts['marketMaker
 /**
  * An order in fixed words, safe to log: the router and mode, who pays the
  * network fee, whether it is gasless, the signers' roles and whether the
- * routing fee has a stated total. Never an address, signature, amount or
+ * routing fee's total is an amount or only a rate. Never an address, signature, amount or
  * request ID. Such as "order metis ultra fee_payer=taker gasless=false
- * signers=taker fee=stated".
+ * signers=taker fee=amount".
  */
 export function describeOrder(facts: OrderFacts): string {
   const signers = facts.signers.map((signer) => signer.role).join(',');
   const { routingFee: fee } = facts;
-  const feeWord = fee === null ? 'none' : fee.total.amount === null ? 'rate_only' : 'stated';
+  const feeWord = fee === null ? 'none' : fee.total.kind;
   const { signature, gasless } = facts.networkFees;
   return [
     `order ${facts.router} ${facts.mode ?? 'unstated'}`,

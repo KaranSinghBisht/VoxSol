@@ -34,6 +34,8 @@ export const JUPITER_ERROR_CODES = [
   'unexplained_fee',
   /** A fee is charged, but its mint or amount can't be stated exactly. */
   'fee_unreadable',
+  /** A total fee rate above `MAX_TOTAL_FEE_BPS`. */
+  'fee_too_high',
   /** /order answered with a quote but no transaction. */
   'no_transaction',
   /** /order priced the swap but could not build it; `reason` says why. */

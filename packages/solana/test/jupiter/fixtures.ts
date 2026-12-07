@@ -51,6 +51,14 @@ export const USDC_TO_USDT: SwapRequest = {
   taker: TAKER,
 };
 
+/** 10 USDC to SOL: what a taker without SOL sells, so Jupiter may sponsor the gas. */
+export const USDC_TO_SOL: SwapRequest = {
+  inputMint: USDC,
+  outputMint: SOL,
+  amount: 10_000_000n,
+  taker: TAKER,
+};
+
 const TAKER_PAYS = wireTransaction([{ address: TAKER, signed: false }]);
 
 /** A Metis route on a stable pair: the taker pays its own fees, no routing fee. */
@@ -147,14 +155,29 @@ export const MARKET_MAKER_ORDER = {
 };
 
 /**
- * Automatic gasless: Jupiter's sponsor pays, and the total rate (12 bps)
- * includes the gas it recoups on top of the 2 bps platform fee.
+ * Automatic gasless, as it happens for a taker with under 0.01 SOL: selling
+ * 10 USDC for SOL. Jupiter's sponsor pays 70,000 lamports of fees, and the
+ * total rate (7 bps) adds 5 bps of recoup, about 68,250 lamports of the SOL
+ * output, to the 2 bps platform fee. The output is native SOL, so no token
+ * account is created and the rent is 0.
  */
 export const GASLESS_ORDER = {
-  ...ROUTING_FEE_ORDER,
-  feeBps: 12,
+  ...ROUTED_ORDER,
+  inputMint: USDC,
+  outputMint: SOL,
+  inAmount: '10000000',
+  outAmount: '136500000',
+  otherAmountThreshold: '136431750',
+  slippageBps: 5,
+  routePlan: [{ swapInfo: { label: 'Raydium CLMM' }, percent: 100, bps: 10000 }],
+  feeMint: SOL,
+  feeBps: 7,
+  platformFee: { amount: '27300', feeBps: 2, feeMint: SOL },
+  signatureFeeLamports: 10000,
   signatureFeePayer: JUPITER_GAS_SPONSOR,
+  prioritizationFeeLamports: 60000,
   prioritizationFeePayer: JUPITER_GAS_SPONSOR,
+  rentFeeLamports: 0,
   rentFeePayer: JUPITER_GAS_SPONSOR,
   gasless: true,
   transaction: wireTransaction([

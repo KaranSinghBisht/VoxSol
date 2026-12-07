@@ -80,7 +80,7 @@ export function orderSigners(
     throw new JupiterError('unexpected_signer', { detail: 'the taker slot is filled' });
   }
   const known = signers.map((signer) => ({ ...signer, role: knownRole(signer.role) }));
-  return { signers: known, networkFees: networkFees(known, fields) };
+  return { signers: known, networkFees: networkFees(known, fields, maker) };
 }
 
 /**
@@ -113,38 +113,58 @@ function knownRole(role: SignerRole | null): SignerRole {
   return role;
 }
 
-function networkFees(signers: readonly OrderSigner[], fields: SignerFields): NetworkFees {
+function networkFees(
+  signers: readonly OrderSigner[],
+  fields: SignerFields,
+  maker: string | null,
+): NetworkFees {
   const first = signers[0];
   if (first === undefined) throw new JupiterError('unexpected_signer', { detail: 'no signers' });
   const stated = fields.signatureFeePayer ?? null;
   if (stated !== null && stated !== first.address) {
     throw new JupiterError('response_mismatch', { detail: 'another fee payer' });
   }
-  const signature = { payer: first.role, payerAddress: first.address };
-  const priority = statedPayer(signers, fields.prioritizationFeePayer);
-  const rent = statedPayer(signers, fields.rentFeePayer);
+  const signature = {
+    payer: first.role,
+    payerAddress: first.address,
+    lamports: fields.signatureFeeLamports ?? null,
+  };
+  const named = { signers, taker: fields.taker, maker };
+  const priority = statedPayer(
+    named,
+    fields.prioritizationFeePayer,
+    fields.prioritizationFeeLamports,
+  );
+  const rent = statedPayer(named, fields.rentFeePayer, fields.rentFeeLamports);
   const gasless =
     signature.payer !== 'taker' && priority.payer !== 'taker' && priority.payer !== 'unstated';
   if (fields.gasless !== undefined && fields.gasless !== gasless) {
     throw new JupiterError('response_mismatch', { detail: 'gasless contradicts the payers' });
   }
-  return {
-    gasless,
-    signature: { ...signature, lamports: fields.signatureFeeLamports ?? null },
-    priority: { ...priority, lamports: fields.prioritizationFeeLamports ?? null },
-    rent: { ...rent, lamports: fields.rentFeeLamports ?? null },
-  };
+  return { gasless, signature, priority, rent };
 }
 
-/** A named payer must be one of the transaction's signers: paying takes a signature. */
+/**
+ * A named payer of a nonzero (or unstated) amount must be one of the
+ * transaction's signers: paying takes a signature. A payer named for 0
+ * lamports pays nothing, so it needn't sign (a JupiterZ order whose output
+ * token account already exists names a rent payer that signs nothing), but
+ * it must still be someone the docs identify.
+ */
 function statedPayer(
-  signers: readonly OrderSigner[],
+  named: { signers: readonly OrderSigner[]; taker: string; maker: string | null },
   address: string | null | undefined,
-): Omit<PaidBy, 'lamports'> {
-  if (address === undefined || address === null) return { payer: 'unstated', payerAddress: null };
-  const signer = signers.find((candidate) => candidate.address === address);
-  if (signer === undefined) {
-    throw new JupiterError('response_mismatch', { detail: 'a named payer does not sign' });
+  lamports: bigint | undefined,
+): PaidBy {
+  if (address === undefined || address === null) {
+    return { payer: 'unstated', payerAddress: null, lamports: lamports ?? null };
   }
-  return { payer: signer.role, payerAddress: address };
+  const signer = named.signers.find((candidate) => candidate.address === address);
+  if (signer !== undefined)
+    return { payer: signer.role, payerAddress: address, lamports: lamports ?? null };
+  if (lamports !== 0n) {
+    throw new JupiterError('response_mismatch', { detail: 'a paying payer does not sign' });
+  }
+  const role = knownRole(roleOf(address, named.taker, named.maker));
+  return { payer: role, payerAddress: address, lamports };
 }

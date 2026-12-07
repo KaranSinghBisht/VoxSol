@@ -14,6 +14,7 @@ import {
   ROUTING_FEE_ORDER,
   SOL_TO_USDC,
   TAKER,
+  USDC_TO_SOL,
   executeFailed,
   executeServerError,
   executeSuccess,
@@ -46,8 +47,8 @@ function claimStore(): { claim: ClaimExecution; claimed: Set<string>; calls: str
   return { claim, claimed, calls };
 }
 
-function orderFrom(fixture: unknown, clock: ManualClock): Order {
-  return summarizeOrder(parseShape(OrderResponse, fixture), SOL_TO_USDC, clock.now());
+function orderFrom(fixture: unknown, clock: ManualClock, request = SOL_TO_USDC): Order {
+  return summarizeOrder(parseShape(OrderResponse, fixture), request, clock.now());
 }
 
 function clientWith(answers: (Answer | 'hang' | 'network')[], clock: ManualClock) {
@@ -56,10 +57,14 @@ function clientWith(answers: (Answer | 'hang' | 'network')[], clock: ManualClock
 }
 
 /** An order the taker pays for, signed by the taker: its ID is the taker's signature. */
-function setup(answers: (Answer | 'hang' | 'network')[], fixture: unknown = ROUTING_FEE_ORDER) {
+function setup(
+  answers: (Answer | 'hang' | 'network')[],
+  fixture: unknown = ROUTING_FEE_ORDER,
+  request = SOL_TO_USDC,
+) {
   const clock = new ManualClock();
   const { client, calls } = clientWith(answers, clock);
-  const order = orderFrom(fixture, clock);
+  const order = orderFrom(fixture, clock, request);
   const signedTransaction = signAs(order.transaction, TAKER);
   const store = claimStore();
   const run = (on: JupiterClient = client) =>
@@ -111,7 +116,7 @@ describe('execute: the request', () => {
   });
 
   it("finds the taker's slot by its account key, not by assuming the first slot", async () => {
-    const { client, calls, order, store } = setup([], GASLESS_ORDER);
+    const { client, calls, order, store } = setup([], GASLESS_ORDER, USDC_TO_SOL);
     // The sponsor's slot (0) is filled instead of the taker's (1): still unsigned by the taker.
     const wrongSlot = signAs(order.transaction, GASLESS_ORDER.signatureFeePayer);
     const error = await rejection(
@@ -160,9 +165,26 @@ describe('execute: one swap can never be sent twice', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('does not resend after the gateway refused: the claim stays taken', async () => {
+  it('sends nothing when the shared claim never answers, once its timeout passes', async () => {
+    const { client, calls, order, signedTransaction, clock } = setup([
+      executeSuccess(signatureOf()),
+    ]);
+    const silent: ClaimExecution = () => new Promise(() => undefined);
+    const pending = rejection(client.execute({ order, signedTransaction, claim: silent }));
+    await flush();
+    clock.advance(4999);
+    await flush();
+    expect(clock.pendingTimers).toBe(1);
+    clock.advance(1);
+    const error = await pending;
+    expect(error.code).toBe('claim_failed');
+    expect(error.message).toBe('jupiter claim_failed: no answer in time');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('does not resend after a 429: the claim stays taken', async () => {
     const { calls, run } = setup([RATE_LIMITED, executeSuccess(signatureOf())]);
-    expect((await run()).kind).toBe('not_sent');
+    expect(await run()).toMatchObject({ kind: 'unknown', reason: 'rate_limited' });
     expect(await run()).toMatchObject({ kind: 'unknown', reason: 'already_claimed' });
     expect(calls).toHaveLength(1);
   });
@@ -190,8 +212,18 @@ describe('execute: outcomes', () => {
   });
 
   it('failed, final, only for -1005: expired before it landed', async () => {
-    const { run } = setup([executeFailed(-1005)]);
-    expect(await run()).toEqual({ kind: 'failed', reason: 'expired', code: -1005 });
+    const { run, order } = setup([executeFailed(-1005)]);
+    // It carries what the caller needs to confirm the expiry itself before re-quoting.
+    expect(await run()).toMatchObject({
+      kind: 'failed',
+      reason: 'expired',
+      code: -1005,
+      lookup: {
+        requestId: order.facts.requestId,
+        recentBlockhash: BLOCKHASH,
+        lastValidBlockHeight: 389_122_417n,
+      },
+    });
   });
 
   it('unknown for -1 "order not found", which can mean the order was already used', async () => {
@@ -227,7 +259,7 @@ describe('execute: outcomes', () => {
 
   it('unknown after a 500, keeping the signature Jupiter returned for the lookup', async () => {
     const returned = signatureOf(LANDED_SIGNATURE_BYTE);
-    const { run } = setup([executeServerError(returned)], GASLESS_ORDER);
+    const { run } = setup([executeServerError(returned)], GASLESS_ORDER, USDC_TO_SOL);
     expect(await run()).toMatchObject({
       kind: 'unknown',
       reason: 'server_error',
@@ -243,9 +275,20 @@ describe('execute: outcomes', () => {
     });
   });
 
-  it('not sent: 401 and 403 come from the gateway', async () => {
-    const { run } = setup([{ status: 403, body: {} }]);
-    expect(await run()).toEqual({ kind: 'not_sent', reason: 'unauthorized', retryAtMs: null });
+  it('unknown for 429, 401 and 403: the docs do not say /execute never saw them', async () => {
+    const cases: [Answer, string][] = [
+      [RATE_LIMITED, 'rate_limited'],
+      [{ status: 401, body: {} }, 'unauthorized'],
+      [{ status: 403, body: {} }, 'unauthorized'],
+    ];
+    for (const [answer, reason] of cases) {
+      const outcome = await setup([answer]).run();
+      expect(outcome).toMatchObject({
+        kind: 'unknown',
+        reason,
+        lookup: { recentBlockhash: BLOCKHASH },
+      });
+    }
   });
 });
 
