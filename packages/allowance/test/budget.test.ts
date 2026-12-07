@@ -16,19 +16,25 @@ const TOKENS: BudgetToken[] = [
 ];
 
 /**
- * Exact value of the totals at prices scaled by (1 + rise), compared with the
- * cap without rounding: Σ total × price × (1 + rise) / 10^decimals ≤ cap.
+ * Exact value of the totals after each token's price rises by its own
+ * amount (basis points; a token not named stays flat), compared with the cap
+ * without rounding: sum of total x price x (1 + rise) / 10^decimals <= cap.
  */
-function withinCap(totals: TokenTotal[], riseBps: number): boolean {
-  const common = 10n ** 18n;
+function withinCapAfter(totals: TokenTotal[], rise: (mint: string) => number): boolean {
+  const scale = 10n ** 18n;
   const value = totals.reduce((sum, { mint, total }) => {
     const t = TOKENS.find((token) => token.mint === mint);
     if (t === undefined) {
       throw new Error('missing token');
     }
-    return sum + total * t.priceMinor * 10n ** BigInt(18 - t.decimals);
+    const risen = t.priceMinor * (10_000n + BigInt(rise(mint)));
+    return sum + total * risen * 10n ** BigInt(18 - t.decimals);
   }, 0n);
-  return value * (10_000n + BigInt(riseBps)) <= CAP * common * 10_000n;
+  return value <= CAP * scale * 10_000n;
+}
+
+function withinCap(totals: TokenTotal[], riseBps: number): boolean {
+  return withinCapAfter(totals, () => riseBps);
 }
 
 describe('sizing totals under one cap', () => {
@@ -49,6 +55,15 @@ describe('sizing totals under one cap', () => {
       // headroom (1%) breaks the cap: the totals use the room they are given.
       expect(withinCap(totals, headroomBps + 100)).toBe(false);
     }
+  });
+
+  it('breaks the cap if SOL alone rises more than 62.5%, with stablecoins flat', () => {
+    // 40/40/20 at 25% headroom: SOL's total is worth ₹640 of ₹1,600 today,
+    // so it can rise until 640 x (1 + r) + 960 = 2,000, that is r = 62.5%.
+    const totals = sizeTotals({ capMinor: CAP, headroomBps: 2_500, tokens: TOKENS });
+    const solOnly = (bps: number) => (mint: string) => (mint === WSOL ? bps : 0);
+    expect(withinCapAfter(totals, solOnly(6_250))).toBe(true);
+    expect(withinCapAfter(totals, solOnly(6_300))).toBe(false);
   });
 
   it('refuses shares over 100%, a zero price and impossible decimals', () => {

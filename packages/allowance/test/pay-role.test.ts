@@ -184,4 +184,30 @@ describe('the pay role', () => {
       custom: SwigErrorCode.PermissionDeniedMissingPermission,
     });
   });
+
+  it('can also carry a total per token, charged across all contacts', async () => {
+    const other = await generateKeyPairSigner();
+    a.svm.airdrop(other.address, 10_000_000n as never);
+    const withTotal: SwigAction[] = [
+      ...defaultPayActions(contacts),
+      { kind: 'tokenLimit', mint: USDC, amount: 6n * DOLLAR },
+    ];
+    expectOk(await addRole(a, other.address, withTotal));
+    const payAs = (to: Address, amount: bigint) =>
+      send(a.svm, other, [
+        getSignInstruction({
+          swig: a.swig.config,
+          wallet: a.swig.wallet,
+          roleId: 2,
+          authority: other,
+          inner: [pay(a.wallet.usdc, to, amount)],
+        }),
+      ]);
+    expectOk(await payAs(contactAt(0).usdc, 5n * DOLLAR));
+    // Contact 1's own cap has room; the role's total does not.
+    expectRefused(await payAs(contactAt(1).usdc, 2n * DOLLAR), {
+      custom: SwigErrorCode.PermissionDeniedInsufficientBalance,
+    });
+    expectOk(await payAs(contactAt(1).usdc, DOLLAR));
+  });
 });

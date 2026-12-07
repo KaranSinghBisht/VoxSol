@@ -1,11 +1,13 @@
 // Refilling the trade role's total (the "monthly budget") without touching
 // its daily window. Swig's update has four operations: replace all actions,
 // add actions, remove actions by type, remove actions by index. The last
-// three keep the other actions' bytes, counters included, but then re-check
-// every action's layout as if it were new, and a recurring limit that has
-// been used no longer passes (its counter must equal its cap and its
-// last_reset must be 0). So once the role has spent, only replace-all works,
-// and it restarts the daily window too.
+// three keep the other actions' bytes, counters included, but run them through
+// the replace-all path, which re-checks every action's layout as if it were
+// new. A trade role's daily limit passes only if its counter equals its cap
+// and its last_reset is 0, so once the trade role has spent, only replace-all
+// works, and it restarts the daily window too. A pay role's contact limits
+// accept any counter at or below the cap, so partial updates keep working
+// there and keep the counters.
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -15,8 +17,10 @@ import {
   getSignInstruction,
   getUpdateRoleInstruction,
   Permission,
+  SwigErrorCode,
   type SwigAction,
 } from '../src';
+import { getTransferInstruction } from '@solana-program/token';
 import {
   addRole,
   DEFAULT_TRADE,
@@ -26,6 +30,8 @@ import {
   expectRefused,
   makeAllowance,
   TEST_WINDOW,
+  makeContacts,
+  defaultPayActions,
   type Allowance,
 } from './harness/allowance';
 import { UpdateOperation, updateRole } from './harness/raw';
@@ -134,5 +140,61 @@ describe('refilling the total', () => {
       { kind: 'tokenRecurringLimit', current: 0n },
       { kind: 'tokenLimit', remaining: 15n * DOLLAR },
     ]);
+  });
+});
+
+describe('updating the pay role', () => {
+  it('adds a contact after the role has spent, keeping the other counters', async () => {
+    const contacts = await makeContacts(a.svm, 4);
+    const [first, , , fourth] = contacts;
+    if (first === undefined || fourth === undefined) {
+      throw new Error('contacts missing');
+    }
+    expectOk(await addRole(a, a.device.address, defaultPayActions(contacts.slice(0, 3))));
+    const pay = (to: typeof first.usdc, amount: bigint) =>
+      send(a.svm, a.device, [
+        getSignInstruction({
+          swig: a.swig.config,
+          wallet: a.swig.wallet,
+          roleId: 2,
+          authority: a.device,
+          inner: [
+            getTransferInstruction({
+              source: a.wallet.usdc,
+              destination: to,
+              authority: a.swig.wallet,
+              amount,
+            }),
+          ],
+        }),
+      ]);
+    expectOk(await pay(first.usdc, 3n * DOLLAR));
+    const added = encodeActions([
+      {
+        kind: 'tokenRecurringDestinationLimit',
+        mint: USDC,
+        destination: fourth.usdc,
+        amount: 5n * DOLLAR,
+        window: TEST_WINDOW,
+      },
+    ]);
+    const update = updateRole({ ...target(), targetRoleId: 2 }, UpdateOperation.AddActions, added);
+    expectOk(await send(a.svm, a.main, [update]));
+    const limits = (
+      decodeSwigState(accountData(a.svm, a.swig.config)).roles[2]?.actions ?? []
+    ).filter((x) => x.kind === 'tokenRecurringDestinationLimit');
+    expect(limits.map((l) => ('current' in l ? l.current : -1n))).toEqual([
+      2n * DOLLAR,
+      5n * DOLLAR,
+      5n * DOLLAR,
+      5n * DOLLAR,
+      5n * DOLLAR,
+      5n * DOLLAR,
+      5n * DOLLAR,
+    ]);
+    expectRefused(await pay(first.usdc, 3n * DOLLAR), {
+      custom: SwigErrorCode.PermissionDeniedRecurringTokenDestinationLimitExceeded,
+    });
+    expectOk(await pay(fourth.usdc, 5n * DOLLAR));
   });
 });

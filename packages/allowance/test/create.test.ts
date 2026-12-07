@@ -186,7 +186,11 @@ describe('creating the allowance', () => {
       [3, 1],
       [3, 2],
       [3, 3],
+      [3, 4],
       [3, 6],
+      [2, 4],
+      [2, 5],
+      [1, 6],
     ] as const) {
       const both = [addRole(swig, trade(tokens)), addRole(swig, pay(contacts, entries))];
       table[`both: trade ${String(tokens)}, pay ${String(entries)}`] = await measure(both);
@@ -194,10 +198,14 @@ describe('creating the allowance', () => {
     expect(table).toMatchInlineSnapshot(`
       {
         "both: trade 1, pay 1": 702,
+        "both: trade 1, pay 6": 1222,
         "both: trade 2, pay 2": 926,
+        "both: trade 2, pay 4": 1134,
+        "both: trade 2, pay 5": "too large",
         "both: trade 3, pay 1": 942,
         "both: trade 3, pay 2": 1046,
         "both: trade 3, pay 3": 1150,
+        "both: trade 3, pay 4": "too large",
         "both: trade 3, pay 6": "too large",
         "pay 1 entr(ies)": 485,
         "pay 2 entr(ies)": 589,

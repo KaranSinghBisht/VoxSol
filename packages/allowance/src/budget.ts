@@ -15,7 +15,10 @@ const BPS = 10_000n;
 export interface BudgetToken {
   readonly mint: Address;
   readonly decimals: number;
-  /** Today's price of one whole token, in the cap's minor units (paise). */
+  /**
+   * Today's price of one whole token, in the cap's minor units (paise),
+   * rounded up: a price rounded down would size a larger total than is safe.
+   */
   readonly priceMinor: bigint;
   /** This token's share of the cap, in basis points. */
   readonly shareBps: number;
