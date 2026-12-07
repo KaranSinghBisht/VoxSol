@@ -103,7 +103,8 @@
     "title": "The next screen is in English",
     "signIn": "Choose Google, use your passkey, or type your email and enter the 6-digit code we send you.",
     "mfa": "Pick Passkey and confirm with your fingerprint or screen lock, or pick Authenticator app and scan the QR code.",
-    "email": "Type the email, then enter the 6-digit code sent to it."
+    "email": "Type the email, then enter the 6-digit code sent to it.",
+    "approve": "Approve with your passkey (fingerprint, face or screen lock), or type the 6-digit code from your authenticator app."
   },
   "PrivySheet": {
     "header": "Sign in to VoxSol",
@@ -185,5 +186,28 @@
     "not_supported": "This browser can't check signatures, so VoxSol won't sign anything here.",
     "changed_after_signing": "What your wallet returned wasn't exactly what you approved, so VoxSol discarded it. Nothing was saved or sent.",
     "not_checked": "VoxSol hadn't checked this, so it wasn't signed. Please start again."
+  },
+  "Onboarding": {
+    "title": "Before you start",
+    "intro": "Confirm these three things, then sign them with your passkey. VoxSol keeps the signed statement as the record that it was you.",
+    "legend": "What you confirm",
+    "age": "I am 18 years of age or older.",
+    "terms": "I accept the <link>Terms of Service</link>.",
+    "privacy": "I accept the <link>Privacy Notice</link>.",
+    "newTab": "(opens in a new tab)",
+    "confirm": "Confirm with your passkey",
+    "tickAll": "Tick all three to continue.",
+    "preparing": "Getting your wallet ready to sign…",
+    "signing": "Waiting for your passkey…",
+    "saving": "Saving your confirmation…",
+    "done": "Thank you. You're all set.",
+    "signOut": "Sign out",
+    "problems": {
+      "outdated": "The Terms or the Privacy Notice changed while this page was open. Reload the page and confirm again.",
+      "clock": "Your device's clock seems to be wrong. Set the correct time and try again.",
+      "rejected": "VoxSol couldn't accept this confirmation. Please try again, or write to support@voxsol.app.",
+      "slow_down": "Too many tries. Please wait a moment and try again.",
+      "unavailable": "Couldn't reach VoxSol. Please try again."
+    }
   }
 }

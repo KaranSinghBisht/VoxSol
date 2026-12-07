@@ -3,8 +3,8 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useId, type ReactNode } from 'react';
 
-/** Which of Privy's screens a button opens. */
-export type PrivyScreen = 'signIn' | 'mfa' | 'email';
+/** Which of Privy's screens a button opens: `approve` is its MFA check before a signature. */
+export type PrivyScreen = 'signIn' | 'mfa' | 'email' | 'approve';
 
 interface PrivyGuideProps {
   readonly screen: PrivyScreen;

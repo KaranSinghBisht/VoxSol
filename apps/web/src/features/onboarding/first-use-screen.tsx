@@ -1,0 +1,87 @@
+'use client';
+
+import { usePrivy } from '@privy-io/react-auth';
+import { useTranslations } from 'next-intl';
+import { useId } from 'react';
+import { PrivyGuide } from '@/features/auth/privy-guide';
+import type { Signer } from '@/features/signing/use-signer';
+import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { FirstUseBoxes } from './first-use-boxes';
+import { allTicked, type FirstUseProblem, type FirstUseState } from './first-use-flow';
+import { useFirstUse } from './use-first-use';
+
+/**
+ * The short screen a new user sees before anything else: tick three
+ * statements (18 or older, the Terms, the privacy notice), then sign them
+ * with the passkey. The signed statement goes to the server, which keeps it
+ * as the record of acceptance. `onDone` once it is stored.
+ */
+export function FirstUseScreen({ onDone }: { readonly onDone: () => void }) {
+  const t = useTranslations('Onboarding');
+  const titleId = useId();
+  const { logout } = usePrivy();
+  const { state, dispatch, signerStatus, canConfirm, confirm } = useFirstUse(onDone);
+
+  return (
+    <section aria-labelledby={titleId} className={CARD}>
+      <h2 id={titleId} className="text-lg font-semibold">
+        {t('title')}
+      </h2>
+      <p className="text-muted-foreground">{t('intro')}</p>
+      <FirstUseBoxes
+        ticks={state.ticks}
+        enabled={state.phase === 'ticking'}
+        onTick={(box, ticked) => {
+          dispatch({ type: 'tick', box, ticked });
+        }}
+      />
+      <PrivyGuide screen="approve">
+        {(describedBy) => (
+          <button
+            type="button"
+            className={`${PRIMARY_BUTTON} self-start aria-disabled:opacity-60`}
+            aria-disabled={!canConfirm}
+            aria-describedby={describedBy}
+            onClick={confirm}
+          >
+            {t('confirm')}
+          </button>
+        )}
+      </PrivyGuide>
+      <FirstUseStatus state={state} signerStatus={signerStatus} />
+      <button
+        type="button"
+        className={`${SECONDARY_BUTTON} self-start`}
+        onClick={() => {
+          void logout();
+        }}
+      >
+        {t('signOut')}
+      </button>
+    </section>
+  );
+}
+
+interface FirstUseStatusProps {
+  readonly state: FirstUseState;
+  readonly signerStatus: Signer['status'];
+}
+
+/** What is happening now, what went wrong, or what is still missing. */
+function FirstUseStatus({ state, signerStatus }: FirstUseStatusProps) {
+  const t = useTranslations('Onboarding');
+  const tFailure = useTranslations('SigningFailure');
+  if (state.phase !== 'ticking') return <p role="status">{t(state.phase)}</p>;
+  if (state.problem !== null) return <ProblemAlert problem={state.problem} />;
+  if (signerStatus === 'unsupported') return <p role="alert">{tFailure('not_supported')}</p>;
+  if (signerStatus !== 'ready') return <p role="status">{t('preparing')}</p>;
+  return allTicked(state.ticks) ? null : <p className="text-sm">{t('tickAll')}</p>;
+}
+
+function ProblemAlert({ problem }: { readonly problem: FirstUseProblem }) {
+  const tFailure = useTranslations('SigningFailure');
+  const t = useTranslations('Onboarding');
+  const text =
+    problem.step === 'sign' ? tFailure(problem.failure) : t(`problems.${problem.problem}`);
+  return <p role="alert">{text}</p>;
+}

@@ -1,4 +1,10 @@
-import { getBase58Decoder, getBase58Encoder, isAddress, isSignature } from '@solana/kit';
+import {
+  getBase58Decoder,
+  getBase58Encoder,
+  isAddress,
+  isSignature,
+  type Signature,
+} from '@solana/kit';
 import {
   isContactNameLine,
   isDocumentVersion,
@@ -44,7 +50,7 @@ export function signatureBytesOf(base58: string): Uint8Array {
   return Uint8Array.from(getBase58Encoder().encode(base58));
 }
 
-/** A signature as the API carries it. */
-export function base58Of(signature: Uint8Array): string {
-  return getBase58Decoder().decode(signature);
+/** A signature as the API carries it. Callers pass the 64 bytes a signer returned and verified. */
+export function base58Of(signature: Uint8Array): Signature {
+  return getBase58Decoder().decode(signature) as Signature;
 }
