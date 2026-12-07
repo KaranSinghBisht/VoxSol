@@ -2,10 +2,11 @@ import { getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder } 
 import { describe, expect, it } from 'vitest';
 import { OpenSendsResponse, PlanRequest } from '../contract';
 import { cancelSend } from '../server/cancel';
-import { listOpenSends } from '../server/open-sends';
+import { listOpenSends, MAX_SETTLED_PER_LIST } from '../server/open-sends';
 import { planSend } from '../server/plan';
 import { sendStatus } from '../server/status';
 import { submitSend } from '../server/submit';
+import { signWire } from './chain-fixtures';
 import { planned, plannedAndSigned } from './planned';
 import { HEIGHT, LIFETIME, makeWorld, PRICES, sendIntent, type World } from './server-world';
 
@@ -13,6 +14,12 @@ async function openSends(world: World) {
   const result = await listOpenSends(world.user, world.deps);
   if (!result.ok) throw new Error(result.body.error);
   return OpenSendsResponse.parse(result.value).sends;
+}
+
+function signatureOf(signed: string): string {
+  return getSignatureFromTransaction(
+    getTransactionDecoder().decode(getBase64Encoder().encode(signed)),
+  );
 }
 
 async function submitted(world: World) {
@@ -98,6 +105,23 @@ describe('POST /api/sends while a send is on its way', () => {
     expect(await openSends(world)).toEqual([]);
     const input = PlanRequest.parse(sendIntent(world, { value: '0.05', unit: 'token' }, 'SOL'));
     expect((await planSend(world.user, input, world.deps)).ok).toBe(true);
+  });
+
+  it(`settles at most ${String(MAX_SETTLED_PER_LIST)} sends a list, the rest at the next`, async () => {
+    const world = await makeWorld();
+    const plans = [await planned(world), await planned(world), await planned(world)];
+    for (const plan of plans) {
+      const signed = await signWire(plan.transaction, world.wallet);
+      await submitSend(world.user, plan.proposalId, { transaction: signed }, world.deps);
+      world.chain.landed.set(signatureOf(signed), { state: 'finalized', slot: 9n, failed: false });
+    }
+    const statuses = () => plans.map((plan) => world.store.proposals.get(plan.proposalId)?.status);
+    await openSends(world);
+    expect(statuses().filter((status) => status === 'finalized')).toHaveLength(
+      MAX_SETTLED_PER_LIST,
+    );
+    await openSends(world);
+    expect(statuses()).toEqual(['finalized', 'finalized', 'finalized']);
   });
 
   it('still lists a submitted send when the RPC gives no answer, and decides nothing', async () => {

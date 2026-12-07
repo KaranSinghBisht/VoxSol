@@ -96,6 +96,28 @@ describe('the store over @voxsol/db: what the database refuses, as the steps nam
     ]);
   });
 
+  it('cancels only a pending send, under its row lock: a send claimed meanwhile is not_pending', async () => {
+    const world = await routeWorld(database, privy);
+    const store = storeOf(world);
+    const plan = await plannedOver(world);
+    const other = await plannedOver(world);
+    const { signed } = await checkedAndSigned(world, plan, {
+      token: 'SOL',
+      amount: { value: '0.05', unit: 'token' },
+    });
+    // The claim lands between the step's read and its cancel.
+    await callsOf(world).submit(plan.proposalId, signed);
+    expect(await store.cancel(world.user.id, plan.proposalId)).toEqual({
+      outcome: 'not_pending',
+      status: 'submitted',
+    });
+    expect(await store.cancel(world.user.id, other.proposalId)).toEqual({ outcome: 'cancelled' });
+    expect(await store.cancel(world.user.id, other.proposalId)).toEqual({
+      outcome: 'not_pending',
+      status: 'cancelled',
+    });
+  });
+
   it('answers a claim past the 10 minutes as expired, and one on a cancelled send as not claimable', async () => {
     const world = await routeWorld(database, privy);
     const store = storeOf(world);
