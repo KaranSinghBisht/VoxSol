@@ -30,7 +30,7 @@ async function recordLanded(
 /**
  * The last block height the submitted transaction can land at: the claimed
  * one's, which the claim recorded; for a proposal claimed without one (from
- * before migration 0010), the highest of every issued transaction's. With
+ * before migration 0011), the highest of every issued transaction's. With
  * nothing on record it can't tell: null, and the send stays submitted.
  */
 async function lastLandingHeight(

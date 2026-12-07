@@ -25,7 +25,7 @@ export interface ProposalLike {
   readonly rebuild: unknown;
   readonly transactionSignature: string | null;
   readonly failureCode: string | null;
-  /** Migration 0010: the issued transaction a submit claimed. */
+  /** Migration 0011: the issued transaction a submit claimed. */
   readonly claimedTransaction?: {
     readonly messageHash: string;
     readonly lastValidBlockHeight: string;

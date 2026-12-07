@@ -59,7 +59,7 @@ export interface ServerBook {
 
 /**
  * A transaction the server issued for a proposal: @voxsol/db's
- * recordIssuedTransaction and listIssuedTransactions (migration 0010), with
+ * recordIssuedTransaction and listIssuedTransactions (migration 0011), with
  * amounts as bigints here and decimal strings there. Insert-only; at most
  * 20 per proposal (MAX_ISSUED_PER_PROPOSAL, ISSUED_PER_PROPOSAL_LIMIT);
  * recorded only while the proposal is pending, under its row lock. Submit
