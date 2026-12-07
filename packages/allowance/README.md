@@ -1,26 +1,123 @@
 # @voxsol/allowance
 
-A spike (7 Dec 2026): can Swig enforce the AI allowance that `PLAN.md` section 3 promises, and what does not work? This package holds the Swig instruction builders the tests needed, written by hand on `@solana/kit` 8.6.0, and 68 Vitest tests that run a real copy of the Swig program in LiteSVM with no network. This README is the findings document. An independent review re-ran the suite against its own dump of the live program and confirmed the findings below.
+The AI allowance on Swig, built by hand on `@solana/kit` 8.6.0. It started as a spike (7 Dec 2026: can Swig enforce what `PLAN.md` section 3 promises?) and is now the library the app calls: a **plan** for every allowance transaction, a **reader** for the Swig account, the **clock** for "₹500 left until about 3:40 pm tomorrow", and the **check** the browser runs before the device key signs. Pure functions: no network, no clock, no keys; they take public keys and return unsigned Kit messages. 168 Vitest tests run a real copy of the Swig program in LiteSVM.
+
+This README is still the findings document. The spike's findings stand where the tests still show them; two are corrected below (the race-free refill, and how setup is sized), and the program won both times. An independent review re-ran the spike's suite against its own dump of the live program and confirmed its findings.
 
 ## Recommendation
 
 **Build the allowance on Swig, with changes.** Every limit the plan needs is enforced by the program (the monthly cap in a changed form, item 2), and everything the device key, or a hostile program the trade role allows, tried outside its caps was refused, on both the published release and the program live on mainnet today. What changes in the plan:
 
 1. **Pin and watch the binary.** The live program matches no published source: Swig's latest release is still the head of its main branch, so the live build comes from an unpublished branch. It was upgraded on 16 Nov and 1 Dec after the last verified build, and its capacity was extended on 7 Dec (02:21 UTC), which Swig's release tooling does just before an upgrade proposal. `pnpm --filter @voxsol/allowance test:live` and the daily `swig-live` workflow catch any change (below). Keep the ₹2,000 cap, and do not switch the AI back on after an upgrade until that check passes again.
-2. **"Daily and monthly" becomes "daily, plus a total the passkey refills".** Swig holds one recurring limit per token per role and refuses a second. Use a daily recurring limit and a one-off total (`TokenLimit`). Once the trade role has spent, refilling the total means rewriting the whole role, which restarts the daily window and is not race-free; refill by removing the role and adding it back (below). MCP tightening becomes a server-side rule ("What this means for the plan").
-3. **Replace the device with `ReplaceAuthorityV1`**, not remove-and-add: one 360-byte root transaction that keeps the role ids and the spent counters. Remove-and-add gives new ids and refills every cap.
-4. **Setup is three root transactions for the beta configuration** (a trade role for SOL, USDC and USDT; three contacts each paid in USDC and USDT, which is 6 contact entries): the Swig with its token accounts and funding (840 bytes), the trade role (741), the pay role (1,005). The largest configurations that fit in two (setup, then both roles together) are 3 tokens with up to 3 contact entries (1,150 bytes), 2 tokens with up to 4, or 1 token with up to 6; paying contacts in USDC only (3 entries) gets the beta down to two. Small roles fit into the first transaction itself.
-5. **Set the main wallet as rent claimer** at setup (`getSetRentClaimerInstruction`, built and tested). Without it, a device that removes its own roles keeps about 0.0059 SOL of rent the main wallet paid. With it, every removal must name the claimer, which the builder does, and it can never be changed.
-6. **Size each token's total from prices** so that together they stay under ₹2,000 after a price rise (`sizeTotals`, below).
+2. **"Daily and monthly" becomes "daily, plus a total the passkey refills".** Swig holds one recurring limit per token per role and refuses a second. Use a daily recurring limit and a one-off total (`TokenLimit`). Once the trade role has spent, changing it means rewriting the whole role, which restarts the daily window. Refill by **parking** the role (built: `planRefillPark`, `planRefillRewrite`, below), not by removing it: removal deletes the counters, so what was left can no longer be read. MCP tightening becomes a server-side rule ("What this means for the plan").
+3. **Replace the device with `ReplaceAuthorityV1`**, not remove-and-add: one root transaction that keeps the role ids and the spent counters (`planReplaceDevice`, 441 bytes with the new device's float). Remove-and-add gives new ids and refills every cap.
+4. **Setup is three root transactions for the beta configuration** (a trade role for SOL, USDC and USDT; three contacts each paid in USDC and USDT, which is 6 contact entries; a pay total per token): the Swig with its rent claimer, token accounts and funding (939 bytes), the trade role (741), the pay role (1,101). `planSetup` packs roles into the transaction before them whenever they fit, so smaller configurations take two (3 tokens and 3 contacts in USDC only; 2 tokens and 2 contacts in both) or one (1 token, no contacts yet).
+5. **Set the main wallet as rent claimer** in the first setup transaction (`planSetup` does). Without it, a device that removes its own roles keeps about 0.0059 SOL of rent the main wallet paid. With it, every removal must name the claimer (the plans do, from the reader), and it can never be changed.
+6. **Size each token's total from prices**, for both roles, so that together they stay under ₹2,000 after a price rise (`sizeTotals`; `planSetup` takes prices and shares, never totals).
 
-Do not adopt Swig's TypeScript SDK: these builders do the same job in 9 KB (3 KB gzipped) instead of 171 to 198 KB, and produce the SDK's bytes where the two were compared. The fallback (keep the allowance on a mainnet fork for the demo) is not needed on what this spike found; it stays the answer if Swig cannot say what is deployed.
+Do not adopt Swig's TypeScript SDK (below). The fallback (keep the allowance on a mainnet fork for the demo) is not needed on what was found; it stays the answer if Swig cannot say what is deployed.
+
+## The library
+
+```ts
+// Plans: unsigned Kit messages (fee payer set, no lifetime), the signer, the size, typed effects.
+planSetup(input: SetupInput): Promise<PlanResult<SetupPlan>>
+planTrade(input: TradeInput): Promise<PlanResult<PlannedTransaction>>
+planPay(input: PayInput): Promise<PlanResult<PlannedTransaction>>
+planRefillPark(input: ParkInput): PlanResult<PlannedTransaction>
+planRefillRewrite(input: RewriteInput): Promise<PlanResult<RefillPlan>>
+planReplaceDevice(input: ReplaceDeviceInput): PlanResult<PlannedTransaction>
+planTopUpFloat(input: TopUpInput): PlanResult<PlannedTransaction>
+planStopAi(input: StopInput): PlanResult<PlannedTransaction>
+planMoveHome(input: HomeInput): Promise<PlanResult<PlannedTransaction>>
+planStopAndHome(input: StopAndHomeInput): Promise<PlanResult<PlannedTransaction[]>>
+
+// Reading the Swig account.
+readAllowance(data: Uint8Array, slot: bigint): AllowanceView   // throws on data that is not a Swig config account
+matchesPreset(view: AllowanceView, preset: AllowancePreset): PresetMatch
+estimateSlotTime(input: SlotClockInput): SlotTime
+
+// The check before the device key signs.
+decodeSignV2(instruction: DecodedInstruction): AllowanceChecked<DecodedSignV2>
+checkAllowanceTransaction(tx: DecodedTransaction, expected: ExpectedAllowanceTransaction): Promise<AllowanceChecked<CheckedAllowanceTransaction>>
+```
+
+- **Plans** validate every input with zod and refuse with a fixed code (`PLAN_REFUSALS`: `invalid_input`, `too_large` with the size, `too_many_accounts`, ...) rather than throwing. Each `PlannedTransaction` carries `message` (Kit, signer metas as bare public keys), `signer` (`main` or `device`, and its address), `size` (the serialized size, signatures included; the tests assert it equals what was sent) and `effects` (a typed list a preview and a checker can read: `create_allowance`, `move_token`, `add_role`, `park_role`, `swap`, `pay`, ...). The caller sets a blockhash, attaches its signer (`addSignersToTransactionMessage`) and signs. `planSetup` returns the `AllowancePreset` it set up; keep it for `matchesPreset`.
+- **The reader** gives the root, the rent claimer, and per role its key, its programs, and per token and per contact: the cap, what has been spent, the window the counter sits in (fixed for trade caps, rolling for contacts), what is left at the slot given (the lower of the window and the total, refills included) and the slot at which that rises. Swig refills counters only when someone spends, so the chain's counters go stale; `src/windows.ts` (held to the program over a 60-step walk) supplies the refills.
+- **`matchesPreset`** finds the roles by what they hold (an id is not proof: a role removed and added back gets a new one) and names the first difference: root key or permissions, rent claimer, anything else in the account's tail (an authorization lock), a role VoxSol did not create, the device key, an extra permission or program, a token or contact added or missing, a window or cap changed, a total above the preset. Counters may differ and a total may be lower, never higher. The app refuses an allowance that does not match.
+- **The clock** turns a reset slot into a time band from slot-duration samples and their read times, all passed in. The band is the samples' spread (never under 1%) times the slots to go: a reset 400,000 slots out is about 23.7 hours away, plus or minus about 35 minutes, so the app should say "around 10 am tomorrow", rounded to the `roundToMs` it returns. It returns no time, with a reason, when there are fewer than 10 samples, a sample is nonsense, the slot time is outside 100 to 800 ms (a struggling cluster), samples disagree by more than a quarter, the slot read is over 2 minutes old or the samples over an hour, the clock runs behind the reads, the reset is over 10 million slots away, or the band is wider than two hours.
+- **The check** is described under "The check before the device signs".
+
+Depends on `@voxsol/solana` (its `decodeTransaction` and its compute-budget allowlist) and zod. Bundle cost on top of an app that already has Kit, the program clients and zod (rolldown 1.3.4, minified, browser, 7 Dec 2026): 42.5 KB (13.6 KB gzipped) for everything; the check alone 10.2 KB (3.9 KB gzipped).
+
+## What each plan costs
+
+Every transaction carries `SetComputeUnitLimit` and `SetComputeUnitPrice`. All run on the program in the tests and leave the state the reader then reports.
+
+| Plan                                                                   | Transactions | Signer | Bytes                        |
+| ---------------------------------------------------------------------- | ------------ | ------ | ---------------------------- |
+| `planSetup`, beta: 3 tokens; 3 contacts in USDC and USDT; 2 pay totals | 3            | main   | 939 / 741 / 1,101            |
+| `planSetup`, 3 tokens; 3 contacts in USDC                              | 2            | main   | 939 / 1,198                  |
+| `planSetup`, 2 tokens; 2 contacts in USDC and USDT                     | 2            | main   | 939 / 1,230                  |
+| `planSetup`, 1 token; 3 contacts in USDC and USDT                      | 2            | main   | 1,156 / 1,101                |
+| `planSetup`, 1 token; no contacts (no pay role yet)                    | 1            | main   | 1,156                        |
+| `planTrade`, the stand-in swap, pools in one lookup table              | 1            | device | 470                          |
+| `planTrade`, a 33-account `route_v2`, pools in one lookup table        | 1            | device | 563 (1,366 without: refused) |
+| `planPay`                                                              | 1            | device | 450                          |
+| `planRefillPark`                                                       | 1            | main   | 306                          |
+| `planRefillRewrite`, trade role, 3 tokens                              | 1            | main   | 811                          |
+| `planRefillRewrite`, pay role, 6 contact entries and 2 totals          | 1            | main   | 1,171                        |
+| `planReplaceDevice`, both roles and the new device's float             | 1            | main   | 441                          |
+| `planTopUpFloat`                                                       | 1            | main   | 269                          |
+| `planStopAi`, by the root                                              | 1            | main   | 334                          |
+| `planStopAi`, by the device                                            | 1            | device | 366                          |
+| `planMoveHome`: USDC, USDT, unwrap SOL, the SOL                        | 1            | main   | 694                          |
+| `planStopAndHome`: both, together                                      | 1            | main   | 744                          |
+
+A refill is two main-wallet approvals with a gap between them; a setup is up to three. Whether Privy's 2-minute MFA window covers them with one passkey approval is untested (below).
+
+## The race-free refill (built)
+
+The spike found that a rewrite is not race-free and proposed two ways out: an on-chain check of the counters with a Lighthouse assertion, or "remove the role, read what is left, add it back". **The second does not work:** RemoveAuthorityV1 deletes the role's bytes, counters included (`plan-refill.test.ts`), so after the removal nothing on chain says what was left, and a read before the removal races the device as a rewrite does. Lighthouse is not needed either. The refill parks the role instead, with Swig alone:
+
+1. `planRefillPark`: `ReplaceAuthorityV1` gives the role the main wallet's key. From the moment it lands the device cannot spend through it (refused with 3005), and its counters stay in the account.
+2. Read the account, then `planRefillRewrite` (it refuses a read in which the role is not parked, or in which the rest of the allowance does not match the preset): one main-wallet transaction that **checks on chain that the role is still parked** (an empty `SignV2` signed by the main wallet as that role: it fails with 3005 if the role's key has changed), rewrites it (`UpdateAuthorityV1`, replace-all) with the new totals, and hands it back to the device (`ReplaceAuthorityV1`). The role id is kept.
+
+`rule: 'reset'` writes the new totals (a new period, sized by `sizeTotals`); `rule: 'tighten'` writes the lower of the new total and what was left, so it never raises one. The rewrite still hands back a full cap per window, as every rewrite does (the program requires a new daily limit's counter to be full); the totals stay the real bound. A rewrite built from an old read is refused on chain if the role was handed back in between (tested: the second of two rewrites from one read fails at its check and the device's spending stands). What remains: if a role is handed back, spent from, and parked again between the read and the rewrite (two refills running at once from two tabs), the check passes; the server should allow one refill at a time.
+
+## The check before the device signs
+
+`checkAllowanceTransaction(tx, expected)` takes a transaction decoded by `@voxsol/solana`'s `decodeTransaction` (lookup tables read over the browser's own connection) and what the user approved, and refuses everything but exactly that, with one reason from `ALLOWANCE_REFUSALS`:
+
+- the device key is the fee payer and the only signer (`fee_payer`, `extra_signer`);
+- beside the compute budget (checked by `@voxsol/solana`'s allowlist; a priority fee over the approved most is `fee_too_high`), exactly one Swig instruction (`unexpected_instruction`, `swig_instruction_count`);
+- it is `SignV2` (`not_sign_v2`) and parses to the last byte (`malformed_sign_v2`), for the user's Swig account and wallet address and the approved role (`wrong_swig`, `wrong_wallet`, `wrong_role`), authenticated by a signer, which can only be the device key;
+- inside it, exactly one instruction (`inner_count`) for the role's one program (`inner_program`), naming neither the device key nor the Swig account (`inner_names_device`: SignV2 passes the outer signers' signatures on to inner calls, by design, per Swig's source);
+- a payment is one `TransferChecked` of the approved token and decimals and exactly the approved amount, from the allowance's own token account, to the contact's token account, by the wallet address;
+- a swap is one of Jupiter's v2 exact-in routes (`route_v2`, `shared_accounts_route_v2`) spending for the wallet address from its own input-token account, **delivering to the allowance's own output-token account** (Swig cannot bind this; this is where it is bound), with Jupiter's fixed accounts, an input no more than approved, no platform or positive-slippage fee, and an on-chain minimum at least the approved one.
+
+The tests hold one passing transaction for each and change one field at a time: 24 changes of a payment and 27 of a swap, each refused with its own reason. Removing any one of the checks above makes a test fail (each was removed once and the suite rerun).
+
+The route reader is local (`src/check/route.ts`): `@voxsol/solana` reads routes in `src/swap/jupiter-route.ts` but does not export it. The local copy reads the same fixed arguments and account positions but does not parse the route plan to its end (that needs the route-plan schema), so bytes after the plan, which the program never reads, are not refused here.
 
 ## What the tests establish
 
-Run with `pnpm --filter @voxsol/allowance test`. Every refusal is asserted with the program that failed first (read from the logs, so Swig's error 12 is not mistaken for the token program's 12) and its exact error.
+Run with `pnpm --filter @voxsol/allowance test`. Every refusal is asserted with the program that failed first (read from the logs, so Swig's error 12 is not mistaken for the token program's 12) and its exact error. Nothing depends on time or machine speed: slots are set by the test, the clock is passed in.
 
 | File                      | What it proves                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lifecycle.test.ts`       | One allowance from `planSetup` through a trade, a payment, a refill, a new device, Stop AI from the device, and Move AI funds home, every step a plan run on the program and the reader and `matchesPreset` checked after each.                                                                                                                                                                                                               |
+| `plan-setup.test.ts`      | The beta configuration in three transactions and smaller ones in two or one, with balances, the rent claimer, the roles and the sized totals read back; inputs that do not add up refused.                                                                                                                                                                                                                                                    |
+| `plan-trade-pay.test.ts`  | Swaps and payments land; Swig refuses one over the window cap, over a contact's cap, to anyone else, and over the pay role's total; `/build` setup other than reopening the allowance's own account, a cleanup, other instructions, another program and another signer are refused before anything is signed; a 33-account route fits with a lookup table and not without; past 64 accounts is refused.                                       |
+| `plan-refill.test.ts`     | Removal deletes the counters; while parked the device cannot spend; a stale rewrite fails on chain at its check; reads that are not parked, or not the preset, are refused; `tighten` never raises a total; the pay role refills the same way.                                                                                                                                                                                                |
+| `plan-stop-home.test.ts`  | Stop AI by the root; by the device, refused unless it names the rent claimer; Stop AI and Move AI funds home in one transaction, everything home; nothing to move.                                                                                                                                                                                                                                                                            |
+| `plan-device.test.ts`     | Topping up the float; a new device that is the main wallet, or taking over the root, refused.                                                                                                                                                                                                                                                                                                                                                 |
+| `preset.test.ts`          | `matchesPreset` passes what was set up and names each difference, made on the program by the root where the program allows it.                                                                                                                                                                                                                                                                                                                |
+| `check-pay.test.ts`       | The payment mutation table, the passing payment landing, a Swig instruction other than SignV2, and a byte out of place.                                                                                                                                                                                                                                                                                                                       |
+| `check-trade.test.ts`     | The swap mutation table, both route kinds passing through a lookup table, and accounts read from the browser's table rather than the server's.                                                                                                                                                                                                                                                                                                |
+| `sign-v2-decode.test.ts`  | `decodeSignV2` reads back what the builder wrote, resolves accounts as Swig does, and refuses every malformed length, index and trailing byte.                                                                                                                                                                                                                                                                                                |
+| `clock.test.ts`           | The time band for measured slot times, how it narrows and widens, and every case in which no time is shown.                                                                                                                                                                                                                                                                                                                                   |
+| `route.test.ts`           | The local route reader and the minimum-output rule.                                                                                                                                                                                                                                                                                                                                                                                           |
 | `create.test.ts`          | One main-wallet transaction creates the Swig, three token accounts (wrapped SOL, USDC, USDT), funds them and the device key's fee float. Measures each role's size by tokens and contact entries, both roles together (up to which sizes they fit in one transaction), and small roles inside the setup transaction. Rent recorded.                                                                                                           |
 | `trade-role.test.ts`      | Role 1 swaps through the program at Jupiter's address within its caps; the token that leaves is charged, the one that arrives is not; buying and selling are both capped (by the input token); over the window cap, a token with no cap, and any other program (even the token program) are refused; the swap's output may go to a stranger's account. A second recurring limit for one token is refused.                                     |
 | `hostile-program.test.ts` | The program at Jupiter's address, holding the wallet's signature through the trade role, tries to move SOL out of the wallet, take over the wallet address, approve a delegate, change a token account's owner, close an empty token account and the wrapped-SOL account, and move an uncapped token: all refused by Swig. It can move a capped token to any account, up to the cap.                                                          |
@@ -37,7 +134,7 @@ Run with `pnpm --filter @voxsol/allowance test`. Every refusal is asserted with 
 
 ## The program tested, and the program on mainnet
 
-The committed fixture is Swig's latest published release. The same 68 tests also pass against the program live on mainnet (`test:live`). Neither is the other.
+The committed fixture is Swig's latest published release. The spike's 68 tests also passed against the program live on mainnet (`test:live`); the library's tests have not been run against it (that needs the network, which this lane did not use). Neither binary is the other.
 
 |                                     | Published release `upgrade-11-c64127837995`                         | Live on mainnet, read 7 Dec 2026 (slot 478,581,760)                                                                 |
 | ----------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -49,7 +146,7 @@ The committed fixture is Swig's latest published release. The same 68 tests also
 
 - Program `swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB`, program data `Bb6gN8CtkMXf7cfXKnWysmdBg5B8EZfP5kus5TsyH5Es`, upgrade authority `8o2ZThbZ5Bky4RcPVBYjyWuzVtqfwfqPMbsboTkFf3aQ` (a Squads vault).
 - Successful writes to the program data since 28 Sep 2026 (failed attempts excluded: 10 on 28 Sep, and one earlier, on 13 Aug): 14 upgrades through Squads (four on 28 Sep; 30 Sep; 2, 20, 21, 22 and 29 Oct; 4, 9 and 16 Nov; 1 Dec) and 5 `ExtendProgram` calls (three on 28 Sep, 5 Nov, 7 Dec). Release `upgrade-11` is the build OtterSec verified at 17:14 UTC on 9 Nov, minutes after the 9 Nov upgrade; the 16 Nov and 1 Dec builds have no release.
-- The release binary and the live one behaved the same in every test here. That says nothing about code paths these tests do not reach.
+- The release binary and the live one behaved the same in every spike test. That says nothing about code paths those tests do not reach.
 - License: AGPL-3.0, copyright Anagram Ltd. The committed fixture is the release because its corresponding source is public; the live binary's source is unknown, so VoxSol could not meet the AGPL's source offer for it and does not commit it. Notice, license text and a question for a lawyer are in `test/fixtures/README.md`.
 
 ### Watching for upgrades
@@ -62,30 +159,29 @@ The committed fixture is Swig's latest published release. The same 68 tests also
 
 All keys are Ed25519 (authority type 1). Amounts are base units. Each action is an 8-byte header plus its data.
 
-| Role     | Key         | Actions                                                                                                                                                                                                                               |
-| -------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0, root  | main wallet | `All`                                                                                                                                                                                                                                 |
-| 1, trade | device key  | `Program(JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4)` (40 bytes); then for each beta token, with wrapped SOL (`So111…112`) standing for SOL: `TokenRecurringLimit(mint, window, per_window)` (72) and `TokenLimit(mint, total)` (48) |
-| 2, pay   | device key  | `Program(TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA)` (40); then for each contact and token: `TokenRecurringDestinationLimit(mint, contact's token account, per_window, window)` (104)                                               |
+| Role     | Key         | Actions                                                                                                                                                                                                                                      |
+| -------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0, root  | main wallet | `All`                                                                                                                                                                                                                                        |
+| 1, trade | device key  | `Program(JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4)` (40 bytes); then for each beta token, with wrapped SOL (`So111…112`) standing for SOL: `TokenRecurringLimit(mint, window, per_window)` (72) and `TokenLimit(mint, total)` (48)        |
+| 2, pay   | device key  | `Program(TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA)` (40); then for each contact and token: `TokenRecurringDestinationLimit(mint, contact's token account, per_window, window)` (104); then for each token: `TokenLimit(mint, total)` (48) |
 
-Never give the device roles `All`, `AllButManageAuthority`, `ManageAuthority`, `ProgramAll`, `ProgramCurated`, `CloseSwigAuthority`, `ReplaceAuthority`, `ManageAuthorizationLocks` or any SOL limit. With no SOL limit, the trade role cannot move native SOL at all: a program it allows was refused when it tried (`hostile-program.test.ts`). SOL trades use a standing wrapped-SOL account that only the root wraps and unwraps. `tradeRoleActions` and `payRoleActions` in `src/presets.ts` build these lists.
+Never give the device roles `All`, `AllButManageAuthority`, `ManageAuthority`, `ProgramAll`, `ProgramCurated`, `CloseSwigAuthority`, `ReplaceAuthority`, `ManageAuthorizationLocks` or any SOL limit. With no SOL limit, the trade role cannot move native SOL at all: a program it allows was refused when it tried (`hostile-program.test.ts`). SOL trades use a standing wrapped-SOL account that only the root wraps and unwraps. `tradeRoleActions` and `payRoleActions` in `src/presets.ts` build these lists; `matchesPreset` refuses anything else.
+
+The rent claimer lives after the roles, in the account's tail: entries of an 8-byte header (kind, version, value length, 4 reserved bytes) and a value; the claimer is kind 1 with a 32-byte address (`state/src/tail` in Swig's source). It can be set before any role exists, and adding roles keeps it.
 
 ## How limits and windows really behave
 
 - **What counts:** only tokens leaving token accounts the wallet address owns, per mint, measured as balance drops around each instruction Swig runs. Arrivals are not counted and do not offset earlier spending. Selling SOL is charged to the wrapped-SOL limit; buying SOL with USDC is charged to USDC. Any outflow of a mint the role has no limit for is refused.
-- **Where it goes is not checked** on the trade role, and Swig has no way to check it. No Swig action looks at what arrives anywhere. Destination limits match only a direct token transfer out of the wallet, so on the trade role they would refuse swaps altogether rather than pin a swap's output to the wallet's own accounts. The only stronger option is a program-exec authority with a guard program of VoxSol's own that checks the outputs, which is out of scope for December. So a stolen device key, or a hostile route, can move each capped token anywhere, up to its cap, and the caps are the bound.
+- **Where it goes is not checked** on the trade role, and Swig has no way to check it. No Swig action looks at what arrives anywhere. Destination limits match only a direct token transfer out of the wallet, so on the trade role they would refuse swaps altogether rather than pin a swap's output to the wallet's own accounts. The only stronger option is a program-exec authority with a guard program of VoxSol's own that checks the outputs, which is out of scope for December. The browser's check binds the output to the allowance's own account before the device signs; a stolen device key skips that check, so it, or a hostile route, can still move each capped token anywhere, up to its cap, and the caps are the bound.
 - **Fixed windows** (trade role, `TokenRecurringLimit`): a spend at slot `s` refills the cap when `s - last_reset > window`, then sets `last_reset = floor(s / window) * window`. Windows are aligned to slot 0, not to the first spend, and the refill happens only when someone spends. Up to twice the cap can go out across a boundary.
 - **Rolling windows** (pay role, `TokenRecurringDestinationLimit`): the same refill test, but `last_reset` becomes the spend's own slot.
 - **The total** (`TokenLimit`) only goes down. When a role has both, both are charged, the total first.
 - **One recurring limit per token per role.** A second `TokenRecurringLimit` for the same mint is refused when the role is added (error 1016).
-- **Changing the trade role once it has spent rewrites all of it.** Swig runs all three partial updates (add actions, remove by type, remove by index) through its replace-all path, which re-checks every action already in the role as if it were new. A trade role's daily limit (`TokenRecurringLimit`) passes that check only if its counter equals its cap and its `last_reset` is 0, so once the trade role has spent, only a full rewrite works, and the rewrite hands back a full daily cap even if today's was spent. Refilling the total, tightening a cap and adding a token all go this way. The daily cap is therefore soft around refills and window boundaries; the total is the real bound; and every rewrite must set each total to what is **left**, never to the original, or a tightening would refill the budget.
+- **Changing the trade role once it has spent rewrites all of it.** Swig runs all three partial updates (add actions, remove by type, remove by index) through its replace-all path, which re-checks every action already in the role as if it were new. A trade role's daily limit (`TokenRecurringLimit`) passes that check only if its counter equals its cap and its `last_reset` is 0, so once the trade role has spent, only a full rewrite works, and the rewrite hands back a full daily cap even if today's was spent. Refilling the total, tightening a cap and adding a token all go this way. The daily cap is therefore soft around refills and window boundaries; the total is the real bound; and a rewrite that tightens must set each total to what is **left**, never to the original, or a tightening would refill the budget.
 - **The pay role is different.** Its contact limits (`TokenRecurringDestinationLimit`) accept any counter at or below the cap, so partial updates keep working after it has spent, and the counters already there are kept: adding a contact to a pay role that has spent left the first contact's counter where it was (`refill.test.ts`).
-- **A rewrite is not race-free.** Approving with the passkey takes seconds. Anything the device spends between reading what is left and the rewrite landing goes back into the total, and the daily cap refills anyway, so each rewrite can overshoot by up to one daily cap per token. Two ways out:
-  - _Check the counters on-chain in the same transaction._ Put an assertion before the update instruction that the config account's bytes for the role (or a hash of them) are still what was read, for example with a Lighthouse account-data assertion; if the device spent in between, the whole transaction fails and the user approves again. Cost: one more instruction (about 50 bytes with a hash), the Lighthouse dependency the plan already counts on, and a retry path in the app. Not built here: it needs Lighthouse's program as a second third-party fixture, a check of its license and its exact assertion layout, and encoders for them, which is more than a small change; it belongs with the Lighthouse work.
-  - _Remove the role, read what is left, add it back._ Race-free, because after the removal lands the device can spend nothing; costs two passkey approvals and a gap with no AI in between, and the re-added role still starts a fresh daily window.
-  - Removing and adding in **one** transaction is no better than replace-all: what is left is still read before signing, so the device can spend in between and that spending returns to the total.
-- **Window length is in slots, not hours.** Mainnet slots averaged 213 ms on 7 Dec 2026 (`getRecentPerformanceSamples`, 30 samples, 208 to 218 ms), so 432,000 slots is 25.6 hours and a 24-hour window is 405,634 slots (`windowSlots(24, 213)`). If slot times change, every window drifts.
-- **Errors:** window cap spent: Solana's built-in `InsufficientFunds` from Swig; total spent: 3011; contact cap spent: 3032; nothing allows it: 3006; authority or delegate changed: 43; wallet address taken over: 71; another role managed without permission: 3010; wrong or missing signer: 3005; role gone: 12; rent claimer missing: 61. All from Swig; map them to the app's own words.
+- **A rewrite is not race-free on its own.** Approving with the passkey takes seconds. Anything the device spends between reading what is left and the rewrite landing goes back into the total. Removing the role first does not help: removal deletes the counters (`plan-refill.test.ts`). Parking the role does (above, built). The other way out, a Lighthouse assertion on the account's bytes before the rewrite, would save one approval but needs Lighthouse's program as a second third-party fixture; it is not built.
+- **Window length is in slots, not hours.** Mainnet slots averaged 213 ms on 7 Dec 2026 (`getRecentPerformanceSamples`, 30 samples, 208 to 218 ms), so 432,000 slots is 25.6 hours and a 24-hour window is 405,634 slots (`windowSlots(24, 213)`). If slot times change, every window drifts; `estimateSlotTime` shows how far.
+- **Errors:** window cap spent: Solana's built-in `InsufficientFunds` from Swig; total spent: 3011; contact cap spent: 3032; nothing allows it: 3006; authority or delegate changed: 43; wallet address taken over: 71; another role managed without permission: 3010; wrong or missing signer (including a parked role): 3005; role gone: 12; rent claimer missing: 61. All from Swig; map them to the app's own words.
 
 ## Keeping the whole allowance under ₹2,000
 
@@ -100,13 +196,13 @@ Worked example (`budget.test.ts`): cap ₹2,000, headroom 25%, prices SOL ₹12,
 | USDT  | 3.79 USDT (3,791,469)              | ₹320        | ₹400                   |
 | Sum   |                                    | ₹1,600      | ₹2,000                 |
 
-**The real bound.** With shares of 40/40/20 and flat stablecoins, SOL's total is worth ₹640 of ₹1,600 today, so the cap breaks if SOL rises more than 62.5% before the next resize (`budget.test.ts`). On top of the totals: each rewrite mid-month gives back the daily caps (a full daily cap per token at once), and a rewrite that races the device can return up to one more daily cap per token to the total (above). Callers must round prices **up** (a price rounded down sizes a total larger than is safe). Resize at each refill, writing totals as what is left, not more. Stablecoins barely move, so a lower headroom for them is reasonable; SOL needs the full one.
+**The real bound.** With shares of 40/40/20 and flat stablecoins, SOL's total is worth ₹640 of ₹1,600 today, so the cap breaks if SOL rises more than 62.5% before the next resize (`budget.test.ts`). On top of the totals: each rewrite mid-month gives back the daily caps (a full daily cap per token at once). Callers must round prices **up** (a price rounded down sizes a total larger than is safe). Resize at each refill. Stablecoins barely move, so a lower headroom for them is reasonable; SOL needs the full one.
 
-**The pay role has no total unless one is added.** As configured above it holds only per-contact caps per window, so over a month it could move up to one cap per contact entry per window (30 windows a month at one a day), bounded in the end only by what the allowance holds. A pay role can also carry a `TokenLimit` per token, charged across all its contacts (`pay-role.test.ts`); add one, sized inside the ₹2,000 with the trade role's totals, so both roles together stay under the cap.
+**The pay role carries its own totals.** Without one it holds only per-contact caps per window, so over a month it could move up to one cap per contact entry per window, bounded in the end only by what the allowance holds. `planSetup` gives it a `TokenLimit` per token, sized by `sizeTotals` in the same call as the trade role's, so the shares of both roles together are at most 100% of the cap. The beta example in the tests: shares SOL 30%, USDC 25% and USDT 15% for trading, USDC 20% and USDT 10% for payments.
 
-## Sizes
+## Sizes found by the spike
 
-Serialized v0 transaction size against Solana's 1,232-byte limit; accounts against the 64-account limit. Every transaction includes `SetComputeUnitLimit` and `SetComputeUnitPrice` (52 bytes, one account), as real sends do. LiteSVM runs oversized transactions that no validator would accept, so the harness enforces the byte limit itself and Kit enforces the account limit.
+Serialized v0 transaction size against Solana's 1,232-byte limit; accounts against the 64-account limit. Every transaction includes `SetComputeUnitLimit` and `SetComputeUnitPrice` (52 bytes, one account), as real sends do. LiteSVM runs oversized transactions that no validator would accept, so the harness enforces the byte limit itself and Kit enforces the account limit. These are the spike's measurements with the raw builders; the plans' own sizes are in "What each plan costs".
 
 | Transaction                                                                                 | Signer | Bytes                                           | Accounts |
 | ------------------------------------------------------------------------------------------- | ------ | ----------------------------------------------- | -------- |
@@ -128,15 +224,15 @@ Serialized v0 transaction size against Solana's 1,232-byte limit; accounts again
 | The same route wrapped in SignV2                                                            | device | 615                                             | 38       |
 | The same, wrapped, without lookup tables                                                    | device | 1,474: too large                                |          |
 
-**Rent** (refundable): config account 1,178,560 lamports at creation (104 bytes), 7,071,360 with a 3-token trade role and a 6-entry pay role; wallet address 650,240; each token account 1,488,440. With three token accounts and those roles: about 0.0122 SOL, plus the device's 0.01 SOL float. Removing both roles frees 5,892,800 lamports. These match mainnet's `getMinimumBalanceForRentExemption` on 7 Dec 2026.
+**Rent** (refundable): config account 1,178,560 lamports at creation (104 bytes), 7,071,360 with a 3-token trade role and a 6-entry pay role; wallet address 650,240; each token account 1,488,440. With three token accounts and those roles: about 0.0122 SOL, plus the device's 0.01 SOL float. Removing both roles frees 5,892,800 lamports. These match mainnet's `getMinimumBalanceForRentExemption` on 7 Dec 2026. The rent claimer (40 bytes) and the pay role's two totals (96 bytes) add a little more, not measured here.
 
-**Compute** (stand-in figures, not a real route's): moving funds home used under 100,000 units. Around a 33-account route whose writable accounts hold real-sized data (tick arrays of about 10 KB, pool states, vaults, oracles), SignV2 added about 19,500 units (22,611 wrapped against 3,151 bare); the pool accounts' sizes barely matter, because beyond the wallet's own accounts Swig hashes only accounts its signers control. A real Jupiter route's own compute, often 100,000 to 400,000 units, comes on top.
+**Compute** (stand-in figures, not a real route's): moving funds home used under 100,000 units. Around a 33-account route whose writable accounts hold real-sized data (tick arrays of about 10 KB, pool states, vaults, oracles), SignV2 added about 19,500 units (22,611 wrapped against 3,151 bare); the pool accounts' sizes barely matter, because beyond the wallet's own accounts Swig hashes only accounts its signers control. A real Jupiter route's own compute, often 100,000 to 400,000 units, comes on top: the caller sets `planTrade`'s limit to Jupiter's suggestion plus SignV2's share, with margin (about 25,000 units).
 
 ## Can a Jupiter `/build` swap be wrapped?
 
-Yes, with room to spare. Wrapping cost 115 bytes in the test: about 50 in the instruction (SignV2's 8-byte header and a second, compact list of the route's account indexes) and the rest for accounts the bare swap does not have (Swig's program id, the config, and the wallet address as an account separate from the signer), less Jupiter's id, which moves into a lookup table. The route's accounts move into SignV2's account list, so lookup tables keep working: pools, vaults, oracles and even Jupiter's program id (now only an account of SignV2, not the program invoked) can come from Jupiter's tables. What cannot: the device key, the wallet address and its token accounts, the Swig config and the Swig program. A 33-account route came to 615 bytes with three tables; the largest route that fits is 59 accounts, where the 64-account limit binds before the byte limit. Without lookup tables the same route is 1,474 bytes.
+Yes, with room to spare. Wrapping cost 115 bytes in the test: about 50 in the instruction (SignV2's 8-byte header and a second, compact list of the route's account indexes) and the rest for accounts the bare swap does not have (Swig's program id, the config, and the wallet address as an account separate from the signer), less Jupiter's id, which moves into a lookup table. The route's accounts move into SignV2's account list, so lookup tables keep working: pools, vaults, oracles and even Jupiter's program id (now only an account of SignV2, not the program invoked) can come from Jupiter's tables. No table can hold the device key (a signer) or the Swig program (invoked); Jupiter's tables will not hold the user's own accounts (the wallet address, its token accounts, the Swig config), which the tests keep outside them. A 33-account route came to 615 bytes with three tables; the largest route that fits is 59 accounts, where the 64-account limit binds before the byte limit. Without lookup tables the same route is 1,474 bytes.
 
-Conditions for this to hold with the real Jupiter: `/build` with `wrapAndUnwrapSol=false`, every output token account created at setup (so Jupiter returns no setup instructions that need the wallet's signature), compute budget and any Lighthouse assertion outside the wrapper, and only the swap instruction inside it.
+`planTrade` applies the conditions for this to hold with the real Jupiter: `/build` with `wrapAndUnwrapSol=false` (a cleanup instruction is refused), every token account opened at setup (the only setup instruction it accepts is Jupiter's idempotent reopening of one of the allowance's own accounts, which it drops), nothing else returned, no signer but the wallet address, the caller's compute budget outside the wrapper, and only the swap instruction inside it.
 
 ## Swig's TypeScript SDK and Kit 8
 
@@ -144,8 +240,8 @@ Conditions for this to hold with the real Jupiter: `/build` with `wrapAndUnwrapS
 
 - **Directly:** no. Installing it adds Kit 2.3.0 next to our 8.6.0. Its instruction objects have the same shape as Kit 8's at runtime (they ran through Kit 8 and LiteSVM unchanged), but its types are Kit 2's (`IInstruction`, `IAccountMeta`), so every handoff needs a cast.
 - **Forcing Kit 8 with a pnpm override:** create, add, sign and remove ran at runtime against Kit 8.6.0. But its type declarations import names Kit 8 no longer has, so they silently become `any`. Untested beyond those four calls.
-- **Bundle cost** on top of a Kit 8 app (esbuild 0.27.7, minified, browser): the SDK adds 198 KB (42 KB gzipped) with its own Kit 2 copy, or 171 KB (34 KB gzipped) with Kit 8 forced. These builders add 9 KB (3 KB gzipped).
-- **Building by hand** took about 800 lines of code in `src/`: the action encoders and decoder, CreateV1, AddAuthorityV1, RemoveAuthorityV1, UpdateAuthorityV1 (replace-all form), ReplaceAuthorityV1, SetRentClaimerV1, SignV2 with its compact instruction format, a reader for the config account, the window model and the budget sizing. Swig's `program/idl.json` is not enough to do this from: it lists each instruction's accounts but no arguments, gives the discriminator as a u8 where the program reads a u16, and marks the config account as a signer on AddAuthorityV1, which it is not. The layouts here come from the Rust structs in `program/src/actions` and `state/src/action`. The LiteSVM tests are the proof that each layout is right, and `encoding.test.ts` matches the SDK byte for byte. The transaction checker in `@voxsol/solana` will need the same decoders to read SignV2 before the device signs.
+- **Bundle cost** on top of a Kit 8 app (esbuild 0.27.7, minified, browser): the SDK adds 198 KB (42 KB gzipped) with its own Kit 2 copy, or 171 KB (34 KB gzipped) with Kit 8 forced. The spike's builders added 9 KB (3 KB gzipped); the whole library now adds 42.5 KB (13.6 KB gzipped), and the SDK would have covered none of the plans, the reader or the check.
+- **Building by hand:** the action encoders and decoder, CreateV1, AddAuthorityV1, RemoveAuthorityV1, UpdateAuthorityV1 (replace-all form), ReplaceAuthorityV1, SetRentClaimerV1, SignV2 with its compact instruction format and its decoder, and a reader for the config account and its tail. Swig's `program/idl.json` is not enough to do this from: it lists each instruction's accounts but no arguments, gives the discriminator as a u8 where the program reads a u16, and marks the config account as a signer on AddAuthorityV1, which it is not. The layouts here come from the Rust structs in `program/src/actions`, `state/src/action` and `state/src/tail`. The LiteSVM tests are the proof that each layout is right, and `encoding.test.ts` matches the SDK byte for byte.
 
 ## Surprises
 
@@ -159,38 +255,40 @@ Conditions for this to hold with the real Jupiter: `/build` with `wrapAndUnwrapS
 8. LiteSVM accepts oversized transactions; size has to be checked by the test, as here.
 9. The trade role does not and cannot bind where a swap's output goes.
 10. Once the trade role has spent, any change to it is a full rewrite that refills the daily caps and can race the device.
+11. Removing a role deletes its counters, so the spike's "remove, read what is left, add back" refill cannot read what was left. Parking the role on the main wallet's key keeps them, and costs no third-party program.
+12. SignV2 passes the outer signers' signatures to the instructions it runs, by design ("Intentionally no restricted keys" in Swig's `sign_v2.rs`); Swig snapshots signers' lamports around the calls. The browser's check refuses any inner instruction that names the device key.
 
 ## What this means for the plan
 
-- **"MCP can tighten limits but never loosen them" cannot be enforced on-chain for the trade role.** Every change to a trade role that has spent is a full rewrite, which restarts the daily window, and VoxSol's server holds no key that could make the change anyway. So tightening through MCP has to be a server-side rule: the server refuses proposals above the tighter limit, and the on-chain caps stay the outer bound until the user rewrites them with the passkey.
+- **"MCP can tighten limits but never loosen them" cannot be enforced on-chain for the trade role.** Every change to a trade role that has spent is a full rewrite, which restarts the daily window, and VoxSol's server holds no key that could make the change anyway. So tightening through MCP has to be a server-side rule: the server refuses proposals above the tighter limit, and the on-chain caps stay the outer bound until the user rewrites them with the passkey (`planRefillRewrite` with `rule: 'tighten'`).
 - **Removing the roles is the only on-chain change that never loosens anything**, so Stop AI is unaffected: from the device (self-removal) or with the passkey.
 - The pay role's contact limits can be changed in place, but the same server-side rule should apply to keep one model for both roles.
+- A refill takes two passkey approvals and a gap in which the parked role is off (the other role keeps working). A user can always hand the role back unchanged with `planReplaceDevice` (the same device's key) if they abandon a refill.
+- A user with no signed contacts gets no pay role at setup. Adding one later is an `AddAuthorityV1` by the root; there is no plan for it yet.
 
 ## What an outside reviewer should look at first
 
-1. `program/src/actions/sign_v2.rs` at the deployed commit, once Swig names it: the outflow accounting (`record_token_debit`, `consume_general_token_limit`) and the per-CPI destination check (`require_destination_debit`), which are what the caps rest on.
-2. Whether the trade role's missing destination check is acceptable at ₹2,000, given that a stolen device key or a hostile route can move the capped tokens anywhere.
-3. `src/instructions/sign.ts` here: the compact encoding and how it marks the wallet address (Swig signs for it; any inner instruction naming it gets its signature, which is why the program allowlist matters).
-4. The upgrade process: who holds the Squads keys, its threshold, and how VoxSol learns of an upgrade before users do.
+1. **The check** (`src/check/`): that `decodeSignV2` resolves inner accounts exactly as Swig's `InstructionIterator` does (`instructions/src/lib.rs`), and that every route position and discriminator in `src/check/route.ts` matches Jupiter's on-chain IDL. This check is the only thing that binds a swap's output to the allowance; it runs in the browser, so it protects against a hacked server, not a stolen device key.
+2. **The refill** (`src/plan/refill.ts`): parking with `ReplaceAuthorityV1` to the main wallet's key, the empty `SignV2` as an on-chain "still parked" check, and the residual case (two refills at once) it does not close.
+3. `program/src/actions/sign_v2.rs` at the deployed commit, once Swig names it: the outflow accounting (`record_token_debit`, `consume_general_token_limit`), the per-CPI destination check (`require_destination_debit`) and the signer isolation guard, which are what the caps rest on.
+4. Whether the trade role's missing destination check is acceptable at ₹2,000, given that a stolen device key or a hostile route can move the capped tokens anywhere.
+5. `matchesPreset` (`src/read/preset.ts`): what it lets differ (counters, totals below the preset) and that it finds roles by content.
+6. The upgrade process: who holds the Squads keys, its threshold, and how VoxSol learns of an upgrade before users do.
 
-## What PLAN section 3 asks for that this spike did not test
+## What is still untested
 
-- Setup in one passkey approval (the setup is two or three transactions; whether Privy's 2-minute MFA window covers them is for the Privy spike).
-- Where the device key lives: a non-exportable browser key kept with `navigator.storage.persist()`, and what happens when iOS clears it.
-- Topping up the device's 0.01 SOL fee float with a prompt when it runs low.
-- The on-chain counter check that makes a rewrite race-free (above).
-- "₹500 left until 3:40 pm tomorrow": `src/windows.ts` gives the slot; turning a slot into clock time needs the measured slot time and was not built.
-- Daily sessions (`Ed25519Session`, P1).
-- Lighthouse assertions around the wrapped swap.
-- The browser's check of a `SignV2` transaction before the device signs (the `@voxsol/solana` checker does not yet decode SignV2).
-- A real Jupiter route through the trade role, on a mainnet fork (Surfpool).
+- **A real Jupiter route.** The trade plan has run only with the stand-in at Jupiter's address; the check's route tests use bytes laid out as Jupiter's IDL lays them out, never executed. A real `/build` route through the trade role on a mainnet fork (Surfpool) is next, with its setup instructions, table coverage and compute.
+- **A real cluster:** fees, priority, landing, blockhash expiry across setup's three transactions and the refill's two, and Swig's compute under real routes. The library's tests have not been run against the live program (`test:live` was not run in this lane).
+- **The device key's storage in the browser** (a non-exportable key kept with `navigator.storage.persist()`, and what happens when iOS clears it): another lane. These functions take public keys only.
+- **Whether one passkey approval can cover several transactions** (setup's three, the refill's two): Privy's 2-minute MFA window, for the Privy spike.
+- **The clock against a day of real samples:** the band is built from the 7 Dec spread (208 to 218 ms); how slot time drifts over a day was not measured.
+- Daily sessions (`Ed25519Session`, P1), Lighthouse assertions around the wrapped swap, Token-2022 tokens (the beta tokens are classic SPL tokens), Secp256r1 passkey authorities and sub-accounts.
 
-## What this spike could not determine
+## What could not be determined
 
 - Which source the live program was built from, and what changed after `c641278`.
 - Anything about Jupiter's real program: real routes, their table coverage, setup instructions, or compute. The stand-in proves what Swig checks on a program it allows, nothing about Jupiter.
 - Behaviour on a real cluster: fees, priority, landing, and Swig's compute under real routes.
-- Secp256r1 passkey authorities and sub-accounts were not exercised; authorization locks only as a refusal.
 
 ## Questions for Swig's team
 
@@ -201,6 +299,7 @@ Conditions for this to hold with the real Jupiter: `/build` with `wrapAndUnwrapS
 5. Is a role removing itself without `ManageAuthority` intended, and will it stay?
 6. Will the instruction layouts stay stable for clients built by hand from the Rust structs, and will the IDL describe the arguments?
 7. Will the repository get a LICENSE file?
+8. Is `ReplaceAuthorityV1` to the root's own key (to park a role) and an empty `SignV2` (to check a role's key) supported use, and will they stay?
 
 ## Running
 
