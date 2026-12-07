@@ -91,7 +91,6 @@ export const UNSUPPORTED_WORDS = wordSet([
   'mint',
   'history',
   'transactions',
-  'receive',
   'qr',
   'deposit',
 ]);

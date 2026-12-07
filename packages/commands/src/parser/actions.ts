@@ -16,7 +16,7 @@ function negated(words: readonly Word[], at: number): boolean {
   const before = words[at - 1];
   const after = words[at + 1];
   if (is(before, 'neg') || (before?.key === 'na' && is(words[at], 'verb'))) return true;
-  return is(after, 'neg') && after.role.which === 'mat';
+  return is(after, 'neg');
 }
 
 /** The actions the verbs ask for, a negated one as cancel. */

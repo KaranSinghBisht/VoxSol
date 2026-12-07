@@ -273,6 +273,7 @@ export const QUESTION_WORDS: ReadonlyMap<string, QuestionWord> = keyed([
         'आयेगा',
         'आयेंगे',
         'get',
+        'receive',
       ],
     ],
     ['have', ['paas', 'pass', 'पास', 'have', 'wallet', 'वॉलेट', 'account']],

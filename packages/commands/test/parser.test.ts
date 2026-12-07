@@ -39,6 +39,14 @@ describe('parseCommand: sends', () => {
     ['Rahul ko 500rs de do', send('Rahul', 'USDC', '500', 'inr')],
     ['Rahul ko ५०० रुपये भेजो', send('Rahul', 'USDC', '500', 'inr')],
     ['Mum​my ko 500 rupaye bhejo', send('Mummy', 'USDC', '500', 'inr')],
+    ['Send 50 dollars to Ankit', send('Ankit', 'USDC', '50', 'usd')],
+    ['transfer ₹2,000 to Mom', send('Mom', 'USDC', '2000', 'inr')],
+    ['can you send Rahul 0.1 sol', send('Rahul', 'SOL', '0.1', 'token')],
+    ['माँ को पचास डॉलर भेज दो', send('माँ', 'USDC', '50', 'usd')],
+    [
+      'Mummy ko paanch hazaar rupaye bhej do yaar abhi turant',
+      send('Mummy', 'USDC', '5000', 'inr'),
+    ],
   ])('%s', (text, expected) => {
     expect(parse(text)).toEqual(expected);
   });
@@ -71,12 +79,15 @@ describe('parseCommand: sends', () => {
 describe('parseCommand: trades and quotes', () => {
   it.each<[string, unknown]>([
     ['50 USDC ka SOL le lo', trade('swap', 'USDC', 'SOL', '50', 'token')],
+    ['I want to buy SOL worth 500 rupees', trade('swap', 'USDC', 'SOL', '500', 'inr')],
+    ['sell SOL worth 1000 rupees', trade('swap', 'SOL', 'USDC', '1000', 'inr')],
     ['buy SOL with 50 USDC', trade('swap', 'USDC', 'SOL', '50', 'token')],
     ['buy SOL for ₹1000', trade('swap', 'USDC', 'SOL', '1000', 'inr')],
     ['sell 0.25 SOL', trade('swap', 'SOL', 'USDC', '0.25', 'token')],
     ['1 SOL ke USDT le lo', trade('swap', 'SOL', 'USDT', '1', 'token')],
     ['dedh sau USDT ko USDC mein badlo', trade('swap', 'USDT', 'USDC', '150', 'token')],
     ['1 SOL ka kitna USDC milega', trade('quote', 'SOL', 'USDC', '1', 'token')],
+    ['how much SOL will I receive for 100 USDC', trade('quote', 'USDC', 'SOL', '100', 'token')],
     ['500 rupaye mein kitne SOL milenge', trade('quote', 'USDC', 'SOL', '500', 'inr')],
   ])('%s', (text, expected) => {
     expect(parse(text)).toEqual(expected);
@@ -109,6 +120,8 @@ describe('parseCommand: price, portfolio, cancel', () => {
     ['rehne do yaar', { type: 'cancel' }],
     ['मत भेजो', { type: 'cancel' }],
     ['Rahul ko 500 mat bhejo', { type: 'cancel' }],
+    ['Rahul ko 500 rupaye bhejna nahi hai', { type: 'cancel' }],
+    ["don't send it", { type: 'cancel' }],
   ])('%s', (text, expected) => {
     expect(parse(text)).toEqual(expected);
   });
