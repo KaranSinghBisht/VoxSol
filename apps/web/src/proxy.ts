@@ -1,7 +1,8 @@
 import createMiddleware from 'next-intl/middleware';
 import { NextResponse, type NextRequest } from 'next/server';
 import { routing } from './i18n/routing';
-import { buildContentSecurityPolicy, createNonce } from './security/csp';
+import { readSentryConfig } from './observability/sentry-config';
+import { buildContentSecurityPolicy, createNonce, REPORTING_ENDPOINTS } from './security/csp';
 
 const handleI18nRouting = createMiddleware(routing);
 
@@ -31,7 +32,13 @@ function isFilePath(pathname: string): boolean {
  */
 export default function proxy(request: NextRequest): NextResponse {
   const nonce = createNonce();
-  const csp = buildContentSecurityPolicy(nonce, process.env.NODE_ENV === 'development');
+  // Violation reports go to Sentry, so the policy asks for them only once a DSN is set.
+  const reportViolations = readSentryConfig(process.env) !== null;
+  const csp = buildContentSecurityPolicy(
+    nonce,
+    process.env.NODE_ENV === 'development',
+    reportViolations,
+  );
   request.headers.set('x-nonce', nonce);
   request.headers.set('content-security-policy', csp);
 
@@ -39,6 +46,7 @@ export default function proxy(request: NextRequest): NextResponse {
     ? NextResponse.next({ request: { headers: request.headers } })
     : handleI18nRouting(request);
   response.headers.set('content-security-policy', csp);
+  if (reportViolations) response.headers.set('reporting-endpoints', REPORTING_ENDPOINTS);
   return response;
 }
 

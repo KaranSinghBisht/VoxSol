@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildContentSecurityPolicy } from '../csp';
+import { buildContentSecurityPolicy, CSP_REPORT_PATH, REPORTING_ENDPOINTS } from '../csp';
 
 const NONCE = 'q2dVb3hTb2xOb25jZQ==';
 
@@ -59,6 +59,28 @@ describe('buildContentSecurityPolicy in production', () => {
 
   it('upgrades insecure requests', () => {
     expect(policy.has('upgrade-insecure-requests')).toBe(true);
+  });
+
+  it('asks for no violation reports unless told to', () => {
+    expect(policy.has('report-uri')).toBe(false);
+    expect(policy.has('report-to')).toBe(false);
+  });
+});
+
+describe('buildContentSecurityPolicy with violation reports (a Sentry DSN is set)', () => {
+  const plain = buildContentSecurityPolicy(NONCE, false);
+  const reporting = buildContentSecurityPolicy(NONCE, false, true);
+
+  it('reports to our own origin, in both formats', () => {
+    const policy = parse(reporting);
+    expect(policy.get('report-uri')).toEqual([CSP_REPORT_PATH]);
+    expect(policy.get('report-to')).toEqual(['csp']);
+    expect(REPORTING_ENDPOINTS).toBe(`csp="${CSP_REPORT_PATH}"`);
+  });
+
+  it('changes nothing else: no Sentry host in connect-src', () => {
+    expect(reporting.startsWith(`${plain}; `)).toBe(true);
+    expect(parse(reporting).get('connect-src')).toEqual(parse(plain).get('connect-src'));
   });
 });
 

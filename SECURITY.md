@@ -70,6 +70,30 @@ Nothing else was added, and why, checked on 7 Dec 2026 against Privy 3.52.1, `@m
 
 Re-check this on every Privy upgrade and when Privy's CSP guide changes.
 
+## Content-Security-Policy: violation reports
+
+Once `SENTRY_DSN` is set, every page's policy ends in `report-uri /api/monitoring/csp; report-to csp`, and the response carries `Reporting-Endpoints: csp="/api/monitoring/csp"`. Without a DSN the policy has neither, exactly as before. The reports go to our own origin, so the policy names no Sentry host. Chrome sends only Reporting API batches (`application/reports+json`) when `report-to` is present; other browsers send `application/csp-report`. `apps/web/src/observability/server/csp-violation.ts` accepts both, keeps only CSP violations (at most 3 per request), and turns each into the legacy `csp-report` body that Sentry's security-endpoint docs describe. Only known fields pass: `original-policy` (it holds the page's nonce), the user agent and anything unknown are dropped, and `document-uri`, `referrer`, `blocked-uri` and `source-file` lose their query and fragment. So a Privy upgrade that needs a new origin shows up in Sentry instead of quietly breaking sign-in. The smoke test reads the served policy to tell whether reporting is on, then expects the exact policy, header, markup and route answers of that state; `pnpm smoke --reporting` checks the "on" state locally with a fake DSN and every outbound request refused.
+
+## Error reporting
+
+Errors go to Sentry, and only once `SENTRY_DSN` is set. Without it nothing changes: the browser never loads Sentry's SDK, nothing is sent, and the policy asks for no reports. The DSN is server-only and read per request, so CI builds without it. Only a Sentry cloud DSN (`https://<key>@o<n>.ingest[.<region>].sentry.io/<project>`) is accepted.
+
+The SDK is `@sentry/core` on the server and `@sentry/browser` in a chunk of its own that loads after the page, not `@sentry/nextjs`: that one pulls a bundler, a CLI and OpenTelemetry into the build and puts its client on every first load.
+
+**What the browser gets.** Only whether reporting is on: `data-error-reporting="on"` on `<html>`. Its SDK runs with a placeholder DSN (`https://00000000000000000000000000000000@sentry.voxsol.invalid/0`), which points nowhere and carries no key.
+
+**What is sent.** Exceptions only:
+
+- From the server: every error Next.js catches in Server Components, route handlers, server actions and `proxy.ts` (`apps/web/src/instrumentation.ts`), tagged with the route type, the route's file path (never the URL asked for) and React's digest. Problems our code expects, such as a provider outage, stay in the structured server log.
+- From the browser: uncaught errors and unhandled promise rejections, and errors the error boundaries catch (`app/[locale]/error.tsx`, and `app/global-error.tsx` for the root layout, which shows a short message in English and Hindi with inline styles). A server error a boundary shows is not sent again.
+- With each: the stack trace, the environment and commit (set by the server, whatever the browser says), and as breadcrumbs the page changes and fetches before the error, by URL without the query.
+
+**What is not sent.** No user, IP address, cookies, headers (the Authorization header with the sign-in token included), request bodies, query strings, local variables, source lines or server name; Sentry's `dataCollection` options are all off (SDK 11 replaced `sendDefaultPii` with them), which also tells Sentry not to infer an IP address. No tracing, session replay, profiling, sessions, client reports or feedback widget. No clicks, typed text or console output. Before anything leaves, `apps/web/src/observability/scrub.ts` cuts each string to 4,096 characters, removes URL queries and fragments, and replaces anything shaped like a JWT, bearer token, Privy user ID, email address (an encoded `%40` included), UUID, 32 or more hex digits, Solana address or any other token of 32 or more characters, in every key and string of the event. Stack frames' file, module and function names get only the JWT, email and address rules, so long names stay readable and issues don't merge. The tunnel scrubs each event again.
+
+**Through our own origin.** The browser sends its reports to `/api/monitoring/events`, without cookies. The tunnel accepts only envelopes that carry the placeholder DSN, forwards only their first `event` item (attachments, feedback, check-ins, sessions and everything else are dropped), puts in the real DSN and the server's environment and release, and sends nothing of the visitor. Both monitoring routes check a budget before reading the body, and answer 429 past it: each client may send 10 at once, then 6 a minute, and each server instance 60 an hour in all. Clients are told apart by an HMAC of the address in `x-vercel-forwarded-for` (which Vercel sets and a client can't) under a key made when the instance starts; the address itself is neither stored nor logged. Bodies are read only up to their limit (200 KB, 64 KB). The budgets live in each instance's memory; a shared store (Upstash) should make them global once it exists. Setting a rate limit on the DSN's client key in Sentry adds a cap the server can't lose.
+
+**No source maps.** None are uploaded, and the site serves none. Browser stack traces therefore name minified functions in hashed chunks, with line and column numbers in minified code; server traces point into the bundles under `.next/server`. The error message, the route tags and the breadcrumbs still say where to look, but not which line. The follow-up: build source maps, upload them to Sentry with an auth token kept as a Vercel build secret, then delete them before deployment so the site still serves none.
+
 ## Known gaps in the Content-Security-Policy
 
 `apps/web/src/proxy.ts` gives every page a fresh nonce Content-Security-Policy. It skips `/api`, `/_next/static`, `/_next/image` and `/_vercel` on purpose:

@@ -31,8 +31,17 @@ export function findPageNonce(scripts: Iterable<NonceCarrier>): string | undefin
   return undefined;
 }
 
-/** The nonce of the open page, or undefined outside a browser. */
+/**
+ * Next.js's own scripts: its chunks, which React renders into <head> with
+ * the nonce, from /_next/static/. Markup injected into the page body can't
+ * become a child of <head>, so it can't put a value of its own first. The
+ * chunks Next.js loads later go into <head> too, but without a nonce (the
+ * policy's 'strict-dynamic' trusts them), so findPageNonce passes over them.
+ */
+export const NEXT_SCRIPTS = 'head > script[src^="/_next/static/"]';
+
+/** The nonce of the open page, from Next.js's own scripts, or undefined outside a browser. */
 export function readPageNonce(): string | undefined {
   if (typeof document === 'undefined') return undefined;
-  return findPageNonce(document.querySelectorAll('script[nonce]'));
+  return findPageNonce(document.querySelectorAll(NEXT_SCRIPTS));
 }

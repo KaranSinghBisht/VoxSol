@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import proxy, { config } from '@/proxy';
 
 const ORIGIN = 'https://voxsol.app';
@@ -84,6 +84,30 @@ describe('proxy: paths with a file extension', () => {
 describe('proxy: nonces', () => {
   it('uses a fresh nonce for every request', () => {
     expect(cspNonce(run('/en'))).not.toBe(cspNonce(run('/en')));
+  });
+});
+
+describe('proxy: violation reports', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('asks for none without a Sentry DSN', () => {
+    const response = run('/en');
+    expect(response.headers.get('content-security-policy')).not.toContain('report-');
+    expect(response.headers.get('reporting-endpoints')).toBeNull();
+  });
+
+  it('asks for them, and names the endpoint, once a DSN is set', () => {
+    vi.stubEnv(
+      'SENTRY_DSN',
+      'https://0123456789abcdef0123456789abcdef@o123456.ingest.us.sentry.io/4507000000000001',
+    );
+    const response = run('/en');
+    const csp = response.headers.get('content-security-policy');
+    expect(csp).toContain('report-uri /api/monitoring/csp; report-to csp');
+    expect(forwarded(response, 'content-security-policy')).toBe(csp);
+    expect(response.headers.get('reporting-endpoints')).toBe('csp="/api/monitoring/csp"');
   });
 });
 

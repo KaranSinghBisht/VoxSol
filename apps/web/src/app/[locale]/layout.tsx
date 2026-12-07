@@ -4,6 +4,8 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { connection } from 'next/server';
 import { readPrivyPublicEnv } from '@/features/auth/public-env';
 import { SetupNotice } from '@/features/auth/setup-notice';
+import { ErrorReporting } from '@/observability/browser/error-reporting';
+import { readSentryConfig } from '@/observability/sentry-config';
 import { fontVariables } from '@/theme/fonts';
 import '../globals.css';
 
@@ -37,11 +39,19 @@ export default async function LocaleLayout({ children }: LayoutProps<'/[locale]'
   // Read per request, never inlined at build time, so CI can build without
   // it. Privy itself starts only on the home page, and only when needed.
   const privy = readPrivyPublicEnv(process.env);
+  // The same for Sentry. The browser learns only whether reporting is on
+  // (the DSN stays here); without it, the browser never loads Sentry's SDK.
+  const reporting = readSentryConfig(process.env) !== null;
 
   return (
-    <html lang={locale} className={fontVariables}>
+    <html
+      lang={locale}
+      className={fontVariables}
+      data-error-reporting={reporting ? 'on' : undefined}
+    >
       <body>
         <NextIntlClientProvider>{privy ? children : <SetupNotice />}</NextIntlClientProvider>
+        {reporting && <ErrorReporting />}
       </body>
     </html>
   );

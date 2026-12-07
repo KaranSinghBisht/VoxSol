@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createNonce } from '../csp';
-import { findPageNonce, readPageNonce, type NonceCarrier } from '../page-nonce';
+import { findPageNonce, NEXT_SCRIPTS, readPageNonce, type NonceCarrier } from '../page-nonce';
 
 const NONCE = 'q2dVb3hTb2xOb25jZTEyMw==';
 
@@ -48,10 +48,21 @@ describe('readPageNonce', () => {
     expect(readPageNonce()).toBeUndefined();
   });
 
-  it("reads the open page's scripts that carry a nonce", () => {
+  it("reads Next.js's own scripts only", () => {
     const querySelectorAll = vi.fn(() => [hidden(NONCE)]);
     vi.stubGlobal('document', { querySelectorAll });
     expect(readPageNonce()).toBe(NONCE);
-    expect(querySelectorAll).toHaveBeenCalledWith('script[nonce]');
+    expect(querySelectorAll).toHaveBeenCalledWith(NEXT_SCRIPTS);
+  });
+
+  // Injected markup lands in <body> and can't add a child to <head>.
+  it('looks in <head>, at scripts from /_next/static/', () => {
+    expect(NEXT_SCRIPTS).toBe('head > script[src^="/_next/static/"]');
+  });
+
+  it('passes over the chunks Next.js adds later without a nonce', () => {
+    const later = { nonce: '', getAttribute: () => null };
+    expect(findPageNonce([hidden(NONCE), later])).toBe(NONCE);
+    expect(findPageNonce([later, hidden(NONCE)])).toBe(NONCE);
   });
 });

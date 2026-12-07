@@ -14,6 +14,8 @@
   },
   "dependencies": {
     "@privy-io/react-auth": "catalog:",
+    "@sentry/browser": "catalog:",
+    "@sentry/core": "catalog:",
     "@solana-program/memo": "catalog:",
     "@solana-program/system": "catalog:",
     "@solana-program/token": "catalog:",

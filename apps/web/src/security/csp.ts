@@ -13,6 +13,16 @@ const PRIVY_RPC = 'https://*.rpc.privy.systems';
 /** Cloudflare Turnstile, Privy's CAPTCHA: its loader script and its challenge iframe. */
 const TURNSTILE = 'https://challenges.cloudflare.com';
 
+/** Where browsers send violation reports: app/api/monitoring/csp. */
+export const CSP_REPORT_PATH = '/api/monitoring/csp';
+/** The report-to group, which the Reporting-Endpoints header maps to CSP_REPORT_PATH. */
+const CSP_REPORT_GROUP = 'csp';
+/**
+ * The Reporting-Endpoints header that goes with a reporting policy. A
+ * relative URL resolves against the page, as the Reporting API specifies.
+ */
+export const REPORTING_ENDPOINTS = `${CSP_REPORT_GROUP}="${CSP_REPORT_PATH}"`;
+
 /**
  * The Content-Security-Policy for one request. Next.js reads the nonce from
  * the request's CSP header and adds it to its own scripts. Development adds
@@ -36,14 +46,24 @@ const TURNSTILE = 'https://challenges.cloudflare.com';
  * would do nothing: with 'strict-dynamic', CSP3 browsers ignore host sources
  * there. SECURITY.md has the evidence.
  *
+ * With `reportViolations` (only once a Sentry DSN is set), violations are
+ * reported to our own origin, which passes them to Sentry, so a Privy change
+ * that needs a new origin raises an alert instead of quietly breaking
+ * sign-in. Both forms: report-uri for browsers without the Reporting API, and
+ * report-to, which names the endpoint proxy.ts sends in Reporting-Endpoints.
+ * Same-origin, so connect-src needs no Sentry host and Sentry never sees a
+ * visitor's address.
+ *
  * Still to add, each when it lands:
  * - A Privy base domain, if one is enabled: that instance, e.g. https://privy.voxsol.app.
  * - The Helius secure RPC URL the browser simulates through, in connect-src.
- * - Violation reports (report-to) into Sentry, so a Privy change that needs a
- *   new origin raises an alert instead of quietly breaking sign-in.
  * Jupiter's API stays server-side and needs nothing here.
  */
-export function buildContentSecurityPolicy(nonce: string, isDev: boolean): string {
+export function buildContentSecurityPolicy(
+  nonce: string,
+  isDev: boolean,
+  reportViolations = false,
+): string {
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
     'script-src': [
@@ -65,6 +85,9 @@ export function buildContentSecurityPolicy(nonce: string, isDev: boolean): strin
     'form-action': ["'self'"],
     'frame-ancestors': ["'none'"],
     ...(isDev ? {} : { 'upgrade-insecure-requests': [] }),
+    ...(reportViolations
+      ? { 'report-uri': [CSP_REPORT_PATH], 'report-to': [CSP_REPORT_GROUP] }
+      : {}),
   };
   return Object.entries(directives)
     .map(([name, sources]) => [name, ...sources].join(' '))

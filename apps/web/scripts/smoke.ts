@@ -12,6 +12,14 @@
  * must answer in JSON and never be cached, locale redirects must stay on this
  * site, and public files must be served as they are.
  *
+ * Error reporting is on only where SENTRY_DSN is set, which only the server
+ * knows. The policy of /en tells this test which state to expect, and every
+ * page, header and monitoring route must then agree with it. A local run
+ * checks the "off" state; with --reporting it gives the server a fake DSN
+ * and checks the "on" state, with every outbound fetch refused
+ * (no-outbound-fetch.ts), so nothing reaches Sentry:
+ *   pnpm --filter @voxsol/web smoke --reporting
+ *
  * In production, pages fail closed without a Privy app ID (see
  * features/auth/setup-notice.tsx), and CI has none. This run gives the server
  * a dummy ID in the right shape, so pages render as they do when deployed.
@@ -25,12 +33,15 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 // Node runs this file as it is, so the import names the .ts file.
-import { buildContentSecurityPolicy } from '../src/security/csp.ts';
+import { buildContentSecurityPolicy, REPORTING_ENDPOINTS } from '../src/security/csp.ts';
 
 const APP_DIR = fileURLToPath(new URL('..', import.meta.url));
 const NEXT_BIN = fileURLToPath(import.meta.resolve('next/dist/bin/next'));
 /** 25 lowercase letters and digits, the shape public-env.ts accepts. Not a real app. */
 const DUMMY_PRIVY_APP_ID = 'smoketest0000000000000000';
+/** A Sentry DSN in the accepted shape, for --reporting. Not a real project. */
+const FAKE_SENTRY_DSN = 'https://00000000000000000000000000000001@o1.ingest.sentry.io/1';
+const NO_OUTBOUND_FETCH = fileURLToPath(new URL('no-outbound-fetch.ts', import.meta.url));
 const STARTUP_TIMEOUT_MS = 30_000;
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
@@ -41,13 +52,33 @@ interface Outcome {
 
 interface Check {
   readonly name: string;
-  readonly run: (origin: string) => Promise<Outcome>;
+  /** `reporting`: whether the site has a Sentry DSN, as its policy shows (see reportingMode). */
+  readonly run: (origin: string, reporting: boolean) => Promise<Outcome>;
 }
 
 /** The nonce in a CSP's script-src, the directive Next.js reads it from. */
 function cspNonce(csp: string | null): string | undefined {
   const scriptSrc = csp?.split(';').find((directive) => directive.trim().startsWith('script-src'));
   return /'nonce-([^']+)'/.exec(scriptSrc ?? '')?.[1];
+}
+
+/** The Reporting-Endpoints header a page must carry: csp.ts's value with a DSN, none without. */
+function expectReportingEndpoints(response: Response, reporting: boolean): string[] {
+  const header = response.headers.get('reporting-endpoints');
+  const expected = reporting ? REPORTING_ENDPOINTS : null;
+  return header === expected ? [] : [`Reporting-Endpoints is ${String(header)}`];
+}
+
+/**
+ * What a page tells the browser about error reporting: whether it is on
+ * (data-error-reporting on <html>), and never a Sentry DSN or host.
+ */
+function expectReportingMarkup(html: string, reporting: boolean): string[] {
+  const marked = /<html\b[^>]*\bdata-error-reporting="on"/.test(html);
+  return [
+    ...(marked === reporting ? [] : [`data-error-reporting is ${marked ? 'on' : 'missing'}`]),
+    ...(/sentry\.io/i.test(html) ? ['the page names a Sentry host'] : []),
+  ];
 }
 
 /**
@@ -57,7 +88,7 @@ function cspNonce(csp: string | null): string | undefined {
 function page(path: string, status: number, mustContain: readonly string[] = []): Check {
   return {
     name: `GET ${path}`,
-    run: async (origin) => {
+    run: async (origin, reporting) => {
       const response = await fetch(origin + path, { redirect: 'manual' });
       const html = await response.text();
       const csp = response.headers.get('content-security-policy');
@@ -70,9 +101,11 @@ function page(path: string, status: number, mustContain: readonly string[] = [])
         ...expectStatus(response, status),
         ...expectType(response, 'text/html'),
         ...(nonce === undefined ? ['no Content-Security-Policy with a script nonce'] : []),
-        ...(nonce !== undefined && csp !== buildContentSecurityPolicy(nonce, false)
+        ...(nonce !== undefined && csp !== buildContentSecurityPolicy(nonce, false, reporting)
           ? ['the Content-Security-Policy is not the one csp.ts builds for production']
           : []),
+        ...expectReportingEndpoints(response, reporting),
+        ...(status === 200 ? expectReportingMarkup(html, reporting) : []),
         ...(scripts.length === 0 ? ['no <script> tags, so the page did not render'] : []),
         ...(tagged.length < scripts.length
           ? [`${String(scripts.length - tagged.length)} <script> tags lack the CSP nonce`]
@@ -146,6 +179,35 @@ function api(method: string, path: string, status: number, error: string): Check
     run: async (origin) => {
       const response = await fetch(origin + path, { method, redirect: 'manual' });
       const body = await response.text();
+      const cacheControl = response.headers.get('cache-control');
+      const problems = [
+        ...expectStatus(response, status),
+        ...expectType(response, 'application/json'),
+        ...(cacheControl === 'no-store' ? [] : [`Cache-Control is ${String(cacheControl)}`]),
+        ...(body === JSON.stringify({ error }) ? [] : [`body is ${body.slice(0, 80)}`]),
+      ];
+      return { detail: `${String(response.status)}, ${body.slice(0, 40)}`, problems };
+    },
+  };
+}
+
+/**
+ * A monitoring route, given an empty body: without a DSN it doesn't exist
+ * (a JSON 404, like any unknown /api path); with one it refuses the body
+ * (400) before anything could reach Sentry.
+ */
+function monitoring(path: string, contentType: string): Check {
+  return {
+    name: `POST ${path}`,
+    run: async (origin, reporting) => {
+      const response = await fetch(origin + path, {
+        method: 'POST',
+        headers: { 'content-type': contentType },
+        body: '',
+        redirect: 'manual',
+      });
+      const body = await response.text();
+      const [status, error] = reporting ? [400, 'bad_request'] : [404, 'not_found'];
       const cacheControl = response.headers.get('cache-control');
       const problems = [
         ...expectStatus(response, status),
@@ -303,6 +365,8 @@ const CHECKS: readonly Check[] = [
   api('GET', '/api', 404, 'not_found'),
   api('GET', '/api/missing', 404, 'not_found'),
   api('POST', '/api/missing', 404, 'not_found'),
+  monitoring('/api/monitoring/events', 'application/x-sentry-envelope'),
+  monitoring('/api/monitoring/csp', 'application/csp-report'),
   redirect('/', '/en'),
   redirect('/apiary', '/en/apiary'),
   file('/icons/icon-192.png', 'image/png'),
@@ -323,7 +387,15 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
-function startServer(port: number): ChildProcess {
+/** The server's error reporting: off, or on with the fake DSN and no way out. */
+function reportingEnv(reporting: boolean): Record<string, string> {
+  if (!reporting) return { SENTRY_DSN: '' };
+  const preload = `--import=${NO_OUTBOUND_FETCH}`;
+  const nodeOptions = [process.env.NODE_OPTIONS, preload].filter(Boolean).join(' ');
+  return { SENTRY_DSN: FAKE_SENTRY_DSN, NODE_OPTIONS: nodeOptions };
+}
+
+function startServer(port: number, reporting: boolean): ChildProcess {
   const args = [NEXT_BIN, 'start', '--port', String(port), '--hostname', '127.0.0.1'];
   return spawn(process.execPath, args, {
     cwd: APP_DIR,
@@ -331,6 +403,7 @@ function startServer(port: number): ChildProcess {
       ...process.env,
       NEXT_PUBLIC_PRIVY_APP_ID: DUMMY_PRIVY_APP_ID,
       NEXT_TELEMETRY_DISABLED: '1',
+      ...reportingEnv(reporting),
     },
     // The server's own errors still show; its startup banner does not.
     stdio: ['ignore', 'ignore', 'inherit'],
@@ -368,10 +441,34 @@ async function stopServer(server: ChildProcess): Promise<void> {
   if (!stopped) server.kill('SIGKILL');
 }
 
-async function runChecks(origin: string): Promise<number> {
+/**
+ * Whether the site reports errors to Sentry. Only the server knows its DSN,
+ * so the policy of /en says: a report-to directive means a DSN is set. Every
+ * check then expects that one state exactly (policy, header and routes), so
+ * a site that is half on fails.
+ */
+async function reportingMode(origin: string): Promise<boolean> {
+  const response = await fetch(`${origin}/en`, { redirect: 'manual' });
+  await response.arrayBuffer();
+  const csp = response.headers.get('content-security-policy') ?? '';
+  return csp.split(';').some((directive) => directive.trim().startsWith('report-to '));
+}
+
+/** `expected`: the state a local server was started in; a deployment's is read from it. */
+async function runChecks(origin: string, expected?: boolean): Promise<number> {
+  const reporting = await reportingMode(origin);
+  process.stdout.write(
+    `Error reporting: ${reporting ? 'on (the policy asks for violation reports)' : 'off (no Sentry DSN)'}\n\n`,
+  );
+  if (expected !== undefined && reporting !== expected) {
+    process.stdout.write(
+      `FAIL  the server was started with reporting ${expected ? 'on' : 'off'}\n`,
+    );
+    return 1;
+  }
   let failed = 0;
   for (const check of CHECKS) {
-    const { detail, problems } = await check.run(origin);
+    const { detail, problems } = await check.run(origin, reporting);
     process.stdout.write(
       `${problems.length === 0 ? 'ok  ' : 'FAIL'}  ${check.name.padEnd(28)} ${detail}\n`,
     );
@@ -394,18 +491,22 @@ function deployedOrigin(argument: string | undefined): string | null {
 }
 
 async function main(): Promise<number> {
-  const deployed = deployedOrigin(process.argv[2]);
+  const args = process.argv.slice(2);
+  const reporting = args.includes('--reporting');
+  const deployed = deployedOrigin(args.find((arg) => !arg.startsWith('--')));
   if (deployed !== null) {
+    if (reporting)
+      throw new Error('--reporting is for a local server; a deployment is read as it is.');
     process.stdout.write(`Smoke test against the deployment at ${deployed}\n\n`);
     return await runChecks(deployed);
   }
   const port = await freePort();
   const origin = `http://127.0.0.1:${String(port)}`;
-  const server = startServer(port);
+  const server = startServer(port, reporting);
   try {
     await waitUntilReady(origin, server);
     process.stdout.write(`Smoke test against next start at ${origin}\n\n`);
-    return await runChecks(origin);
+    return await runChecks(origin, reporting);
   } finally {
     await stopServer(server);
   }
