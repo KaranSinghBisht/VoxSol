@@ -257,7 +257,7 @@
       "hidden_character": "Use plain letters, without invisible or control characters.",
       "address": "A name can't contain an address, or anything that looks like part of one. For a long name with a number, try a shorter one.",
       "long_number": "A name can't contain a phone or account number.",
-      "line_break": "Keep the name on one line.",
+      "mixed_scripts": "Write the name in one script: all English letters or all Hindi, for example, not both. A letter from another alphabet can make a name look like someone else's.",
       "taken": "You already have a contact with this name. Choose another, for example with a surname."
     },
     "addressProblems": {

@@ -66,6 +66,7 @@ describe('contactNameProblem: the rule each name breaks', () => {
       'hidden_character',
       'address',
       'long_number',
+      'mixed_scripts',
       'not_normalized',
     ]);
   });

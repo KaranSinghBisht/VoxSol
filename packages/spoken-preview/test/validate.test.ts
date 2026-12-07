@@ -150,7 +150,8 @@ describe('validation: names read out to the user', () => {
     ['a zero-width space', 'Mu​mmy', /invisible characters/],
     ['a right-to-left override', '‮Mummy', /invisible characters/],
     ['an address split by dots', split('.'), /must not hold an address/],
-    ['an address split by combining marks', split('͏'), /must not hold an address/],
+    ['an address split by combining marks', split('\u0489'), /must not hold an address/],
+    ['an address split by grapheme joiners', split('\u034F'), /invisible characters/],
     ['a phone number', 'Mummy 98765 43210', /phone or account number/],
   ])('rejects %s with a RangeError', (_label, name, message) => {
     expect(preview(contactNamed(name))).toThrow(RangeError);

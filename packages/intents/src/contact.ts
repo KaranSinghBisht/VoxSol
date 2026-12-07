@@ -12,6 +12,7 @@ const PROBLEM_MESSAGES: Readonly<Record<ContactNameProblem, string>> = {
   hidden_character: 'Use a plain name, without control or invisible characters.',
   address: 'Use the name of a saved contact, never an address.',
   long_number: 'Use the name of a saved contact, never a phone or account number.',
+  mixed_scripts: 'Use the name as it is saved, in one script.',
   not_normalized: 'Use the name in plain characters, without outer spaces.',
 };
 

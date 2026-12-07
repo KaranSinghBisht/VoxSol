@@ -5,8 +5,8 @@ import { nameInUse } from './name-key';
 
 /**
  * Why a name can't be saved: the @voxsol/intents rule (the name is
- * normalized first, so `not_normalized` never comes up), a line break the
- * signed record can't hold, or a name already in use.
+ * normalized first, so `not_normalized` never comes up), or a name already
+ * in use as contactNameKey compares names.
  */
 export const NAME_PROBLEMS = [
   'empty',
@@ -14,7 +14,7 @@ export const NAME_PROBLEMS = [
   'hidden_character',
   'address',
   'long_number',
-  'line_break',
+  'mixed_scripts',
   'taken',
 ] as const;
 export type NameProblem = (typeof NAME_PROBLEMS)[number];
@@ -52,7 +52,8 @@ function ruleProblem(problem: ContactNameProblem): NameProblem {
 function nameProblem(name: string, namesInUse: readonly string[]): NameProblem | null {
   const problem = contactNameProblem(name);
   if (problem !== null) return ruleProblem(problem);
-  if (!isContactNameLine(name)) return 'line_break';
+  // The intents rule already refuses line breaks; the signed record's own check stays the last word.
+  if (!isContactNameLine(name)) return 'hidden_character';
   return nameInUse(name, namesInUse) ? 'taken' : null;
 }
 

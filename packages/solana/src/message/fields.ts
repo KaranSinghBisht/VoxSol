@@ -7,7 +7,7 @@ import { contactNameProblem } from '@voxsol/intents/contact-name';
  * start a new line could forge one of the fixed lines a reader trusts.
  */
 
-/** Line and paragraph separators, which some viewers show as a new line. contactNameProblem allows them. */
+/** Line and paragraph separators, which some viewers show as a new line. contactNameProblem refuses them too; this module keeps its own check. */
 const LINE_SEPARATOR = /[\p{Zl}\p{Zp}]/u;
 
 /** An ISO 8601 time in UTC with milliseconds, as Date.prototype.toISOString writes it. */

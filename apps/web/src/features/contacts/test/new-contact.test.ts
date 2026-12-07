@@ -4,7 +4,7 @@ import { addressOf } from './helpers';
 
 const WALLET = addressOf(1);
 const FRIEND = addressOf(7);
-const CONTEXT = { wallet: WALLET, namesInUse: ['Ravi Kumar'] };
+const CONTEXT = { wallet: WALLET, namesInUse: ['Ravi Kumar', 'Mama'] };
 
 describe('checkNewContact', () => {
   it('accepts a plain name and a pasted address, normalizing the name and trimming the paste', () => {
@@ -20,7 +20,9 @@ describe('checkNewContact', () => {
     ['Mum\u200Bmy', 'hidden_character'],
     [`Mummy ${FRIEND}`, 'address'],
     ['Mummy 98765 43210', 'long_number'],
-    ['Mummy\u2028Papa', 'line_break'],
+    ['Mummy\u2028Papa', 'hidden_character'],
+    ['Mumm\u0443', 'mixed_scripts'],
+    ['\u041c\u0430\u043c\u0430', 'taken'],
     ['RAVI  KUMAR', 'taken'],
     ['ravikumar', 'taken'],
   ])('refuses the name %j as %s', (name, problem) => {

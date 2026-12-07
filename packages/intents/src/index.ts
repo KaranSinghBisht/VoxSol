@@ -21,9 +21,11 @@ export { ContactName } from './contact';
 export {
   CONTACT_NAME_PROBLEMS,
   MAX_CONTACT_NAME_LENGTH,
+  contactNameKey,
   contactNameProblem,
   containsHiddenCharacter,
   containsLongDigitRun,
+  mixesScripts,
   type ContactNameProblem,
 } from './contact-name';
 export {

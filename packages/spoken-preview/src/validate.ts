@@ -32,6 +32,7 @@ const NAME_RULES: Readonly<Record<ContactNameProblem, string>> = {
   hidden_character: 'must not hold control or invisible characters.',
   address: 'must not hold an address.',
   long_number: 'must not hold a phone or account number.',
+  mixed_scripts: 'must be written in one script.',
   not_normalized: 'must be NFKC-normalized, without outer spaces, as ContactName gives it.',
 };
 
