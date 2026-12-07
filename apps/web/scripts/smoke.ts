@@ -269,8 +269,18 @@ function foreignWrite(path: string): Check {
   };
 }
 
-/** The user routes that change state: first use and the address book. */
-const WRITE_ROUTES = ['/api/onboarding', '/api/contacts/changes'];
+/** A made-up proposal ID in the shape the send routes take: they refuse before reading it. */
+const SOME_PROPOSAL = '00000000-0000-4000-8000-000000000000';
+
+/** The user routes that change state: first use, the address book and sending. */
+const WRITE_ROUTES = [
+  '/api/onboarding',
+  '/api/contacts/changes',
+  '/api/sends',
+  `/api/sends/${SOME_PROPOSAL}/transaction`,
+  `/api/sends/${SOME_PROPOSAL}/submit`,
+  `/api/sends/${SOME_PROPOSAL}/cancel`,
+];
 
 /** Not a real secret: a deployment must refuse it like any other wrong one. */
 const WRONG_CRON_SECRET = 'Bearer smoke-test-wrong-secret-0000000000000000';
@@ -450,6 +460,8 @@ const CHECKS: readonly Check[] = [
   api('GET', '/api/me', 401, 'unauthorized'),
   api('GET', '/api/portfolio', 401, 'unauthorized'),
   api('GET', '/api/contacts', 401, 'unauthorized'),
+  api('GET', '/api/sends', 401, 'unauthorized'),
+  api('GET', `/api/sends/${SOME_PROPOSAL}`, 401, 'unauthorized'),
   ...WRITE_ROUTES.flatMap((path) => [api('POST', path, 401, 'unauthorized'), foreignWrite(path)]),
   api('GET', '/api', 404, 'not_found'),
   api('GET', '/api/missing', 404, 'not_found'),

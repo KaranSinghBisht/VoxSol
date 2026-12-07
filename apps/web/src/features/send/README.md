@@ -4,16 +4,20 @@ PLAN.md section 3, "Send to a contact": a saved contact from the signed address 
 
 ## Where things are
 
-| Path                                     | What it is                                                                                                                                                           |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `contract.ts`                            | The six routes' request and response shapes and their fixed error codes                                                                                              |
-| `server/`                                | The server steps (`planSend`, `listOpenSends`, `reissueSend`, `submitSend`, `sendStatus`, `cancelSend`), each over `server/deps.ts`, and `toResponse` for the routes |
-| `send-resume.ts`, `signed-memory.ts`     | Picking a send up after a reload or in another tab, and the signatures this browser made, kept in local storage                                                      |
-| `approval.ts`                            | The approval the browser checks against: built only from the user's input, the verified book, the registry and the session wallet                                    |
-| `rate-bands.ts`                          | The bands compiled into the bundle for an amount typed in rupees or dollars                                                                                          |
-| `send-controller.ts` and the `send-*.ts` | The browser's state machine (states in `send-state.ts`); after a signature, `send-follow.ts` decides from the browser's own RPC                                      |
-| `send-slot.ts`                           | Where the signed-in view keeps one wallet's controller, above the section switch                                                                                     |
-| `../approval/`                           | The approval sheet and "Hear it", for any action a passkey approves                                                                                                  |
+| Path                                     | What it is                                                                                                                          |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `contract.ts`                            | The six routes' request and response shapes and their fixed error codes                                                             |
+| `server/`                                | The server steps (`planSend`, `listOpenSends`, `reissueSend`, `submitSend`, `sendStatus`, `cancelSend`), each over `server/deps.ts` |
+| `server/send-routes.ts`, `route-glue.ts` | The six routes over the route kit (`src/server/README.md`), and how a step's answer becomes the kit's                               |
+| `server/db-store.ts`, `db-save.ts`       | The steps' store over `@voxsol/db`: every write in one transaction with its audit entry, the moves under the proposal's row lock    |
+| `server/live-deps.ts`                    | Prices (the portfolio's sources), the server's RPC (`../chain/server/`, Helius) and the priority fee                                |
+| `send-lock.ts`                           | The Web Locks API, so two tabs that signed one proposal take turns posting                                                          |
+| `send-resume.ts`, `signed-memory.ts`     | Picking a send up after a reload or in another tab, and the signatures this browser made, kept in local storage                     |
+| `approval.ts`                            | The approval the browser checks against: built only from the user's input, the verified book, the registry and the session wallet   |
+| `rate-bands.ts`                          | The bands compiled into the bundle for an amount typed in rupees or dollars                                                         |
+| `send-controller.ts` and the `send-*.ts` | The browser's state machine (states in `send-state.ts`); after a signature, `send-follow.ts` decides from the browser's own RPC     |
+| `send-slot.ts`                           | Where the signed-in view keeps one wallet's controller, above the section switch                                                    |
+| `../approval/`                           | The approval sheet and "Hear it", for any action a passkey approves                                                                 |
 
 ## Amounts in rupees or dollars
 
@@ -41,20 +45,46 @@ Once the wallet has signed, only the browser's own RPC decides the outcome. It s
 - First, an open send this browser signed whose signature has no "never" verdict: that signature is followed as its own, with its own bound, whatever the server reports (a reload while the post is on its way lists it as pending). No Review and no fresh copy until its own RPC proves the signature never landed; on "couldn't confirm", only Cancel, a fence that unlocks nothing.
 - Then a submitted send: the signature the server names. It counts as this browser's own only if it is the one remembered here; otherwise it is followed with the claimed transaction's stored height and can end only in "the server reports sent" or "failed", in words that say this device didn't sign it, or in "couldn't confirm". No verdict is remembered for it.
 - Then a pending send: "You have a send waiting". Review (only for a send this browser planned) fetches a fresh transaction and checks it from scratch against an approval built from the verified book's contact at that address, the send's token and its exact amount; Cancel calls it off. A send planned elsewhere, or made up by a hacked server, shows as waiting from another device, with Cancel only.
-- In the live controller too, no second signature is made for a proposal while a signature this browser made for it lacks a "never" verdict: Approve follows the earlier one instead, and a signature that comes back after another tab signed the same proposal is never posted.
+- In the live controller too, no second signature is made for a proposal while a signature this browser made for it lacks a "never" verdict (a "final" or "landed" verdict blocks too): Approve follows the earlier one instead, and a signature that comes back after another tab signed the same proposal is never posted.
+- After signing, the check, the memory and the first post run holding the proposal's lock across this browser's tabs (`navigator.locks.request`, `send-lock.ts`), let go once the post answers: of two tabs that signed in the same moment, the second finds the first's signature and follows it, so only one posts. Where the browser has no Web Locks API, it runs at once, as before the lock: each tab still checks local storage first, and an honest server's claim sends only one.
+- The "planned here" mark keeps the token, amount and recipient the plan answered with. Review is offered only while the server lists exactly those under the ID; any other facts show as a send from another device, with Cancel only. If the signature can't be written to local storage, the proposal's mark is dropped too (every mark, if even that write fails), so a reload never offers Review for a proposal this browser signed.
 - The server refuses a new plan (`send_in_flight`) while one of the user's sends is submitted and not yet final or failed.
 
-## For the route lane
+## The routes
 
-What the routes must get right, from the security reviews (7 Dec 2026):
+All six are written with the route kit (`src/server/README.md`): the Privy access token, the user's budget, the site's own `Origin` on a write, a JSON body checked by the contract's schema (at most 4 KiB), the path's `{id}` as a UUID, first use done, and a database. Until `DATABASE_URL` is set they answer 503 `not_configured`, which the screen shows as "sending is not available", and the note beside "Add money" stays true. Every error is one of the contract's fixed codes over the kit's own; `over_cap` carries `valueInr` and `sol_reserve` `maxSol` beside the code; a 502 or 503 says when to come back.
 
-- Add `GET /api/sends` (`listOpenSends`), and wire `openSends` in `server/deps.ts` to `listOpenProposals` from `@voxsol/db`, each row read with `readStoredSend`. Plan now calls it first.
-- Claim, cancel, finalize and fail serialize on the proposal's row (`select ... for update` inside the transaction) and every time comes from the database's clock (`voxsol.clock()`), never the caller's. The `@voxsol/db` functions named in `server/deps.ts` do both; `recordIssuedTransaction` locks the same row and counts on its own counter row, so the 20-limit holds at any isolation level.
-- `sendTransaction` answers `rejected` only for a single attempt that failed preflight. A node's "already processed" counts as `accepted`. After an unclear attempt (a timeout, a 5xx, a dropped connection), never retry on another provider: answer `unknown` and let `sendStatus` settle it.
-- Signature status and the finalized block height come from the same provider, and the status response's context slot must be at or past the slot of that height: otherwise answer `chain_unavailable` rather than decide.
-- A signature is `finalized` only when its `confirmationStatus` is `finalized`; `processed` and `confirmed` are `pending`.
-- Map `DbError` codes: `conflict` from `recordIssuedTransaction` (the 21st transaction, or a repeated hash) is `reissue_limit`; `invalid_transition` and `proposal_expired` there are `not_pending` and `expired`. At repeatable read or above, a raced 21st fails to serialize (`database_error`): answer `unavailable`, and the browser starts again.
-- Wire `server/deps.ts` to `@voxsol/db` with the functions its comments name, and answer with `toResponse`.
+| Route                              | Kit                                                         | What it does                                                                                                                          |
+| ---------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/sends`                  | write, screening `clear_only`, Idempotency-Key **required** | Plans a send (`server/plan.ts`); the answer is stored under the key in the transaction that stores the proposal                       |
+| `GET /api/sends`                   | read                                                        | The open sends as read, then settles the submitted ones the chain has decided (at most 2 a call)                                      |
+| `POST /api/sends/{id}/transaction` | write, screening `clear_only`, no key                       | A fresh transaction (`server/reissue.ts`): each call issues a distinct one by design, and a retry only takes one more of the 20       |
+| `POST /api/sends/{id}/submit`      | write, no screening, no key                                 | The signed transaction (`server/submit.ts`): the database's claim lets exactly one submit send; a retry reports the send as it stands |
+| `GET /api/sends/{id}`              | read                                                        | Where the send stands, settled from the chain (`server/status.ts`)                                                                    |
+| `POST /api/sends/{id}/cancel`      | write, no screening, no key                                 | Calls off a pending send; twice answers the same                                                                                      |
+
+The browser posts `{}` to `/transaction` and `/cancel`, and sends a fresh `Idempotency-Key` with each plan, asking once more with the same key when no answer came back at all (`send-api.ts`): if the first was stored, the server sends that proposal again rather than planning a second.
+
+What the routes hold to, from the security reviews (7 Dec 2026):
+
+- **Screening.** The wallet, the recipient, the token account it is paid into and that account's owner are screened through the kit's `call.screen`, whose rule for plan and reissue is `clear_only`; anything but clear refuses (`own_wallet_blocked`, `recipient_blocked`, `screening_unavailable`). The beta cap, the SOL reserve and the token policy are applied on the server as in the browser.
+- **Open sends.** `openSends` is `listOpenProposals`, each row read with `readStoredSend`; plan refuses `send_in_flight` while one is submitted.
+- **The row lock and the database's clock.** Claim, cancel, finalize and fail each take the proposal's row lock first (`lockProposal`, `select ... for update`), and every time is the database's (`voxsol.clock()`). The claim is `claimProposal`: under the lock it approves a pending send (`proposal_expired` past its time) and claims it, so of two submits the second gets `already_claimed`, never `invalid_transition` (a race test on a real Postgres in `packages/db/test/integration`). Finalize and fail write only from submitted, so a send settled twice is written once. The steps' own clock is `databaseClock`, read once per request.
+- **Sending.** `sendTransaction` goes to Helius once (`../chain/server/`), not tied to the request's signal, so a browser that leaves right after approving can't stop a send the claim committed. It is `rejected` only for a JSON-RPC -32002 carrying the simulation's error (a preflight refusal, never forwarded); "already processed" is `accepted`; anything else (a timeout, an HTTP error, a dropped connection, -32002 without a simulation) is `unknown`, never retried here or on another provider, and status settles it.
+- **Settling.** Status and the finalized height come from the same provider; the finalized height is read with its slot (`getEpochInfo`), and a "not found" counts only from an answer whose context slot is at or past it, otherwise `chain_unavailable` and nothing is decided. A signature is final only at `confirmationStatus` `finalized`. Past 10,000 blocks after the last valid height (`STATUS_HISTORY_BLOCKS`), "not found" also needs the provider's archive (`getTransaction`, which Helius documents as complete from genesis) to have no such transaction.
+- **Database refusals.** `recordIssuedTransaction`'s `conflict` (a 21st, or a repeated hash) is `reissue_limit`, `invalid_transition` is `not_pending`, `proposal_expired` is `expired`; a raced 21st that fails to serialize answers `unavailable`, and the browser starts again.
+- **Answers.** The steps' results go through the kit (`route-glue.ts`), not `toResponse`: the kit makes every response (no-store, refusal logging, the idempotent answer), and it gained figures beside a code and Retry-After on a 502 for these routes.
+
+**Audit and ledger, per step**, each in the transaction that makes the change: plan writes `intent` and `simulation` (with the issued transaction's `messageHash`) with the proposal and its first issued transaction; reissue writes `simulation` with each new issued transaction; the claim writes `approval`, `signature` and the ledger entry (status `submitted`) with the move to submitted; finalize writes `outcome` `finalized` with its slot and moves the ledger entry to finalized, in the transaction that marks the proposal final; fail writes `outcome` `failed` with its code and moves the ledger entry to failed; cancel writes `outcome` `cancelled`. No new kind or column was needed, so no migration: the simulation entry's schema gained an optional `messageHash`.
+
+**Settling without the browser.** A user may close the app right after approving. The send then settles at their next `GET /api/sends` or status call, and in the daily housekeeping run (`../jobs/README.md`: at most 25 a run, the longest waiting first), each by the status rule above. Nothing is failed without that proof.
+
+## Before the owner's script
+
+1. A database: `packages/db/README.md`, "Set up Supabase" and "Run migrations", with the certificate committed and `DATABASE_URL` set. Until then every send route answers `not_configured`.
+2. Identity tokens on in Privy's dashboard (`../onboarding/server/README.md`, "Before first use can work"): without them first use can't complete, and every send route answers `onboarding_required`.
+3. The sanctions refresh has stored a list (`../screening/README.md`): without one, screening can't say, and every plan is refused `screening_unavailable`.
+4. `HELIUS_API_KEY` and `JUPITER_API_KEY` set, as production already has them.
 
 ## Owner's test script (about 20 minutes, localhost, a throwaway wallet with a few rupees of SOL and USDC)
 

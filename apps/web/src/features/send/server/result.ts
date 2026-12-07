@@ -1,8 +1,7 @@
 import 'server-only';
-import { NO_STORE, RETRY_AFTER_SECONDS } from '@/features/auth/server/request-auth';
 import { describeError } from '@/observability/error-detail';
 import type { ServerLog } from '@/observability/server-log';
-import { SEND_ERRORS, type SendError, type SendErrorBody } from '../contract';
+import type { SendError, SendErrorBody } from '../contract';
 
 /** A step's answer: the body to send with its status, or a fixed error code. */
 export type SendResult<T> =
@@ -58,22 +57,4 @@ export async function fromChain<T>(call: () => Promise<T>): Promise<T> {
   } catch (error) {
     throw new ChainFault(error);
   }
-}
-
-/** JSON.stringify with bigints as decimal strings: the contract's amounts are strings. */
-function jsonBody(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) =>
-    typeof item === 'bigint' ? item.toString() : item,
-  );
-}
-
-/**
- * The HTTP response for a step's result: never cached; 502 and 503 say when
- * to come back. For the route lane, so every send route answers alike.
- */
-export function toResponse<T>(result: SendResult<T>): Response {
-  const status = result.ok ? result.status : SEND_ERRORS[result.body.error];
-  const headers: Record<string, string> = { ...NO_STORE, 'Content-Type': 'application/json' };
-  if (status === 502 || status === 503) headers['Retry-After'] = String(RETRY_AFTER_SECONDS);
-  return new Response(jsonBody(result.ok ? result.value : result.body), { status, headers });
 }

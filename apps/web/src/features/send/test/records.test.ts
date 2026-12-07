@@ -2,7 +2,6 @@ import { TOKENS } from '@voxsol/intents/tokens';
 import { describe, expect, it } from 'vitest';
 import type { StoredSend } from '../server/deps';
 import { bandedPrices, ledgerEntry, readRebuild, rebuildJson } from '../server/records';
-import { answer, refuse, toResponse } from '../server/result';
 import { readStoredSend, type ProposalLike } from '../server/stored-proposal';
 import { bytesAddress, TOKEN_ACCOUNT_RENT } from './chain-fixtures';
 
@@ -110,23 +109,5 @@ describe('ledgerEntry', () => {
         },
       ],
     });
-  });
-});
-
-describe('toResponse', () => {
-  it('answers with the contract’s status, never cached, amounts as strings', async () => {
-    const ok = toResponse(answer({ amount: 5n }, 201));
-    expect(ok.status).toBe(201);
-    expect(ok.headers.get('Cache-Control')).toBe('no-store');
-    expect(await ok.json()).toEqual({ amount: '5' });
-  });
-
-  it('sends each refusal with its status, and Retry-After only for 502 and 503', async () => {
-    const capped = toResponse(refuse('over_cap', { valueInr: '18500.00' }));
-    expect(capped.status).toBe(422);
-    expect(await capped.json()).toEqual({ error: 'over_cap', valueInr: '18500.00' });
-    expect(capped.headers.get('Retry-After')).toBeNull();
-    expect(toResponse(refuse('chain_unavailable')).headers.get('Retry-After')).toBe('30');
-    expect(toResponse(refuse('unavailable')).status).toBe(503);
   });
 });
