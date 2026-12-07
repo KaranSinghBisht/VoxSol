@@ -1,6 +1,7 @@
 import type { PrepareDeps } from './prepare-send';
 import type { SendApi } from './send-api';
 import type { AfterSignatureChain } from './send-follow-view';
+import type { SendLock } from './send-lock';
 import { IDLE, type SendState } from './send-state';
 import type { SignedMemory } from './signed-memory';
 
@@ -15,6 +16,8 @@ export interface SendControllerDeps extends PrepareDeps {
   readonly onFinalized: () => void;
   /** The signatures this browser made, kept across reloads (signed-memory.ts). */
   readonly signed: SignedMemory;
+  /** Takes turns with this browser's other tabs on a proposal's signed send (send-lock.ts). */
+  readonly lock: SendLock;
 }
 
 /**

@@ -9,6 +9,7 @@ import { requestFreshBalances } from '@/features/portfolio/fresh-balances';
 import { lifeBoundOn } from './life-bound';
 import { createSendApi } from './send-api';
 import { createSendController, type SendController } from './send-controller';
+import { browserSendLock } from './send-lock';
 import type { SendSlot } from './send-slot';
 import type { SendState } from './send-state';
 import { pageSignedMemory, storageSignedMemory, type SignedMemory } from './signed-memory';
@@ -52,6 +53,7 @@ function makeController({ wallet, chain }: SendControllerOptions): SendControlle
       requestFreshBalances(wallet);
     },
     signed: signedMemory(),
+    lock: browserSendLock(),
   });
 }
 

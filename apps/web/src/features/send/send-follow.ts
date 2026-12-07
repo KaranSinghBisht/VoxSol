@@ -247,19 +247,21 @@ export function followOwnSignature(
 }
 
 /**
- * Follows a signed send: remembers the signature as this browser's own,
- * starts reading the chain at once, and posts the signed transaction
- * alongside, so a submit that never answers can't hold the follow up. If
- * another tab signed this proposal meanwhile, these bytes are never posted:
- * that tab's signature is followed instead.
+ * The check, the memory and the first post of a signed send, run holding
+ * the proposal's lock: if another tab signed this proposal meanwhile, these
+ * bytes are never posted, and that tab's signature is followed instead.
+ * Otherwise the signature is remembered as this browser's own, the chain
+ * is read at once, and the post goes alongside; the lock is let go once the
+ * post answers (at most SUBMIT_TIMEOUT_MS), so a tab waiting on it then
+ * finds this signature remembered.
  */
-export function submitSigned(
+async function claimAndPost(
   flow: Flow,
   token: number,
   send: PreparedSend,
   signedWire: string,
   refresh: Refresh,
-): void {
+): Promise<void> {
   const signature = signatureOf(signedWire);
   const { proposalId, lifeBound, expiresAt } = send;
   const prior = unprovenSignature(flow, proposalId);
@@ -281,7 +283,33 @@ export function submitSigned(
   const f = follower(flow, token, target, refresh, { view: 'sending', follow });
   f.submitting = true;
   begin(f);
-  flow.track('submit', () => submitOnce(f, signedWire));
+  await submitOnce(f, signedWire);
+}
+
+/** The lock a proposal's signed sends take turns on, across this browser's tabs. */
+export function sendLockName(proposalId: string): string {
+  return `voxsol.send.${proposalId}`;
+}
+
+/**
+ * Follows a signed send (claimAndPost), holding the proposal's lock across
+ * this browser's tabs (send-lock.ts), so of two tabs that both signed it,
+ * only one posts. Where the browser has no Web Locks API, it runs at once,
+ * as it did before the lock: each tab still checks the other's signature
+ * in local storage first.
+ */
+export function submitSigned(
+  flow: Flow,
+  token: number,
+  send: PreparedSend,
+  signedWire: string,
+  refresh: Refresh,
+): void {
+  flow.track('submit', () =>
+    flow.deps.lock(sendLockName(send.proposalId), () =>
+      claimAndPost(flow, token, send, signedWire, refresh),
+    ),
+  );
 }
 
 /** Shows the send as confirming and reads the chain at once. */

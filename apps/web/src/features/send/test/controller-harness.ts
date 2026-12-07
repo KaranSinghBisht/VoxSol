@@ -23,6 +23,7 @@ import { submitSend } from '../server/submit';
 import type { SendAnswer, SendApi } from '../send-api';
 import { createSendController, type SendController, type SignChecked } from '../send-controller';
 import type { AfterSignatureChain } from '../send-follow-view';
+import { RUN_AT_ONCE, type SendLock } from '../send-lock';
 import { LIFE_LAG_BLOCKS, type SendPhase } from '../send-state';
 import type { StartContext } from '../send-steps';
 import { pageSignedMemory, type SignedMemory } from '../signed-memory';
@@ -180,6 +181,8 @@ export interface ControllerOptions {
   readonly reads?: BrowserReads;
   /** Shared between controllers to stand for local storage across a reload or a second tab. */
   readonly signed?: SignedMemory;
+  /** The tabs' lock; by default none, as in a browser without the Web Locks API. */
+  readonly lock?: SendLock;
 }
 
 /**
@@ -192,6 +195,7 @@ export function controllerOver(world: World, options: ControllerOptions | SendAp
     api = apiOver(world),
     reads = honestReads(),
     signed = pageSignedMemory(),
+    lock = RUN_AT_ONCE,
   } = 'plan' in options ? { api: options } : options;
   const time = manualTime(world);
   const onFinalized = vi.fn();
@@ -209,6 +213,7 @@ export function controllerOver(world: World, options: ControllerOptions | SendAp
     schedule: time.schedule,
     onFinalized,
     signed,
+    lock,
   });
   onTestFailed(() => {
     const pending = controller.inFlight();
