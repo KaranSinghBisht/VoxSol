@@ -12,7 +12,9 @@ import { validateApproval, type Approval, type SendApproval, type SwapApproval }
 import { sendAccountsOf, verifySendInstructions, type SendAccounts } from './send-instructions';
 import { verifySendOutcome } from './send';
 import { verifySwapOutcome } from './swap';
+import { verifySwapAuxiliary } from '../swap/bind-auxiliary';
 import { swapAccountsOf, verifySwapRoute } from '../swap/bind-route';
+import { LAMPORTS_PER_SIGNATURE } from '../observe/observe';
 
 /** What the browser check needs from the browser: its own loader and RPC connection. */
 export interface CheckDependencies {
@@ -56,14 +58,29 @@ async function checkSend(
   return verified.ok ? observed : verified;
 }
 
+/** The base and priority fee the wallet pays, before simulating: nothing when someone else pays. */
+function networkFeePaidBy(
+  transaction: DecodedTransaction,
+  allowed: AllowedInstructions,
+  wallet: SwapApproval['wallet'],
+): bigint {
+  if (transaction.feePayer !== wallet) return 0n;
+  const base = LAMPORTS_PER_SIGNATURE * BigInt(transaction.signers.length);
+  return base + allowed.computeBudget.priorityFee;
+}
+
 async function checkSwap(
   transaction: DecodedTransaction,
   allowed: AllowedInstructions,
   approval: SwapApproval,
   rpc: ObservationRpc,
 ): Promise<Checked<ObservedChange>> {
-  const bound = verifySwapRoute(allowed.instructions, approval, await swapAccountsOf(approval));
+  const accounts = await swapAccountsOf(approval);
+  const bound = verifySwapRoute(allowed.instructions, approval, accounts);
   if (!bound.ok) return bound;
+  const feePaidByUser = networkFeePaidBy(transaction, allowed, approval.wallet);
+  const auxiliary = verifySwapAuxiliary(allowed.instructions, approval, accounts, feePaidByUser);
+  if (!auxiliary.ok) return auxiliary;
   const observed = await observe(transaction, allowed, approval, rpc);
   if (!observed.ok) return observed;
   const verified = verifySwapOutcome(observed.value, approval);
