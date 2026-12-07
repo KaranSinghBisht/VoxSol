@@ -23,12 +23,24 @@ describe('buildContentSecurityPolicy in production', () => {
     expect(scripts).not.toContain("'unsafe-eval'");
   });
 
+  // Under 'strict-dynamic' a host would be ignored, so one here would only mislead.
+  it('names no host in script-src, not even Turnstile', () => {
+    expect(policy.get('script-src')).toEqual(["'self'", `'nonce-${NONCE}'`, "'strict-dynamic'"]);
+  });
+
   it("allows inline styles, with no nonce to cancel 'unsafe-inline'", () => {
     expect(policy.get('style-src')).toEqual(["'self'", "'unsafe-inline'"]);
   });
 
-  it("frames only Privy's auth origin", () => {
-    expect(policy.get('frame-src')).toEqual(['https://auth.privy.io']);
+  it("frames only Privy's auth origin and Turnstile's challenge", () => {
+    expect(policy.get('frame-src')).toEqual([
+      'https://auth.privy.io',
+      'https://challenges.cloudflare.com',
+    ]);
+  });
+
+  // frame-src governs frames wherever it exists, so child-src keeps Privy's guide only.
+  it("lists only Privy's auth origin in child-src", () => {
     expect(policy.get('child-src')).toEqual(['https://auth.privy.io']);
   });
 
@@ -58,8 +70,11 @@ describe('buildContentSecurityPolicy in development', () => {
     expect(policy.get('script-src')).toContain(`'nonce-${NONCE}'`);
   });
 
-  it('keeps the same Privy sources', () => {
-    expect(policy.get('frame-src')).toEqual(['https://auth.privy.io']);
+  it('keeps the same Privy and Turnstile sources', () => {
+    expect(policy.get('frame-src')).toEqual([
+      'https://auth.privy.io',
+      'https://challenges.cloudflare.com',
+    ]);
     expect(policy.get('style-src')).toEqual(["'self'", "'unsafe-inline'"]);
   });
 });

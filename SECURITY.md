@@ -54,6 +54,22 @@ grep -rlF 'in conjunction with custom error map' apps/web/.next
 
 viem 2.57.17, in Privy's Ethereum code, pins ws 8.21.0. An override in `pnpm-workspace.yaml` moves every ws 8 copy to 8.23.1. WalletConnect's ws 7.5.14 already has the backported fix. Remove the override once viem ships ws 8.23.0 or later.
 
+## Content-Security-Policy: Privy's CAPTCHA
+
+Privy can ask Cloudflare Turnstile for an invisible CAPTCHA before it sends a login code, so a script can't make Privy mail VoxSol-branded codes to any address. It is switched on in Privy's dashboard (App settings, Advanced); the app works with it on or off. For it the policy gains exactly one source:
+
+- `frame-src https://challenges.cloudflare.com`: Turnstile's challenge runs in an iframe from that origin.
+
+Nothing else was added, and why, checked on 7 Dec 2026 against Privy 3.52.1, `@marsidev/react-turnstile` 1.6.4 and Turnstile's live `api.js`:
+
+- **script-src stays host-free.** Privy mounts an invisible Turnstile widget itself, in a hidden element, once it has started for a signed-out visitor (in VoxSol, after "Sign in" is tapped, since Privy loads lazily). Its Turnstile wrapper loads `https://challenges.cloudflare.com/turnstile/v0/api.js` through `@marsidev/react-turnstile`, which inserts the script with `document.createElement` from Privy's lazily loaded chunk. `'strict-dynamic'` trusts a script that a trusted script inserts, and CSP3 browsers ignore host sources whenever `'strict-dynamic'` is present, so a host there would change nothing.
+- **The nonce goes to Privy.** `apps/web/src/features/auth/auth-provider.tsx` passes the page's nonce to `PrivyProvider` as `config.scriptNonce`, which Privy sets on that loader script only (Cloudflare's own advice: "Include your nonce in the `api.js` script tag"). It matters in browsers that know nonces but not `'strict-dynamic'`, such as Safari before 15.4. The nonce is read from the page's own scripts in the browser (`apps/web/src/security/page-nonce.ts`), not passed down from the server: switching language is a client-side navigation whose server render gets a new nonce the document's policy has never seen. Privy leaves `scriptNonce` out of the configuration it reports to its analytics.
+- **connect-src needs nothing new.** Turnstile's only fetch from the page in normal use is pre-clearance, which goes to the page's own origin (`'self'`, as Cloudflare's CSP page says). After a failed challenge Turnstile may send an automatic troubleshooting report to `challenges.cloudflare.com` with `sendBeacon`; the policy blocks it, which is harmless.
+- **No srcdoc frame.** Privy's type comment for `scriptNonce` mentions one; the `api.js` served on 7 Dec 2026 creates only iframes with a `challenges.cloudflare.com` address.
+- **Not hCaptcha.** Privy also offers hCaptcha, which needs `hcaptcha.com` and `*.hcaptcha.com` in four directives and ignores `scriptNonce`. Choose Turnstile in the dashboard; switching provider needs a policy change first.
+
+Re-check this on every Privy upgrade and when Privy's CSP guide changes.
+
 ## Known gaps in the Content-Security-Policy
 
 `apps/web/src/proxy.ts` gives every page a fresh nonce Content-Security-Policy. It skips `/api`, `/_next/static`, `/_next/image` and `/_vercel` on purpose:

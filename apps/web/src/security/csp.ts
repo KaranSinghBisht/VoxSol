@@ -10,6 +10,8 @@ export function createNonce(): string {
 const PRIVY_AUTH = 'https://auth.privy.io';
 /** Privy's RPC proxy. */
 const PRIVY_RPC = 'https://*.rpc.privy.systems';
+/** Cloudflare Turnstile, Privy's CAPTCHA: its loader script and its challenge iframe. */
+const TURNSTILE = 'https://challenges.cloudflare.com';
 
 /**
  * The Content-Security-Policy for one request. Next.js reads the nonce from
@@ -25,11 +27,16 @@ const PRIVY_RPC = 'https://*.rpc.privy.systems';
  * - connect-src: Privy's API and its RPC proxy.
  * The guide says these lists change between SDK versions: re-check it on every Privy upgrade.
  *
+ * Privy's CAPTCHA (Cloudflare Turnstile, switched on in Privy's dashboard)
+ * needs one entry: Turnstile's challenge iframe, in frame-src. Its loader
+ * script needs none. Privy inserts it from its own chunk with createElement,
+ * which 'strict-dynamic' already trusts, and carries the page's nonce
+ * (PrivyProvider's config.scriptNonce, see security/page-nonce.ts) for
+ * browsers that know nonces but not 'strict-dynamic'. A host in script-src
+ * would do nothing: with 'strict-dynamic', CSP3 browsers ignore host sources
+ * there. SECURITY.md has the evidence.
+ *
  * Still to add, each when it lands:
- * - CAPTCHA (Cloudflare Turnstile), if it is turned on in Privy:
- *   https://challenges.cloudflare.com in frame-src, and the nonce passed to
- *   PrivyProvider as config.scriptNonce. A host in script-src would do
- *   nothing: with 'strict-dynamic', CSP3 browsers ignore host sources there.
  * - A Privy base domain, if one is enabled: that instance, e.g. https://privy.voxsol.app.
  * - The Helius secure RPC URL the browser simulates through, in connect-src.
  * - Violation reports (report-to) into Sentry, so a Privy change that needs a
@@ -51,7 +58,7 @@ export function buildContentSecurityPolicy(nonce: string, isDev: boolean): strin
     'connect-src': ["'self'", PRIVY_AUTH, PRIVY_RPC],
     'worker-src': ["'self'"],
     'manifest-src': ["'self'"],
-    'frame-src': [PRIVY_AUTH],
+    'frame-src': [PRIVY_AUTH, TURNSTILE],
     'child-src': [PRIVY_AUTH],
     'object-src': ["'none'"],
     'base-uri': ["'none'"],

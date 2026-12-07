@@ -38,9 +38,16 @@ export interface PrivySheetText {
  *   does. The CSP blocks that host, so the request would only log an error.
  *
  * `sheet` is the sign-in sheet's header and message in the page's language.
+ *
+ * `scriptNonce` is the page's CSP nonce (security/page-nonce.ts). Privy
+ * 3.52.1 puts it on one script only, the Cloudflare Turnstile loader its
+ * CAPTCHA adds once CAPTCHA is on in the dashboard, and leaves it out of
+ * the config it reports to its own analytics. Without one, the loader goes
+ * in without a nonce, which 'strict-dynamic' still admits in current browsers.
  */
-export function buildPrivyConfig(sheet: PrivySheetText): PrivyClientConfig {
+export function buildPrivyConfig(sheet: PrivySheetText, scriptNonce?: string): PrivyClientConfig {
   return {
+    ...(scriptNonce === undefined ? {} : { scriptNonce }),
     loginMethods: ['google', 'email', 'passkey'],
     appearance: {
       walletChainType: 'solana-only',

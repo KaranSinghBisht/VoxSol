@@ -53,6 +53,15 @@ describe('buildPrivyConfig', () => {
   it('leaves Solana RPCs for the signing slice', () => {
     expect(config).not.toHaveProperty('solana');
   });
+
+  it("hands Privy the page's nonce for its CAPTCHA loader", () => {
+    const nonce = 'q2dVb3hTb2xOb25jZTEyMw==';
+    expect(buildPrivyConfig(sheet, nonce).scriptNonce).toBe(nonce);
+  });
+
+  it('sets no nonce when the page has none', () => {
+    expect(config).not.toHaveProperty('scriptNonce');
+  });
 });
 
 describe('the sign-in sheet text', () => {
