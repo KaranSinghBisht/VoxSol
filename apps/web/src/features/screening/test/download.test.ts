@@ -1,19 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DownloadError, downloadBytes, type DownloadProblem, type Fetch } from '../server/download';
+import { OFAC_DOWNLOAD_HOSTS, SDN_ZIP_URL } from '../server/fetch-list';
+import { urlOf } from './fetch-helpers';
 
-const URL_ =
-  'https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN_XML.ZIP';
-const SIGNED = 'https://bucket.s3.us-gov-west-1.amazonaws.com/SDN.XML?X-Amz-Security-Token=secret';
+/** Where OFAC's service sent the download on 7 Dec 2026, with a stand-in signature. */
+const STORAGE =
+  'https://wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com/Published/SDN_XML.ZIP?X-Amz-Security-Token=secret';
 
-function respondWith(response: Response) {
-  return vi.fn<Fetch>(() => Promise.resolve(response));
+function redirectTo(location: string, status = 302): Response {
+  return new Response(null, { status, headers: { location } });
 }
 
-/** A response as fetch gives it after following a redirect to `url`. */
-function redirectedTo(url: string, body: BodyInit, init: ResponseInit = {}): Response {
-  const response = new Response(body, init);
-  Object.defineProperty(response, 'url', { value: url });
-  return response;
+/** A fetch that answers each call with the next response, in order. */
+function answering(...responses: Response[]) {
+  const queue = [...responses];
+  return vi.fn<Fetch>(() => {
+    const next = queue.shift();
+    return next === undefined
+      ? Promise.reject(new Error('no more answers'))
+      : Promise.resolve(next);
+  });
 }
 
 /** A body that arrives in chunks of `size` bytes, `count` times. */
@@ -41,57 +47,93 @@ async function problemOf(work: Promise<unknown>): Promise<DownloadProblem | null
   }
 }
 
-const OPTIONS = { maxBytes: 1_000, signal: new AbortController().signal };
+const OPTIONS = {
+  allowedHosts: OFAC_DOWNLOAD_HOSTS,
+  maxBytes: 1_000,
+  signal: new AbortController().signal,
+};
 
-describe('downloadBytes', () => {
-  it('returns the body after following the redirect to storage', async () => {
-    const fetchImpl = respondWith(redirectedTo(SIGNED, chunked(100, 3)));
-    const bytes = await downloadBytes(URL_, { ...OPTIONS, fetch: fetchImpl });
-    expect(bytes).toHaveLength(300);
-    expect(bytes[0]).toBe(1);
-    expect(bytes[299]).toBe(3);
-    expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({ redirect: 'follow', cache: 'no-store' });
+function download(fetchImpl: Fetch, options: Partial<typeof OPTIONS> = {}) {
+  return downloadBytes(SDN_ZIP_URL, { ...OPTIONS, ...options, fetch: fetchImpl });
+}
+
+describe('downloadBytes and redirects', () => {
+  it('follows OFAC to its storage by hand, and keeps the file stamp', async () => {
+    const stored = new Response(chunked(100, 3), {
+      headers: { 'last-modified': 'Wed, 02 Dec 2026 14:33:12 GMT', etag: '"9f16afc9"' },
+    });
+    const fetchImpl = answering(redirectTo(STORAGE), stored);
+    const result = await download(fetchImpl);
+    expect(result.bytes).toHaveLength(300);
+    expect(result).toMatchObject({ lastModified: '2026-12-02T14:33:12.000Z', etag: '"9f16afc9"' });
+    expect(fetchImpl.mock.calls.map(([url]) => urlOf(url))).toEqual([SDN_ZIP_URL, STORAGE]);
+    for (const [, init] of fetchImpl.mock.calls) expect(init).toMatchObject({ redirect: 'manual' });
   });
 
+  it('takes the file straight from OFAC too, without a stamp it can read', async () => {
+    const fetchImpl = answering(new Response('zip', { headers: { etag: 'not quoted' } }));
+    expect(await download(fetchImpl)).toMatchObject({ lastModified: null, etag: null });
+  });
+
+  it.each([
+    ['another host', 'https://example.com/SDN_XML.ZIP'],
+    [
+      'a host that only ends with an allowed name',
+      'https://evil-sanctionslistservice.ofac.treas.gov/x',
+    ],
+    ['another bucket on the same storage', 'https://other.s3.us-gov-west-1.amazonaws.com/x'],
+    ['plain http', 'http://wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com/x'],
+    ['another port', 'https://sanctionslistservice.ofac.treas.gov:8443/x'],
+    ['credentials in the URL', 'https://user:pw@sanctionslistservice.ofac.treas.gov/x'],
+    ['no location at all', ''],
+  ])('refuses a redirect to %s without fetching it', async (_label, location) => {
+    const fetchImpl = answering(redirectTo(location), new Response('never'));
+    expect(await problemOf(download(fetchImpl))).toBe('redirect_refused');
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a second redirect, even to an allowed host', async () => {
+    const fetchImpl = answering(redirectTo(STORAGE), redirectTo(SDN_ZIP_URL, 301));
+    expect(await problemOf(download(fetchImpl))).toBe('redirect_refused');
+  });
+
+  it('refuses to start from a host not allowed', async () => {
+    const fetchImpl = answering(new Response('zip'));
+    const work = downloadBytes('https://example.com/SDN_XML.ZIP', { ...OPTIONS, fetch: fetchImpl });
+    expect(await problemOf(work)).toBe('redirect_refused');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('downloadBytes and the body', () => {
   it('accepts a body of exactly the size allowed, and refuses one byte more', async () => {
-    const exact = respondWith(new Response(chunked(500, 2)));
-    expect(await downloadBytes(URL_, { ...OPTIONS, fetch: exact })).toHaveLength(1_000);
-    const over = respondWith(new Response(chunked(1_001, 1)));
-    expect(await problemOf(downloadBytes(URL_, { ...OPTIONS, fetch: over }))).toBe('too_large');
+    expect((await download(answering(new Response(chunked(500, 2))))).bytes).toHaveLength(1_000);
+    const over = answering(new Response(chunked(1_001, 1)));
+    expect(await problemOf(download(over))).toBe('too_large');
   });
 
   it('refuses a body that declares a length over the limit without reading it', async () => {
-    const fetchImpl = respondWith(new Response('x', { headers: { 'content-length': '5000' } }));
-    expect(await problemOf(downloadBytes(URL_, { ...OPTIONS, fetch: fetchImpl }))).toBe(
-      'too_large',
-    );
+    const fetchImpl = answering(new Response('x', { headers: { 'content-length': '5000' } }));
+    expect(await problemOf(download(fetchImpl))).toBe('too_large');
   });
 
   it('refuses an HTTP error, and keeps the URL out of the message', async () => {
-    const fetchImpl = respondWith(redirectedTo(SIGNED, 'Access Denied', { status: 403 }));
-    const error: unknown = await downloadBytes(URL_, { ...OPTIONS, fetch: fetchImpl }).catch(
-      (reason: unknown) => reason,
+    const fetchImpl = answering(
+      redirectTo(STORAGE),
+      new Response('Access Denied', { status: 403 }),
     );
+    const error: unknown = await download(fetchImpl).catch((reason: unknown) => reason);
     expect(error).toBeInstanceOf(DownloadError);
     expect(String(error)).toBe('DownloadError: download status: HTTP 403');
   });
 
-  it('refuses a redirect that leaves HTTPS', async () => {
-    const fetchImpl = respondWith(redirectedTo('http://example.com/SDN.XML', 'data'));
-    expect(await problemOf(downloadBytes(URL_, { ...OPTIONS, fetch: fetchImpl }))).toBe(
-      'not_https',
-    );
-  });
-
   it('names a network failure by its class, never its message', async () => {
     const fetchImpl = vi.fn<Fetch>(() =>
-      Promise.reject(new TypeError(`fetch failed for ${SIGNED}`)),
+      Promise.reject(new TypeError(`fetch failed for ${STORAGE}`)),
     );
-    const error: unknown = await downloadBytes(URL_, { ...OPTIONS, fetch: fetchImpl }).catch(
-      (reason: unknown) => reason,
-    );
+    const error: unknown = await download(fetchImpl).catch((reason: unknown) => reason);
     expect(error).toMatchObject({ problem: 'network' });
-    expect(String(error)).not.toContain('Token');
+    expect(String(error)).not.toContain('secret');
   });
 
   it('gives up when the time runs out before an answer', async () => {
@@ -103,7 +145,7 @@ describe('downloadBytes', () => {
         });
       });
     });
-    const work = downloadBytes(URL_, { ...OPTIONS, signal: timer.signal, fetch: fetchImpl });
+    const work = download(fetchImpl, { signal: timer.signal });
     timer.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
     expect(await problemOf(work)).toBe('timeout');
   });
@@ -118,11 +160,7 @@ describe('downloadBytes', () => {
         });
       },
     });
-    const work = downloadBytes(URL_, {
-      ...OPTIONS,
-      signal: timer.signal,
-      fetch: respondWith(new Response(body)),
-    });
+    const work = download(answering(new Response(body)), { signal: timer.signal });
     timer.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
     expect(await problemOf(work)).toBe('timeout');
   });

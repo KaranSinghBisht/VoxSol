@@ -18,7 +18,6 @@ const LIST: SanctionsList = {
   recordCount: 19_630,
   digitalCurrencyAddressCount: 1_082,
   solanaAddresses: [...LISTED_SOLANA],
-  unreadableSolanaIds: 0,
 };
 const LOADED: ListLoad = { ok: true, list: LIST };
 

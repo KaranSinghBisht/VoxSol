@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { SanctionsList } from '../sanctions-list';
-import { judgeDownload, MIN_FIRST_RECORD_COUNT } from '../server/acceptance';
+import {
+  judgeDownload,
+  MIN_FIRST_ADDRESS_COUNT,
+  MIN_FIRST_RECORD_COUNT,
+} from '../server/acceptance';
 import type { ParsedSdn } from '../server/sdn-xml';
 import { LISTED_SOLANA } from './sdn-fixture';
 
@@ -13,7 +17,13 @@ const SDN: ParsedSdn = {
   solanaAddresses: [...LISTED_SOLANA],
   unreadableSolanaIds: 0,
 };
-const LAST_GOOD: SanctionsList = { ...SDN, fetchedAt: NOW - 1 };
+const LAST_GOOD: SanctionsList = {
+  publishedOn: SDN.publishedOn,
+  fetchedAt: NOW - 1,
+  recordCount: SDN.recordCount,
+  digitalCurrencyAddressCount: SDN.digitalCurrencyAddressCount,
+  solanaAddresses: SDN.solanaAddresses,
+};
 
 function problem(sdn: ParsedSdn, lastGood: SanctionsList | null = LAST_GOOD): string | null {
   const judged = judgeDownload(sdn, lastGood, NOW);
@@ -25,7 +35,7 @@ describe('judgeDownload', () => {
     expect(judgeDownload(SDN, LAST_GOOD, NOW)).toEqual({
       accept: true,
       changed: false,
-      list: { ...SDN, fetchedAt: NOW },
+      list: { ...LAST_GOOD, fetchedAt: NOW },
     });
   });
 
@@ -42,15 +52,22 @@ describe('judgeDownload', () => {
     expect(problem({ ...SDN, digitalCurrencyAddressCount: 973 })).toBe('shrank');
   });
 
-  it('refuses an empty list', () => {
+  it('refuses an empty list, with or without a list kept', () => {
     const empty = { ...SDN, recordCount: 0, digitalCurrencyAddressCount: 0, solanaAddresses: [] };
     expect(problem(empty)).toBe('shrank');
-    expect(problem(empty, null)).toBe('shrank');
+    expect(problem(empty, null)).toBe('too_small');
   });
 
-  it('holds a first list to the minimum size', () => {
+  it('holds a first list to the minimum number of entries', () => {
     expect(problem({ ...SDN, recordCount: MIN_FIRST_RECORD_COUNT }, null)).toBeNull();
-    expect(problem({ ...SDN, recordCount: MIN_FIRST_RECORD_COUNT - 1 }, null)).toBe('shrank');
+    expect(problem({ ...SDN, recordCount: MIN_FIRST_RECORD_COUNT - 1 }, null)).toBe('too_small');
+  });
+
+  it('holds a first list to the minimum number of digital currency addresses', () => {
+    expect(MIN_FIRST_ADDRESS_COUNT).toBe(500);
+    const enough = { ...SDN, digitalCurrencyAddressCount: 500 };
+    expect(problem(enough, null)).toBeNull();
+    expect(problem({ ...enough, digitalCurrencyAddressCount: 499 }, null)).toBe('too_small');
   });
 
   it('refuses an older publication than the last good one', () => {

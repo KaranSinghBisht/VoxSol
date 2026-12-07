@@ -42,12 +42,14 @@ describe('parseSdnXml on a cut of the real file', () => {
   });
 
   it('reads the same list with LF line ends', () => {
-    const lf = SDN_CUT.replaceAll('\r\n', '\n');
-    expect(parseSdnXml(lf)).toEqual(parseSdnXml(SDN_CUT));
+    const lf = parsed(parseSdnXml(SDN_CUT.replaceAll('\r\n', '\n')));
+    expect(lf.solanaAddresses).toEqual(LISTED_SOLANA);
+    expect(lf.digitalCurrencyAddressCount).toBe(CUT_DIGITAL_CURRENCY_IDS);
+    expect(lf.recordCount).toBe(5);
   });
 
   it('ignores ids that are not digital currency addresses', () => {
-    // KIM's "Secondary sanctions risk" and SHELBIT's website and registration number are ids too.
+    // 43377's "Secondary sanctions risk" and 58287's website and registration number are ids too.
     const noAddresses = SDN_CUT.replaceAll('Digital Currency Address - ', 'Former Address - ');
     const sdn = parsed(parseSdnXml(noAddresses));
     expect(sdn.digitalCurrencyAddressCount).toBe(0);

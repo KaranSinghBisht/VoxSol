@@ -27,10 +27,12 @@ const DEFLATED = 8;
  * - not_zip: no end-of-archive record, as when the download was cut short
  * - not_single_file: zero files, or more than one
  * - unsupported: ZIP64, encryption or a compression method other than deflate
+ * - unexpected_name: the file inside isn't the one expected
  * - too_large: the file inside is bigger than the caller allows
  * - corrupt: a header, size or checksum doesn't match
  */
-export type ZipProblem = 'not_zip' | 'not_single_file' | 'unsupported' | 'too_large' | 'corrupt';
+export type ZipProblem =
+  'not_zip' | 'not_single_file' | 'unsupported' | 'unexpected_name' | 'too_large' | 'corrupt';
 
 export class ZipError extends Error {
   override readonly name = 'ZipError';
@@ -57,10 +59,19 @@ interface Entry {
   readonly localOffset: number;
 }
 
-/** The one file in `archive`, checked against its size and CRC-32, or a ZipError. */
-export function readSingleFileZip(archive: Uint8Array, maxBytes: number): ZippedFile {
+export interface ZipExpectation {
+  /** The file's exact name, case included, such as "SDN.XML". */
+  readonly name: string;
+  /** The most bytes the file may hold, checked before and while inflating. */
+  readonly maxBytes: number;
+}
+
+/** The one file in `archive`, checked against its name, size and CRC-32, or a ZipError. */
+export function readSingleFileZip(archive: Uint8Array, expected: ZipExpectation): ZippedFile {
+  const { maxBytes } = expected;
   const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
   const entry = centralEntry(view, archive);
+  if (entry.name !== expected.name) throw new ZipError('unexpected_name');
   if (entry.size > maxBytes) throw new ZipError('too_large');
   const data = entryData(view, archive, entry);
   const bytes = entry.method === STORED ? data : inflate(data, maxBytes);

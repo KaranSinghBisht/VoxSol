@@ -22,15 +22,12 @@ export interface SanctionsList {
   readonly recordCount: number;
   /** Digital currency addresses of every chain in the file. */
   readonly digitalCurrencyAddressCount: number;
-  /** The listed Solana addresses: sorted, without duplicates, each a valid 32-byte key. */
-  readonly solanaAddresses: readonly string[];
   /**
-   * Addresses labelled "Digital Currency Address - SOL" that are not valid
-   * Solana addresses (a typo or a format change at OFAC). Each could be a
-   * sanctioned address VoxSol can't match, so a refresh that finds any raises
-   * an alert.
+   * The listed Solana addresses: sorted, without duplicates, each a valid
+   * 32-byte key. A download with an unreadable SOL address, or whose text
+   * holds a key the parser didn't find, is never stored (refresh.ts).
    */
-  readonly unreadableSolanaIds: number;
+  readonly solanaAddresses: readonly string[];
 }
 
 /**
@@ -54,7 +51,6 @@ const StoredList = z.object({
   recordCount: Count,
   digitalCurrencyAddressCount: Count,
   solanaAddresses: z.array(z.string().refine(isSolanaAddress)).max(100_000),
-  unreadableSolanaIds: Count,
 });
 
 /** A stored list, checked field by field, or null if it isn't one. */

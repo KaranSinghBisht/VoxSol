@@ -29,8 +29,8 @@
   </sdnEntry>
   <sdnEntry>
     <uid>43377</uid>
-    <firstName>Sang Man</firstName>
-    <lastName>KIM</lastName>
+    <firstName>Placeholder</firstName>
+    <lastName>PERSON A</lastName>
     <sdnType>Individual</sdnType>
     <programList>
       <program>DPRK4</program>
@@ -86,10 +86,10 @@
   </sdnEntry>
   <sdnEntry>
     <uid>56360</uid>
-    <firstName>Rolan</firstName>
-    <lastName>SOKOLOVSKI</lastName>
+    <firstName>Placeholder</firstName>
+    <lastName>PERSON B</lastName>
     <sdnType>Individual</sdnType>
-    <remarks>(Linked To: WEDDING, Ryan James)</remarks>
+    <remarks>(Linked To: PERSON D)</remarks>
     <programList>
       <program>ILLICIT-DRUGS-EO14059</program>
     </programList>
@@ -128,8 +128,8 @@
   </sdnEntry>
   <sdnEntry>
     <uid>57978</uid>
-    <firstName>Dmytro</firstName>
-    <lastName>RASHEVSKYI</lastName>
+    <firstName>Placeholder</firstName>
+    <lastName>PERSON C</lastName>
     <sdnType>Individual</sdnType>
     <programList>
       <program>CYBER4</program>

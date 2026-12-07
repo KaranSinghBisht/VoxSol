@@ -8,7 +8,6 @@ const LIST: SanctionsList = {
   recordCount: 19_630,
   digitalCurrencyAddressCount: 1_082,
   solanaAddresses: [...LISTED_SOLANA],
-  unreadableSolanaIds: 0,
 };
 
 describe('parseStoredList', () => {
@@ -22,7 +21,7 @@ describe('parseStoredList', () => {
     ['an address that is not a Solana key', { ...LIST, solanaAddresses: ['0xe05f529f'] }],
     ['a fetch time that is not a number', { ...LIST, fetchedAt: '2026-12-07' }],
     ['a negative count', { ...LIST, recordCount: -1 }],
-    ['a missing field', { ...LIST, unreadableSolanaIds: undefined }],
+    ['a missing field', { ...LIST, digitalCurrencyAddressCount: undefined }],
   ])('refuses %s', (_label, stored) => {
     expect(parseStoredList(stored)).toBeNull();
   });

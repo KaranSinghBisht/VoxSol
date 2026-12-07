@@ -45,6 +45,11 @@ export type ScreeningVerdict =
  * exactly one base58 spelling that decodes to 32 bytes, so an exact string
  * match is a complete one.
  *
+ * For callers: when a send's destination is itself a token account (pasted
+ * or scanned in place of a wallet), read that account's owner from the chain
+ * and screen the owner too, in the same call. OFAC lists wallets, and a
+ * token account is not its owner's address.
+ *
  * "listed" wins over an input that isn't an address, so a listed recipient
  * is reported as listed. A list that is missing, unreadable, too old or
  * stamped in the future gives "cannot_say", which callers must treat as a
