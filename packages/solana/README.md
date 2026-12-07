@@ -17,6 +17,7 @@ Import a subpath, so the browser bundle holds only what it uses.
 | `@voxsol/solana/check`   | `checkInstructions(decoded, 'send' \| 'swap')` (the allowlist and the compute budget), `checkSigners(decoded, { wallet, counterparties })`, the program addresses                                                                                                                                                                                                 |
 | `@voxsol/solana/observe` | `observeTransaction(request, rpc)` and its pure core `observeChange`: what a simulation says changes for the user. `createObservationRpc(rpc)`, `userTokenAccountsOf(wallet)`, `associatedTokenAddress(owner, mint)`                                                                                                                                              |
 | `@voxsol/solana/send`    | `buildSolTransfer(request)` and `buildTokenTransfer({ ...request, token })`: unsigned sends from the wallet. `checkRecipient`                                                                                                                                                                                                                                     |
+| `@voxsol/solana/message` | `buildSignedMessage(message)`, `parseSignedMessage(bytes)` and `verifySignedMessage(bytes, signature, { kind, wallet })`: the contact record and the first-use statement a wallet signs, in Solana's off-chain message envelope (below)                                                                                                                           |
 | `@voxsol/solana`         | All of the above, for the server                                                                                                                                                                                                                                                                                                                                  |
 
 Every step answers `{ ok: true, value }` or `{ ok: false, reason }`, with `reason` from `REFUSAL_REASONS` (below). Nothing throws for a bad transaction, and no refusal carries free text, an address or an RPC's message.
@@ -181,6 +182,38 @@ Jupiter's aggregator and its order engine are upgradeable programs. The layouts 
 | Order engine `61DFfeTKM7trxYcPQCM78bJ794ddZprZpAwAnLiwTpYH` | `7rY1cT6RoBRmFqpMotMjVsQERnrLcYmdZyWS31g39tK1` | 357,745,298           |
 
 The slot is the first 8 bytes after the 4-byte tag of the program data account (`getAccountInfo` with `dataSlice` `{ offset: 0, length: 45 }`). A job outside the browser, such as the mainnet canary in PLAN.md, should read both every few minutes and alert on any change. The right response to a change is to stop swaps until the layouts have been checked against the new IDL; sends don't depend on Jupiter and can carry on.
+
+## Signed messages
+
+PLAN.md section 2, "Contacts are signed by you": a contact, and the user's first-use statement, carry the wallet's signature, so VoxSol's server can't slip an address into an address book or invent an acceptance. `@voxsol/solana/message` builds the exact bytes the wallet signs, reads them back, and verifies a signature. The browser and the server use the same code, and the same fields always give the same bytes, so the server stores the fields and the signature and rebuilds the bytes to check them.
+
+**The envelope.** Signing raw text is dangerous: bytes a user signs could also be a valid transaction message. Every message is wrapped in Solana's off-chain message format, version 1 ([sRFC 3](https://github.com/solana-foundation/SRFCs/discussions/3), checked 7 Dec 2026), through Kit 8.6's own codec (`getOffchainMessageV1Encoder`): `0xff`, `solana offchain`, the version `0x01`, the signer count `0x01`, the wallet's 32-byte public key, then the text in UTF-8 to the end. No transaction message can start with `0xff` (a legacy message starts with its signer count, v0 with `0x80`), so these bytes can never authorize a transaction. Version 1 is the one the Wallet Standard's `solana:signOffchainMessage` produces and Kit's verifier helpers take; it has no application domain, so the text's first line names its purpose.
+
+**The text.** Fixed lines in English, joined by a line feed, with no line feed at the end. Values fill the rest of their line and none may break it: a contact name must pass `contactNameProblem` from `@voxsol/intents` (no control or invisible characters, no address, no long number, already normalized) and hold no Unicode line or paragraph separator either, which that rule allows. Times are `Date.prototype.toISOString` output in UTC; user IDs are Privy DIDs; versions are letters, digits, dots and dashes.
+
+```text
+VoxSol contact record
+I add this contact to my VoxSol address book.
+Name: <name>
+Address: <the contact's address>
+Wallet: <the signing wallet>
+Signed at: <ISO time>
+```
+
+```text
+VoxSol first-use statement
+I confirm that I am 18 years of age or older.
+I accept the VoxSol Terms of Service and Privacy Notice in the versions below.
+Terms of Service version: <version>
+Privacy Notice version: <version>
+VoxSol user ID: <did:privy:...>
+Wallet: <the signing wallet>
+Signed at: <ISO time>
+```
+
+**Reading and verifying.** `parseSignedMessage` takes a version 1 envelope with exactly one signer, who must be the message's own wallet, and exactly the lines of one kind: nothing before, between or after, no other label, no carriage return. The decoded message must encode back to the same bytes, so a second spelling (invalid UTF-8 the decoder repairs, a NUL it drops) is refused. `verifySignedMessage` then requires the expected kind (a contact record never verifies as a first-use statement, nor the reverse) and the expected wallet, which must come from the signed-in session, and checks the Ed25519 signature over the exact bytes with WebCrypto. Every answer is `{ ok: true, value }` or `{ ok: false, problem }` with a problem from `MESSAGE_PROBLEMS`: `invalid_field`, `malformed`, `wrong_kind`, `wrong_wallet`, `signature_invalid`.
+
+**What it does not do.** A signature says the wallet signed these words at some time; it is not a fresh approval. Removing a contact is not signed, so a hostile server can serve a record the user once signed and later removed, or an older record under the same name. The app shows each contact's address in full and its signing date, and the send preview binds the full address.
 
 ## What the check does not protect against
 

@@ -15,6 +15,7 @@
       "default": "./src/jupiter/index.ts"
     },
     "./jupiter/timing": "./src/jupiter/timing.ts",
+    "./message": "./src/message/index.ts",
     "./observe": "./src/observe/index.ts",
     "./verify": "./src/verify/index.ts",
     "./send": "./src/send/index.ts"
