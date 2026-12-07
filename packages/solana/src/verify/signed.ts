@@ -1,7 +1,13 @@
-import { getPublicKeyFromAddress, signatureBytes, verifySignature } from '@solana/kit';
+import {
+  getPublicKeyFromAddress,
+  signatureBytes,
+  verifySignature,
+  type Address,
+} from '@solana/kit';
 import { parseWireTransaction } from '../decode/wire';
 import { passes, refuse, type Checked } from '../refusal';
-import { wasIssuedByCheck, type CheckedTransaction } from './check-transaction';
+import type { CheckedTransaction } from './check-transaction';
+import { issuedRecord } from './issued';
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, index) => byte === b[index]);
@@ -13,12 +19,13 @@ function isEmpty(signature: Uint8Array): boolean {
 
 /** The wallet's Ed25519 signature over the exact message bytes, checked with WebCrypto. */
 async function signatureIsValid(
-  checked: CheckedTransaction,
+  wallet: Address,
+  messageBytes: Uint8Array,
   signature: Uint8Array,
 ): Promise<boolean> {
   try {
-    const key = await getPublicKeyFromAddress(checked.wallet);
-    return await verifySignature(key, signatureBytes(signature), checked.transaction.messageBytes);
+    const key = await getPublicKeyFromAddress(wallet);
+    return await verifySignature(key, signatureBytes(signature), messageBytes);
   } catch {
     // An address that is not a valid public key, or WebCrypto refusing: not a valid signature.
     return false;
@@ -29,7 +36,8 @@ async function signatureIsValid(
  * For the app to call after signing, before sending. `checked` must be what
  * checkTransaction returned (anything else is `transaction_not_checked`), and
  * `signedWire` what came back from the signer: Privy's embedded wallet signs
- * through Privy's API and returns the whole transaction.
+ * through Privy's API and returns the whole transaction. Everything compared
+ * comes from a private record of the check, never from `checked`'s fields.
  *
  * - `signed_message_changed`: the message bytes differ in any way, or the
  *   signed transaction doesn't decode.
@@ -43,26 +51,22 @@ export async function confirmSignedTransaction(
   checked: CheckedTransaction,
   signedWire: string,
 ): Promise<Checked<null>> {
-  if (!wasIssuedByCheck(checked)) return refuse('transaction_not_checked');
-  const before = parseWireTransaction(checked.transaction.wire);
+  const record = issuedRecord(checked);
+  if (record === undefined) return refuse('transaction_not_checked');
+  const before = parseWireTransaction(record.wire);
   const after = parseWireTransaction(signedWire);
   if (!before.ok) return before;
   if (!after.ok || !sameBytes(before.value.messageBytes, after.value.messageBytes)) {
     return refuse('signed_message_changed');
   }
-  const slot = checked.transaction.signers.findIndex((each) => each.address === checked.wallet);
-  if (slot < 0 || checked.transaction.signers[slot]?.signed !== false) {
-    return refuse('unexpected_signature');
-  }
+  const slot = record.walletSlot;
+  if (slot < 0 || !record.walletSlotWasEmpty) return refuse('unexpected_signature');
   for (const [index, signature] of after.value.signatures.entries()) {
-    if (
-      index !== slot &&
-      !sameBytes(before.value.signatures[index] ?? new Uint8Array(), signature)
-    ) {
-      return refuse('unexpected_signature');
-    }
+    const was = before.value.signatures[index] ?? new Uint8Array();
+    if (index !== slot && !sameBytes(was, signature)) return refuse('unexpected_signature');
   }
   const signature = after.value.signatures[slot] ?? new Uint8Array(64);
   if (isEmpty(signature)) return refuse('signature_missing');
-  return (await signatureIsValid(checked, signature)) ? passes(null) : refuse('signature_invalid');
+  const valid = await signatureIsValid(record.wallet, before.value.messageBytes, signature);
+  return valid ? passes(null) : refuse('signature_invalid');
 }

@@ -18,6 +18,7 @@ import { verifySwapOutcome } from './swap';
 import { verifySwapAuxiliary } from '../swap/bind-auxiliary';
 import { swapAccountsOf, verifySwapRoute } from '../swap/bind-route';
 import { LAMPORTS_PER_SIGNATURE } from '../observe/observe';
+import { deepFreeze, recordIssued } from './issued';
 import { JUPITER_GAS_SPONSOR } from '../programs';
 
 /** What the browser check needs from the browser: its own loader and RPC connection. */
@@ -34,15 +35,20 @@ export interface CheckedTransaction {
 }
 
 /**
- * Every result checkTransaction has passed, so confirmSignedTransaction can
- * refuse anything else: an object built by hand looks the same but was never
- * checked.
+ * Hands back a passed check: the object is frozen all the way down, and what
+ * confirmSignedTransaction needs is recorded privately, so neither a lookalike
+ * built by hand nor a later change to this object can be signed against.
  */
-const ISSUED = new WeakSet<CheckedTransaction>();
-
-/** True only for an object checkTransaction itself returned as passing. */
-export function wasIssuedByCheck(value: CheckedTransaction): boolean {
-  return ISSUED.has(value);
+function issue(wallet: Address, transaction: DecodedTransaction, observed: ObservedChange) {
+  const walletSlot = transaction.signers.findIndex((each) => each.address === wallet);
+  const checked: CheckedTransaction = deepFreeze({ wallet, transaction, observed });
+  recordIssued(checked, {
+    wallet,
+    wire: transaction.wire,
+    walletSlot,
+    walletSlotWasEmpty: transaction.signers[walletSlot]?.signed === false,
+  });
+  return checked;
 }
 
 async function observe(
@@ -174,11 +180,5 @@ export async function checkTransaction(
       ? await checkSend(transaction, allowed.value, approval.value, dependencies.rpc)
       : await checkSwap(transaction, allowed.value, approval.value, dependencies.rpc);
   if (!observed.ok) return observed;
-  const checked = Object.freeze({
-    wallet: approval.value.wallet,
-    transaction,
-    observed: observed.value,
-  });
-  ISSUED.add(checked);
-  return passes(checked);
+  return passes(issue(approval.value.wallet, transaction, observed.value));
 }
