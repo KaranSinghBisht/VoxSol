@@ -46,7 +46,9 @@ export type ReserveVerdict =
       /** The most SOL that could be spent other than the fee, in lamports; 0n when none can. */
       readonly largestOutgoing: bigint;
     }
-  | { readonly ok: false; readonly reason: 'fee_over_cap' };
+  | { readonly ok: false; readonly reason: 'fee_over_cap' }
+  /** The transaction spends nothing but its fee, and the wallet can't pay even that. */
+  | { readonly ok: false; readonly reason: 'fee_short' };
 
 /**
  * The most SOL a transaction may spend other than its fee: everything above
@@ -62,9 +64,12 @@ export function largestSolOutgoing(balance: bigint): bigint {
 export function checkSolReserve({ balance, outgoing, fee }: SolSpend): ReserveVerdict {
   assertLamports(balance, outgoing, fee);
   if (fee > FEE_CAP_LAMPORTS) return { ok: false, reason: 'fee_over_cap' };
-  const leavesReserve = outgoing === 0n || balance - outgoing >= SOL_RESERVE_LAMPORTS;
-  if (leavesReserve && outgoing + fee <= balance) return { ok: true };
-  return { ok: false, reason: 'sol_reserve', largestOutgoing: largestSolOutgoing(balance) };
+  if (outgoing > 0n && balance - outgoing < SOL_RESERVE_LAMPORTS) {
+    return { ok: false, reason: 'sol_reserve', largestOutgoing: largestSolOutgoing(balance) };
+  }
+  // With the reserve left, the fee always fits (the cap is under the reserve); this catches only a fee alone.
+  if (outgoing + fee > balance) return { ok: false, reason: 'fee_short' };
+  return { ok: true };
 }
 
 /**
@@ -83,11 +88,15 @@ export function simulatedSolSpend(before: bigint, after: bigint, fee: bigint): S
 export type ReserveMessage =
   | { readonly key: 'sol_reserve'; readonly values: { readonly max: string } }
   | { readonly key: 'sol_reserve_empty' }
-  | { readonly key: 'fee_over_cap' };
+  | { readonly key: 'fee_over_cap' }
+  | { readonly key: 'fee_short' };
 
-/** The message for a refusal: how much SOL can go, that none can, or that the fee is too high. */
+/**
+ * The message for a refusal: how much SOL can go, that none can above the
+ * reserve, that the fee is too high, or that the wallet can't pay the fee.
+ */
 export function reserveMessage(verdict: Extract<ReserveVerdict, { ok: false }>): ReserveMessage {
-  if (verdict.reason === 'fee_over_cap') return { key: 'fee_over_cap' };
+  if (verdict.reason !== 'sol_reserve') return { key: verdict.reason };
   if (verdict.largestOutgoing === 0n) return { key: 'sol_reserve_empty' };
   return {
     key: 'sol_reserve',

@@ -3,6 +3,7 @@ import {
   BETA_CAP_INR,
   checkBetaCap,
   checkTransactionCap,
+  PRICE_BANDS,
   valueInPaise,
   type Valuation,
 } from '../beta-cap';
@@ -73,22 +74,58 @@ describe('valueInPaise', () => {
     ['the price is negative', usdc(ONE_USDC, -1)],
     ['the price is not a number', usdc(ONE_USDC, Number.NaN)],
     ['the price is infinite', usdc(ONE_USDC, Number.POSITIVE_INFINITY)],
-    ['the rate is absurd', { ...usdc(ONE_USDC), inrPerUsd: 0.0925 }],
+    ['the rate is absurdly low', { ...usdc(ONE_USDC), inrPerUsd: 0.0925 }],
+    ['the rate is absurdly high', { ...usdc(ONE_USDC), inrPerUsd: 9_250 }],
   ])('is unknown, and refused, when %s', (_label, valuation) => {
     expect(valueInPaise(valuation)).toBeNull();
     expect(checkTransactionCap(valuation)).toEqual({ ok: false, reason: 'value_unknown' });
   });
 
-  it.each([
-    ['USDC', 0.9, 1.1],
-    ['USDT', 0.9, 1.1],
-  ] as const)('accepts %s priced from $%s to $%s and nothing outside', (symbol, low, high) => {
+  it.each(['USDC', 'USDT'] as const)('values %s at its price from $0.90 to $1.10', (symbol) => {
     const at = (usdPrice: number) =>
       valueInPaise({ symbol, baseUnits: ONE_USDC, usdPrice, inrPerUsd: RATE });
-    expect(at(low)).not.toBeNull();
-    expect(at(high)).not.toBeNull();
-    expect(at(0.8999)).toBeNull();
-    expect(at(1.1001)).toBeNull();
+    expect(at(0.9)).toBe(8_325n);
+    expect(at(1)).toBe(9_250n);
+    expect(at(1.1)).toBe(10_175n);
+  });
+
+  it.each(['USDC', 'USDT'] as const)('refuses %s priced above $1.10', (symbol) => {
+    const valuation = { symbol, baseUnits: ONE_USDC, usdPrice: 1.1001, inrPerUsd: RATE };
+    expect(checkTransactionCap(valuation)).toEqual({ ok: false, reason: 'value_unknown' });
+  });
+});
+
+describe('a stablecoin losing its peg', () => {
+  // USDC traded at $0.87 in March 2023.
+  const depegged = (baseUnits: bigint): Valuation => usdc(baseUnits, 0.87);
+
+  it('is valued at the $0.90 floor, not refused, so it can still be sent out', () => {
+    expect(valueInPaise(depegged(ONE_USDC))).toBe(8_325n);
+    expect(checkTransactionCap(depegged(100n * ONE_USDC))).toEqual({
+      ok: true,
+      valuePaise: 832_500n,
+    });
+  });
+
+  it('is held to the cap more strictly than at its real price', () => {
+    // 122 USDC is ₹9,817.95 at $0.87, under the cap, but ₹10,156.50 at the floor: refused.
+    expect(checkTransactionCap(depegged(122n * ONE_USDC))).toMatchObject({
+      ok: false,
+      reason: 'over_cap',
+      valuePaise: 1_015_650n,
+    });
+    // 120 USDC is ₹9,990 at the floor: under the cap.
+    expect(checkTransactionCap(depegged(120n * ONE_USDC)).ok).toBe(true);
+  });
+
+  it('is still refused at a price of zero, which no floor applies to', () => {
+    expect(checkTransactionCap(usdc(ONE_USDC, 0))).toEqual({ ok: false, reason: 'value_unknown' });
+  });
+});
+
+describe('SOL under its band', () => {
+  it('is refused, not floored: $1 for SOL trading at $73 would let far more through', () => {
+    expect(PRICE_BANDS.SOL.belowMin).toBe('refuse');
   });
 
   it('refuses SOL at a price a broken feed would give, which would switch the cap off', () => {

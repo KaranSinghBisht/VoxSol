@@ -62,13 +62,18 @@ describe('checkSolReserve', () => {
     });
   });
 
-  it('refuses a fee the wallet cannot pay at all', () => {
+  it('refuses a fee the wallet cannot pay at all, as short of the fee', () => {
     expect(checkSolReserve({ balance: FEE - 1n, outgoing: 0n, fee: FEE })).toEqual({
       ok: false,
-      reason: 'sol_reserve',
-      largestOutgoing: 0n,
+      reason: 'fee_short',
     });
     expect(checkSolReserve({ balance: FEE, outgoing: 0n, fee: FEE }).ok).toBe(true);
+  });
+
+  it('reports a deposit under the reserve as the reserve, even when the fee is short too', () => {
+    expect(checkSolReserve({ balance: 1_000n, outgoing: 500n, fee: FEE })).toMatchObject({
+      reason: 'sol_reserve',
+    });
   });
 
   it('lets a wallet with no SOL at all take a gasless swap', () => {
@@ -136,5 +141,9 @@ describe('reserveMessage', () => {
 
   it('says the fee is too high', () => {
     expect(reserveMessage({ ok: false, reason: 'fee_over_cap' })).toEqual({ key: 'fee_over_cap' });
+  });
+
+  it('says only the fee is short when that is all that is missing', () => {
+    expect(reserveMessage({ ok: false, reason: 'fee_short' })).toEqual({ key: 'fee_short' });
   });
 });

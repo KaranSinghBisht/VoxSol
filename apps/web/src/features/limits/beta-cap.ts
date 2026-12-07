@@ -19,7 +19,8 @@ import { TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
  * USD to INR rate from Frankfurter. Unlike the portfolio, which still shows
  * balances when prices are missing, the cap can't be checked without a value,
  * so a missing or implausible price or rate refuses the transaction
- * ("value_unknown") until they return. The rate table already serves a stale
+ * ("value_unknown") until they return. A stablecoin priced below its band is
+ * valued at the band's floor instead (PRICE_BANDS), so a depeg doesn't trap it. The rate table already serves a stale
  * copy for up to 72 hours (portfolio/server/fx.ts).
  */
 export const BETA_CAP_INR = 10_000;
@@ -29,24 +30,41 @@ const BETA_CAP_PAISE = BigInt(BETA_CAP_INR) * PAISE_PER_RUPEE;
 
 export interface PriceBand {
   readonly min: number;
+  /** Above this the feed is broken: the value is unknown, and refused. */
   readonly max: number;
+  /**
+   * What a price under `min` means:
+   * - floor: the token can really trade that low (a stablecoin losing its
+   *   peg, as USDC did to $0.87 in March 2023), so it is valued at `min`.
+   *   That only makes the cap stricter, and the token can still be sent out.
+   * - refuse: a price that low means a broken feed. Valuing at `min` could
+   *   understate the token many times over (SOL at $1 when it trades at
+   *   $73) and let far more than the cap through, so the value is unknown.
+   */
+  readonly belowMin: 'floor' | 'refuse';
 }
 
 /**
- * Prices a working feed gives, in US dollars per token. A price outside its
- * band means a broken feed, and a broken feed must not switch the cap off by
- * pricing a token near zero, so the value is "unknown" and refused. SOL was
- * $73.24 on 1 Dec 2026. Adding a beta token fails to compile until it has a
- * band here.
+ * Prices a working feed gives, in US dollars per token. Zero, negative and
+ * non-finite prices are always unknown. SOL was $73.24 on 1 Dec 2026. Adding
+ * a beta token fails to compile until it has a band here; wrapped BTC would
+ * take a band of its own with `belowMin: 'refuse'`.
  */
 export const PRICE_BANDS: Readonly<Record<TokenSymbol, PriceBand>> = Object.freeze({
-  SOL: { min: 1, max: 100_000 },
-  USDC: { min: 0.9, max: 1.1 },
-  USDT: { min: 0.9, max: 1.1 },
+  SOL: { min: 1, max: 100_000, belowMin: 'refuse' },
+  USDC: { min: 0.9, max: 1.1, belowMin: 'floor' },
+  USDT: { min: 0.9, max: 1.1, belowMin: 'floor' },
 });
 
-/** Rupees per US dollar a working rate table gives: 92.50 on 1 Dec 2026. */
-export const INR_PER_USD_BAND: PriceBand = Object.freeze({ min: 50, max: 200 });
+/**
+ * Rupees per US dollar a working rate table gives: 92.50 on 1 Dec 2026. A
+ * rate too low would understate every value, so it is refused.
+ */
+export const INR_PER_USD_BAND: PriceBand = Object.freeze({
+  min: 50,
+  max: 200,
+  belowMin: 'refuse',
+});
 
 /** Prices and rates are taken to these fractions, so the arithmetic after that is exact. */
 const NANO_USD_PER_USD = 1_000_000_000;
@@ -66,21 +84,26 @@ export interface Valuation {
 /**
  * The amount's value in whole paise, rounded half up as the screen shows
  * it, computed with integers from the token's decimals in the registry. Null
- * when the price or the rate is missing or outside its band, or the amount
- * is not a u64.
+ * when the price or the rate is missing or unusable under its band, or the
+ * amount is not a u64.
  */
 export function valueInPaise({ symbol, baseUnits, usdPrice, inrPerUsd }: Valuation): bigint | null {
   if (baseUnits < 0n || baseUnits > U64_MAX) return null;
-  if (!inBand(usdPrice, PRICE_BANDS[symbol]) || !inBand(inrPerUsd, INR_PER_USD_BAND)) return null;
-  const nanoUsd = BigInt(Math.round(usdPrice * NANO_USD_PER_USD));
-  const microInr = BigInt(Math.round(inrPerUsd * MICRO_INR_PER_INR));
+  const price = usable(usdPrice, PRICE_BANDS[symbol]);
+  const rate = usable(inrPerUsd, INR_PER_USD_BAND);
+  if (price === null || rate === null) return null;
+  const nanoUsd = BigInt(Math.round(price * NANO_USD_PER_USD));
+  const microInr = BigInt(Math.round(rate * MICRO_INR_PER_INR));
   const numerator = baseUnits * nanoUsd * microInr * PAISE_PER_RUPEE;
   const denominator = 10n ** BigInt(TOKENS[symbol].decimals) * PRICE_AND_RATE_SCALE;
   return (numerator + denominator / 2n) / denominator;
 }
 
-function inBand(value: number | null, band: PriceBand): value is number {
-  return value !== null && Number.isFinite(value) && value >= band.min && value <= band.max;
+/** The value to use under `band`: itself inside it, `min` below it if the band says so, else null. */
+function usable(value: number | null, band: PriceBand): number | null {
+  if (value === null || !Number.isFinite(value) || value <= 0 || value > band.max) return null;
+  if (value >= band.min) return value;
+  return band.belowMin === 'floor' ? band.min : null;
 }
 
 export type CapVerdict =

@@ -15,6 +15,7 @@ const KEYS = {
   sol_reserve: true,
   sol_reserve_empty: true,
   fee_over_cap: true,
+  fee_short: true,
 } satisfies Record<LimitKey, true>;
 
 const translators = {
@@ -75,5 +76,18 @@ describe('the Limits messages', () => {
 
   it('never says VoxSol keeps the SOL', () => {
     expect(JSON.stringify([en.Limits, hi.Limits])).not.toMatch(/keeps|रखता/u);
+  });
+
+  it('tells a wallet short of the fee only that, without the reserve', () => {
+    expect(translators.en('fee_short')).toBe(
+      "There isn't enough SOL in your wallet to pay the network fee for this. Add a little SOL first.",
+    );
+    expect(translators.hi('fee_short')).toBe(
+      'इसकी नेटवर्क फ़ीस भरने के लिए आपके वॉलेट में काफ़ी SOL नहीं है। पहले थोड़ा SOL जोड़ें।',
+    );
+  });
+
+  it('puts "इसके लिए उससे ऊपर" in the Hindi for no SOL above the reserve', () => {
+    expect(translators.hi('sol_reserve_empty')).toContain('इसके लिए उससे ऊपर काफ़ी SOL नहीं है');
   });
 });

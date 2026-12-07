@@ -166,6 +166,7 @@
     "value_unknown": "Prices are unavailable right now, so this can't be checked against the beta limit. Please try again in a minute.",
     "sol_reserve": "VoxSol always leaves 0.005 SOL in your wallet to pay fees. You can use up to {max} SOL here.",
     "sol_reserve_empty": "VoxSol always leaves 0.005 SOL in your wallet to pay fees, and there isn't enough SOL above that for this. Add a little SOL first.",
-    "fee_over_cap": "The network fee is unusually high right now, so nothing was sent or swapped. Please try again in a minute."
+    "fee_over_cap": "The network fee is unusually high right now, so nothing was sent or swapped. Please try again in a minute.",
+    "fee_short": "There isn't enough SOL in your wallet to pay the network fee for this. Add a little SOL first."
   }
 }
