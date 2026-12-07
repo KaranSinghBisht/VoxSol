@@ -136,6 +136,9 @@ export const ReissueResponse = z.object({
 export type ReissueResponse = z.output<typeof ReissueResponse>;
 export type ReissueResponseJson = z.input<typeof ReissueResponse>;
 
+/** POST /api/sends/{id}/transaction and /cancel: an empty JSON object, as the browser posts it. */
+export const EmptyRequest = z.strictObject({});
+
 /** POST /api/sends/{id}/submit: the transaction the wallet signed, whole. */
 export const SubmitRequest = z.strictObject({ transaction: WireTransaction });
 export type SubmitRequest = z.infer<typeof SubmitRequest>;

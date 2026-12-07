@@ -60,12 +60,64 @@ function path(proposalId: string, action?: string): string {
   return action === undefined ? base : `${base}/${action}`;
 }
 
-/** The send routes over callApi, with the session's token, aborted by `signal`. */
-export function createSendApi(deps: ApiCallDeps, signal: AbortSignal): SendApi {
+/** `fetch` with the plan's Idempotency-Key on the request (the route requires one). */
+function withKey(deps: ApiCallDeps, key: string): typeof fetch {
+  const fetchImpl = deps.fetch ?? fetch;
+  return (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set('Idempotency-Key', key);
+    return fetchImpl(input, { ...init, headers });
+  };
+}
+
+/** No answer came back at all (the network, or the deadline): the server may have stored it. */
+function noAnswer(outcome: ApiOutcome<unknown>): boolean {
+  return (
+    outcome.kind === 'unavailable' && !outcome.rateLimited && outcome.retryAfterSeconds === null
+  );
+}
+
+/**
+ * POST /api/sends with a fresh Idempotency-Key, asked once more with the
+ * same key when no answer came back: if the first was stored, the server
+ * sends its proposal again instead of planning a second one.
+ */
+async function planOnce(
+  deps: ApiCallDeps,
+  signal: AbortSignal,
+  request: PlanRequest,
+  newKey: () => string,
+): SendCall<PlanResponse> {
+  const keyed = { ...deps, fetch: withKey(deps, newKey()) };
+  const call = () =>
+    callApi<SendAnswer<PlanResponse>>(
+      {
+        path: '/api/sends',
+        method: 'POST',
+        body: request,
+        signal,
+        read: reader(PlanResponse),
+        readError,
+      },
+      keyed,
+    );
+  const first = await call();
+  return noAnswer(first) && !signal.aborted ? call() : first;
+}
+
+/**
+ * The send routes over callApi, with the session's token, aborted by
+ * `signal`. `newKey` makes each plan's Idempotency-Key (a random UUID).
+ */
+export function createSendApi(
+  deps: ApiCallDeps,
+  signal: AbortSignal,
+  newKey: () => string = () => crypto.randomUUID(),
+): SendApi {
   const post = <T>(at: string, body: unknown, read: ReturnType<typeof reader<T>>) =>
     callApi<SendAnswer<T>>({ path: at, method: 'POST', body, signal, read, readError }, deps);
   return {
-    plan: (request) => post('/api/sends', request, reader(PlanResponse)),
+    plan: (request) => planOnce(deps, signal, request, newKey),
     reissue: (id) => post(path(id, 'transaction'), {}, reader(ReissueResponse)),
     submit: (id, transaction) =>
       post(path(id, 'submit'), { transaction }, reader(SendStatusResponse)),

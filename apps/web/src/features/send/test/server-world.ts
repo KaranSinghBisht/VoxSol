@@ -50,13 +50,15 @@ export interface FakeChain extends ServerChain {
   readonly archive: Map<string, Landed>;
   /** Slots a "not found" answer's context is behind the finalized point's. */
   statusBehind: bigint;
+  /** Every status read fails, as an outage would. */
+  statusFails: boolean;
   blockhashes: number;
 }
 
 /** A slot for a block height: anything that rises with it will do here. */
 export const slotAt = (height: bigint): bigint => height + 400_000_000n;
 
-function fakeChain(rpc: ScriptedRpc): FakeChain {
+export function fakeChain(rpc: ScriptedRpc): FakeChain {
   const chain: FakeChain = {
     rpc,
     observation: rpc,
@@ -67,6 +69,7 @@ function fakeChain(rpc: ScriptedRpc): FakeChain {
     landed: new Map(),
     archive: new Map(),
     statusBehind: 0n,
+    statusFails: false,
     blockhashes: 0,
     latestBlockhash: () => {
       chain.blockhashes += 1;
@@ -87,6 +90,7 @@ function fakeChain(rpc: ScriptedRpc): FakeChain {
       return Promise.resolve(chain.sendOutcome);
     },
     signatureStatus: (signature) => {
+      if (chain.statusFails) return Promise.reject(new Error('rpc down'));
       const contextSlot = slotAt(chain.heights.finalized) - chain.statusBehind;
       const notFound = { state: 'not_found', contextSlot } as const;
       return Promise.resolve(chain.statuses.shift() ?? chain.landed.get(signature) ?? notFound);
@@ -177,7 +181,9 @@ function depsOf(world: World): SendServerDeps {
     store: world.store,
     chain: world.chain,
     screen: (addresses) =>
-      Promise.resolve(screenAddresses(world.sanctions ?? sanctionsFor(world), addresses, world.now)),
+      Promise.resolve(
+        screenAddresses(world.sanctions ?? sanctionsFor(world), addresses, world.now),
+      ),
     prices: () =>
       world.prices === 'throws'
         ? Promise.reject(new Error('jupiter down'))

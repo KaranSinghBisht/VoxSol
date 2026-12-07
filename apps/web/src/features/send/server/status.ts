@@ -114,7 +114,9 @@ export async function settleSubmitted(
   if (again.state === 'finalized') return recordLanded(deps, userId, proposal, signature, again);
   if (again.state === 'pending') return STILL_CONFIRMING(signature);
   if (again.contextSlot < point.slot) {
-    throw new ChainFault(new RangeError('The status came from a node behind the finalized height.'));
+    throw new ChainFault(
+      new RangeError('The status came from a node behind the finalized height.'),
+    );
   }
   return neverLanded(deps, userId, proposal, signature, point.height - last);
 }

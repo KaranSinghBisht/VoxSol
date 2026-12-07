@@ -11,7 +11,10 @@ import type { SendServerDeps } from './deps';
 type ScreenDeps = Pick<SendServerDeps, 'screen' | 'log'>;
 
 /** The verdict, or "cannot say" when the screening itself fails. */
-async function screened(deps: ScreenDeps, addresses: readonly Address[]): Promise<ScreeningVerdict> {
+async function screened(
+  deps: ScreenDeps,
+  addresses: readonly Address[],
+): Promise<ScreeningVerdict> {
   try {
     return await deps.screen(addresses);
   } catch {
