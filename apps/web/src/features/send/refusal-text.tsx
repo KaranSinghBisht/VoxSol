@@ -28,6 +28,8 @@ function words(message: RefusalMessage, t: Translators, locale: 'en' | 'hi') {
       return t.send(`errors.${message.key}`);
     case 'SendMismatch':
       return t.send(`mismatch.${message.key}`);
+    case 'SendValuation':
+      return t.send(`valuation.${message.key}`);
     case 'Send':
       return t.send(message.key);
     case 'CheckRefusal':

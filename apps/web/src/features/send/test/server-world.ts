@@ -42,6 +42,8 @@ export interface FakeChain extends ServerChain {
   heights: { confirmed: bigint; finalized: bigint };
   sendOutcome: 'accepted' | 'rejected' | 'unknown' | 'throws';
   statuses: SignatureState[];
+  /** What has landed, by signature: both the server's and the browser's reads see it. */
+  readonly landed: Map<string, SignatureState>;
   blockhashes: number;
 }
 
@@ -53,6 +55,7 @@ function fakeChain(rpc: ScriptedRpc): FakeChain {
     heights: { confirmed: HEIGHT, finalized: HEIGHT - 32n },
     sendOutcome: 'accepted',
     statuses: [],
+    landed: new Map(),
     blockhashes: 0,
     latestBlockhash: () => {
       chain.blockhashes += 1;
@@ -68,7 +71,10 @@ function fakeChain(rpc: ScriptedRpc): FakeChain {
       if (chain.sendOutcome === 'throws') return Promise.reject(new Error('timeout'));
       return Promise.resolve(chain.sendOutcome);
     },
-    signatureStatus: () => Promise.resolve(chain.statuses.shift() ?? { state: 'not_found' }),
+    signatureStatus: (signature) =>
+      Promise.resolve(
+        chain.statuses.shift() ?? chain.landed.get(signature) ?? { state: 'not_found' },
+      ),
   };
   return chain;
 }

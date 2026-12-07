@@ -58,12 +58,13 @@ export interface ServerBook {
 }
 
 /**
- * A transaction the server issued for a proposal. Not in @voxsol/db yet:
- * the route lane adds a table (proposal_id, user_id, message_hash,
- * last_valid_block_height, network_fee, account_deposit, created_at),
- * insert and select only for the app role, at most MAX_ISSUED_PER_PROPOSAL
- * rows per proposal. Submit accepts only a transaction whose message hash
- * is here; status reads the block heights to tell when nothing can land.
+ * A transaction the server issued for a proposal: @voxsol/db's
+ * recordIssuedTransaction and listIssuedTransactions (migration 0010), with
+ * amounts as bigints here and decimal strings there. Insert-only; at most
+ * 20 per proposal (MAX_ISSUED_PER_PROPOSAL, ISSUED_PER_PROPOSAL_LIMIT);
+ * recorded only while the proposal is pending, under its row lock. Submit
+ * accepts only a transaction whose message hash is here; status reads the
+ * claimed one's height to tell when nothing can land.
  */
 export interface IssuedTransaction {
   /** SHA-256 of the exact message bytes, lowercase hex. */
@@ -73,6 +74,12 @@ export interface IssuedTransaction {
   readonly networkFee: bigint;
   /** Lamports that open the recipient's token account, as simulated; 0n when none. */
   readonly accountDeposit: bigint;
+}
+
+/** The issued transaction a submit claimed (the proposal's claimed_message_hash and height). */
+export interface ClaimedTransaction {
+  readonly messageHash: string;
+  readonly lastValidBlockHeight: bigint;
 }
 
 /** A send proposal as stored (stored-proposal.ts reads one from @voxsol/db's Proposal). */
@@ -89,6 +96,8 @@ export interface StoredSend {
   readonly rebuild: SendRebuild;
   readonly transactionSignature: string | null;
   readonly failureCode: string | null;
+  /** Which issued transaction the submit claimed, once claimed. */
+  readonly claimed: ClaimedTransaction | null;
   readonly expiresAt: Date;
 }
 
@@ -100,7 +109,7 @@ export interface ProposalDraft {
   readonly intent: IntentAudit;
   /** appendAudit({ kind: 'simulation', proposalId: <the new ID>, data }) */
   readonly simulation: SimulationAudit;
-  /** The first issued transaction, for the issued-transactions table. */
+  /** recordIssuedTransaction(tx, userId, <the new ID>, issued), amounts as decimal strings. */
   readonly issued: IssuedTransaction;
 }
 
@@ -116,6 +125,8 @@ export type SaveOutcome =
 export interface SubmissionRecord {
   /** The transaction's signature (the wallet's, base58): markProposalSubmitted's argument. */
   readonly signature: string;
+  /** The issued transaction being sent: markProposalSubmitted's `claimedTransaction`. */
+  readonly claimed: ClaimedTransaction;
   /** appendAudit({ kind: 'approval', proposalId, data }) */
   readonly approval: ApprovalAudit;
   /** recordLedgerEntry(tx, userId, ledger), status 'submitted'. */
@@ -136,21 +147,33 @@ export type CancelOutcome =
   | { readonly outcome: 'cancelled' }
   | { readonly outcome: 'not_pending'; readonly status: SendStatus };
 
-/** The database, through @voxsol/db. */
+/**
+ * The database, through @voxsol/db. Every write that serializes on the
+ * proposal (claim, cancel, finalize, fail, and recording an issue) runs
+ * under that proposal's row lock and by the database's clock, never the
+ * caller's: the functions named below do both.
+ */
 export interface SendStore {
   /** getAddressBook: the live contacts and the latest change number. */
   addressBook(userId: string): Promise<ServerBook>;
   /**
    * In one transaction: createProposal(draft.proposal), then appendAudit
-   * for the intent and the simulation with the new proposal's ID, then the
-   * issued transaction. Maps the DbErrors named in SaveOutcome.
+   * for the intent and the simulation with the new proposal's ID, then
+   * recordIssuedTransaction(draft.issued). Commit before answering. Maps
+   * the DbErrors named in SaveOutcome.
    */
   saveProposal(userId: string, draft: ProposalDraft): Promise<SaveOutcome>;
   /** getProposal, read with readStoredSend; null when the user has no such send proposal. */
   findProposal(userId: string, proposalId: string): Promise<StoredSend | null>;
-  /** The issued transactions of one of the user's proposals, oldest first. */
+  /** listIssuedTransactions: the proposal's issued transactions, oldest first. */
   issuedTransactions(userId: string, proposalId: string): Promise<readonly IssuedTransaction[]>;
-  /** In one transaction: the issued transaction, then appendAudit({ kind: 'simulation', ... }). */
+  /**
+   * In one transaction, committed before answering:
+   * recordIssuedTransaction(issued), then appendAudit({ kind: 'simulation',
+   * ... }). Its DbErrors (conflict for the 20th or a repeated hash,
+   * invalid_transition, proposal_expired) may throw: the step answers 503,
+   * and the browser starts again.
+   */
   recordReissue(
     userId: string,
     proposalId: string,
@@ -158,22 +181,25 @@ export interface SendStore {
     simulation: SimulationAudit,
   ): Promise<void>;
   /**
-   * The claim, in one transaction: lock the row; if it is pending,
-   * approveProposal (proposal_expired becomes `expired`); then
-   * markProposalSubmitted(record.signature). When that returns `claimed`:
-   * appendAudit approval, appendAudit({ kind: 'signature', data: {
-   * signature } }) and recordLedgerEntry(record.ledger). Exactly one caller
-   * ever gets `claimed`.
+   * The claim, in one transaction: lock the row (select ... for update);
+   * if it is pending, approveProposal (proposal_expired becomes `expired`);
+   * then markProposalSubmitted(record.signature, record.claimed), which the
+   * database holds to one of this proposal's issued transactions. When that
+   * returns `claimed`: appendAudit approval, appendAudit({ kind:
+   * 'signature', data: { signature } }) and recordLedgerEntry(record.ledger).
+   * Exactly one caller ever gets `claimed`.
    */
   claim(userId: string, proposalId: string, record: SubmissionRecord): Promise<ClaimOutcome>;
   /**
-   * In one transaction: markProposalFinalized, markLedgerFinalized(signature,
-   * slot), appendAudit({ kind: 'outcome', data: { status: 'finalized', slot, code: null } }).
+   * In one transaction: markProposalFinalized (from submitted only),
+   * markLedgerFinalized(signature, slot), appendAudit({ kind: 'outcome',
+   * data: { status: 'finalized', slot, code: null } }).
    */
   finalize(userId: string, proposalId: string, signature: string, slot: bigint): Promise<void>;
   /**
-   * In one transaction: markProposalFailed(code), markLedgerFailed(signature)
-   * when there is a ledger entry, appendAudit outcome { status: 'failed', slot, code }.
+   * In one transaction: markProposalFailed(code) (a send fails only from
+   * submitted: the database refuses otherwise), markLedgerFailed(signature),
+   * appendAudit outcome { status: 'failed', slot, code }.
    */
   fail(
     userId: string,

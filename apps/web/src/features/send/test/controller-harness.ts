@@ -19,8 +19,10 @@ import { sendStatus } from '../server/status';
 import { submitSend } from '../server/submit';
 import type { SendAnswer, SendApi } from '../send-api';
 import { createSendController, type SignChecked } from '../send-controller';
-import type { SendPhase } from '../send-state';
-import type { World } from './server-world';
+import type { AfterSignatureChain } from '../send-follow-view';
+import { LIFE_LAG_BLOCKS, type SendPhase } from '../send-state';
+import type { StartContext } from '../send-steps';
+import { LIFETIME, type World } from './server-world';
 
 /** A clock and timers the test moves by hand; moving it moves the server's clock too. */
 export function manualTime(world: World) {
@@ -92,25 +94,70 @@ export function walletSigner(world: World): SignChecked {
   return (checked) => signTransactionSteps(depsWith(signer), checked);
 }
 
-/** A controller over the world, with the browser's own check on the world's scripted RPC. */
+/** What a send starts with in these tests: the world's book at change 3, an English page. */
+export const CONTEXT: StartContext = { bookChange: 3, language: 'en' };
+
+/**
+ * The browser's own reads after a signature, over the same chain the
+ * world's server uses: what has landed, and the finalized height.
+ */
+export function browserChainOver(world: World): AfterSignatureChain {
+  return {
+    signatureStatus: (signature) => {
+      const seen = world.chain.landed.get(signature);
+      if (seen === undefined) return Promise.resolve({ ok: true, value: { state: 'not_found' } });
+      const value =
+        seen.state === 'finalized'
+          ? ({ state: 'finalized', failed: seen.failed } as const)
+          : ({ state: 'pending' } as const);
+      return Promise.resolve({ ok: true, value });
+    },
+    finalizedHeight: () => Promise.resolve({ ok: true, value: world.chain.heights.finalized }),
+  };
+}
+
+/** The life bound a transaction checked now gets: what this browser's RPC sees, plus the lag. */
+export function boundNow(world: World): bigint {
+  return world.chain.heights.confirmed + LIFETIME + LIFE_LAG_BLOCKS;
+}
+
+/** A controller over the world, with the browser's own check and reads on the world's chain. */
 export function controllerOver(world: World, api: SendApi = apiOver(world)) {
   const time = manualTime(world);
   const onFinalized = vi.fn();
   const controller = createSendController({
     wallet: world.wallet.address,
-    bookChange: world.store.book.change,
-    language: 'en',
     api,
     check: (wire, approval) =>
       checkTransaction(wire, approval, {
         loadLookupTables: () => Promise.resolve({}),
         rpc: world.chain.rpc,
       }),
+    lifeBound: () => Promise.resolve(boundNow(world)),
+    chain: browserChainOver(world),
     now: time.now,
     schedule: time.schedule,
     onFinalized,
   });
   return { controller, time, onFinalized };
+}
+
+/** The signature of the send the controller is following. */
+export function followed(controller: ReturnType<typeof createSendController>): string {
+  const state = controller.getState();
+  if (state.phase !== 'confirming' && state.phase !== 'submitting') {
+    throw new Error(`not following: ${state.phase}`);
+  }
+  return state.follow.signature;
+}
+
+/** Lands the followed send on the chain, finalized, with or without an error. */
+export function land(
+  world: World,
+  controller: ReturnType<typeof createSendController>,
+  failed = false,
+): void {
+  world.chain.landed.set(followed(controller), { state: 'finalized', slot: 9n, failed });
 }
 
 /** Lets every pending promise run, until the controller reaches `phase` (or gives up). */

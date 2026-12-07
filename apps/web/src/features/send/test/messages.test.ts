@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../../messages/en.json';
 import hi from '../../../../messages/hi.json';
 import { SIGNING_FAILURES } from '@/features/signing/signing-failure';
-import { MISMATCHES } from '../approval';
-import { SEND_ERROR_CODES, SEND_FAILURES, type SendErrorBody } from '../contract';
+import { MISMATCHES, VALUATION_REFUSALS } from '../approval';
+import { SEND_ERROR_CODES, type SendErrorBody } from '../contract';
+import { SIGNED_FAILURES } from '../send-state';
 import {
   CHECK_MESSAGES,
   checkMessageOf,
@@ -23,6 +24,7 @@ function lookup(catalog: typeof en, message: RefusalMessage): unknown {
   const path: Record<RefusalMessage['namespace'], readonly string[]> = {
     SendErrors: ['Send', 'errors'],
     SendMismatch: ['Send', 'mismatch'],
+    SendValuation: ['Send', 'valuation'],
     Send: ['Send'],
     CheckRefusal: ['CheckRefusal'],
     SigningFailure: ['SigningFailure'],
@@ -51,6 +53,7 @@ function everyRefusal(): SendRefusal[] {
     ...server,
     ...REFUSAL_REASONS.map((reason): SendRefusal => ({ kind: 'check', reason })),
     ...MISMATCHES.map((mismatch): SendRefusal => ({ kind: 'mismatch', mismatch })),
+    ...VALUATION_REFUSALS.map((reason): SendRefusal => ({ kind: 'valuation', reason })),
     ...SIGNING_FAILURES.map((failure): SendRefusal => ({ kind: 'signing', failure })),
     { kind: 'preview' },
     { kind: 'signed_out' },
@@ -81,7 +84,7 @@ describe('the send messages', () => {
 
   it('word exactly the server codes no other namespace covers', () => {
     expect(Object.keys(en.Send.errors).sort()).toEqual([...SEND_ERROR_MESSAGES].sort());
-    expect(Object.keys(en.Send.failed).sort()).toEqual([...SEND_FAILURES].sort());
+    expect(Object.keys(en.Send.failed).sort()).toEqual([...SIGNED_FAILURES].sort());
     expect(Object.keys(en.CheckRefusal).sort()).toEqual([...CHECK_MESSAGES].sort());
   });
 
@@ -155,6 +158,7 @@ describe('the send messages', () => {
     );
     const h = createTranslator({ locale: 'hi', messages: hi, namespace: 'Send' });
     expect(h('sent')).toBe('भेज दिया गया, और यह पक्का है।');
-    expect(h('failed.rejected')).toBe('Solana नेटवर्क ने ट्रांज़ैक्शन नहीं माना। आपके वॉलेट से कुछ नहीं गया।');
+    expect(h('failed.expired_unlanded')).toBe('ट्रांज़ैक्शन समय पर पूरा नहीं हुआ। आपके वॉलेट से कुछ नहीं गया।');
+    expect(t('confirmingUnknown')).not.toMatch(/sent to the network/iu);
   });
 });

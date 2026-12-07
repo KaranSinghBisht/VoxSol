@@ -2,9 +2,10 @@
 
 import { TOKENS } from '@voxsol/intents/tokens';
 import { formatTokenAmount, shortAddress } from '@voxsol/spoken-preview';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { ApprovalSheet } from '@/features/approval/approval-sheet';
+import { formatMoney } from '@/features/portfolio/currencies';
 import { tokenWarnings } from '@/features/token-policy/warnings';
 import type { PreparedSend, SendState } from './send-state';
 
@@ -34,22 +35,46 @@ function Row({ label, children }: { readonly label: string; readonly children: R
 }
 
 /**
+ * For an amount typed in rupees or dollars: what the user typed and the
+ * rate it was converted at (one token in that currency, the server's
+ * figures, already held to the bands in rate-bands.ts), beside the exact
+ * token amount above.
+ */
+function TypedRows({ send }: { readonly send: PreparedSend }) {
+  const t = useTranslations('Send');
+  const locale = useLocale();
+  const { amount, token } = send.choice;
+  if (amount.unit === 'token') return null;
+  const currency = amount.unit === 'inr' ? 'INR' : 'USD';
+  const usd = send.prices.usdPrices[token] ?? 0;
+  const perToken = currency === 'INR' ? usd * (send.prices.inrPerUsd ?? 0) : usd;
+  return (
+    <>
+      <Row label={t('typed')}>{formatMoney(Number(amount.value), currency, locale)}</Row>
+      <Row label={t('rate')}>
+        {t('rateValue', { token, rate: formatMoney(perToken, currency, locale) })}
+      </Row>
+    </>
+  );
+}
+
+/**
  * What the user approves, row by row, all from this browser: the exact
- * token amount (from the approval it built), the contact's name with the
- * address in short and in full (from the verified book), and the fee and
- * any deposit (from its own simulation).
+ * token amount (from the approval it built), what was typed and the rate
+ * for a rupee or dollar amount, the contact's name with the address in
+ * short and in full (from the verified book), and the fee and any deposit
+ * (from its own simulation). The rupee values are the server's estimates,
+ * and say so.
  */
 function SendDetails({ send }: { readonly send: PreparedSend }) {
   const t = useTranslations('Send');
   const { approval, choice, preview } = send;
   const deposit = preview.diff.accountDeposit;
-  const amount = formatTokenAmount({
-    mint: TOKENS[approval.token].mint,
-    baseUnits: approval.amount,
-  });
+  const mint = TOKENS[approval.token].mint;
   return (
     <dl className="flex flex-col gap-2">
-      <Row label={t('sendsExactly')}>{amount}</Row>
+      <Row label={t('sendsExactly')}>{formatTokenAmount({ mint, baseUnits: approval.amount })}</Row>
+      <TypedRows send={send} />
       <Row label={t('recipient')}>{choice.contact.name}</Row>
       <Row label={t('shortAddress')}>
         <span className="font-mono">{shortAddress(choice.contact.address)}</span>
@@ -63,30 +88,37 @@ function SendDetails({ send }: { readonly send: PreparedSend }) {
           {solText(deposit.lamports)}
         </Row>
       )}
+      <p className="text-sm text-muted-foreground">{t('estimateNote')}</p>
     </dl>
   );
 }
 
-/** The approval sheet for a send, with its warnings, its notice and what it is waiting on. */
+/**
+ * The approval sheet for a send, with its warnings, its notice and what it
+ * is waiting on. While the passkey prompt is open there is no Cancel: the
+ * prompt is Privy's, and what it returns is either sent or refused for good.
+ */
 export function SendApproval({ state, onApprove, onCancel }: SendApprovalProps) {
   const t = useTranslations('Send');
   const signing = useTranslations('SigningFailure');
   const warning = useTranslations('TokenWarning');
   const { send } = state;
   const warnings = tokenWarnings(send.approval.token).map((each) => warning(each.key, each.values));
+  const ready = state.phase === 'ready' ? state : null;
+  const changed = state.phase === 'signing' ? false : state.changed;
   let notice: string | null = null;
-  if (state.phase === 'ready' && state.problem !== null) notice = signing(state.problem);
-  else if (state.phase === 'ready' && state.changed) notice = t('changed');
-  const busy = state.phase === 'ready' ? null : t(state.phase);
+  if (ready !== null && ready.problem !== null) notice = signing(ready.problem);
+  else if (changed) notice = t('changed');
   return (
     <ApprovalSheet
       preview={send.preview}
       details={<SendDetails send={send} />}
       warnings={warnings}
       notice={notice}
-      busy={busy}
+      busy={state.phase === 'ready' ? null : t(state.phase)}
+      canApprove={ready !== null && !ready.held}
       onApprove={onApprove}
-      onCancel={onCancel}
+      onCancel={state.phase === 'signing' ? null : onCancel}
     />
   );
 }

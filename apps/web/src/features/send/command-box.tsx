@@ -9,7 +9,21 @@ import { MAX_COMMAND_LENGTH, readCommand, type PayableContact } from './command'
 
 type Note =
   | { readonly kind: 'unknown'; readonly reason: UnknownReason }
-  | { readonly kind: 'not_a_send' | 'cleared' };
+  | { readonly kind: 'not_a_send' | 'cleared' | 'token_amount_needed' };
+
+const NOTE_KEYS = {
+  cleared: 'commandCleared',
+  not_a_send: 'commandNotSend',
+  token_amount_needed: 'commandTokenAmount',
+} as const;
+
+function noteText(
+  note: Note,
+  t: (key: (typeof NOTE_KEYS)[keyof typeof NOTE_KEYS]) => string,
+  reasons: (key: UnknownReason) => string,
+): string {
+  return note.kind === 'unknown' ? reasons(note.reason) : t(NOTE_KEYS[note.kind]);
+}
 
 interface CommandBoxProps {
   readonly contacts: readonly PayableContact[];
@@ -38,14 +52,9 @@ export function CommandBox({ contacts, onSend }: CommandBoxProps) {
     }
     if (reading.kind === 'cancel') setText('');
     if (reading.kind === 'unknown') setNote(reading);
-    else setNote({ kind: reading.kind === 'cancel' ? 'cleared' : 'not_a_send' });
+    else setNote({ kind: reading.kind === 'cancel' ? 'cleared' : reading.kind });
   };
-  const message =
-    note === null
-      ? null
-      : note.kind === 'unknown'
-        ? reasons(note.reason)
-        : t(note.kind === 'cleared' ? 'commandCleared' : 'commandNotSend');
+  const message = note === null ? null : noteText(note, t, reasons);
   return (
     <form className="flex flex-col gap-2" onSubmit={submit}>
       <label htmlFor={id}>{t('commandLabel')}</label>

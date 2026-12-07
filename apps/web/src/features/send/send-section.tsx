@@ -10,54 +10,31 @@ import { useAddressBook } from '@/features/contacts/use-address-book';
 import { useCurrency } from '@/features/portfolio/use-currency';
 import { useSigner, type Signer } from '@/features/signing/use-signer';
 import { CARD } from '@/ui/styles';
+import type { SendChoice } from './approval';
 import { CommandBox } from './command-box';
-import type { PayableContact } from './command';
 import { SendForm } from './send-form';
 import { SendProgress } from './send-progress';
+import type { SendController } from './send-controller';
+import type { SendSlot } from './send-slot';
 import { canStart } from './send-steps';
 import { useSendController } from './use-send-controller';
 
-interface SendFlowProps {
+interface SendStartProps {
+  readonly userId: string;
   readonly wallet: Address;
-  readonly bookChange: number;
-  readonly contacts: readonly PayableContact[];
-  readonly signer: Signer;
+  readonly controller: SendController;
 }
 
-/** The form and the command box while a send can start, and the send's progress. */
-function SendFlow({ wallet, bookChange, contacts, signer }: SendFlowProps) {
-  const t = useTranslations('SigningFailure');
-  const chain = useBrowserChain();
+/**
+ * The form and the command box, over the contacts the book verified in this
+ * browser lets the user pay, or why there are none. The book's change
+ * number and the page's language go with each start.
+ */
+function SendStart({ userId, wallet, controller }: SendStartProps) {
+  const t = useTranslations('Send');
   const language = useLocale();
   const [currency] = useCurrency();
-  const { controller, state } = useSendController({ wallet, bookChange, language, chain });
-  const startable = canStart(state);
-  return (
-    <>
-      {signer.status === 'no-mfa' && <p role="note">{t('mfa_not_enrolled')}</p>}
-      <SendProgress
-        state={state}
-        controller={controller}
-        onApprove={() => {
-          controller.approve(signer.signCheckedTransaction);
-        }}
-      />
-      {startable && <SendForm contacts={contacts} currency={currency} onSend={controller.start} />}
-      {startable && <CommandBox contacts={contacts} onSend={controller.start} />}
-    </>
-  );
-}
-
-/** The contacts the user can pay, from the book verified in this browser, or why there are none. */
-function SendWithBook({
-  userId,
-  signer,
-}: {
-  readonly userId: string;
-  readonly signer: Signer & { readonly wallet: Address };
-}) {
-  const t = useTranslations('Send');
-  const { view, reload } = useAddressBook(userId, signer.wallet);
+  const { view, reload } = useAddressBook(userId, wallet);
   if (view.state !== 'verified') {
     if (view.state === 'failed') {
       return (
@@ -75,25 +52,55 @@ function SendWithBook({
   if (book.status === 'unusable') return <p role="alert">{t('unusableBook')}</p>;
   const payable = book.entries.filter((entry) => entry.setAside === null);
   if (payable.length === 0) return <p>{t('noContacts')}</p>;
+  const start = (choice: SendChoice) => {
+    controller.start(choice, { bookChange: book.change, language });
+  };
   return (
-    <SendFlow
-      // A new book (or wallet) is a new controller: nothing carries over from the old one.
-      key={`${signer.wallet} ${String(book.change)}`}
-      wallet={signer.wallet}
-      bookChange={book.change}
-      contacts={payable}
-      signer={signer}
-    />
+    <>
+      <SendForm contacts={payable} currency={currency} onSend={start} />
+      <CommandBox contacts={payable} onSend={start} />
+    </>
+  );
+}
+
+interface SendBodyProps {
+  readonly userId: string;
+  readonly signer: Signer & { readonly wallet: Address };
+  readonly slot: SendSlot<SendController>;
+}
+
+/** The send in progress, kept in the slot across sections, and the form while a send can start. */
+function SendBody({ userId, signer, slot }: SendBodyProps) {
+  const t = useTranslations('SigningFailure');
+  const chain = useBrowserChain();
+  const { controller, state } = useSendController({ wallet: signer.wallet, chain, slot });
+  return (
+    <>
+      {signer.status === 'no-mfa' && <p role="note">{t('mfa_not_enrolled')}</p>}
+      <SendProgress
+        state={state}
+        controller={controller}
+        onApprove={() => {
+          controller.approve(signer.signCheckedTransaction);
+        }}
+      />
+      {canStart(state) && (
+        <SendStart userId={userId} wallet={signer.wallet} controller={controller} />
+      )}
+    </>
   );
 }
 
 /**
  * Send: to a contact from the address book verified in this browser, in
  * SOL, USDC or USDT, planned by the server, checked and previewed here,
- * approved with the passkey. Says plainly when sending isn't available yet
- * and on a browser that can't verify signatures.
+ * approved with the passkey, followed on this browser's own RPC. The
+ * controller lives in `slot`, which the signed-in view holds above the
+ * section switch, so a send in progress survives leaving this section.
+ * Says plainly when sending isn't available yet and on a browser that
+ * can't verify signatures.
  */
-export function SendSection() {
+export function SendSection({ slot }: { readonly slot: SendSlot<SendController> }) {
   const t = useTranslations('Send');
   const titleId = useId();
   const { user } = usePrivy();
@@ -109,7 +116,9 @@ export function SendSection() {
         <p role="alert">{t('cannotVerify')}</p>
       ) : (
         user !== null &&
-        wallet !== null && <SendWithBook userId={user.id} signer={{ ...signer, wallet }} />
+        wallet !== null && (
+          <SendBody key={wallet} userId={user.id} signer={{ ...signer, wallet }} slot={slot} />
+        )
       )}
     </section>
   );

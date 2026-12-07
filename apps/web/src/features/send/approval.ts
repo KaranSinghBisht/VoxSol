@@ -5,6 +5,7 @@ import type { SendApproval } from '@voxsol/solana/verify';
 import { NO_PRICES, resolveSendAmount, type PriceSnapshot } from './amount';
 import { MAX_RECIPIENT_ACCOUNT_DEPOSIT, SEND_FEE_CEILING } from './ceilings';
 import type { SendFacts } from './contract';
+import { inBand, INR_PER_USD_ACCEPTED, STABLE_USD_BAND, takesCurrencyAmount } from './rate-bands';
 
 /** What the user chose: a contact from the verified book, a token, and an amount as typed. */
 export interface SendChoice {
@@ -15,13 +16,26 @@ export interface SendChoice {
   readonly amount: Amount;
 }
 
-/** What differs between the server's transaction and the user's choice. */
-export const MISMATCHES = ['recipient', 'token', 'amount'] as const;
+/**
+ * What differs between the server's transaction and the user's choice, or
+ * the browser's own reading of the chain: `lifetime` is a transaction the
+ * server says lives longer than any blockhash this browser has seen can.
+ */
+export const MISMATCHES = ['recipient', 'token', 'amount', 'lifetime'] as const;
 export type Mismatch = (typeof MISMATCHES)[number];
+
+/**
+ * Why the browser won't convert a rupee or dollar amount (rate-bands.ts):
+ * the token isn't pegged to the dollar, or the server's price or rate is
+ * outside the bands compiled into the bundle.
+ */
+export const VALUATION_REFUSALS = ['token_not_pegged', 'rate_out_of_band'] as const;
+export type ValuationRefusal = (typeof VALUATION_REFUSALS)[number];
 
 export type ApprovalOutcome =
   | { readonly ok: true; readonly approval: SendApproval }
-  | { readonly ok: false; readonly mismatch: Mismatch };
+  | { readonly ok: false; readonly mismatch: Mismatch }
+  | { readonly ok: false; readonly valuation: ValuationRefusal };
 
 /** What the server said it built, and the prices it said it used. Compared, never copied. */
 export interface ServerClaim {
@@ -44,10 +58,11 @@ export interface ServerClaim {
  * compared, and any difference refuses (`recipient`, `token`, `amount`).
  *
  * One figure does come from the server: for an amount typed in rupees or
- * dollars, the token amount. It is accepted only when converting the typed
- * value at the server's stated prices, held to the cap's price bands, gives
- * exactly the server's figure; the approval sheet then shows that exact
- * token amount as the thing being approved.
+ * dollars, the token amount. That is allowed only for USDC or USDT, only
+ * when the server's price for it and its rupee rate sit inside the bands
+ * compiled into this bundle (rate-bands.ts), and only when converting the
+ * typed value at those prices gives exactly the server's figure; the sheet
+ * then shows what was typed, the rate, and that exact token amount.
  */
 export function approvalFor(
   choice: SendChoice,
@@ -59,6 +74,8 @@ export function approvalFor(
   if (facts.token !== choice.token || facts.mint !== TOKENS[choice.token].mint) {
     return { ok: false, mismatch: 'token' };
   }
+  const refusal = valuationRefusal(choice, claim.prices);
+  if (refusal !== null) return { ok: false, valuation: refusal };
   const prices = choice.amount.unit === 'token' ? NO_PRICES : claim.prices;
   const amount = resolveSendAmount(choice.amount, choice.token, prices);
   if (!amount.ok || amount.baseUnits !== BigInt(facts.amount)) {
@@ -76,6 +93,19 @@ export function approvalFor(
       accountDeposit: choice.token === 'SOL' ? 0n : MAX_RECIPIENT_ACCOUNT_DEPOSIT,
     },
   };
+}
+
+/** Why a rupee or dollar amount can't be converted here, or null for a token amount or a good one. */
+export function valuationRefusal(
+  choice: SendChoice,
+  prices: PriceSnapshot,
+): ValuationRefusal | null {
+  const { unit } = choice.amount;
+  if (unit === 'token') return null;
+  if (!takesCurrencyAmount(choice.token)) return 'token_not_pegged';
+  if (!inBand(prices.usdPrices[choice.token], STABLE_USD_BAND)) return 'rate_out_of_band';
+  if (unit === 'inr' && !inBand(prices.inrPerUsd, INR_PER_USD_ACCEPTED)) return 'rate_out_of_band';
+  return null;
 }
 
 /**

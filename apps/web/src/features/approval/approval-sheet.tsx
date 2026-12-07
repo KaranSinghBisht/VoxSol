@@ -1,7 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useId, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { betaCapText } from './cap-text';
 import { SpeakControl } from './speak-control';
@@ -17,8 +17,11 @@ export interface ApprovalSheetProps {
   readonly notice: string | null;
   /** What is happening while Approve can't be pressed (a fresh copy, the passkey prompt). */
   readonly busy: string | null;
+  /** False for a moment after the amounts change, so a tap meant for the old ones can't approve. */
+  readonly canApprove: boolean;
   readonly onApprove: () => void;
-  readonly onCancel: () => void;
+  /** Null while there is nothing to cancel here, such as with the passkey prompt open. */
+  readonly onCancel: (() => void) | null;
 }
 
 /**
@@ -27,18 +30,24 @@ export interface ApprovalSheetProps {
  * its warnings and the beta cap, then Approve and Cancel. Every word on it
  * comes from this browser: the preview from its own simulation, the rest
  * from the message files. Approve must call the signer straight from the
- * tap, so the passkey prompt opens inside it.
+ * tap, so the passkey prompt opens inside it. Focus moves to the sheet's
+ * heading when it opens, so a screen reader starts from the preview.
  */
 export function ApprovalSheet(props: ApprovalSheetProps) {
   const t = useTranslations('Approval');
   const titleId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const cap = betaCapText(useLocale());
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  const approvable = props.busy === null && props.canApprove;
   return (
     <section
       aria-labelledby={titleId}
       className="flex flex-col gap-3 rounded-md border border-border p-3"
     >
-      <h3 id={titleId} className="font-semibold">
+      <h3 id={titleId} ref={heading} tabIndex={-1} className="font-semibold">
         {t('title')}
       </h3>
       <p className="text-sm text-muted-foreground">{t('previewLabel')}</p>
@@ -54,16 +63,18 @@ export function ApprovalSheet(props: ApprovalSheetProps) {
         <button
           type="button"
           className={PRIMARY_BUTTON}
-          aria-disabled={props.busy !== null}
+          aria-disabled={!approvable}
           onClick={() => {
-            if (props.busy === null) props.onApprove();
+            if (approvable) props.onApprove();
           }}
         >
           {t('approve')}
         </button>
-        <button type="button" className={SECONDARY_BUTTON} onClick={props.onCancel}>
-          {t('cancel')}
-        </button>
+        {props.onCancel !== null && (
+          <button type="button" className={SECONDARY_BUTTON} onClick={props.onCancel}>
+            {t('cancel')}
+          </button>
+        )}
       </div>
     </section>
   );

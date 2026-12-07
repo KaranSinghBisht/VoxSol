@@ -313,20 +313,21 @@
     "commandRead": "Read it",
     "commandNotSend": "This box only sends money to a contact. For anything else, use the rest of the app.",
     "commandCleared": "Cleared. Nothing was sent.",
+    "commandTokenAmount": "To send SOL, give the amount in SOL, such as 0.05 SOL. Rupees and dollars work for USDC and USDT.",
     "planning": "Preparing the transaction…",
     "checking": "Checking the transaction on the Solana network…",
     "refreshing": "Getting a fresh copy of the transaction and checking it again…",
     "signing": "Waiting for your passkey…",
     "submitting": "Sending…",
     "confirming": "Sent to the network. Waiting for it to be final…",
+    "confirmingUnknown": "Still confirming. VoxSol is checking on the Solana network, from this device, whether the payment went through…",
+    "confirmingServerFinal": "VoxSol's server says it is final. Confirming it on the Solana network from this device…",
     "slow": "Still confirming. This can take a minute or two.",
     "checkAgain": "Check again",
     "sent": "Sent, and final.",
     "failed": {
-      "rejected": "The Solana network refused the transaction. Nothing left your wallet.",
       "expired_unlanded": "The transaction didn't go through in time. Nothing left your wallet.",
-      "transaction_failed": "The transaction failed on the Solana network. Only the network fee was taken from your wallet.",
-      "other": "The send failed. Check your balance under Home before you try again."
+      "transaction_failed": "The transaction failed on the Solana network. Only the network fee was taken from your wallet."
     },
     "cancelled": "Cancelled. Nothing was sent.",
     "another": "Send another",
@@ -340,6 +341,10 @@
     "shortAddress": "In short",
     "fee": "Network fee",
     "deposit": "Opening {name}'s {token} account",
+    "estimateNote": "Rupee values are estimates from the prices VoxSol's server gave. The token amounts are exact.",
+    "typed": "You typed",
+    "rate": "Rate used",
+    "rateValue": "1 {token} = {rate}",
     "errors": {
       "invalid_request": "VoxSol couldn't accept this request. Please try again.",
       "unauthorized": "Your session ended. Please sign in again.",
@@ -354,6 +359,7 @@
       "too_many_pending": "You have 3 payments waiting for approval. Approve or cancel one first.",
       "reissue_limit": "This payment was refreshed too many times. Please start again.",
       "amount_invalid": "That amount can't be sent: it is zero, has too many decimal places, or is too large.",
+      "token_amount_required": "To send SOL, give the amount in SOL. Rupees and dollars work for USDC and USDT.",
       "recipient_invalid": "This contact's address can't receive payments: it isn't a wallet. Nothing was sent.",
       "insufficient_balance": "You don't have enough of this token for this payment.",
       "simulation_failed": "The Solana network says this transaction would fail, so nothing was sent. Check your balance and try again.",
@@ -368,7 +374,12 @@
     "mismatch": {
       "recipient": "VoxSol's server prepared a payment to an address other than your contact's saved one, so nothing was signed. Please write to support@voxsol.app.",
       "token": "VoxSol's server prepared a payment in another token than the one you chose, so nothing was signed.",
-      "amount": "VoxSol's server prepared another amount than the one you asked for, so nothing was signed."
+      "amount": "VoxSol's server prepared another amount than the one you asked for, so nothing was signed.",
+      "lifetime": "VoxSol's server said this transaction could still go through later than any transaction can, so nothing was signed. Please write to support@voxsol.app."
+    },
+    "valuation": {
+      "token_not_pegged": "Amounts in rupees or dollars can only be sent as USDC or USDT. For SOL, give the amount in SOL.",
+      "rate_out_of_band": "The price or exchange rate VoxSol's server gave is outside what this app accepts, so nothing was signed. Give the amount in the token instead, or try again later."
     }
   },
   "Approval": {

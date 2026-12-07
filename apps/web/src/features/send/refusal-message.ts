@@ -1,6 +1,6 @@
 import type { RefusalReason } from '@voxsol/solana/verify';
 import type { SigningFailure } from '@/features/signing/signing-failure';
-import type { Mismatch } from './approval';
+import type { Mismatch, ValuationRefusal } from './approval';
 import type { SendError, SendErrorBody } from './contract';
 import type { SendRefusal } from './send-state';
 
@@ -27,6 +27,7 @@ export const SEND_ERROR_MESSAGES = [
   'too_many_pending',
   'reissue_limit',
   'amount_invalid',
+  'token_amount_required',
   'recipient_invalid',
   'insufficient_balance',
   'simulation_failed',
@@ -55,6 +56,7 @@ export type CheckMessage = (typeof CHECK_MESSAGES)[number];
 export type RefusalMessage =
   | { readonly namespace: 'SendErrors'; readonly key: SendErrorMessage }
   | { readonly namespace: 'SendMismatch'; readonly key: Mismatch }
+  | { readonly namespace: 'SendValuation'; readonly key: ValuationRefusal }
   | { readonly namespace: 'CheckRefusal'; readonly key: CheckMessage }
   | { readonly namespace: 'SigningFailure'; readonly key: SigningFailure }
   | {
@@ -135,6 +137,8 @@ export function refusalMessage(refusal: SendRefusal): RefusalMessage {
       return checkMessageOf(refusal.reason);
     case 'mismatch':
       return { namespace: 'SendMismatch', key: refusal.mismatch };
+    case 'valuation':
+      return { namespace: 'SendValuation', key: refusal.reason };
     case 'signing':
       return { namespace: 'SigningFailure', key: refusal.failure };
     case 'preview':

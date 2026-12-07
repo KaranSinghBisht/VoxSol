@@ -51,10 +51,17 @@ describe('planSend: the value and the beta cap', () => {
     expect(await errorOf(world, '0.05')).toEqual({ error: 'value_unknown' });
   });
 
-  it('refuses an amount finer than one base unit, and a rupee amount worth less than one', async () => {
+  it('refuses an amount finer than one base unit, and rupees finer than a paisa', async () => {
     const world = await makeWorld();
     expect(await errorOf(world, '0.0000000001')).toEqual({ error: 'amount_invalid' });
-    expect(await errorOf(world, '1.005', 'inr')).toEqual({ error: 'amount_invalid' });
+    const usdc = await makeWorld({ token: 'USDC', amount: 1_000_000n });
+    expect(await errorOf(usdc, '1.005', 'inr', 'USDC')).toEqual({ error: 'amount_invalid' });
+  });
+
+  it('refuses SOL in rupees or dollars: SOL is sent by its own amount', async () => {
+    const world = await makeWorld();
+    expect(await errorOf(world, '500', 'inr')).toEqual({ error: 'token_amount_required' });
+    expect(await errorOf(world, '5', 'usd')).toEqual({ error: 'token_amount_required' });
   });
 });
 

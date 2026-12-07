@@ -11,9 +11,11 @@ import {
   refresh,
   resetSend,
   startSend,
+  type StartContext,
 } from './send-steps';
 
 export type { SendControllerDeps } from './send-flow';
+export type { StartContext } from './send-steps';
 
 /**
  * useSigner's signCheckedTransaction: the passkey prompt, the signature,
@@ -22,17 +24,21 @@ export type { SendControllerDeps } from './send-flow';
 export type SignChecked = (checked: CheckedTransaction) => Promise<Signed<string>>;
 
 /**
- * The whole send flow for one section: plan on the server, check and
+ * The whole send flow for one wallet: plan on the server, check and
  * preview in this browser, approve with the passkey, submit, and follow
- * the send until the chain decides. A plain object with no React in it, so
- * tests drive every path with stand-in routes, checker, signer and timers.
- * Its states are in send-state.ts.
+ * the send until this browser's own RPC decides. It lives above the
+ * section switch (send-slot.ts), so leaving Send keeps a send in progress.
+ * A plain object with no React in it: tests drive every path with stand-in
+ * routes, checker, signer, chain and timers. Its states are in send-state.ts.
  */
 export interface SendController {
   readonly getState: () => SendState;
   readonly subscribe: (listener: () => void) => () => void;
-  /** Plans a send for the user's choice (from the form or a command). */
-  readonly start: (choice: SendChoice) => void;
+  /**
+   * Plans a send for the user's choice (from the form or a command), with
+   * the book's change number and the page's language as they are now.
+   */
+  readonly start: (choice: SendChoice, context: StartContext) => void;
   /**
    * The approval sheet's Approve, given the signer as it is at the tap.
    * Call it straight from the tap: `sign` is called before anything is
@@ -58,8 +64,8 @@ export function createSendController(deps: SendControllerDeps): SendController {
   return {
     getState: flow.state,
     subscribe: flow.subscribe,
-    start: (choice) => {
-      if (canStart(flow.state())) void startSend(flow, choice);
+    start: (choice, context) => {
+      if (canStart(flow.state())) void startSend(flow, choice, context);
     },
     approve: (sign) => {
       approveSend(flow, sign);

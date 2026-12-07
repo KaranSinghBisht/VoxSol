@@ -26,7 +26,7 @@ function useSendForm({ contacts, currency, onSend }: SendFormProps) {
   const [value, setValue] = useState('');
   const [unit, setUnit] = useState<AmountUnit>('token');
   const [problem, setProblem] = useState(false);
-  const units = unitsFor(currency);
+  const units = unitsFor(currency, token);
   const submit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
     const offered = units.includes(unit) ? unit : 'token';
@@ -136,6 +136,7 @@ export function SendForm(props: SendFormProps) {
         value={form.value}
         problem={form.problem}
         token={form.token}
+        currencyOffered={form.units.length > 1}
         onChange={form.setValue}
       />
       <UnitSelect form={form} />
@@ -150,10 +151,12 @@ interface AmountFieldProps {
   readonly value: string;
   readonly problem: boolean;
   readonly token: TokenSymbol;
+  /** Whether a rupee or dollar unit is offered for this token: only then the hint about them. */
+  readonly currencyOffered: boolean;
   readonly onChange: (value: string) => void;
 }
 
-function AmountField({ value, problem, token, onChange }: AmountFieldProps) {
+function AmountField({ value, problem, token, currencyOffered, onChange }: AmountFieldProps) {
   const t = useTranslations('Send');
   const id = useId();
   const hint = useId();
@@ -167,15 +170,17 @@ function AmountField({ value, problem, token, onChange }: AmountFieldProps) {
         autoComplete="off"
         value={value}
         aria-invalid={problem}
-        aria-describedby={hint}
+        aria-describedby={currencyOffered ? hint : undefined}
         onChange={(event) => {
           onChange(event.target.value);
         }}
       />
       {problem && <p role="alert">{t('amountProblem')}</p>}
-      <p id={hint} className="text-sm text-muted-foreground">
-        {t('amountHint', { token })}
-      </p>
+      {currencyOffered && (
+        <p id={hint} className="text-sm text-muted-foreground">
+          {t('amountHint', { token })}
+        </p>
+      )}
     </div>
   );
 }

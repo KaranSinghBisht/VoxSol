@@ -2,11 +2,13 @@
 
 import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
 import { ContactsSection } from '@/features/contacts/contacts-section';
 import { OnboardingGate } from '@/features/onboarding/onboarding-gate';
 import { PortfolioCard } from '@/features/portfolio/portfolio-card';
+import type { SendController } from '@/features/send/send-controller';
+import { createSendSlot, type SendSlot } from '@/features/send/send-slot';
 import { SignatureSupportNotice } from '@/features/signing/signature-support-notice';
 import { findEmbeddedSolanaWallet } from './embedded-wallet';
 import { SectionSwitch, type Section } from './section-switch';
@@ -44,13 +46,27 @@ const SendSection = lazy(() =>
   ),
 );
 
+/** One send slot per wallet: a new wallet, or signing out, disposes the old one's controller. */
+function useSendSlot(wallet: string | null): SendSlot<SendController> {
+  const slot = useMemo(() => createSendSlot<SendController>(wallet), [wallet]);
+  useEffect(
+    () => () => {
+      slot.empty();
+    },
+    [slot],
+  );
+  return slot;
+}
+
 /**
  * The account's screens. Signed out, the session panel offers "Sign in"
  * and the other cards render nothing. Signed in: a notice on a browser that
  * can't verify signatures; the first-use screen while the server says it is
  * required; otherwise a switch between the home cards (balances, the
  * wallet with sign-out, the safety checklist), sending (loaded when first
- * opened) and the address book, once the wallet exists. A refused session always shows the home cards, where
+ * opened) and the address book, once the wallet exists. The send controller
+ * is kept here, above the switch, one per wallet, so a send in progress
+ * goes on while another section shows. A refused session always shows the home cards, where
  * the session panel offers "Sign in again". The home cards keep their place
  * in the tree across sign-in and sign-out, so the session panel isn't
  * remounted (it returns focus to "Sign in").
@@ -62,8 +78,9 @@ export function SignedInView(props: SessionPanelProps) {
   const [chosen, setChosen] = useState<{ userId: string; section: Section } | null>(null);
   const signedIn = ready && authenticated && user !== null;
   const section = signedIn && chosen?.userId === user.id ? chosen.section : 'home';
-  const canSwitch =
-    signedIn && findEmbeddedSolanaWallet(user) !== null && refusedUserId !== user.id;
+  const wallet = signedIn ? (findEmbeddedSolanaWallet(user)?.address ?? null) : null;
+  const canSwitch = signedIn && wallet !== null && refusedUserId !== user.id;
+  const sendSlot = useSendSlot(wallet);
 
   return (
     <>
@@ -79,7 +96,7 @@ export function SignedInView(props: SessionPanelProps) {
         )}
         {canSwitch && section === 'send' && (
           <Suspense fallback={<SendLoading />}>
-            <SendSection />
+            <SendSection slot={sendSlot} />
           </Suspense>
         )}
         {canSwitch && section === 'contacts' && <ContactsSection />}

@@ -42,6 +42,15 @@ describe('readCommand', () => {
     expect(reading).toEqual({ kind: 'unknown', reason: 'unsupported_action' });
   });
 
+  it('asks for the amount in SOL when a command gives rupees or dollars of SOL', () => {
+    expect(readCommand('Mummy ko 500 rupaye ka SOL bhejo', CONTACTS)).toEqual({
+      kind: 'token_amount_needed',
+    });
+    expect(readCommand('send $20 of SOL to Papa', CONTACTS)).toEqual({
+      kind: 'token_amount_needed',
+    });
+  });
+
   it('clears on a cancel word, and says a swap is not a send', () => {
     expect(readCommand('ruko', CONTACTS)).toEqual({ kind: 'cancel' });
     expect(readCommand('1 SOL bech do', CONTACTS)).toEqual({ kind: 'not_a_send' });
@@ -56,10 +65,16 @@ describe('readCommand', () => {
 });
 
 describe('the form', () => {
-  it('offers the display currency as a unit only when an intent can carry it', () => {
-    expect(unitsFor('INR')).toEqual(['token', 'inr']);
-    expect(unitsFor('USD')).toEqual(['token', 'usd']);
-    expect(unitsFor('EUR')).toEqual(['token']);
+  it('offers the display currency as a unit only for USDC and USDT, when an intent can carry it', () => {
+    expect(unitsFor('INR', 'USDC')).toEqual(['token', 'inr']);
+    expect(unitsFor('USD', 'USDT')).toEqual(['token', 'usd']);
+    expect(unitsFor('EUR', 'USDC')).toEqual(['token']);
+    expect(unitsFor('INR', 'SOL')).toEqual(['token']);
+  });
+
+  it('never makes a SOL choice in rupees or dollars', () => {
+    expect(formChoice(MUMMY, 'SOL', '500', 'inr')).toBeNull();
+    expect(formChoice(MUMMY, 'USDC', '500', 'inr')).not.toBeNull();
   });
 
   it('makes a choice of a plain decimal, trimmed, and nothing else', () => {

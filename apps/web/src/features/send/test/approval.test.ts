@@ -1,6 +1,6 @@
 import { TOKENS } from '@voxsol/intents/tokens';
 import { describe, expect, it } from 'vitest';
-import type { PriceSnapshot } from '../amount';
+import { resolveSendAmount, type PriceSnapshot } from '../amount';
 import { approvalFor, sameSend, type SendChoice } from '../approval';
 import { MAX_RECIPIENT_ACCOUNT_DEPOSIT, SEND_FEE_CEILING } from '../ceilings';
 import type { SendFacts } from '../contract';
@@ -109,10 +109,10 @@ describe('approvalFor', () => {
     expect(padded).toEqual({ ok: false, mismatch: 'amount' });
   });
 
-  it('holds the server’s prices to the cap’s bands: a price far below the market is refused', () => {
+  it('never converts rupees into SOL, whatever price the server states', () => {
     const rupees: SendChoice = { ...CHOICE, token: 'SOL', amount: { value: '500', unit: 'inr' } };
     const lowball = { usdPrices: { ...PRICES.usdPrices, SOL: 0.5 }, inrPerUsd: 90 };
-    // At $0.50 a SOL, ₹500 would be 11.1 SOL; the band refuses a price under $1.
+    // At $0.50 a SOL, ₹500 would be 11.1 SOL reading "about ₹500": SOL is sent by its own amount only.
     const claim = {
       facts: facts({
         token: 'SOL',
@@ -121,14 +121,65 @@ describe('approvalFor', () => {
       }),
       prices: lowball,
     };
-    expect(approvalFor(rupees, WALLET, claim)).toEqual({ ok: false, mismatch: 'amount' });
+    expect(approvalFor(rupees, WALLET, claim)).toEqual({
+      ok: false,
+      valuation: 'token_not_pegged',
+    });
+  });
+});
+
+describe('a rupee or dollar amount', () => {
+  const rupees: SendChoice = { ...CHOICE, amount: { value: '500', unit: 'inr' } };
+  const converted = facts({ amount: '5555555' });
+
+  it('is refused for SOL, which is sent by its own amount only', () => {
+    const sol: SendChoice = { ...rupees, token: 'SOL' };
+    const solFacts = facts({ token: 'SOL', mint: TOKENS.SOL.mint as SendFacts['mint'] });
+    expect(approvalFor(sol, WALLET, { facts: solFacts, prices: PRICES })).toEqual({
+      ok: false,
+      valuation: 'token_not_pegged',
+    });
+  });
+
+  it('is refused when the server prices USDC away from one dollar', () => {
+    const offPeg = { ...PRICES, usdPrices: { ...PRICES.usdPrices, USDC: 0.97 } };
+    expect(approvalFor(rupees, WALLET, { facts: converted, prices: offPeg })).toEqual({
+      ok: false,
+      valuation: 'rate_out_of_band',
+    });
+  });
+
+  it('is refused at a rupee rate outside 80 to 105, and accepted at either end', () => {
+    for (const [rate, ok] of [
+      [79.99, false],
+      [80, true],
+      [105, true],
+      [105.01, false],
+    ] as const) {
+      const prices = { ...PRICES, inrPerUsd: rate };
+      const converted = resolveSendAmount(rupees.amount, 'USDC', prices);
+      const amount = converted.ok ? converted.baseUnits.toString() : '1';
+      const outcome = approvalFor(rupees, WALLET, { facts: facts({ amount }), prices });
+      expect(outcome.ok || ('valuation' in outcome && outcome.valuation), String(rate)).toBe(
+        ok ? true : 'rate_out_of_band',
+      );
+    }
+  });
+
+  it('in dollars needs no rupee rate at all', () => {
+    const dollars: SendChoice = { ...CHOICE, amount: { value: '5', unit: 'usd' } };
+    const outcome = approvalFor(dollars, WALLET, {
+      facts: facts({ amount: '5000000' }),
+      prices: { ...PRICES, inrPerUsd: null },
+    });
+    expect(outcome.ok && outcome.approval.amount).toBe(5_000_000n);
   });
 });
 
 describe('sameSend', () => {
   it('passes a fresh transaction for the same send, and names what differs otherwise', () => {
     const outcome = approvalFor(CHOICE, WALLET, { facts: facts(), prices: PRICES });
-    if (!outcome.ok) throw new Error(outcome.mismatch);
+    if (!outcome.ok) throw new Error('no approval');
     expect(
       sameSend(outcome.approval, facts({ opensAccount: false, accountDeposit: '0' })),
     ).toBeNull();

@@ -25,6 +25,11 @@ export interface ProposalLike {
   readonly rebuild: unknown;
   readonly transactionSignature: string | null;
   readonly failureCode: string | null;
+  /** Migration 0010: the issued transaction a submit claimed. */
+  readonly claimedTransaction?: {
+    readonly messageHash: string;
+    readonly lastValidBlockHeight: string;
+  } | null;
   readonly expiresAt: Date;
 }
 
@@ -36,6 +41,15 @@ const SendBounds = z.object({
   contactId: z.string(),
   recipientAddress: z.string().refine((value) => isAddress(value)),
 });
+
+function claimedOf(claimed: ProposalLike['claimedTransaction']): StoredSend['claimed'] {
+  if (claimed === undefined || claimed === null) return null;
+  if (!U64String.safeParse(claimed.lastValidBlockHeight).success) return null;
+  return {
+    messageHash: claimed.messageHash,
+    lastValidBlockHeight: BigInt(claimed.lastValidBlockHeight),
+  };
+}
 
 /**
  * A stored proposal as a send, or null when it is a swap, names a mint
@@ -60,6 +74,7 @@ export function readStoredSend(proposal: ProposalLike): StoredSend | null {
     rebuild,
     transactionSignature: proposal.transactionSignature,
     failureCode: proposal.failureCode,
+    claimed: claimedOf(proposal.claimedTransaction ?? null),
     expiresAt: proposal.expiresAt,
   };
 }

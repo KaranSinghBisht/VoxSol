@@ -7,6 +7,7 @@ import { checkTransactionCap } from '@/features/limits/beta-cap';
 import { describeError } from '@/observability/error-detail';
 import { NO_PRICES, resolveSendAmount, rupeesText, type PriceSnapshot } from '../amount';
 import type { SendError } from '../contract';
+import { takesCurrencyAmount } from '../rate-bands';
 import type { PricedSnapshot, SendServerDeps, SendUser, ServerBook, ServerContact } from './deps';
 import type { Issue } from './issue';
 import { bandedPrices } from './records';
@@ -84,6 +85,10 @@ export async function valueSend(
   token: TokenSymbol,
   requested: Amount,
 ): Promise<Issue<ValuedSend>> {
+  // The browser converts rupees and dollars only for a dollar-pegged token (rate-bands.ts).
+  if (requested.unit !== 'token' && !takesCurrencyAmount(token)) {
+    return { ok: false, body: { error: 'token_amount_required' } };
+  }
   const prices = await loadPrices(deps);
   const amount = resolveSendAmount(requested, token, prices);
   if (!amount.ok) return { ok: false, body: { error: amount.reason } };

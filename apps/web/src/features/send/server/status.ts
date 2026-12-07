@@ -28,24 +28,36 @@ async function recordLanded(
 }
 
 /**
- * Whether no transaction issued for the proposal can still land: the
- * finalized chain is past the last valid height of every one of them. With
- * none on record (which a submit never leaves), it can't tell, and says no.
+ * The last block height the submitted transaction can land at: the claimed
+ * one's, which the claim recorded; for a proposal claimed without one (from
+ * before migration 0010), the highest of every issued transaction's. With
+ * nothing on record it can't tell: null, and the send stays submitted.
  */
-async function pastEveryBlockhash(
+async function lastLandingHeight(
   deps: SendServerDeps,
   userId: string,
-  proposalId: string,
-): Promise<boolean> {
-  const issued = await deps.store.issuedTransactions(userId, proposalId);
+  proposal: StoredSend,
+): Promise<bigint | null> {
+  if (proposal.claimed !== null) return proposal.claimed.lastValidBlockHeight;
+  const issued = await deps.store.issuedTransactions(userId, proposal.id);
   if (issued.length === 0) {
     deps.log('send.status_without_issued', { step: 'status' });
-    return false;
+    return null;
   }
-  const last = issued.reduce(
+  return issued.reduce(
     (max, each) => (each.lastValidBlockHeight > max ? each.lastValidBlockHeight : max),
     0n,
   );
+}
+
+/** Whether the finalized chain is past the last height the submitted transaction can land at. */
+async function pastLanding(
+  deps: SendServerDeps,
+  userId: string,
+  proposal: StoredSend,
+): Promise<boolean> {
+  const last = await lastLandingHeight(deps, userId, proposal);
+  if (last === null) return false;
   const height = await fromChain(() => deps.chain.blockHeight('finalized'));
   return height > last;
 }
@@ -53,8 +65,8 @@ async function pastEveryBlockhash(
 /**
  * A submitted send's outcome from the chain. Finalized: recorded as sent,
  * or as failed if it landed with an error. Processed or confirmed: still
- * confirming. Not found: if the finalized chain is past every issued
- * blockhash, it can never land, which is read once more (it may have landed
+ * confirming. Not found: if the finalized chain is past the claimed
+ * transaction's last valid height, it can never land, which is read once more (it may have landed
  * between the two reads) and then recorded as failed with nothing sent;
  * otherwise still confirming. Never "unknown" forever.
  */
@@ -67,7 +79,7 @@ async function settle(
   const seen = await fromChain(() => deps.chain.signatureStatus(signature));
   if (seen.state === 'finalized') return recordLanded(deps, userId, proposal, signature, seen);
   if (seen.state === 'pending') return STILL_CONFIRMING(signature);
-  if (!(await pastEveryBlockhash(deps, userId, proposal.id))) return STILL_CONFIRMING(signature);
+  if (!(await pastLanding(deps, userId, proposal))) return STILL_CONFIRMING(signature);
   const again = await fromChain(() => deps.chain.signatureStatus(signature));
   if (again.state === 'finalized') return recordLanded(deps, userId, proposal, signature, again);
   if (again.state === 'pending') return STILL_CONFIRMING(signature);

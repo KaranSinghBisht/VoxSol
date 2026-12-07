@@ -102,6 +102,7 @@ export class MemoryStore implements SendStore {
       rebuild: read,
       transactionSignature: null,
       failureCode: null,
+      claimed: null,
       expiresAt,
     };
   }
@@ -145,7 +146,19 @@ export class MemoryStore implements SendStore {
     }
     const current = this.proposals.get(proposalId) ?? found;
     if (current.status === 'approved') {
-      this.update(proposalId, { status: 'submitted', transactionSignature: record.signature });
+      const issued = this.issued.get(proposalId) ?? [];
+      const known = issued.some(
+        (each) =>
+          each.messageHash === record.claimed.messageHash &&
+          each.lastValidBlockHeight === record.claimed.lastValidBlockHeight,
+      );
+      // As the database does: a claim names one of this proposal's own issued transactions.
+      if (!known) throw new Error('invalid_input');
+      this.update(proposalId, {
+        status: 'submitted',
+        transactionSignature: record.signature,
+        claimed: record.claimed,
+      });
       this.audit.push({ kind: 'approval', proposalId, data: record.approval });
       this.audit.push({ kind: 'signature', proposalId, data: { signature: record.signature } });
       this.ledger.push({

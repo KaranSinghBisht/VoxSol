@@ -202,6 +202,8 @@ export const SEND_ERRORS = {
   reissue_limit: 409,
   /** The amount isn't one the token can hold: zero, too precise or too large. */
   amount_invalid: 422,
+  /** An amount in rupees or dollars of a token not pegged to the dollar (SOL): give it in the token. */
+  token_amount_required: 422,
   /** Screening lists the user's own wallet. */
   own_wallet_blocked: 422,
   /** Screening lists the recipient or the token account it would be paid into. */

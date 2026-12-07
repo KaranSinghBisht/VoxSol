@@ -1,3 +1,4 @@
+import type { Language } from '@voxsol/spoken-preview';
 import type { ApiOutcome } from '@/features/auth/api-outcome';
 import type { SigningFailure } from '@/features/signing/signing-failure';
 import type { Signed } from '@/features/signing/sign-steps';
@@ -7,8 +8,14 @@ import { prepareFromPlan, prepareFromReissue, type Prepared } from './prepare-se
 import { samePreview, type SendPreview } from './preview';
 import type { SendAnswer } from './send-api';
 import type { Flow } from './send-flow';
-import { IDLE, type PreparedSend, type SendState } from './send-state';
-import { checkAgain, submitSigned } from './send-submit';
+import { checkAgain, submitSigned } from './send-follow';
+import { CHANGED_HOLD_MS, IDLE, type PreparedSend, type SendState } from './send-state';
+
+/** What a send starts from besides the choice: the verified book's change number and the page's language. */
+export interface StartContext {
+  readonly bookChange: number;
+  readonly language: Language;
+}
 
 type Answer<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly state: SendState };
@@ -36,7 +43,7 @@ function drop(flow: Flow, proposalId: string): void {
   void flow.deps.api.cancel(proposalId);
 }
 
-function planRequest(choice: SendChoice, flow: Flow): PlanRequest {
+function planRequest(choice: SendChoice, flow: Flow, context: StartContext): PlanRequest {
   return {
     intent: {
       type: 'send',
@@ -45,22 +52,34 @@ function planRequest(choice: SendChoice, flow: Flow): PlanRequest {
       amount: choice.amount,
     },
     wallet: flow.deps.wallet,
-    bookChange: flow.deps.bookChange,
-    language: flow.deps.language,
+    bookChange: context.bookChange,
+    language: context.language,
   };
 }
 
-/** The approval sheet, until the transaction is old enough to replace. */
-function offer(
-  flow: Flow,
-  token: number,
-  send: PreparedSend,
-  changed: boolean,
-  problem: SigningFailure | null,
-): void {
-  flow.set(token, { phase: 'ready', send, changed, problem });
+interface Offer {
+  readonly send: PreparedSend;
+  /** Shown since the user last approved or cancelled: the amounts are not the ones first read. */
+  readonly changed: boolean;
+  /** The amounts just changed: hold Approve for a moment. */
+  readonly hold: boolean;
+  readonly problem: SigningFailure | null;
+}
+
+/**
+ * The approval sheet, until the transaction is old enough to replace. A
+ * sheet whose amounts just changed holds Approve for CHANGED_HOLD_MS, so a
+ * tap meant for the copy before can't approve this one.
+ */
+function offer(flow: Flow, token: number, { send, changed, hold, problem }: Offer): void {
+  flow.set(token, { phase: 'ready', send, changed, held: hold, problem });
+  if (hold) {
+    flow.later(token, CHANGED_HOLD_MS, () => {
+      flow.set(token, { phase: 'ready', send, changed, held: false, problem });
+    });
+  }
   flow.later(token, Math.max(0, send.freshUntil - flow.deps.now()), () => {
-    void refreshSend(flow, send);
+    void refreshSend(flow, send, changed);
   });
 }
 
@@ -70,22 +89,28 @@ function settle(
   token: number,
   prepared: Prepared,
   proposalId: string,
-  shown: SendPreview | null,
+  shown: { readonly preview: SendPreview; readonly changed: boolean } | null,
 ): void {
   if (!flow.isCurrent(token) || !prepared.ok) drop(flow, proposalId);
   if (!prepared.ok) {
     flow.set(token, { phase: 'refused', refusal: prepared.refusal });
     return;
   }
-  const changed = shown !== null && !samePreview(shown, prepared.send.preview);
-  if (flow.isCurrent(token)) offer(flow, token, prepared.send, changed, null);
+  const differs = shown !== null && !samePreview(shown.preview, prepared.send.preview);
+  const changed = differs || (shown?.changed ?? false);
+  if (!flow.isCurrent(token)) return;
+  offer(flow, token, { send: prepared.send, changed, hold: differs, problem: null });
 }
 
 /** Plans the send on the server, then checks it here and offers it for approval. */
-export async function startSend(flow: Flow, choice: SendChoice): Promise<void> {
+export async function startSend(
+  flow: Flow,
+  choice: SendChoice,
+  context: StartContext,
+): Promise<void> {
   const token = flow.step();
   flow.set(token, { phase: 'planning', choice });
-  const answer = valueOf(await flow.deps.api.plan(planRequest(choice, flow)));
+  const answer = valueOf(await flow.deps.api.plan(planRequest(choice, flow, context)));
   if (!flow.isCurrent(token)) {
     // Cancelled while the server planned: call off what it made.
     if (answer.ok) drop(flow, answer.value.proposalId);
@@ -97,22 +122,24 @@ export async function startSend(flow: Flow, choice: SendChoice): Promise<void> {
   }
   const { proposalId } = answer.value;
   flow.set(token, { phase: 'checking', choice, proposalId });
-  settle(flow, token, await prepareFromPlan(choice, answer.value, flow.deps), proposalId, null);
+  const prepared = await prepareFromPlan(choice, answer.value, context.language, flow.deps);
+  settle(flow, token, prepared, proposalId, null);
 }
 
 /**
  * A fresh transaction for the same proposal, checked again from scratch.
- * The sheet comes back with `changed` when its preview would show or say
- * anything different, so the user reads it again before approving.
+ * The sheet comes back marked changed when its preview would show or say
+ * anything different, or when it already was, until the user approves or
+ * cancels. Never after a signature, unless the chain showed it can't land
+ * (send-follow.ts).
  */
-export async function refreshSend(flow: Flow, send: PreparedSend): Promise<void> {
+export async function refreshSend(flow: Flow, send: PreparedSend, changed = false): Promise<void> {
   const token = flow.step();
   if (flow.deps.now() >= send.expiresAt) {
-    const refusal = { kind: 'server', error: { error: 'expired' } } as const;
-    flow.set(token, { phase: 'refused', refusal });
+    flow.set(token, { phase: 'refused', refusal: { kind: 'server', error: { error: 'expired' } } });
     return;
   }
-  flow.set(token, { phase: 'refreshing', send });
+  flow.set(token, { phase: 'refreshing', send, changed });
   const answer = valueOf(await flow.deps.api.reissue(send.proposalId));
   if (!flow.isCurrent(token)) return;
   if (!answer.ok) {
@@ -121,7 +148,7 @@ export async function refreshSend(flow: Flow, send: PreparedSend): Promise<void>
     return;
   }
   const prepared = await prepareFromReissue(send, answer.value, flow.deps);
-  settle(flow, token, prepared, send.proposalId, send.preview);
+  settle(flow, token, prepared, send.proposalId, { preview: send.preview, changed });
 }
 
 const refresh = (flow: Flow, send: PreparedSend) => {
@@ -148,24 +175,25 @@ function afterSigning(flow: Flow, token: number, send: PreparedSend, signed: Sig
     return;
   }
   if (flow.deps.now() >= send.freshUntil) refresh(flow, send);
-  else offer(flow, token, send, false, signed.failure);
+  else offer(flow, token, { send, changed: false, hold: false, problem: signed.failure });
 }
 
 /**
  * Approve: signs the checked transaction with the passkey. It must run
- * straight from the tap: `sign` is called before anything is awaited,
- * so the passkey prompt opens inside the tap. A transaction already too old
- * is replaced first instead, and the user taps again on the fresh one.
+ * straight from the tap: `sign` is called before anything is awaited, so
+ * the passkey prompt opens inside the tap. A held sheet ignores the tap; a
+ * transaction already too old is replaced first, for a new tap. Approving
+ * ends the "changed" notice: the user has read this copy.
  */
 export function approveSend(
   flow: Flow,
   sign: (checked: PreparedSend['checked']) => Promise<Signed<string>>,
 ): void {
   const state = flow.state();
-  if (state.phase !== 'ready') return;
+  if (state.phase !== 'ready' || state.held) return;
   const { send } = state;
   if (flow.deps.now() >= send.freshUntil) {
-    refresh(flow, send);
+    void refreshSend(flow, send, state.changed);
     return;
   }
   const token = flow.step();
@@ -175,7 +203,11 @@ export function approveSend(
   });
 }
 
-/** Cancel: before signing only. The proposal is called off on the server too. */
+/**
+ * Cancel: before signing only. While the passkey prompt is open there is
+ * nothing to cancel here (the sheet hides the button): what the prompt
+ * returns is either submitted, or refused for good.
+ */
 export function cancelSend(flow: Flow): void {
   const state = flow.state();
   const proposalId =

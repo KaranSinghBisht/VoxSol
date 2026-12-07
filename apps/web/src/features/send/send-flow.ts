@@ -1,12 +1,13 @@
 import type { PrepareDeps } from './prepare-send';
 import type { SendApi } from './send-api';
+import type { AfterSignatureChain } from './send-follow-view';
 import { IDLE, type SendState } from './send-state';
 
 /** Everything the send controller needs from the page, injected so tests drive it by hand. */
 export interface SendControllerDeps extends PrepareDeps {
-  /** The number of the address book change the contacts came from (0 for none). */
-  readonly bookChange: number;
   readonly api: SendApi;
+  /** This browser's own RPC, the only thing that decides a signed send's outcome. */
+  readonly chain: AfterSignatureChain;
   /** setTimeout, returning its cancel; a stand-in in tests. */
   readonly schedule: (task: () => void, ms: number) => () => void;
   /** Told once a send is final, so the portfolio reads fresh balances. */

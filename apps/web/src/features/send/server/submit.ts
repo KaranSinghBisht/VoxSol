@@ -45,8 +45,12 @@ async function sendClaimed(
   return answer({ status: 'failed', signature: signed.signature, failure: 'rejected' });
 }
 
-/** The issued transaction the signed one is, if any, and whether its blockhash still has time. */
-async function issuedFor(
+/**
+ * The issued transaction the signed one is, by its message hash, and only
+ * while its blockhash still has BLOCKHASH_MARGIN blocks to go on the
+ * server's own RPC: otherwise `transaction_mismatch` or `blockhash_expired`.
+ */
+export async function issuedFor(
   deps: SendServerDeps,
   userId: string,
   proposalId: string,
@@ -78,6 +82,7 @@ async function submit(
   if (typeof issued === 'string') return refuse(issued);
   const record = {
     signature: signed.value.signature,
+    claimed: { messageHash: issued.messageHash, lastValidBlockHeight: issued.lastValidBlockHeight },
     approval: approvalAudit(proposal),
     ledger: ledgerEntry(proposal, signed.value.signature, issued),
   };
