@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ok, unavailable } from '@/features/auth/api-outcome';
+import { OpenSendsResponse, type OpenSendJson } from '../contract';
 import { POLL_INTERVAL_MS } from '../send-state';
 import { pageSignedMemory } from '../signed-memory';
 import {
@@ -168,6 +169,48 @@ describe('a reload with a send waiting for approval', () => {
     const state = second.getState();
     expect(state.phase === 'waiting' && state.waiting.plannedHere).toBe(true);
     expect(first.controller.getState().phase).toBe('ready');
+  });
+
+  it('marks nothing as planned here when the browser refuses the plan’s answer', async () => {
+    const world = await makeWorld();
+    const honest = apiOver(world);
+    const signed = pageSignedMemory();
+    let pending: OpenSendJson | null = null;
+    // A hostile server: it answers the plan with an inflated amount, then keeps listing it.
+    const hostile: RecordedApi = {
+      ...honest,
+      plan: async (request) => {
+        const answer = await honest.plan(request);
+        if (answer.kind !== 'ok' || answer.value.kind !== 'ok') return answer;
+        const plan = answer.value.value;
+        const facts = { ...plan.facts, amount: '5000000000' };
+        pending = {
+          proposalId: plan.proposalId,
+          status: 'pending',
+          expiresAt: new Date(plan.expiresAt).toISOString(),
+          facts: { token: facts.token, amount: facts.amount, recipient: facts.recipient },
+          prices: { usdPrices: plan.valuation.usdPrices, inrPerUsd: plan.valuation.inrPerUsd },
+          signature: null,
+          lastValidBlockHeight: null,
+        };
+        return ok({ kind: 'ok', value: { ...plan, facts } });
+      },
+      list: () => {
+        const sends = OpenSendsResponse.parse({ sends: pending === null ? [] : [pending] });
+        return Promise.resolve(ok({ kind: 'ok', value: sends }));
+      },
+    };
+    const first = controllerOver(world, { api: hostile, signed }).controller;
+    first.start(choiceOf(world), CONTEXT);
+    await until(first, 'refused');
+    const { controller } = controllerOver(world, { api: hostile, signed });
+    controller.resume();
+    await until(controller, 'waiting');
+    const state = controller.getState();
+    expect(state.phase === 'waiting' && state.waiting.plannedHere).toBe(false);
+    controller.review(contact(world), 'en');
+    await until(controller, 'waiting');
+    expect(hostile.calls).not.toContain('reissue');
   });
 
   it('offers a send it planned for cancelling only when the server lists other facts under its ID', async () => {

@@ -120,12 +120,15 @@ export async function startSend(
     flow.set(token, answer.state);
     return;
   }
-  const { proposalId, facts } = answer.value;
-  // The facts it answered with, which the check below holds to the user's choice.
-  const planned = { token: facts.token, recipient: facts.recipient, amount: BigInt(facts.amount) };
-  flow.deps.signed.markPlanned(proposalId, planned);
+  const { proposalId } = answer.value;
   flow.set(token, { phase: 'checking', choice, proposalId });
   const prepared = await prepareFromPlan(choice, answer.value, context.language, flow.deps);
+  if (prepared.ok && flow.isCurrent(token)) {
+    // Planned here: marked only once the check passed, with the approval's own
+    // facts (the user's choice and the verified book), never the server's answer.
+    const { token: symbol, amount, recipient } = prepared.send.approval;
+    flow.deps.signed.markPlanned(proposalId, { token: symbol, amount, recipient });
+  }
   settle(flow, token, prepared, proposalId, null);
 }
 
