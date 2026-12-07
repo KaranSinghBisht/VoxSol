@@ -51,7 +51,7 @@ describe('rounding does not depend on Intl', () => {
       'receive at least forty one point two three U S D C',
     );
     expect(describeBalanceDiff(sendSol(MUMMY), 'en', 'speech')).toContain(
-      'You send at most one thousand one Sol',
+      'You send at most one thousand and one Sol',
     );
     expect(describeBalanceDiff(sendSol(MUMMY), 'en', 'text')).toContain(
       'You send 1,000.01 SOL (about ₹1,50,00,000) to Mummy (7xKX…gAsU).',

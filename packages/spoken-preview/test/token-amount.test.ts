@@ -75,8 +75,8 @@ describe('tokenAmountToWords: exact when it can be', () => {
 
 describe('tokenAmountToWords: says which way it rounded', () => {
   it.each<[TokenAmount, TokenRounding, Language, string]>([
-    [sol(1_000_010_000_000n), 'up', 'en', 'at most one thousand one Sol'],
-    [sol(1_000_010_000_000n), 'up', 'hi', 'ज़्यादा से ज़्यादा एक हज़ार एक सोल'],
+    [sol(1_000_010_000_000n), 'up', 'en', 'at most one thousand and one Sol'],
+    [sol(1_000_010_000_000n), 'up', 'hi', 'ज़्यादा से ज़्यादा एक हज़ार और एक सोल'],
     [sol(1_000_010_000_000n), 'down', 'en', 'at least one thousand Sol'],
     [sol(1_000_010_000_000n), 'down', 'hi', 'कम से कम एक हज़ार सोल'],
     [usdc(41_236_600n), 'down', 'en', 'at least forty one point two three U S D C'],

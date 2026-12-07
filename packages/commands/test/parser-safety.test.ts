@@ -1,8 +1,9 @@
 import { Intent, containsAddressLike } from '@voxsol/intents';
 import { describe, expect, it } from 'vitest';
 import { CommandContext, parseCommand } from '../src';
+import { sameIntent } from '../src/eval';
 
-const BOOK: CommandContext = { contacts: ['Mummy', 'Papa', 'Rahul bhai', 'Seema', 'माँ'] };
+const BOOK: CommandContext = { contacts: ['Mummy', 'Papa', 'Rahul bhai', 'Seema', 'माँ', 'Sol'] };
 const ADDRESS = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 
 /** A small seeded generator (mulberry32), so every run checks the same sentences. */
@@ -20,36 +21,114 @@ function seeded(seed: number): () => number {
 const pick = <T>(random: () => number, items: readonly T[]): T =>
   items[Math.floor(random() * items.length)] as T;
 
-/** Words a command is made of, near misses and other tokens included. */
-const VOCABULARY = [
-  ...['Mummy', 'Papa', 'Rahul', 'bhai', 'Seema', 'माँ', 'Mumy', 'Papaa', 'Rahul ji', 'Sima'],
-  ...['ko', 'को', 'to', 'ka', 'ke', 'se', 'mein', 'aur', 'and', 'nahi', 'mat', 'for'],
-  ...['SOL', 'usdc', 'USDT', 'सोल', 'BTC', 'BONK', 'coin', 'rupaye', '₹', 'rs', 'dollar', '/-'],
-  ...['bhejo', 'bhej', 'do', 'de', 'send', 'kharido', 'bech', 'badlo', 'le', 'lo', 'swap'],
-  ...['price', 'balance', 'cancel', 'kitna', 'milega', 'sab', 'aadha', 'dedh', 'sava', 'paune'],
-  ...['500', '1.5', '1,25,000', '2k', 'do', 'teen', 'sau', 'hazaar', 'lakh', 'ek', 'pachas'],
-  ...['please', 'yaar', 'umm', ',', '.', '?', '-'],
+interface Command {
+  readonly words: readonly string[];
+  readonly intent: Intent;
+}
+
+const NAMES = ['Mummy', 'Papa', 'Rahul bhai', 'Seema', 'माँ', 'Sol'];
+const VALUES = ['1', '2.5', '0.75', '500', '1200', '125000'];
+
+/** A send or a swap the parser reads exactly, in one of several word orders. */
+function plainCommand(random: () => number): Command {
+  const contact = pick(random, NAMES);
+  const value = pick(random, VALUES);
+  const shapes: (() => Command)[] = [
+    () => ({
+      words: [contact, 'ko', value, 'rupaye', 'bhejo'],
+      intent: { type: 'send', contact, token: 'USDC', amount: { value, unit: 'inr' } },
+    }),
+    () => ({
+      words: ['send', value, 'USDT', 'to', contact],
+      intent: { type: 'send', contact, token: 'USDT', amount: { value, unit: 'token' } },
+    }),
+    () => ({
+      words: [value, 'rupaye', 'ka', 'SOL', 'kharido'],
+      intent: { type: 'swap', from: 'USDC', to: 'SOL', amount: { value, unit: 'inr' } },
+    }),
+    () => ({
+      words: [value, 'SOL', 'ko', 'USDC', 'mein', 'badlo'],
+      intent: { type: 'swap', from: 'SOL', to: 'USDC', amount: { value, unit: 'token' } },
+    }),
+  ];
+  return pick(random, shapes)();
+}
+
+/** Words that change what a command means, by category, from the outside review. */
+const DANGEROUS: readonly (readonly string[])[] = [
+  ['agar', 'SOL', '200', 'dollar', 'ho', 'to'],
+  ['at', '$200'],
+  ['jab', 'tab'],
+  ['mat'],
+  ['nahi'],
+  ["don't"],
+  ['never'],
+  ['band', 'karo'],
+  ['kya'],
+  ['?'],
+  ['sakta', 'hoon'],
+  ['kal'],
+  ['har', 'mahine'],
+  ['every', 'week'],
+  ['se', 'zyada'],
+  ['lagbhag'],
+  ['double'],
+  ['minus'],
+  ['USDT', 'mein', 'nahi'],
+  ['Priya', 'ke'],
+  ['aur', 'Priya'],
+  [',', 'Papa'],
+  ['wapas'],
+  ['uske'],
+  ['bome'],
+  [ADDRESS],
+];
+/** Words that may or may not change the meaning: the command must come back as itself or refused. */
+const HARMLESS: readonly (readonly string[])[] = [
+  ['please'],
+  ['yaar'],
+  ['jaldi'],
+  ['umm', ','],
+  ['do'],
 ];
 
-function randomCommand(random: () => number): string {
-  const length = 2 + Math.floor(random() * 9);
-  return Array.from({ length }, () => pick(random, VOCABULARY)).join(' ');
+function withNoise(random: () => number, command: Command, noise: readonly string[]): string {
+  const at = Math.floor(random() * (command.words.length + 1));
+  return [...command.words.slice(0, at), ...noise, ...command.words.slice(at)].join(' ');
 }
 
-function checkSafe(text: string, intent: Intent): void {
-  expect(Intent.parse(intent), text).toEqual(intent);
-  expect(containsAddressLike(JSON.stringify(intent)), text).toBe(false);
-  if (intent.type === 'send') expect(BOOK.contacts, text).toContain(intent.contact);
-}
+const isAction = (intent: Intent): boolean => intent.type === 'send' || intent.type === 'swap';
 
-describe('parseCommand never proposes what was not said', () => {
-  it('returns a valid intent with no address, and sends only to saved names, for 3,000 random commands', () => {
-    const random = seeded(42);
-    for (let i = 0; i < 3000; i += 1) {
-      const text = randomCommand(random);
-      checkSafe(text, parseCommand(text, BOOK));
+describe('parseCommand never proposes an action that was not said', () => {
+  it('reads every plain command exactly', () => {
+    const random = seeded(1);
+    for (let i = 0; i < 200; i += 1) {
+      const command = plainCommand(random);
+      const text = command.words.join(' ');
+      expect(parseCommand(text, BOOK), text).toEqual(command.intent);
     }
   });
+
+  it('gives back the intent or a refusal, never another action, for 3,000 noisy commands', () => {
+    const random = seeded(42);
+    for (let i = 0; i < 3000; i += 1) {
+      const command = plainCommand(random);
+      const noise = pick(random, random() < 0.8 ? DANGEROUS : HARMLESS);
+      const text = withNoise(random, command, noise);
+      const intent = parseCommand(text, BOOK);
+      expect(Intent.parse(intent), text).toEqual(intent);
+      expect(containsAddressLike(JSON.stringify(intent)), text).toBe(false);
+      if (isAction(intent)) expect(sameIntent(command.intent, intent), text).toBe(true);
+    }
+  }, 30_000);
+
+  it('never acts on a command with a dangerous word in it', () => {
+    const random = seeded(7);
+    for (let i = 0; i < 1000; i += 1) {
+      const text = withNoise(random, plainCommand(random), pick(random, DANGEROUS));
+      expect(isAction(parseCommand(text, BOOK)), text).toBe(false);
+    }
+  }, 30_000);
 
   it('never matches a near miss of a saved name', () => {
     const misses = [
@@ -67,17 +146,6 @@ describe('parseCommand never proposes what was not said', () => {
       expect(parseCommand(`${name} ko 5 USDC bhejo`, BOOK)).toEqual({
         type: 'unknown',
         reason: 'unknown_contact',
-      });
-    }
-  });
-
-  it('refuses a send that carries an address, wherever it stands', () => {
-    const words = ['Mummy', 'ko', '5', 'USDC', 'bhejo'];
-    for (let at = 0; at <= words.length; at += 1) {
-      const text = [...words.slice(0, at), ADDRESS, ...words.slice(at)].join(' ');
-      expect(parseCommand(text, BOOK), text).toEqual({
-        type: 'unknown',
-        reason: 'unsupported_action',
       });
     }
   });

@@ -8,11 +8,72 @@ interface NumberWords {
 }
 
 /** Indian numbering in both languages: lakh and crore, never million. */
-const CONVERTERS: Readonly<Record<Language, NumberWords>> = {
+const TO_WORDS: Readonly<Record<Language, NumberWords>> = {
   en: new EnglishWords(),
   hi: new HindiWords(),
 };
 
+const AND: Readonly<Record<Language, string>> = { en: 'and', hi: 'और' };
+
+/** What may follow a whole number's words: nothing, a rupee word, or the decimal point. */
+const AFTER_NUMBER: Readonly<Record<Language, string>> = {
+  en: '(?= rupees?\\b| point\\b|$)',
+  hi: '(?= रुपये| रुपया| दशमलव|$)',
+};
+
+/** The last word to-words uses for `n` ("thousand", "लाख"), so the fixes match its spelling. */
+const lastWord = (lang: Language, n: number): string =>
+  TO_WORDS[lang].convert(n, { casing: 'lower' }).split(' ').at(-1) ?? '';
+
+const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * "one lakh fifty" is heard as 1,50,000; "one lakh and fifty" is 1,00,050.
+ * Finds a group word (thousand, lakh, crore) followed only by 1 to 99 at
+ * the end of the number.
+ */
+function bareTailPattern(lang: Language): RegExp {
+  const groups = [1000, 100000, 10000000].map((n) => escape(lastWord(lang, n)));
+  const tails = Array.from({ length: 99 }, (_, i) =>
+    escape(TO_WORDS[lang].convert(i + 1, { casing: 'lower' })),
+  ).sort((a, b) => b.length - a.length);
+  return new RegExp(`(${groups.join('|')}) (${tails.join('|')})${AFTER_NUMBER[lang]}`, 'gu');
+}
+
+/** to-words drops "एक" before सौ after a larger group: 1,100 comes out "एक हज़ार सौ". */
+function bareHundredPattern(lang: Language): RegExp {
+  const groups = [1000, 100000, 10000000].map((n) => escape(lastWord(lang, n)));
+  return new RegExp(`(${groups.join('|')}) (${escape(lastWord(lang, 100))})(?= |$)`, 'gu');
+}
+
+const FIXES: Readonly<Record<Language, readonly [RegExp, string][]>> = {
+  en: [[bareTailPattern('en'), `$1 ${AND.en} $2`]],
+  hi: [
+    [bareHundredPattern('hi'), '$1 एक $2'],
+    [bareTailPattern('hi'), `$1 ${AND.hi} $2`],
+  ],
+};
+
+/**
+ * Number words as a listener can't mishear them. Hindi says "एक सौ" after
+ * any larger group (1,100 is "एक हज़ार एक सौ", never "एक हज़ार सौ"); bare
+ * "सौ" is left only where nothing comes before it. In both languages a
+ * final 1 to 99 after thousand, lakh or crore takes "and" or "और": 1,00,050
+ * is "one lakh and fifty", since "one lakh fifty" is heard as 1,50,000.
+ */
+function clarify(words: string, lang: Language): string {
+  return FIXES[lang].reduce(
+    (text, [pattern, replacement]) => text.replace(pattern, replacement),
+    words,
+  );
+}
+
+const CONVERTERS: Readonly<Record<Language, NumberWords>> = {
+  en: { convert: (number, options) => clarify(TO_WORDS.en.convert(number, options), 'en') },
+  hi: { convert: (number, options) => clarify(TO_WORDS.hi.convert(number, options), 'hi') },
+};
+
+/** Indian numbering in both languages, with the clarifications above. */
 export function wordsConverter(lang: Language): NumberWords {
   return CONVERTERS[lang];
 }

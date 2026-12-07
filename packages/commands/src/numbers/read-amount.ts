@@ -20,6 +20,14 @@ export type AmountReading =
 
 const refuse = (reason: AmountFailure): AmountReading => ({ ok: false, reason });
 
+/**
+ * The longest amount read. The longest real one ("एक करोड़ तेईस लाख पैंतालीस
+ * हज़ार छह सौ अठहत्तर", or a long decimal said digit by digit) is well under;
+ * the caps keep the work, which grows with the square of the words, small.
+ */
+export const MAX_AMOUNT_LENGTH = 200;
+export const MAX_AMOUNT_WORDS = 30;
+
 /** Words, digit runs and hyphens, the way the parser splits a command. */
 const PIECES = /\d[\d.,]*\d|\d|\.\d+|[\p{L}\p{M}]+|-/gu;
 
@@ -34,6 +42,7 @@ export function amountKeys(phrase: string): string[] {
  * Every key must be part of the number: nothing is skipped.
  */
 export function readAmountKeys(keys: readonly string[]): AmountReading {
+  if (keys.length > MAX_AMOUNT_WORDS) return refuse('not_a_number');
   const atoms = toAtoms(keys);
   if (!atoms.ok) return refuse(atoms.reason);
   const combined = combineAtoms(atoms.atoms);
@@ -52,6 +61,7 @@ export function readAmountKeys(keys: readonly string[]): AmountReading {
  * anything it does not fully consume, or that has two readings.
  */
 export function readAmount(phrase: string): AmountReading {
+  if (phrase.length > MAX_AMOUNT_LENGTH) return refuse('not_a_number');
   const keys = amountKeys(phrase);
   return keys.length === 0 ? refuse('not_a_number') : readAmountKeys(keys);
 }

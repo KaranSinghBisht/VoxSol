@@ -43,6 +43,13 @@ export function readNumber(atoms: readonly Atom[]): Composed {
   const fraction = dec(BigInt(digits), digits.length);
   const value = whole === null ? fraction : addDec(whole.value, fraction);
   if (rest.length === 0) return { ok: true, value, fractional: false };
-  const coefficient: Num = { kind: 'num', value, source: 'word', english: null, fractional: false };
+  const coefficient: Num = {
+    kind: 'num',
+    value,
+    source: 'word',
+    english: null,
+    fractional: false,
+    literal: false,
+  };
   return readComposite([coefficient, ...rest], true);
 }

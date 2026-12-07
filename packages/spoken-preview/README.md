@@ -34,11 +34,11 @@ describeBalanceDiff(diff, 'hi', 'text');
 // आप Mummy (7xKX…gAsU) को 1,000.01 SOL (लगभग ₹1,50,00,000) भेजेंगे। नेटवर्क फ़ीस 0.000005 SOL (लगभग ₹0.03) लगेगी।
 
 describeBalanceDiff(diff, 'en', 'speech');
-// You send at most one thousand one Sol, about one crore fifty lakh rupees, to Mummy. Network fee,
+// You send at most one thousand and one Sol, about one crore fifty lakh rupees, to Mummy. Network fee,
 // zero point zero zero zero zero zero five Sol, about three paise.
 
 describeBalanceDiff(diff, 'hi', 'speech');
-// आप Mummy को ज़्यादा से ज़्यादा एक हज़ार एक सोल, यानी लगभग एक करोड़ पचास लाख रुपये, भेजेंगे। नेटवर्क फ़ीस
+// आप Mummy को ज़्यादा से ज़्यादा एक हज़ार और एक सोल, यानी लगभग एक करोड़ पचास लाख रुपये, भेजेंगे। नेटवर्क फ़ीस
 // शून्य दशमलव शून्य शून्य शून्य शून्य शून्य पांच सोल, यानी लगभग तीन पैसे, लगेगी।
 ```
 
@@ -69,7 +69,7 @@ The contact must be the one verified against the user's signed address book, wit
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `describeBalanceDiff(diff, lang, mode)`      | The full preview. `mode` is `text` (digits and ₹, for screens) or `speech` (all words)                     |
 | `formatTokenAmount(amount)`                  | The exact amount: `{ mint: TOKENS.SOL.mint, baseUnits: 1000010000000n }` gives `1,000.01 SOL`              |
-| `tokenAmountToWords(amount, lang, rounding)` | `zero point five Sol`; rounded, `at most one thousand one Sol` (`up`) or `at least …` (`down`)             |
+| `tokenAmountToWords(amount, lang, rounding)` | `zero point five Sol`; rounded, `at most one thousand and one Sol` (`up`) or `at least …` (`down`)         |
 | `formatInr(value)`                           | Rupees with Indian grouping: `125000` gives `₹1,25,000`, `1234.5` gives `₹1,234.50`                        |
 | `inrToWords(value, lang)`                    | `एक लाख पच्चीस हज़ार रुपये` (hi) or `one lakh twenty five thousand rupees` (en)                                |
 | `assertNoAddressLike(text, options?)`        | `text` unchanged, or throws `AddressLikeOutputError`. `options` lists allowed `shortAddresses` and `names` |

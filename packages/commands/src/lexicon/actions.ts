@@ -26,7 +26,6 @@ export const VERBS: ReadonlyMap<string, Verb> = keyed([
     'bhejie',
     'bhejdo',
     'bhejde',
-    'bhejun',
     'send',
     'transfer',
     'pay',
@@ -34,6 +33,8 @@ export const VERBS: ReadonlyMap<string, Verb> = keyed([
     'dijiye',
     'dijie',
     'dedo',
+    'dena',
+    'देना',
     'भेजो',
     'भेजना',
     'भेजने',
@@ -56,9 +57,9 @@ export const VERBS: ReadonlyMap<string, Verb> = keyed([
     'kharidiye',
     'kharidlo',
     'kharidle',
-    'kharidu',
-    'kharidun',
     'lena',
+    'lo',
+    'लो',
     'buy',
     'purchase',
     'खरीदो',
@@ -66,7 +67,6 @@ export const VERBS: ReadonlyMap<string, Verb> = keyed([
     'खरीदने',
     'खरीदिए',
     'खरीदें',
-    'खरीदूं',
     'लेना',
   ]),
   ...verbs('sell', true, ['bech', 'बेच']),
@@ -77,15 +77,12 @@ export const VERBS: ReadonlyMap<string, Verb> = keyed([
     'bechiye',
     'bechdo',
     'bechde',
-    'bechu',
-    'bechun',
     'sell',
     'बेचो',
     'बेचना',
     'बेचने',
     'बेचिए',
     'बेचें',
-    'बेचूं',
   ]),
   ...verbs('swap', true, ['badal', 'बदल']),
   ...verbs('swap', false, [
@@ -141,6 +138,8 @@ export const VERBS: ReadonlyMap<string, Verb> = keyed([
     'chhodo',
     'chodo',
     'nevermind',
+    'band',
+    'बंद',
     'कैंसल',
     'कैंसिल',
     'रद्द',
@@ -240,6 +239,41 @@ export const PARTICLES_AFTER_STEM: ReadonlySet<string> = new Set(
     ]),
   ).keys(),
 );
+
+/**
+ * "Shall I send?", "kharidun?": the subjunctive asks whether to act. Inside a
+ * quote ("agar main 1 SOL bechu to kitne USDC milenge") it names the trade;
+ * anywhere else the command is a question, and refused.
+ */
+export const SUBJUNCTIVE_VERBS: ReadonlyMap<string, Action> = keyed([
+  ...[
+    'bhejun',
+    'bhejoon',
+    'bhejoo',
+    'bhejdu',
+    'bhejdun',
+    'bhejdoon',
+    'doon',
+    'dun',
+    'भेजूं',
+    'भेजू',
+    'दूं',
+  ].map((word) => [word, 'send'] as const),
+  ...[
+    'kharidun',
+    'kharidu',
+    'kharidoon',
+    'khareedun',
+    'khareedu',
+    'lun',
+    'loon',
+    'खरीदूं',
+    'खरीदू',
+    'लूं',
+  ].map((word) => [word, 'buy'] as const),
+  ...['bechun', 'bechu', 'bechoon', 'बेचूं', 'बेचू'].map((word) => [word, 'sell'] as const),
+  ...['badlun', 'badloon', 'बदलूं'].map((word) => [word, 'swap'] as const),
+]);
 
 /** Parts of a question about amounts. */
 export type QuestionWord = 'how_much' | 'yield' | 'have';

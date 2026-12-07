@@ -1,4 +1,10 @@
-import { LIGHT_VERBS, PARTICLES_AFTER_STEM, QUESTION_WORDS, VERBS } from '../lexicon/actions';
+import {
+  LIGHT_VERBS,
+  PARTICLES_AFTER_STEM,
+  QUESTION_WORDS,
+  SUBJUNCTIVE_VERBS,
+  VERBS,
+} from '../lexicon/actions';
 import { ASSET_WORDS, COIN_WORDS, OTHER_ASSETS } from '../lexicon/assets';
 import {
   ALL_OF_IT,
@@ -6,11 +12,14 @@ import {
   FIAT_WORDS,
   FILLERS,
   HONORIFICS,
+  LIST_WORDS,
   MARKERS,
+  MONEY_WORDS,
   NEGATIONS,
   POSSESSIVES,
   VAGUE_AMOUNTS,
 } from '../lexicon/grammar';
+import { CONDITION_WORDS, MODIFIER_WORDS, TIMING_WORDS } from '../lexicon/guards';
 import { amountRole } from '../numbers/atoms';
 import { wordKey } from '../text/key';
 import type { Token } from '../text/tokenize';
@@ -28,6 +37,8 @@ function lexiconRole(key: string): Role | null {
   if (unit !== undefined) return { kind: 'fiat', unit };
   const verb = VERBS.get(key);
   if (verb !== undefined) return { kind: 'verb', ...verb };
+  const wish = SUBJUNCTIVE_VERBS.get(key);
+  if (wish !== undefined) return { kind: 'subjunctive', action: wish };
   const light = LIGHT_VERBS.get(key);
   if (light !== undefined) return { kind: 'light', stem: light };
   const question = QUESTION_WORDS.get(key);
@@ -36,7 +47,16 @@ function lexiconRole(key: string): Role | null {
   if (marker !== undefined) return { kind: 'marker', which: marker };
   const negation = NEGATIONS.get(key);
   if (negation !== undefined) return { kind: 'neg', which: negation };
-  return grammarRole(key);
+  return meaningRole(key) ?? grammarRole(key);
+}
+
+function meaningRole(key: string): Role | null {
+  if (TIMING_WORDS.has(key)) return { kind: 'timing' };
+  if (CONDITION_WORDS.has(key)) return { kind: 'condition' };
+  if (MODIFIER_WORDS.has(key)) return { kind: 'modifier' };
+  if (MONEY_WORDS.has(key)) return { kind: 'money' };
+  if (LIST_WORDS.has(key)) return { kind: 'list' };
+  return null;
 }
 
 function grammarRole(key: string): Role | null {
@@ -57,22 +77,47 @@ const afterStem = (prev: Word | undefined): boolean =>
 const isDigits = (word: Word | undefined): boolean =>
   word?.role.kind === 'amount' && /^[\d.,]+$/.test(word.key);
 
+const AMOUNT_KINDS = new Set(['num', 'mult', 'prefix', 'point', 'dash']);
+
+/** True if `next` continues an amount: a number, a multiplier, a token, a currency, or "ka". */
+function continuesAmount(next: Token | undefined): boolean {
+  if (next === undefined) return false;
+  const role = amountRole(next.key);
+  if (role !== null && AMOUNT_KINDS.has(role)) return true;
+  const lexicon = lexiconRole(next.key);
+  const ka = lexicon?.kind === 'marker' && lexicon.which === 'ka';
+  return ka || lexicon?.kind === 'asset' || lexicon?.kind === 'fiat';
+}
+
 /**
- * Words whose role depends on their neighbours: "do" (two, or the particle
- * in "bhej do", or English "do I"), "k" (thousand, after digits only), "a"
- * and "and" ("a hundred", "one and a half"), and a hyphen between numbers.
+ * "do" is the particle in "bhej do"; English "do" before "I"; two before an
+ * amount ("do SOL", "do hazaar"); and otherwise "give" ("Rahul ko 2 SOL do").
+ */
+function doRole(prev: Word | undefined, next: Token | undefined): Role {
+  if (afterStem(prev)) return { kind: 'particle' };
+  if (ENGLISH_AUX_SUBJECTS.has(next?.key ?? '')) return { kind: 'filler' };
+  if (continuesAmount(next)) return { kind: 'amount' };
+  return { kind: 'verb', action: 'send', stem: false };
+}
+
+/**
+ * Words whose role depends on their neighbours: "do" (see doRole), "k" and
+ * "L" (after digits only), "a" and "and" ("a hundred", "one and a half",
+ * "ek lakh aur pachas"), and a hyphen between numbers.
  */
 function contextRole(token: Token, prev: Word | undefined, next: Token | undefined): Role | null {
   const nextRole = next === undefined ? null : amountRole(next.key);
+  if (token.key === 'do' || token.key === 'दो') return doRole(prev, next);
   if (PARTICLES_AFTER_STEM.has(token.key) && afterStem(prev)) return { kind: 'particle' };
-  if (token.key === 'do' && ENGLISH_AUX_SUBJECTS.has(next?.key ?? '')) return { kind: 'filler' };
-  if (token.key === 'k') return isDigits(prev) ? { kind: 'amount' } : { kind: 'word' };
+  if (token.key === 'k' || token.key === 'l') {
+    return isDigits(prev) ? { kind: 'amount' } : { kind: 'word' };
+  }
   if (token.key === 'a') {
     const amount = nextRole === 'mult' || (prev?.key === 'half' && nextRole === null);
     return amount ? { kind: 'amount' } : { kind: 'filler' };
   }
   const between = prev?.role.kind === 'amount' && nextRole !== null;
-  if (token.key === 'and' && between) return { kind: 'amount' };
+  if (amountRole(token.key) === 'and' && between) return { kind: 'amount' };
   if (token.key === '-') return between ? { kind: 'amount' } : { kind: 'punct' };
   return null;
 }

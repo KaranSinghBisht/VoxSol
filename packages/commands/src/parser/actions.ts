@@ -11,20 +11,15 @@ export type Detected =
 
 type Asked = Action | 'quote';
 
-/** "mat bhejo", "bhejo mat", "nahi bhejna", "don't send": a negated action is a cancel. */
-function negated(words: readonly Word[], at: number): boolean {
-  const before = words[at - 1];
-  const after = words[at + 1];
-  if (is(before, 'neg') || (before?.key === 'na' && is(words[at], 'verb'))) return true;
-  return is(after, 'neg');
-}
-
-/** The actions the verbs ask for, a negated one as cancel. */
+/**
+ * The actions the verbs ask for, "shall I" forms included ("bechun"): those
+ * name the trade inside a quote, and make anything else a question.
+ * Negations are read before this, by `readNegations`.
+ */
 function verbActions(words: readonly Word[]): Asked[] {
-  return words.flatMap((word) => {
-    if (!is(word, 'verb')) return [];
-    return [negated(words, word.index) ? 'cancel' : word.role.action];
-  });
+  return words.flatMap((word) =>
+    is(word, 'verb') || is(word, 'subjunctive') ? [word.role.action] : [],
+  );
 }
 
 /**

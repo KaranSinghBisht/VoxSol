@@ -33,7 +33,7 @@ export const FIAT_WORDS: ReadonlyMap<string, 'inr' | 'usd'> = keyed(
 );
 
 /** Words that tie a word to its neighbours. */
-export type Marker = 'ko' | 'to' | 'ka' | 'se' | 'mein' | 'for' | 'with' | 'liye';
+export type Marker = 'ko' | 'to' | 'ka' | 'se' | 'mein' | 'for' | 'with' | 'liye' | 'worth';
 
 /**
  * "ko" follows a recipient in Hindi ("Mummy ko") and the thing changed in a
@@ -46,11 +46,12 @@ export const MARKERS: ReadonlyMap<string, Marker> = keyed(
     ['ko', ['ko', 'को']],
     ['to', ['to', 'into']],
     ['ka', ['ka', 'ke', 'ki', 'का', 'के', 'की', 'of']],
-    ['se', ['se', 'से']],
+    ['se', ['se', 'से', 'from']],
     ['mein', ['mein', 'me', 'mai', 'में', 'mei']],
     ['for', ['for']],
     ['with', ['with', 'using']],
     ['liye', ['liye', 'लिए', 'लिये']],
+    ['worth', ['worth']],
   ]),
 );
 
@@ -62,8 +63,8 @@ export const CONJUNCTIONS: ReadonlySet<string> = new Set(
 /** "nahi" corrects an amount ("50 nahi, 15") or, before a verb, negates it; "mat" always negates. */
 export const NEGATIONS: ReadonlyMap<string, 'nahi' | 'mat'> = keyed(
   spellings<'nahi' | 'mat'>([
-    ['nahi', ['nahi', 'nahin', 'nhi', 'nai', 'नहीं', 'नही', 'not']],
-    ['mat', ['mat', 'मत', "don't", 'dont']],
+    ['nahi', ['nahi', 'nahin', 'nhi', 'nai', 'नहीं', 'नही', 'not', 'no', 'never']],
+    ['mat', ['mat', 'मत', "don't", 'dont', "didn't", "won't"]],
   ]),
 );
 
@@ -228,8 +229,21 @@ export const FILLERS: ReadonlySet<string> = new Set(
           'it',
           'mujhe',
           'main',
-          'agar',
-          'if',
+          'turant',
+          'want',
+          'wanna',
+          'need',
+          'like',
+          'chahta',
+          'chahti',
+          'chahte',
+          'wala',
+          'wale',
+          'wali',
+          'anymore',
+          'koi',
+          'zarurat',
+          'jarurat',
           'pe',
           'par',
           'हां',
@@ -247,10 +261,29 @@ export const FILLERS: ReadonlySet<string> = new Set(
           'क्या',
           'मुझे',
           'मैं',
+          'चाहता',
+          'चाहती',
+          'वाला',
+          'वाले',
+          'वाली',
+          'ज़रूरत',
+          'कोई',
           'पर',
           'पे',
         ],
       ],
     ]),
+  ).keys(),
+);
+
+/** Money in general, not a unit: "kitne paise hain", "paise bhej do". */
+export const MONEY_WORDS: ReadonlySet<string> = new Set(
+  keyed(spellings([[true, ['paise', 'paisa', 'पैसे', 'पैसा', 'money', 'funds']]])).keys(),
+);
+
+/** Words that make a recipient two or more people: "Mummy aur Papa dono ko". */
+export const LIST_WORDS: ReadonlySet<string> = new Set(
+  keyed(
+    spellings([[true, ['dono', 'donon', 'दोनों', 'both', 'sabko', 'everyone', 'everybody']]]),
   ).keys(),
 );

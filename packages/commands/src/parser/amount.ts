@@ -3,16 +3,19 @@ import { FRACTIONS } from '../numbers/lexicon';
 import { readAmountKeys } from '../numbers/read-amount';
 import { is, type Word } from './roles';
 
-/** The amount a command names, and the token it is tied to, if any. */
+/** The amount a command names, what it is tied to, and the words it takes up. */
 export interface AmountSlot {
   readonly amount: Amount;
-  /**
-   * For a token amount ("0.5 SOL"), the token counted. For rupees or dollars,
-   * a token tied to them ("500 rupaye ka SOL"), or null.
-   */
-  readonly asset: TokenSymbol | null;
+  /** For a token amount ("0.5 SOL"), the token counted; for rupees or dollars, null. */
+  readonly counted: TokenSymbol | null;
+  /** A token tied to the amount by "ka" or "worth of" ("500 rupaye ka SOL", "50 USDC worth of SOL"). */
+  readonly tied: TokenSymbol | null;
   /** Where the amount's words start, so a trade can look at what comes before. */
   readonly start: number;
+  /** Every word the amount takes up: its numbers, unit, tie and any amount taken back. */
+  readonly indices: ReadonlySet<number>;
+  /** A currency word followed by "to", "into" or "mein": rupees named as one side of a trade. */
+  readonly fiatAsSide: boolean;
 }
 
 export type AmountResult =
@@ -26,11 +29,14 @@ interface Run {
   readonly end: number;
 }
 
-/** Maximal runs of amount words, skipping the words in `skip` (a matched contact's name). */
-function amountRuns(words: readonly Word[], skip: ReadonlySet<number>): Run[] {
+const span = (run: Run): number[] =>
+  Array.from({ length: run.end - run.start + 1 }, (_, i) => run.start + i);
+
+/** Maximal runs of amount words. */
+function amountRuns(words: readonly Word[]): Run[] {
   const runs: Run[] = [];
   for (const word of words) {
-    if (!is(word, 'amount') || skip.has(word.index)) continue;
+    if (!is(word, 'amount')) continue;
     const last = runs.at(-1);
     if (last?.end === word.index - 1)
       runs[runs.length - 1] = { start: last.start, end: word.index };
@@ -39,81 +45,119 @@ function amountRuns(words: readonly Word[], skip: ReadonlySet<number>): Run[] {
   return runs;
 }
 
-/** The first word from `at`, stepping by `step`, that is not one of the punctuation marks `skip`. */
-function wordNear(
+/**
+ * The runs left once the corrected ones go, and the words the corrections
+ * take. Hindi puts "nahi" after the amount taken back ("50 nahi, 15", "100
+ * nahi 200"); English puts "not" before it ("not 50, 15").
+ */
+function withoutCorrections(
   words: readonly Word[],
-  at: number,
-  step: 1 | -1,
-  skip: (word: Word) => boolean,
-): Word | undefined {
-  let word = words[at];
-  while (word !== undefined && is(word, 'punct') && skip(word)) word = words[word.index + step];
-  return word;
-}
-
-const anyMark = (): boolean => true;
-/** "Rs. 1,200": the full stop of an abbreviation, between a currency and its amount. */
-const fullStop = (word: Word): boolean => word.key === '.';
-
-/**
- * Drops an amount the user took back: in "50 nahi, 15" the 50 is followed by
- * "nahi"; in "not 50, 15" it follows "not". Only when another amount remains.
- */
-function withoutCorrections(words: readonly Word[], runs: readonly Run[]): Run[] {
-  if (runs.length < 2) return [...runs];
+  runs: readonly Run[],
+  corrections: ReadonlySet<number>,
+): { readonly kept: Run[]; readonly taken: number[] } {
+  const correctsAt = (at: number, english: boolean): boolean =>
+    corrections.has(at) && (words[at]?.key === 'not') === english;
   const takenBack = (run: Run): boolean =>
-    is(wordNear(words, run.end + 1, 1, anyMark), 'neg') || words[run.start - 1]?.key === 'not';
+    correctsAt(run.end + 1, false) ||
+    correctsAt(run.end + 2, false) ||
+    correctsAt(run.start - 1, true);
   const kept = runs.filter((run) => !takenBack(run));
-  return kept.length > 0 ? kept : [...runs];
+  const dropped = runs.filter(takenBack);
+  return { kept, taken: [...dropped.flatMap(span), ...corrections] };
 }
 
-/**
- * "mera aadha SOL", "half of my USDC": a share of a holding, which the
- * intent cannot carry, unlike "aadha SOL" (half a SOL).
- */
+/** "mera aadha SOL", "half of my USDC": a share of a holding, which the intent cannot carry. */
 function isShareOfHolding(words: readonly Word[], run: Run): boolean {
-  const onlyFractions = words
-    .slice(run.start, run.end + 1)
-    .every((word) => FRACTIONS.has(word.key) || word.key === 'a');
-  if (!onlyFractions) return false;
-  const after = words[run.end + 1];
-  const ofMine = after?.key === 'of' && is(words[run.end + 2], 'possessive');
+  if (!onlyHalves(words, run)) return false;
+  const ofMine = words[run.end + 1]?.key === 'of' && is(words[run.end + 2], 'possessive');
   return is(words[run.start - 1], 'possessive') || ofMine;
 }
 
-/** A word in a token's place that names an unknown token: listed, in capitals, or before "coin". */
-function namesOtherToken(words: readonly Word[], word: Word | undefined): boolean {
-  if (word === undefined) return false;
-  if (is(word, 'other_asset')) return true;
-  if (!is(word, 'word')) return false;
-  return /^[A-Z]{2,8}$/.test(word.raw) || is(words[word.index + 1], 'coin');
+/** "aadha", "half" alone: half a SOL, or half of what is held? "half a SOL" is clear. */
+function onlyHalves(words: readonly Word[], run: Run): boolean {
+  const keys = words.slice(run.start, run.end + 1).map((word) => word.key);
+  return keys.every((key) => FRACTIONS.get(key)?.units === 5n) && !keys.includes('a');
 }
 
-/** A token tied to a rupee or dollar amount by "ka", "ke", "of" or "worth of": "500 rupaye ka SOL". */
-function tiedToken(words: readonly Word[], at: number): TokenSymbol | null | 'other' {
+/**
+ * The word after a run, skipping the verb in "paanch sau bhej do rupees" so
+ * a currency or token said after the verb still counts.
+ */
+function unitWord(words: readonly Word[], run: Run): Word | undefined {
+  const next = words[run.end + 1];
+  if (!is(next, 'verb')) return next;
+  let after = words[run.end + 2];
+  while (is(after, 'particle') || is(after, 'light')) after = words[after.index + 1];
+  return is(after, 'fiat') || is(after, 'asset') ? after : next;
+}
+
+/** "Rs. 1,200": the currency before the amount, over the full stop of its abbreviation. */
+function prefixWord(words: readonly Word[], run: Run): Word | undefined {
+  const before = words[run.start - 1];
+  return before?.key === '.' ? words[run.start - 2] : before;
+}
+
+/** A word in a token's place that is not one of the beta's tokens: "BTC", "bome", "xyz coin". */
+const namesOtherToken = (word: Word | undefined): boolean =>
+  is(word, 'other_asset') || is(word, 'word');
+
+/** The token tied by "ka" or "worth of" at `at`, null if none, or `other` for one outside the beta. */
+function tiedAt(
+  words: readonly Word[],
+  at: number,
+): { symbol: TokenSymbol | null; index: number } | 'other' {
   const marker = words[at];
-  if (!is(marker, 'marker') || marker.role.which !== 'ka') return null;
+  if (!is(marker, 'marker') || marker.role.which !== 'ka') return { symbol: null, index: -1 };
   const next = words[at + 1];
-  if (is(next, 'asset')) return next.role.symbol;
-  return namesOtherToken(words, next) ? 'other' : null;
+  if (is(next, 'asset')) return { symbol: next.role.symbol, index: at + 1 };
+  return namesOtherToken(next) ? 'other' : { symbol: null, index: -1 };
 }
 
-function unitFor(words: readonly Word[], run: Run, value: string): AmountResult {
-  const after = words[run.end + 1];
-  const before = wordNear(words, run.start - 1, -1, fullStop);
-  const fiat = is(after, 'fiat') ? after : is(before, 'fiat') ? before : undefined;
-  if (fiat !== undefined) {
-    const tiedAt = fiat === after ? run.end + 2 : run.end + 1;
-    const asset = tiedToken(words, tiedAt);
-    if (asset === 'other') return refuse('unknown_token');
-    return { ok: true, slot: { amount: { value, unit: fiat.role.unit }, asset, start: run.start } };
-  }
-  if (is(after, 'asset')) {
-    const amount: Amount = { value, unit: 'token' };
-    return { ok: true, slot: { amount, asset: after.role.symbol, start: run.start } };
-  }
-  // A number with nothing after it to say what it counts: rupees, USDC or SOL are thousands apart.
-  return refuse(namesOtherToken(words, after) ? 'unknown_token' : 'ambiguous');
+/** Rupees and dollars have two decimals: "₹1.500" is ₹1.50, or ₹1,500 with a European point. */
+const tooPreciseForMoney = (words: readonly Word[], run: Run): boolean =>
+  words.slice(run.start, run.end + 1).some((word) => /\.\d{3,}$/.test(word.key));
+
+interface Unit {
+  readonly unit: Amount['unit'];
+  readonly counted: TokenSymbol | null;
+  readonly words: readonly Word[];
+}
+
+/** What a run counts: a currency after or before it, or a token after it. */
+function unitOf(words: readonly Word[], run: Run): Unit | UnknownReason {
+  const after = unitWord(words, run);
+  const before = prefixWord(words, run);
+  if (is(after, 'fiat')) return { unit: after.role.unit, counted: null, words: [after] };
+  if (is(before, 'fiat')) return { unit: before.role.unit, counted: null, words: [before] };
+  if (is(after, 'asset')) return { unit: 'token', counted: after.role.symbol, words: [after] };
+  // A number with nothing to say what it counts: rupees, USDC or SOL are thousands apart.
+  return namesOtherToken(after) ? 'unknown_token' : 'ambiguous';
+}
+
+function slotFor(words: readonly Word[], run: Run, value: string, taken: number[]): AmountResult {
+  const unit = unitOf(words, run);
+  if (typeof unit === 'string') return refuse(unit);
+  if (unit.unit !== 'token' && tooPreciseForMoney(words, run)) return refuse('ambiguous');
+  const last = Math.max(run.end, ...unit.words.map((word) => word.index));
+  const tied = tiedAt(words, last + 1);
+  if (tied === 'other') return refuse('unknown_token');
+  const indices = new Set([...span(run), ...unit.words.map((word) => word.index), ...taken]);
+  if (tied.symbol !== null) indices.add(last + 1).add(tied.index);
+  const side = words[last + 1];
+  const fiatAsSide =
+    unit.unit !== 'token' && is(side, 'marker') && ['to', 'mein'].includes(side.role.which);
+  const amount: Amount = { value, unit: unit.unit };
+  return {
+    ok: true,
+    slot: {
+      amount,
+      counted: unit.counted,
+      tied: tied.symbol,
+      start: run.start,
+      indices,
+      fiatAsSide,
+    },
+  };
 }
 
 const READING_REASONS: Readonly<Record<string, UnknownReason>> = {
@@ -125,17 +169,19 @@ const READING_REASONS: Readonly<Record<string, UnknownReason>> = {
  * Finds the one amount a command names and what it counts. Refuses with
  * `needs_amount` when there is none (or it is "all", "some", or a share of a
  * holding), `ambiguous` when there are two, when the number has two
- * readings, or when nothing says whether it is rupees, dollars or which
- * token, and `unknown_token` when it counts a token outside the beta.
+ * readings, when "aadha" could be half a token or half the holding, or when
+ * nothing says whether it is rupees, dollars or which token, and
+ * `unknown_token` when it counts a token outside the beta.
  */
-export function findAmount(words: readonly Word[], skip: ReadonlySet<number>): AmountResult {
+export function findAmount(words: readonly Word[], corrections: ReadonlySet<number>): AmountResult {
   if (words.some((word) => is(word, 'all') || is(word, 'vague'))) return refuse('needs_amount');
-  const runs = withoutCorrections(words, amountRuns(words, skip));
-  const [run, ...others] = runs;
+  const { kept, taken } = withoutCorrections(words, amountRuns(words), corrections);
+  const [run, ...others] = kept;
   if (run === undefined) return refuse('needs_amount');
   if (others.length > 0) return refuse('ambiguous');
   if (isShareOfHolding(words, run)) return refuse('needs_amount');
+  if (onlyHalves(words, run)) return refuse('ambiguous');
   const reading = readAmountKeys(words.slice(run.start, run.end + 1).map((word) => word.key));
   if (!reading.ok) return refuse(READING_REASONS[reading.reason] ?? 'not_understood');
-  return unitFor(words, run, reading.value);
+  return slotFor(words, run, reading.value, taken);
 }

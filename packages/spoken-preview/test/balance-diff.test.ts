@@ -69,12 +69,12 @@ describe('describeBalanceDiff: the audit case, 1000.01 SOL to a contact', () => 
     [
       'en',
       'speech',
-      'You send at most one thousand one Sol, about one crore fifty lakh rupees, to Mummy. Network fee, zero point zero zero zero zero zero five Sol, about three paise.',
+      'You send at most one thousand and one Sol, about one crore fifty lakh rupees, to Mummy. Network fee, zero point zero zero zero zero zero five Sol, about three paise.',
     ],
     [
       'hi',
       'speech',
-      'आप Mummy को ज़्यादा से ज़्यादा एक हज़ार एक सोल, यानी लगभग एक करोड़ पचास लाख रुपये, भेजेंगे। नेटवर्क फ़ीस शून्य दशमलव शून्य शून्य शून्य शून्य शून्य पांच सोल, यानी लगभग तीन पैसे, लगेगी।',
+      'आप Mummy को ज़्यादा से ज़्यादा एक हज़ार और एक सोल, यानी लगभग एक करोड़ पचास लाख रुपये, भेजेंगे। नेटवर्क फ़ीस शून्य दशमलव शून्य शून्य शून्य शून्य शून्य पांच सोल, यानी लगभग तीन पैसे, लगेगी।',
     ],
   ])(
     'states the exact debit on screen and a bound in speech, in %s, %s mode',

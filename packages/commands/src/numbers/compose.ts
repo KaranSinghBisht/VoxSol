@@ -1,6 +1,6 @@
 import type { Atom } from './atoms';
 import { addDec, cmpDec, dec, isWhole, mulDec, subDec, type Dec } from './decimal';
-import { CRORE, HUNDRED, LAKH, THOUSAND, type Prefix } from './lexicon';
+import { CRORE, HUNDRED, THOUSAND, type Prefix } from './lexicon';
 
 export type ComposeFailure = 'ambiguous' | 'not_a_number';
 
@@ -8,17 +8,19 @@ export type Composed =
   | { readonly ok: true; readonly value: Dec; readonly fractional: boolean }
   | { readonly ok: false; readonly reason: ComposeFailure };
 
+type Mult = Extract<Atom, { kind: 'mult' }>;
+
 const fail = (reason: ComposeFailure): Composed => ({ ok: false, reason });
 const ok = (value: Dec, fractional: boolean): Composed => ({ ok: true, value, fractional });
 
 const QUARTER = dec(25, 2);
 const HALF = dec(5, 1);
-/** A multiplier's coefficient said in words is below 100 ("पंद्रह सौ", "99 lakh"). */
-const WORD_COEFFICIENT_LIMIT = dec(100);
-/** After a thousand, a hundred's coefficient is a single digit: "do hazaar paanch sau". */
-const HUNDRED_AFTER_THOUSAND_LIMIT = dec(10);
 
 const hasMult = (atoms: readonly Atom[]): boolean => atoms.some((atom) => atom.kind === 'mult');
+
+/** `from <= value < below`. */
+const within = (value: Dec, from: bigint, below: bigint): boolean =>
+  cmpDec(value, dec(from)) >= 0 && cmpDec(value, dec(below)) < 0;
 
 /** सवा N is N + ¼ (N ≥ 1); साढ़े N is N + ½ (N ≥ 3); पौने N is N − ¼ (N ≥ 2). */
 function applyPrefix(prefix: Prefix, n: Dec): Composed {
@@ -49,33 +51,49 @@ function readSimple(atoms: readonly Atom[], beforeMult: boolean): Composed {
   return applyPrefix(first.prefix, second.value);
 }
 
-function inWordRange(value: Dec, leading: boolean, limit: Dec): boolean {
-  if (leading) return true;
-  return isWhole(value) && cmpDec(value, dec(1)) >= 0 && cmpDec(value, limit) < 0;
+/**
+ * Before सौ: below 20 ("पंद्रह सौ", "twelve hundred", "डेढ़ सौ"); 20 to 99
+ * is ambiguous ("pachas sau" is usually "50 or 100", not 5,000); 100 or
+ * more is not a number. After a हज़ार, a single digit ("do hazaar paanch sau").
+ */
+function hundredCoefficient(value: Dec, leading: boolean): Composed {
+  if (!leading) return within(value, 1n, 10n) ? ok(value, false) : fail('not_a_number');
+  if (cmpDec(value, dec(20)) < 0) return ok(value, false);
+  return within(value, 20n, 100n) ? fail('ambiguous') : fail('not_a_number');
 }
 
 /**
- * The coefficient before multiplier `mult`. A missing one is 1 ("sau",
- * "lakh", and "एक हज़ार सौ", which is how to-words says 1,100). Only the
- * number's first group may be a decimal or a fraction ("1.5 lakh", "ढाई
- * हज़ार") or have digits of any size ("150 lakh"). Words say 1 to 99
- * before हज़ार and लाख ("पंद्रह सौ" too when nothing comes before it), 1 to
- * 9 before सौ after a हज़ार. करोड़ takes a whole number below a crore
- * ("सौ करोड़", "ek lakh crore"), and a leading हज़ार may take hundreds
- * ("one hundred twenty five thousand").
+ * A coefficient with no multiplier inside, for `mult`. Before हज़ार and
+ * लाख it is below 100 (below 1,000 before "k", as in "500k"); before करोड़,
+ * below a crore. After the first group it is a whole number from 1.
  */
-function readCoefficient(mult: bigint, left: readonly Atom[], leading: boolean): Composed {
-  if (left.length === 0) return ok(dec(1), false);
+function simpleCoefficient(mult: Mult, value: Dec, leading: boolean): Composed {
+  if (!leading && !isWhole(value)) return fail('not_a_number');
+  if (mult.value === HUNDRED) return hundredCoefficient(value, leading);
+  const below =
+    mult.value === CRORE ? CRORE : mult.digitsOnly && mult.value === THOUSAND ? 1000n : 100n;
+  return within(value, leading ? 0n : 1n, below) ? ok(value, false) : fail('not_a_number');
+}
+
+/**
+ * The coefficient before multiplier `mult`. A missing one is 1, but only at
+ * the start ("sau", "lakh rupaye"): "lakh hazaar" and "एक हज़ार सौ" are
+ * refused. Only the first group may be a decimal or a fraction ("1.5 lakh",
+ * "ढाई हज़ार"). करोड़ takes any whole number below a crore ("सौ करोड़",
+ * "ek lakh crore"), and a leading हज़ार may take hundreds ("one hundred
+ * twenty five thousand").
+ */
+function readCoefficient(mult: Mult, left: readonly Atom[], leading: boolean): Composed {
+  if (left.length === 0) return leading ? ok(dec(1), false) : fail('not_a_number');
   if (hasMult(left)) {
-    if (mult !== CRORE && !(mult === THOUSAND && leading)) return fail('not_a_number');
-    const inner = readComposite(left, leading);
-    return inner.ok && cmpDec(inner.value, dec(mult)) >= 0 ? fail('not_a_number') : inner;
+    if (mult.value !== CRORE && !(mult.value === THOUSAND && leading)) return fail('not_a_number');
+    const inner = readComposite(left, leading, true);
+    return inner.ok && cmpDec(inner.value, dec(mult.value)) >= 0 ? fail('not_a_number') : inner;
   }
   const simple = readSimple(left, true);
   if (!simple.ok) return simple;
-  const limit =
-    mult === HUNDRED && !leading ? HUNDRED_AFTER_THOUSAND_LIMIT : WORD_COEFFICIENT_LIMIT;
-  return inWordRange(simple.value, leading, limit) ? simple : fail('not_a_number');
+  const checked = simpleCoefficient(mult, simple.value, leading);
+  return checked.ok ? simple : checked;
 }
 
 /** The highest multiplier in `atoms`, if any. */
@@ -89,37 +107,42 @@ export function highestMult(atoms: readonly Atom[]): bigint | null {
 
 /**
  * Reads what follows a multiplier's group: a whole number below the
- * multiplier. A bare 1 to 99 right after लाख or करोड़ ("2 lakh 50") is
- * ambiguous: said that way it usually means 2,50,000, though it reads 2,00,050.
+ * multiplier. A bare 1 to 99 right after हज़ार, लाख or करोड़ ("2 lakh 50")
+ * is ambiguous: said that way it often means 2,50,000, though it reads
+ * 2,00,050. Said with "and" or "aur" ("2 lakh aur 50") it is literal, and
+ * so is one inside a crore's coefficient ("six thousand eleven crore").
  */
-function readRest(mult: bigint, right: readonly Atom[], base: Dec): Composed {
-  const rest = readComposite(right, false);
+function readRest(mult: bigint, right: readonly Atom[], base: Dec, inner: boolean): Composed {
+  const rest = readComposite(right, false, inner);
   if (!rest.ok) return rest;
   if (rest.fractional || !isWhole(rest.value) || cmpDec(rest.value, dec(mult)) >= 0) {
     return fail('not_a_number');
   }
-  if (mult >= LAKH && !hasMult(right) && cmpDec(rest.value, dec(100)) < 0) return fail('ambiguous');
-  return ok(addDec(base, rest.value), false);
+  const [only] = right;
+  const literal = inner || (right.length === 1 && only?.kind === 'num' && only.literal);
+  const bare = mult >= THOUSAND && !hasMult(right) && cmpDec(rest.value, dec(100)) < 0;
+  return bare && !literal ? fail('ambiguous') : ok(addDec(base, rest.value), false);
 }
 
 /**
  * Composes atoms into one number, splitting at the highest multiplier:
  * what comes before it is its coefficient, what follows is a smaller number.
- * `leading` is true for the start of the whole amount.
+ * `leading` is true for the start of the whole amount, `inner` inside a
+ * crore's or thousand's coefficient.
  */
-export function readComposite(atoms: readonly Atom[], leading: boolean): Composed {
+export function readComposite(atoms: readonly Atom[], leading: boolean, inner = false): Composed {
   if (atoms.length === 0) return fail('not_a_number');
-  const mult = highestMult(atoms);
-  if (mult === null) return readSimple(atoms, false);
-  const at = atoms.findIndex((atom) => atom.kind === 'mult' && atom.value === mult);
-  if (atoms.findLastIndex((atom) => atom.kind === 'mult' && atom.value === mult) !== at) {
-    return fail('not_a_number');
-  }
+  const value = highestMult(atoms);
+  if (value === null) return readSimple(atoms, false);
+  const at = atoms.findIndex((atom) => atom.kind === 'mult' && atom.value === value);
+  const mult = atoms[at];
+  const last = atoms.findLastIndex((atom) => atom.kind === 'mult' && atom.value === value);
+  if (mult?.kind !== 'mult' || last !== at) return fail('not_a_number');
   const right = atoms.slice(at + 1);
   const coefficient = readCoefficient(mult, atoms.slice(0, at), leading);
   if (!coefficient.ok) return coefficient;
-  const base = mulDec(coefficient.value, dec(mult));
+  const base = mulDec(coefficient.value, dec(value));
   if (right.length === 0) return ok(base, coefficient.fractional);
   if (coefficient.fractional || !isWhole(coefficient.value)) return fail('not_a_number');
-  return readRest(mult, right, base);
+  return readRest(value, right, base, inner);
 }

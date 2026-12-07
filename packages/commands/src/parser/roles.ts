@@ -11,6 +11,8 @@ export type Role =
   | { readonly kind: 'coin' }
   | { readonly kind: 'fiat'; readonly unit: 'inr' | 'usd' }
   | { readonly kind: 'verb'; readonly action: Action; readonly stem: boolean }
+  /** "bhejun", "kharidun": asks whether to act. */
+  | { readonly kind: 'subjunctive'; readonly action: Action }
   | { readonly kind: 'light'; readonly stem: boolean }
   | { readonly kind: 'question'; readonly which: QuestionWord }
   | { readonly kind: 'marker'; readonly which: Marker }
@@ -22,7 +24,14 @@ export type Role =
   | { readonly kind: 'honorific' }
   | { readonly kind: 'filler' }
   | { readonly kind: 'particle' }
+  | { readonly kind: 'money' }
+  | { readonly kind: 'list' }
+  | { readonly kind: 'timing' }
+  | { readonly kind: 'condition' }
+  | { readonly kind: 'modifier' }
   | { readonly kind: 'punct' }
+  /** A word of the recipient's saved name, once matched: never a token or an amount. */
+  | { readonly kind: 'name' }
   /** Not in any lexicon: a name, most likely. */
   | { readonly kind: 'word' };
 

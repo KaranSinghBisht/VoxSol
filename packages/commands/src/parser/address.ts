@@ -12,6 +12,37 @@ const EDGES = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 /** An address is at least 32 base58 characters. */
 const MIN_ADDRESS_LENGTH = 32;
 
+/** Spaces and dot-like marks, the stuff between the halves of a shortened address. */
+const SEPARATORS = /([\s.·•∙⋅・⋮⋯⋰⋱]+)/u;
+/** 3 to 8 base58 characters: one half of "7xKX...gAsU". */
+const HALF = /^[1-9A-HJ-NP-Za-km-z]{3,8}$/;
+
+/**
+ * True for a half that looks like a piece of an address rather than a word:
+ * a digit, or capitals inside it ("7xKX", "gAsU", "9QzM"). "Rahul", "ko"
+ * and "Mummy" do not, so "Rahul ko... 500 rupaye" is a pause.
+ */
+const looksLikeAddressHalf = (half: string): boolean =>
+  HALF.test(half) && (/\d/.test(half) || /[a-z][A-Z]|[A-Z]{2}.*[a-z]|[a-z].*[A-Z]{2}/.test(half));
+
+/**
+ * True if two neighbouring words read as a shortened address, by the check
+ * `@voxsol/intents` exports, and at least one of them looks like a piece of
+ * an address. Chat puts "..." between ordinary words all the time.
+ */
+function holdsShortenedAddress(text: string): boolean {
+  // Split keeps the separators at odd places; only the words have punctuation to trim.
+  const parts = text
+    .split(SEPARATORS)
+    .map((part, index) => (index % 2 === 0 ? part.replace(EDGES, '') : part));
+  for (let i = 0; i + 2 < parts.length; i += 2) {
+    const [left = '', separator = '', right = ''] = parts.slice(i, i + 3);
+    const either = looksLikeAddressHalf(left) || looksLikeAddressHalf(right);
+    if (either && containsAbbreviatedAddress(`${left}${separator}${right}`)) return true;
+  }
+  return false;
+}
+
 /** Whole words, punctuation trimmed. */
 const wordsOf = (text: string): string[] =>
   text
@@ -61,7 +92,7 @@ function holdsChunkedAddress(
  */
 export function mentionsAddress(text: string, isKnown: (word: string) => boolean): boolean {
   const normalized = text.normalize('NFKC');
-  if (containsAddressLike(normalized) || containsAbbreviatedAddress(normalized)) return true;
+  if (containsAddressLike(normalized) || holdsShortenedAddress(normalized)) return true;
   const words = wordsOf(normalized);
   if (words.some((word) => containsHiddenAddress(word) || containsAddressFragment(word))) {
     return true;

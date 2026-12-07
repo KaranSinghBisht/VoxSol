@@ -17,6 +17,7 @@ const word = (value: Dec, fractional: boolean): Num => ({
   source: 'word',
   english: null,
   fractional,
+  literal: false,
 });
 
 /** "one and a half", "two and half": a whole number plus one half. */
@@ -70,26 +71,34 @@ function joinEnglishTens(atoms: readonly Atom[]): Atom[] {
   return out;
 }
 
-/** "one hundred and fifty": an "and" after a multiplier joins; any other "and" is refused. */
+/**
+ * "one hundred and fifty", "ek lakh aur pachas": an "and" between a
+ * multiplier and a number joins them, and marks the number as meant
+ * literally (1,00,050, not 1,50,000). Any other "and" is refused.
+ */
 function dropAnd(atoms: readonly Atom[]): Atom[] | null {
   const out: Atom[] = [];
   for (const [i, atom] of atoms.entries()) {
-    if (atom.kind !== 'and') out.push(atom);
-    else if (atoms[i - 1]?.kind !== 'mult' || !isNum(atoms[i + 1])) return null;
+    const after = atoms[i + 1];
+    if (atom.kind !== 'and') {
+      out.push(atoms[i - 1]?.kind === 'and' && isNum(atom) ? { ...atom, literal: true } : atom);
+    } else if (atoms[i - 1]?.kind !== 'mult' || !isNum(after)) {
+      return null;
+    }
   }
   return out;
 }
 
-/** "5k", "1.5k": k only ever follows digits. */
+/** "5k", "1.5L": k and L only ever follow digits. */
 function kFollowsDigits(atoms: readonly Atom[]): boolean {
   return atoms.every((atom, i) => {
-    if (atom.kind !== 'mult' || !atom.k) return true;
+    if (atom.kind !== 'mult' || !atom.digitsOnly) return true;
     const before = atoms[i - 1];
     return isNum(before) && before.source === 'digits';
   });
 }
 
-/** Applies the English joining rules, in order, before the number is composed. */
+/** Applies the joining rules, in order, before the number is composed. */
 export function combineAtoms(atoms: readonly Atom[]): AtomsReading {
   const articles = dropArticles(joinHalves(atoms));
   if (articles === null) return FAIL;

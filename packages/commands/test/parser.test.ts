@@ -59,7 +59,7 @@ describe('parseCommand: sends', () => {
     ['Rahul ko mera aadha SOL bhej do', 'needs_amount'],
     ['send half of my SOL to Rahul', 'needs_amount'],
     ['500 rupaye bhejo', 'unknown_contact'],
-    ['Rahul ji ko 1 SOL bhejo', 'unknown_contact'],
+    ['Rahul bhai ko 1 SOL bhejo', 'unknown_contact'],
     ['Мummy ko 500 rupaye bhejo', 'unknown_contact'],
     ['send 2 SOL to Rahul Verma', 'unknown_contact'],
     ['Mummy aur Papa ko 500 rupaye bhejo', 'ambiguous'],
