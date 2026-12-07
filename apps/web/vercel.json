@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    { "path": "/api/jobs/sanctions-refresh", "schedule": "0 2 * * *" },
+    { "path": "/api/jobs/token-facts", "schedule": "0 3 * * *" },
+    { "path": "/api/jobs/housekeeping", "schedule": "0 4 * * *" }
+  ]
+}

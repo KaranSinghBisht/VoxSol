@@ -1,0 +1,67 @@
+name: Sanctions list refresh
+
+# The second trigger for the sanctions list refresh (apps/web/src/features/
+# jobs/README.md). Vercel's free plan runs the route once a day, at any
+# minute of 02:00 UTC; this calls the same route every 6 hours, so one
+# missed or failed run costs 6 hours of the list's 72, not a day. Run it by
+# hand from the Actions tab ("Run workflow") to force a refresh.
+#
+# The run fails whenever the route answers anything but 200: a refresh that
+# kept the last good list, a warning raised, the database not set up, or a
+# wrong secret. GitHub emails the person who last changed the schedule line
+# below about a failed scheduled run.
+#
+# Repository secrets it reads (Settings, Secrets and variables, Actions):
+# - VOXSOL_SITE_URL: the production origin, https://voxsol.app
+# - VOXSOL_CRON_SECRET: the same value as CRON_SECRET in Vercel's production
+#   environment
+#
+# GitHub runs schedules only on the default branch, so the 6-hourly run
+# starts once this file is on main (when v2 merges); until then, start it by
+# hand on v2.
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sanctions-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Refresh the sanctions list
+    runs-on: ubuntu-latest
+    # The route may run for up to 300 seconds.
+    timeout-minutes: 7
+    steps:
+      - name: Call /api/jobs/sanctions-refresh
+        env:
+          SITE_URL: ${{ secrets.VOXSOL_SITE_URL }}
+          CRON_SECRET: ${{ secrets.VOXSOL_CRON_SECRET }}
+        # The header goes to curl on stdin, not on its command line, so the
+        # secret never appears in the runner's process list. The answer is
+        # the route's fixed JSON summary: counts and fixed words only.
+        run: |
+          set -euo pipefail
+          if [ -z "${SITE_URL}" ] || [ -z "${CRON_SECRET}" ]; then
+            echo "::error title=Secrets missing::Set VOXSOL_SITE_URL and VOXSOL_CRON_SECRET in the repository's Actions secrets."
+            exit 1
+          fi
+          case "${SITE_URL}" in
+            https://*) ;;
+            *) echo "::error title=Bad site URL::VOXSOL_SITE_URL must start with https://"; exit 1 ;;
+          esac
+          status=$(printf 'Authorization: Bearer %s\n' "${CRON_SECRET}" | curl \
+            --silent --show-error --proto '=https' --max-time 330 \
+            --header @- --output answer.json --write-out '%{http_code}' \
+            "${SITE_URL%/}/api/jobs/sanctions-refresh") || status="none"
+          echo "HTTP ${status}"
+          if [ -f answer.json ]; then head -c 2000 answer.json; echo; fi
+          if [ "${status}" != "200" ]; then
+            echo "::error title=Sanctions refresh failed::The route answered ${status}. See the summary above and the runbook in apps/web/src/features/screening/README.md."
+            exit 1
+          fi
