@@ -98,27 +98,33 @@ describe('decoding', () => {
     bytes[4] = 0xff;
     expect(() => decodeActions(bytes, ACTIONS.length)).toThrow(RangeError);
   });
+
+  it('refuses an action that runs past the end of the data', () => {
+    // An action this decoder does not read the body of (permission 99, 8 bytes), cut to 4:
+    // its header lines up, so only the check against the data's end can refuse it.
+    const header = [99, 0, 8, 0, 16, 0, 0, 0];
+    const cut = Uint8Array.from([...header, 1, 2, 3, 4]);
+    expect(() => decodeActions(cut, 1)).toThrow(RangeError);
+    expect(decodeActions(Uint8Array.from([...header, 1, 2, 3, 4, 5, 6, 7, 8]), 1)).toEqual([
+      { kind: 'other', permission: 99 },
+    ]);
+  });
 });
 
 describe('presets', () => {
-  it('refuse a fourth contact and a duplicate token account', () => {
-    const recipient = (owner: number, account: number) => ({
-      owner: key(owner),
-      mint: USDC,
-      tokenAccount: key(account),
-      perWindow: 1n,
-    });
-    const four = [recipient(10, 20), recipient(11, 21), recipient(12, 22), recipient(13, 23)];
-    expect(() => payRoleActions({ windowSlots: 1n, recipients: four })).toThrow(RangeError);
-    const twice = [recipient(10, 20), recipient(11, 20)];
-    expect(() => payRoleActions({ windowSlots: 1n, recipients: twice })).toThrow(RangeError);
+  it('refuse a fourth contact and a contact twice for one token', async () => {
+    const recipient = (owner: number) => ({ owner: key(owner), mint: USDC, perWindow: 1n });
+    const four = [recipient(10), recipient(11), recipient(12), recipient(13)];
+    await expect(payRoleActions({ windowSlots: 1n, recipients: four })).rejects.toThrow(RangeError);
+    const twice = [recipient(10), recipient(10)];
+    await expect(payRoleActions({ windowSlots: 1n, recipients: twice })).rejects.toThrow(
+      RangeError,
+    );
   });
 
   it('refuse two caps for one token', () => {
     const cap = { mint: USDC, perWindow: 1n, total: 2n };
-    expect(() =>
-      tradeRoleActions({ swapProgram: JUPITER_PROGRAM_ADDRESS, windowSlots: 1n, caps: [cap, cap] }),
-    ).toThrow(RangeError);
+    expect(() => tradeRoleActions({ windowSlots: 1n, caps: [cap, cap] })).toThrow(RangeError);
   });
 
   it('turn hours into slots at a measured slot time', () => {

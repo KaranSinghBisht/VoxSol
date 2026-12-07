@@ -46,11 +46,10 @@ const BuildInstructionSchema = z.object({
 
 type BuildInstruction = z.output<typeof BuildInstructionSchema>;
 
-const TradeInputSchema = z.object({
+const TradeInputSchema = z.strictObject({
   config: AddressSchema,
   device: AddressSchema,
   roleId: RoleIdSchema.min(1),
-  swapProgram: AddressSchema.default(JUPITER_PROGRAM_ADDRESS),
   /** What /build quoted, for the plan's effect. The check verifies the instruction itself. */
   quote: z.object({
     inputMint: AddressSchema,
@@ -126,7 +125,7 @@ async function checkBuild(trade: Trade, wallet: Address): Promise<PlanRefusalCod
   if (cleanup !== null || other.length > 0) {
     return 'extra_instructions';
   }
-  if (swap.programAddress !== trade.swapProgram) {
+  if (swap.programAddress !== JUPITER_PROGRAM_ADDRESS) {
     return 'wrong_swap_program';
   }
   const strangers = swap.accounts.filter((a) => a.isSigner && a.address !== wallet);

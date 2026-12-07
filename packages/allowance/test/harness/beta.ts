@@ -6,7 +6,7 @@
 import { generateKeyPairSigner, lamports, type KeyPairSigner } from '@solana/kit';
 import type { LiteSVM } from 'litesvm';
 
-import { JUPITER_PROGRAM_ADDRESS, planSetup, type SetupInput, type SetupPlan } from '../../src';
+import { planSetup, type SetupInput, type SetupPlan } from '../../src';
 import {
   DOLLAR,
   expectOk,
@@ -41,7 +41,6 @@ function trade(tokens: number): SetupInput['trade'] {
     { mint: USDT, perWindow: 3n * DOLLAR },
   ];
   return {
-    swapProgram: JUPITER_PROGRAM_ADDRESS,
     windowSlots: TEST_WINDOW,
     caps: caps.slice(0, tokens),
   };
@@ -76,7 +75,6 @@ function pay(
     contacts.map((c) => ({
       owner: c.owner.address,
       mint: m === 'usdc' ? USDC : USDT,
-      tokenAccount: m === 'usdc' ? c.usdc : c.usdt,
       perWindow: 2n * DOLLAR,
     })),
   );

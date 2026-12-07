@@ -5,10 +5,17 @@
 //   daily recurring limit plus a one-off total that only the root can refill.
 // - Caps count what leaves the wallet, per token. What arrives is not counted
 //   and where a swap's output goes is not checked.
+//
+// Two addresses are never inputs. The trade role's program is Jupiter's,
+// fixed here: a server-supplied program would become what the device key may
+// sign for. A contact is a wallet; its token account for each token is
+// derived (its associated token account), never taken from a caller, so a
+// contact book entry cannot carry someone else's account.
 
 import { address, type Address } from '@solana/kit';
 
 import type { SwigAction } from './actions';
+import { findAssociatedTokenAccount } from './program';
 
 export const JUPITER_PROGRAM_ADDRESS = address('JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4');
 export const TOKEN_PROGRAM_ADDRESS = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
@@ -23,9 +30,8 @@ export interface TradeCap {
   readonly total: bigint;
 }
 
+/** The trade role. Its one program is always Jupiter's (JUPITER_PROGRAM_ADDRESS). */
 export interface TradeRole {
-  /** The only program the role may sign for. Jupiter on mainnet. */
-  readonly swapProgram: Address;
   readonly windowSlots: bigint;
   /** One cap per token the role may spend. Wrapped SOL is a token here. */
   readonly caps: readonly TradeCap[];
@@ -36,7 +42,7 @@ export function tradeRoleActions(role: TradeRole): SwigAction[] {
     role.caps.map((cap) => cap.mint),
     'mint',
   );
-  const actions: SwigAction[] = [{ kind: 'program', programId: role.swapProgram }];
+  const actions: SwigAction[] = [{ kind: 'program', programId: JUPITER_PROGRAM_ADDRESS }];
   for (const cap of role.caps) {
     actions.push(
       {
@@ -52,11 +58,9 @@ export function tradeRoleActions(role: TradeRole): SwigAction[] {
 }
 
 export interface PayRecipient {
-  /** The contact's wallet; at most three distinct ones. */
+  /** The contact's wallet; at most three distinct ones. Its token account is derived. */
   readonly owner: Address;
   readonly mint: Address;
-  /** The contact's token account for this mint: Swig matches this address. */
-  readonly tokenAccount: Address;
   readonly perWindow: bigint;
 }
 
@@ -91,17 +95,33 @@ export interface AllowancePreset {
   readonly pay: PayRole | null;
 }
 
-export function payRoleActions(role: PayRole): SwigAction[] {
+/** A recipient with the token account Swig will match: the contact's associated account. */
+export interface ResolvedRecipient extends PayRecipient {
+  readonly tokenAccount: Address;
+}
+
+export async function resolveRecipients(
+  recipients: readonly PayRecipient[],
+): Promise<ResolvedRecipient[]> {
+  return Promise.all(
+    recipients.map(async (r) => ({
+      ...r,
+      tokenAccount: await findAssociatedTokenAccount(r.owner, r.mint),
+    })),
+  );
+}
+
+export async function payRoleActions(role: PayRole): Promise<SwigAction[]> {
   const owners = new Set(role.recipients.map((r) => r.owner));
   if (owners.size === 0 || owners.size > MAX_PAY_CONTACTS) {
     throw new RangeError('The pay role takes between 1 and 3 contacts');
   }
   assertDistinct(
-    role.recipients.map((r) => r.tokenAccount),
-    'token account',
+    role.recipients.map((r) => `${r.owner}:${r.mint}`),
+    'contact and token',
   );
   const actions: SwigAction[] = [{ kind: 'program', programId: TOKEN_PROGRAM_ADDRESS }];
-  for (const r of role.recipients) {
+  for (const r of await resolveRecipients(role.recipients)) {
     actions.push({
       kind: 'tokenRecurringDestinationLimit',
       mint: r.mint,

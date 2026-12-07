@@ -3,6 +3,9 @@
 // free text, an address or anything a server sent.
 
 export const ALLOWANCE_REFUSALS = [
+  /** The approval itself is malformed: a bad address, or an amount, a minimum or a maximum of zero. */
+  'invalid_approval',
+
   // Who signs and pays
   /** The fee payer is not the device key. */
   'fee_payer',
@@ -68,6 +71,16 @@ export const ALLOWANCE_REFUSALS = [
   'output_too_low',
   /** The route charges a platform fee or a positive-slippage fee. */
   'route_fee',
+
+  // The simulated outcome (checkAllowanceOutcome)
+  /** An account the outcome must be read from was not in the simulation. */
+  'account_not_observed',
+  /** Something of the allowance's moves that the approval does not cover, or rent moves. */
+  'unexpected_movement',
+  /** Something the allowance holds gets a new owner, delegate or close authority. */
+  'authority_changed',
+  /** An account of the allowance's closes. */
+  'account_closed',
 ] as const;
 
 export type AllowanceRefusal = (typeof ALLOWANCE_REFUSALS)[number];

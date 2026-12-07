@@ -47,6 +47,7 @@ export type {
 } from './presets';
 export {
   findAllowanceTokenAccount,
+  findAssociatedTokenAccount,
   findSwigAccounts,
   findSwigWalletAddress,
   SWIG_PROGRAM_ADDRESS,
@@ -55,7 +56,7 @@ export {
 export type { SwigAccounts } from './program';
 export { decodeSwigState, rolesOf, TailKind } from './state';
 export type { SwigRole, SwigState } from './state';
-export { estimateSlotTime, SLOT_TIME_UNKNOWN } from './clock';
+export { estimateSlotTime, REACHED_MARGIN_SLOTS, SLOT_TIME_UNKNOWN } from './clock';
 export type { SlotClockInput, SlotSample, SlotTime, SlotTimeUnknown } from './clock';
 export { availableAt, refillSlot, spend, windowSlots } from './windows';
 export type { RecurringCounter, SpendResult, WindowRule } from './windows';

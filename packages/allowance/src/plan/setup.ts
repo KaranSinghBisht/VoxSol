@@ -143,7 +143,7 @@ async function core(setup: CheckedSetup): Promise<[SwigAccounts, Segment]> {
   ];
 }
 
-function roleSegments(setup: CheckedSetup, config: Address): Segment[] {
+async function roleSegments(setup: CheckedSetup, config: Address): Promise<Segment[]> {
   const { main, device } = setup.input;
   const add = (
     roleId: number,
@@ -165,7 +165,7 @@ function roleSegments(setup: CheckedSetup, config: Address): Segment[] {
   const { trade, pay } = setup.preset;
   const segments = [add(TRADE_ROLE_ID, 'trade', tradeRoleActions(trade))];
   if (pay !== null) {
-    segments.push(add(PAY_ROLE_ID, 'pay', payRoleActions(pay)));
+    segments.push(add(PAY_ROLE_ID, 'pay', await payRoleActions(pay)));
   }
   return segments;
 }
@@ -181,7 +181,7 @@ export async function planSetup(raw: SetupInput): Promise<PlanResult<SetupPlan>>
   const signer = { kind: 'main' as const, address: setup.input.main };
   const packed = packSegments({ signer, computeBudget: setup.input.computeBudget }, [
     head,
-    ...roleSegments(setup, accounts.config),
+    ...(await roleSegments(setup, accounts.config)),
   ]);
   if (!packed.ok) {
     return packed;

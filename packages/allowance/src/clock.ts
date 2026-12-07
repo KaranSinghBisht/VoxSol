@@ -2,22 +2,27 @@
 // an honest margin. Swig's windows are counted in slots, and a slot is not a
 // fixed length of time (about 213 ms on mainnet on 7 Dec 2026, between 208
 // and 218 ms over 30 one-minute samples), so a window ending 400,000 slots
-// from now ends somewhere in a band of about an hour. Nothing here reads a
-// network or a clock: the caller passes the slot it read and when, the
-// performance samples it read (getRecentPerformanceSamples) and when, and
-// the time now.
+// from now ends somewhere in a band of about an hour and a half. Nothing here
+// reads a network or a clock: the caller passes the slot it read and when,
+// the performance samples it read (getRecentPerformanceSamples) and when,
+// and the time now.
 //
 // How the estimate degrades, and when to show no time at all:
-// - The margin grows with the distance: the slot-time spread in the samples,
-//   but never under 1% (a quiet half hour of samples says little about the
-//   next day), times the slots still to go.
-// - No time is shown (kind 'unknown') when there are too few samples, a
+// - The margin grows with the distance: half the slot-time spread in the
+//   samples, plus a drift allowance of 1% of the mean (how slot time drifts
+//   over a day was never measured; a half hour of samples says little about
+//   the next day), times the slots still to go.
+// - Times are only ever given rounded to the margin (1, 5, 15, 30 or 60
+//   minutes): never a minute the estimate cannot stand behind.
+// - No time is given (kind 'unknown') when there are too few samples, a
 //   sample is nonsense, the slot time is outside what a working chain does
 //   (a halted or struggling cluster), the samples disagree by more than a
 //   quarter, the slot or samples are stale, the clock runs behind the reads,
-//   the target is more than about a month away, or the band is wider than
-//   two hours. Say "later" or "when the limit resets" instead.
-// - Once the latest the target could be has passed, it is 'reached'.
+//   the reset is more than 36 hours away, or the band is wider than two
+//   hours. Say "later" or "when the limit resets" instead.
+// - 'reached' only from the chain: the slot read is at least 32 slots past
+//   the target (about 7 seconds, past a fork the read might have come from).
+//   An estimate that has run out before then is 'any_moment', never 'reached'.
 
 export interface SlotSample {
   /** Slots produced in the sample (numSlots). */
@@ -53,15 +58,18 @@ export const SLOT_TIME_UNKNOWN = [
 export type SlotTimeUnknown = (typeof SLOT_TIME_UNKNOWN)[number];
 
 export type SlotTime =
+  /** The chain is past the target by the margin: the limit has reset (at the next spend). */
   | { readonly kind: 'reached' }
+  /** The estimate has run out but the chain has not yet shown the target passed. */
+  | { readonly kind: 'any_moment' }
   | {
       readonly kind: 'estimate';
-      /** The middle of the band. */
-      readonly atMs: number;
-      readonly earliestMs: number;
-      readonly latestMs: number;
-      /** Round the time shown to this: the band's half-width, rounded up to 1, 5, 15, 30 or 60 minutes. */
-      readonly roundToMs: number;
+      /** The middle of the band, rounded to the nearest step. */
+      readonly aroundMs: number;
+      /** The latest it should be, rounded up to the step: "by 4 pm". */
+      readonly byMs: number;
+      /** The step both are rounded to: the band's half-width rounded up to 1, 5, 15, 30 or 60 minutes. */
+      readonly stepMs: number;
     }
   | { readonly kind: 'unknown'; readonly reason: SlotTimeUnknown };
 
@@ -73,14 +81,18 @@ const MIN_MS_PER_SLOT = 100;
 const MAX_MS_PER_SLOT = 800;
 /** Samples that differ by more than a quarter of the mean describe a chain in trouble. */
 const MAX_RELATIVE_SPREAD = 0.25;
-/** The least margin assumed, per slot, relative to the mean. */
-const MIN_RELATIVE_MARGIN = 0.01;
+/** Drift allowance per slot, relative to the mean, on top of the samples' spread. */
+const DRIFT = 0.01;
 const MAX_SLOT_AGE_MS = 2 * MINUTE;
 const MAX_SAMPLES_AGE_MS = 60 * MINUTE;
-/** About 25 days at 213 ms. */
-const MAX_SLOTS_AHEAD = 10_000_000n;
+/** How far ahead a time is given at all. */
+const MAX_AHEAD_MS = 36 * 60 * MINUTE;
+/** 36 hours even at the fastest plausible slot time; a cheap bound before any arithmetic. */
+const MAX_SLOTS_AHEAD = BigInt(MAX_AHEAD_MS / MIN_MS_PER_SLOT);
 const MAX_BAND_MS = 120 * MINUTE;
-const ROUNDING = [1, 5, 15, 30, 60].map((m) => m * MINUTE);
+/** Slots the chain must be past the target before it counts as reached. */
+export const REACHED_MARGIN_SLOTS = 32n;
+const STEPS = [1, 5, 15, 30, 60].map((m) => m * MINUTE);
 
 interface SlotTiming {
   readonly mean: number;
@@ -107,7 +119,7 @@ function timing(samples: readonly SlotSample[]): SlotTiming | SlotTimeUnknown {
   if ((high - low) / mean > MAX_RELATIVE_SPREAD) {
     return 'unstable_slot_time';
   }
-  return { mean, margin: Math.max((high - low) / 2, mean * MIN_RELATIVE_MARGIN) };
+  return { mean, margin: (high - low) / 2 + mean * DRIFT };
 }
 
 function freshness(input: SlotClockInput): SlotTimeUnknown | null {
@@ -120,32 +132,48 @@ function freshness(input: SlotClockInput): SlotTimeUnknown | null {
   return input.nowMs - input.samplesAtMs > MAX_SAMPLES_AGE_MS ? 'stale_samples' : null;
 }
 
-/** When `targetSlot` is likely to come, from the caller's reads; or why no time should be shown. */
-export function estimateSlotTime(input: SlotClockInput): SlotTime {
-  const stale = freshness(input);
-  if (stale !== null) {
-    return { kind: 'unknown', reason: stale };
-  }
-  const ahead = input.targetSlot - input.currentSlot;
-  if (ahead <= 0n) {
-    return { kind: 'reached' };
-  }
-  if (ahead > MAX_SLOTS_AHEAD) {
+function rounded(ms: number, step: number, up: boolean): number {
+  return (up ? Math.ceil(ms / step) : Math.round(ms / step)) * step;
+}
+
+function band(input: SlotClockInput, t: SlotTiming, ahead: bigint): SlotTime {
+  const slots = Number(ahead);
+  if (slots * t.mean > MAX_AHEAD_MS) {
     return { kind: 'unknown', reason: 'too_far' };
   }
-  const t = timing(input.samples);
-  if (typeof t === 'string') {
-    return { kind: 'unknown', reason: t };
-  }
-  const slots = Number(ahead);
   const atMs = input.currentSlotAtMs + slots * t.mean;
   const half = slots * t.margin;
   if (2 * half > MAX_BAND_MS) {
     return { kind: 'unknown', reason: 'too_uncertain' };
   }
   if (atMs + half <= input.nowMs) {
+    return { kind: 'any_moment' };
+  }
+  const stepMs = STEPS.find((step) => step >= half) ?? MAX_BAND_MS;
+  return {
+    kind: 'estimate',
+    aroundMs: rounded(atMs, stepMs, false),
+    byMs: rounded(atMs + half, stepMs, true),
+    stepMs,
+  };
+}
+
+/** When `targetSlot` is likely to come, from the caller's reads; or why no time should be given. */
+export function estimateSlotTime(input: SlotClockInput): SlotTime {
+  const stale = freshness(input);
+  if (stale !== null) {
+    return { kind: 'unknown', reason: stale };
+  }
+  if (input.currentSlot >= input.targetSlot + REACHED_MARGIN_SLOTS) {
     return { kind: 'reached' };
   }
-  const roundToMs = ROUNDING.find((step) => step >= half) ?? MAX_BAND_MS;
-  return { kind: 'estimate', atMs, earliestMs: atMs - half, latestMs: atMs + half, roundToMs };
+  const ahead = input.targetSlot - input.currentSlot;
+  if (ahead <= 0n) {
+    return { kind: 'any_moment' };
+  }
+  if (ahead > MAX_SLOTS_AHEAD) {
+    return { kind: 'unknown', reason: 'too_far' };
+  }
+  const t = timing(input.samples);
+  return typeof t === 'string' ? { kind: 'unknown', reason: t } : band(input, t, ahead);
 }

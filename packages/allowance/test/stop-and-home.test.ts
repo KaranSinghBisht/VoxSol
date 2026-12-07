@@ -40,7 +40,7 @@ beforeEach(async () => {
   a = await makeAllowance();
   contacts = await makeContacts(a.svm, 3);
   expectOk(await addRole(a, a.device.address, defaultTradeActions()));
-  expectOk(await addRole(a, a.device.address, defaultPayActions(contacts)));
+  expectOk(await addRole(a, a.device.address, await defaultPayActions(contacts)));
 });
 
 function stopInstructions(): Instruction[] {

@@ -115,14 +115,9 @@ function trade(tokens: number): SwigAction[] {
 }
 
 /** `entries` contact-token pairs: USDC to each contact first, then USDT. */
-function pay(contacts: readonly Contact[], entries: number): SwigAction[] {
+function pay(contacts: readonly Contact[], entries: number): Promise<SwigAction[]> {
   const pairs = [USDC, USDT].flatMap((mint) =>
-    contacts.map((c) => ({
-      owner: c.owner.address,
-      mint,
-      tokenAccount: mint === USDC ? c.usdc : c.usdt,
-      perWindow: 5n * DOLLAR,
-    })),
+    contacts.map((c) => ({ owner: c.owner.address, mint, perWindow: 5n * DOLLAR })),
   );
   return payRoleActions({ windowSlots: TEST_WINDOW, recipients: pairs.slice(0, entries) });
 }
@@ -177,7 +172,7 @@ describe('creating the allowance', () => {
     }
     for (const entries of [1, 2, 3, 6]) {
       table[`pay ${String(entries)} entr(ies)`] = await measure([
-        addRole(swig, pay(contacts, entries)),
+        addRole(swig, await pay(contacts, entries)),
       ]);
     }
     for (const [tokens, entries] of [
@@ -192,7 +187,7 @@ describe('creating the allowance', () => {
       [2, 5],
       [1, 6],
     ] as const) {
-      const both = [addRole(swig, trade(tokens)), addRole(swig, pay(contacts, entries))];
+      const both = [addRole(swig, trade(tokens)), addRole(swig, await pay(contacts, entries))];
       table[`both: trade ${String(tokens)}, pay ${String(entries)}`] = await measure(both);
     }
     expect(table).toMatchInlineSnapshot(`
@@ -235,7 +230,7 @@ describe('creating the allowance', () => {
       const [swig, instructions] = await setupInstructions();
       const roles = [
         ...(tokens > 0 ? [addRole(swig, trade(tokens))] : []),
-        ...(entries > 0 ? [addRole(swig, pay(contacts, entries))] : []),
+        ...(entries > 0 ? [addRole(swig, await pay(contacts, entries))] : []),
       ];
       table[`setup + ${name}`] = await measure([...instructions, ...roles]);
     }

@@ -21,6 +21,7 @@ import type { TokenTotal } from '../budget';
 import { getReplaceRoleKeyInstruction, getUpdateRoleInstruction } from '../instructions/roles';
 import { getRoleKeyCheckInstruction } from '../instructions/sign';
 import {
+  JUPITER_PROGRAM_ADDRESS,
   payRoleActions,
   TOKEN_PROGRAM_ADDRESS,
   tradeRoleActions,
@@ -103,8 +104,12 @@ export interface RefillPlan {
   readonly preset: AllowancePreset;
 }
 
-function findParked(view: AllowanceView, preset: AllowancePreset, role: AllowanceRoleKind) {
-  const program = role === 'trade' ? preset.trade.swapProgram : TOKEN_PROGRAM_ADDRESS;
+async function findParked(
+  view: AllowanceView,
+  preset: AllowancePreset,
+  role: AllowanceRoleKind,
+): Promise<PlanResult<RoleView>> {
+  const program = role === 'trade' ? JUPITER_PROGRAM_ADDRESS : TOKEN_PROGRAM_ADDRESS;
   const found = view.roles.find((r) => r.id !== 0 && r.programs[0] === program);
   if (found === undefined) {
     return refused<RoleView>('role_not_found');
@@ -117,7 +122,8 @@ function findParked(view: AllowanceView, preset: AllowancePreset, role: Allowanc
     ...view,
     roles: view.roles.map((r) => (r.id === found.id ? { ...r, authority: preset.device } : r)),
   };
-  return matchesPreset(unparked, preset).ok ? planned(found) : refused<RoleView>('invalid_input');
+  const matched = await matchesPreset(unparked, preset);
+  return matched.ok ? planned(found) : refused<RoleView>('invalid_input');
 }
 
 function newTotal(parked: RoleView, target: TokenTotal, rule: 'reset' | 'tighten'): bigint {
@@ -153,7 +159,10 @@ function refilled(
   return { ...preset, pay: { ...pay, totals: input.totals.map(total) } };
 }
 
-function roleActions(preset: AllowancePreset, role: AllowanceRoleKind): SwigAction[] {
+async function roleActions(
+  preset: AllowancePreset,
+  role: AllowanceRoleKind,
+): Promise<SwigAction[]> {
   return role === 'trade' || preset.pay === null
     ? tradeRoleActions(preset.trade)
     : payRoleActions(preset.pay);
@@ -167,7 +176,7 @@ export async function planRefillRewrite(input: RewriteInput): Promise<PlanResult
   }
   const { config, role, computeBudget } = parsed.value;
   const { view, preset } = input;
-  const parked = findParked(view, preset, role);
+  const parked = await findParked(view, preset, role);
   if (!parked.ok) {
     return parked;
   }
@@ -177,7 +186,7 @@ export async function planRefillRewrite(input: RewriteInput): Promise<PlanResult
     return refused('invalid_input');
   }
   const main = preset.main;
-  const actions = roleActions(next, role);
+  const actions = await roleActions(next, role);
   const wallet = await findSwigWalletAddress(config);
   const acting = { swig: config, actingRoleId: 0, actingAuthority: main, roleId };
   const transaction = planTransaction({

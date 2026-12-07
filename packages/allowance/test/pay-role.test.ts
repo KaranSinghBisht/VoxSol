@@ -36,7 +36,7 @@ let contacts: Contact[];
 beforeEach(async () => {
   a = await makeAllowance();
   contacts = await makeContacts(a.svm, 3);
-  expectOk(await addRole(a, a.device.address, defaultPayActions(contacts)));
+  expectOk(await addRole(a, a.device.address, await defaultPayActions(contacts)));
 });
 
 function asDevice(inner: Instruction[], roleId = 1) {
@@ -169,7 +169,7 @@ describe('the pay role', () => {
   it('needs Program(Token) besides the destination limits', async () => {
     const other = await generateKeyPairSigner();
     a.svm.airdrop(other.address, 10_000_000n as never);
-    const withoutProgram: SwigAction[] = defaultPayActions(contacts).filter(
+    const withoutProgram: SwigAction[] = (await defaultPayActions(contacts)).filter(
       (x) => x.kind !== 'program',
     );
     expectOk(await addRole(a, other.address, withoutProgram));
@@ -189,7 +189,7 @@ describe('the pay role', () => {
     const other = await generateKeyPairSigner();
     a.svm.airdrop(other.address, 10_000_000n as never);
     const withTotal: SwigAction[] = [
-      ...defaultPayActions(contacts),
+      ...(await defaultPayActions(contacts)),
       { kind: 'tokenLimit', mint: USDC, amount: 6n * DOLLAR },
     ];
     expectOk(await addRole(a, other.address, withTotal));

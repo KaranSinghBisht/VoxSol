@@ -40,7 +40,7 @@ beforeEach(async () => {
   a = await makeAllowance();
   contacts = await makeContacts(a.svm, 3);
   expectOk(await addRole(a, a.device.address, defaultTradeActions()));
-  expectOk(await addRole(a, a.device.address, defaultPayActions(contacts)));
+  expectOk(await addRole(a, a.device.address, await defaultPayActions(contacts)));
   next = await generateKeyPairSigner();
   a.svm.airdrop(next.address, lamports(SOL / 100n));
 });
@@ -85,7 +85,7 @@ describe('replacing the device', () => {
     const payRole = getAddRoleInstruction({
       ...root(),
       authority: next.address,
-      actions: defaultPayActions(contacts),
+      actions: await defaultPayActions(contacts),
     });
     expectOk(await send(a.svm, a.main, [payRole]));
     for (const roleId of [1, 2]) {

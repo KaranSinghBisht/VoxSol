@@ -10,9 +10,12 @@ import type { Address } from '@solana/kit';
 
 import { Permission } from '../actions';
 import {
+  JUPITER_PROGRAM_ADDRESS,
+  resolveRecipients,
   TOKEN_PROGRAM_ADDRESS,
   type AllowancePreset,
   type PayRole,
+  type ResolvedRecipient,
   type TradeRole,
 } from '../presets';
 import { AuthorityType } from '../program';
@@ -53,6 +56,11 @@ export type PresetMatch =
   | { readonly ok: false; readonly difference: PresetDifference };
 
 type Found = PresetDifference | null;
+
+/** The pay role with each contact's token account derived from its wallet. */
+type ResolvedPay = Omit<PayRole, 'recipients'> & {
+  readonly recipients: readonly ResolvedRecipient[];
+};
 
 function checkRoot(view: AllowanceView, preset: AllowancePreset): Found {
   const root = view.roles.find((r) => r.id === 0);
@@ -125,7 +133,7 @@ function checkTrade(role: RoleView, preset: AllowancePreset): Found {
   return missing === undefined ? null : { code: 'token_missing', roleId, mint: missing.mint };
 }
 
-function checkContact(contact: ContactView, pay: PayRole, roleId: number): Found {
+function checkContact(contact: ContactView, pay: ResolvedPay, roleId: number): Found {
   const { mint, destination } = contact;
   const set = pay.recipients.find((r) => r.mint === mint && r.tokenAccount === destination);
   if (set === undefined) {
@@ -139,7 +147,7 @@ function checkContact(contact: ContactView, pay: PayRole, roleId: number): Found
   return capOk ? null : { code: 'window_cap', roleId, mint, destination };
 }
 
-function checkPayTotals(role: RoleView, pay: PayRole): Found {
+function checkPayTotals(role: RoleView, pay: ResolvedPay): Found {
   const roleId = role.id;
   const totals = pay.totals ?? [];
   for (const token of role.tokens) {
@@ -156,7 +164,7 @@ function checkPayTotals(role: RoleView, pay: PayRole): Found {
   return missing === undefined ? null : { code: 'total_missing', roleId, mint: missing.mint };
 }
 
-function checkPay(role: RoleView, preset: AllowancePreset, pay: PayRole): Found {
+function checkPay(role: RoleView, preset: AllowancePreset, pay: ResolvedPay): Found {
   const found = checkKey(role, preset);
   if (found !== null) {
     return found;
@@ -187,13 +195,13 @@ interface Sorted {
   readonly unexpected: RoleView | null;
 }
 
-/** Sorts the non-root roles by the one program each may call. */
+/** Sorts the non-root roles by the one program each may call: Jupiter's, or the token program's. */
 function sortRoles(view: AllowanceView, preset: AllowancePreset): Sorted {
   let trade: RoleView | null = null;
   let pay: RoleView | null = null;
   for (const role of view.roles.filter((r) => r.id !== 0)) {
     const program = role.programs[0];
-    if (program === preset.trade.swapProgram && trade === null) {
+    if (program === JUPITER_PROGRAM_ADDRESS && trade === null) {
       trade = role;
     } else if (program === TOKEN_PROGRAM_ADDRESS && preset.pay !== null && pay === null) {
       pay = role;
@@ -204,7 +212,12 @@ function sortRoles(view: AllowanceView, preset: AllowancePreset): Sorted {
   return { trade, pay, unexpected: null };
 }
 
-function firstDifference(view: AllowanceView, preset: AllowancePreset, roles: Sorted): Found {
+function firstDifference(
+  view: AllowanceView,
+  preset: AllowancePreset,
+  pay: ResolvedPay | null,
+  roles: Sorted,
+): Found {
   const root = checkRoot(view, preset);
   if (root !== null) {
     return root;
@@ -216,18 +229,27 @@ function firstDifference(view: AllowanceView, preset: AllowancePreset, roles: So
     return { code: 'trade_role_missing' };
   }
   const trade = checkTrade(roles.trade, preset);
-  if (trade !== null || preset.pay === null) {
+  if (trade !== null || pay === null) {
     return trade;
   }
-  return roles.pay === null
-    ? { code: 'pay_role_missing' }
-    : checkPay(roles.pay, preset, preset.pay);
+  return roles.pay === null ? { code: 'pay_role_missing' } : checkPay(roles.pay, preset, pay);
 }
 
-/** Whether the chain holds exactly what VoxSol set up, and if not, the first difference. */
-export function matchesPreset(view: AllowanceView, preset: AllowancePreset): PresetMatch {
+/**
+ * Whether the chain holds exactly what VoxSol set up, and if not, the first
+ * difference. Each contact's token account is derived from its wallet here,
+ * never read from the preset.
+ */
+export async function matchesPreset(
+  view: AllowanceView,
+  preset: AllowancePreset,
+): Promise<PresetMatch> {
+  const pay =
+    preset.pay === null
+      ? null
+      : { ...preset.pay, recipients: await resolveRecipients(preset.pay.recipients) };
   const roles = sortRoles(view, preset);
-  const difference = firstDifference(view, preset, roles);
+  const difference = firstDifference(view, preset, pay, roles);
   if (difference !== null) {
     return { ok: false, difference };
   }

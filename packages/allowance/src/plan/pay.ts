@@ -1,5 +1,6 @@
 // planPay: one TransferChecked from the allowance's own token account to a
-// signed contact's token account, run through the pay role, signed and paid
+// signed contact's associated token account (derived from the contact's
+// wallet, never taken as input), run through the pay role, signed and paid
 // for by the device key. TransferChecked (not Transfer) names the mint and
 // its decimals, so the browser's check can bind both; Swig counts it like a
 // Transfer against the contact's cap (README, pay-role.test.ts).
@@ -8,7 +9,11 @@ import { getTransferCheckedInstruction } from '@solana-program/token';
 import { z } from 'zod';
 
 import { getSignInstruction } from '../instructions/sign';
-import { findAllowanceTokenAccount, findSwigWalletAddress } from '../program';
+import {
+  findAllowanceTokenAccount,
+  findAssociatedTokenAccount,
+  findSwigWalletAddress,
+} from '../program';
 import { planTransaction } from './message';
 import {
   AddressSchema,
@@ -20,14 +25,14 @@ import {
 } from './schema';
 import { type PlannedTransaction, type PlanResult } from './types';
 
-const PayInputSchema = z.object({
+const PayInputSchema = z.strictObject({
   config: AddressSchema,
   device: AddressSchema,
   roleId: RoleIdSchema.min(1),
   mint: AddressSchema,
   decimals: DecimalsSchema,
-  /** The contact's token account for this mint, from the signed contact book. */
-  to: AddressSchema,
+  /** The contact's wallet, from the signed contact book. Its token account is derived. */
+  contact: AddressSchema,
   amount: AmountSchema,
   computeBudget: ComputeBudgetSchema,
 });
@@ -40,8 +45,9 @@ export async function planPay(input: PayInput): Promise<PlanResult<PlannedTransa
   if (!parsed.ok) {
     return parsed;
   }
-  const { config, device, roleId, mint, decimals, to, amount, computeBudget } = parsed.value;
+  const { config, device, roleId, mint, decimals, contact, amount, computeBudget } = parsed.value;
   const wallet = await findSwigWalletAddress(config);
+  const to = await findAssociatedTokenAccount(contact, mint);
   const source = await findAllowanceTokenAccount(wallet, mint);
   const transfer = getTransferCheckedInstruction({
     source,
@@ -62,6 +68,6 @@ export async function planPay(input: PayInput): Promise<PlanResult<PlannedTransa
     signer: { kind: 'device', address: device },
     computeBudget,
     instructions: [sign],
-    effects: [{ kind: 'pay', roleId, mint, amount, to }],
+    effects: [{ kind: 'pay', roleId, mint, amount, contact, to }],
   });
 }

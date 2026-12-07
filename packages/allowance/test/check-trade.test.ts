@@ -182,6 +182,14 @@ const MUTATIONS: Mutation[] = [
     'not_a_route',
   ],
   [
+    'bytes after the route plan, which the program would never read',
+    (f) => {
+      const r = route(f.route);
+      f.inner = [{ ...r, data: Uint8Array.from([...(r.data ?? []), 0]) }];
+    },
+    'not_a_route',
+  ],
+  [
     'a route with too few accounts',
     (f) => void (f.inner = [{ ...route(f.route), accounts: route(f.route).accounts?.slice(0, 9) }]),
     'not_a_route',
@@ -238,6 +246,30 @@ describe('checkAllowanceTransaction for a swap', () => {
     const f = fields();
     await mutate(f);
     expect(await check(f)).toEqual({ ok: false, reason });
+  });
+
+  it('refuses an approval with no minimum, no maximum, or one token on both sides', async () => {
+    const f = fields();
+    const sign = getSignInstruction({
+      swig: beta.plan.accounts.config,
+      wallet: beta.plan.accounts.wallet,
+      roleId: 1,
+      authority: beta.device.address,
+      inner: [route(f.route)],
+    });
+    const decoded = await decodeInstructions(beta.svm, f.feePayer, [...f.budget, sign], tables);
+    const t = expected();
+    const bad: ExpectedAllowanceTransaction[] = [
+      { ...t, minOutAmount: 0n } as ExpectedAllowanceTransaction,
+      { ...t, maxInAmount: 0n } as ExpectedAllowanceTransaction,
+      { ...t, outputMint: USDC } as ExpectedAllowanceTransaction,
+    ];
+    for (const approval of bad) {
+      expect(await checkAllowanceTransaction(decoded, approval)).toEqual({
+        ok: false,
+        reason: 'invalid_approval',
+      });
+    }
   });
 
   it('reads accounts from the browser’s own table, not the server’s', async () => {

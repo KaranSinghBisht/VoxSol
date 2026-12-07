@@ -8,12 +8,7 @@ import type { Address } from '@solana/kit';
 import { z } from 'zod';
 
 import { sizeTotals, type TokenTotal } from '../budget';
-import {
-  JUPITER_PROGRAM_ADDRESS,
-  MAX_PAY_CONTACTS,
-  WRAPPED_SOL_MINT,
-  type AllowancePreset,
-} from '../presets';
+import { MAX_PAY_CONTACTS, WRAPPED_SOL_MINT, type AllowancePreset } from '../presets';
 import {
   AddressSchema,
   AmountSchema,
@@ -50,8 +45,8 @@ const SetupInputSchema = z.object({
     /** Lamports for the device key's fees. */
     deviceFloatLamports: QuantitySchema,
   }),
-  trade: z.object({
-    swapProgram: AddressSchema.default(JUPITER_PROGRAM_ADDRESS),
+  /** The trade role; its program is always Jupiter's, never an input. */
+  trade: z.strictObject({
     windowSlots: WindowSlotsSchema,
     caps: z
       .array(z.object({ mint: AddressSchema, perWindow: AmountSchema }))
@@ -64,12 +59,9 @@ const SetupInputSchema = z.object({
       windowSlots: WindowSlotsSchema,
       recipients: z
         .array(
-          z.object({
-            owner: AddressSchema,
-            mint: AddressSchema,
-            tokenAccount: AddressSchema,
-            perWindow: AmountSchema,
-          }),
+          // The contact's wallet only: its token account is derived, and an
+          // object naming one (or anything else) is refused, not ignored.
+          z.strictObject({ owner: AddressSchema, mint: AddressSchema, perWindow: AmountSchema }),
         )
         .min(1)
         .max(MAX_PAY_CONTACTS * 4),
@@ -108,7 +100,7 @@ function consistent(input: Setup): boolean {
     used.every((mint) => input.mints.includes(mint)) &&
     distinct(input.funding.tokens.map((t) => t.mint)) &&
     owners.size <= MAX_PAY_CONTACTS &&
-    distinct(input.pay?.recipients.map((r) => r.tokenAccount) ?? []) &&
+    distinct(input.pay?.recipients.map((r) => `${r.owner}:${r.mint}`) ?? []) &&
     sameSet(
       input.budget.trade.map((t) => t.mint),
       input.trade.caps.map((c) => c.mint),
@@ -164,7 +156,6 @@ export function checkSetupInput(raw: SetupInput): PlanResult<CheckedSetup> {
     main: input.main,
     device: input.device,
     trade: {
-      swapProgram: input.trade.swapProgram,
       windowSlots: input.trade.windowSlots,
       caps: input.trade.caps.map((c) => ({ ...c, total: totalOf(trade, c.mint) })),
     },

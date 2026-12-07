@@ -49,14 +49,19 @@ export async function findSwigWalletAddress(config: Address): Promise<Address> {
   return wallet;
 }
 
-/** The allowance's own token account for a mint: the wallet address's associated account. */
-export async function findAllowanceTokenAccount(wallet: Address, mint: Address): Promise<Address> {
+/** A wallet's associated token account for a mint, under the classic token program. */
+export async function findAssociatedTokenAccount(owner: Address, mint: Address): Promise<Address> {
   const [account] = await findAssociatedTokenPda({
-    owner: wallet,
+    owner,
     mint,
     tokenProgram: TOKEN_PROGRAM_ADDRESS,
   });
   return account;
+}
+
+/** The allowance's own token account for a mint: the wallet address's associated account. */
+export function findAllowanceTokenAccount(wallet: Address, mint: Address): Promise<Address> {
+  return findAssociatedTokenAccount(wallet, mint);
 }
 
 export async function findSwigAccounts(id: Uint8Array): Promise<SwigAccounts> {

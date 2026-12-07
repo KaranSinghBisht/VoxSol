@@ -17,6 +17,7 @@ export type { TradeInput } from './trade';
 export { PLAN_REFUSALS, TRANSACTION_SIZE_LIMIT } from './types';
 export type {
   AllowanceRoleKind,
+  LeftBehind,
   PlanMessage,
   PlannedEffect,
   PlannedTransaction,

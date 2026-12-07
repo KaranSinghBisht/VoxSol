@@ -13,12 +13,13 @@
 // with lookup tables read over the browser's own connection.
 
 import type { Address } from '@solana/kit';
-import { checkInstructions } from '@voxsol/solana/check';
+import { checkInstructions, type ComputeBudget } from '@voxsol/solana/check';
 import type { DecodedInstruction, DecodedTransaction } from '@voxsol/solana/decode';
 
 import { JUPITER_PROGRAM_ADDRESS, TOKEN_PROGRAM_ADDRESS } from '../presets';
 import { findSwigWalletAddress, SWIG_PROGRAM_ADDRESS } from '../program';
 import { COMPUTE_BUDGET_PROGRAM_ADDRESS } from '../plan/message';
+import { isValidApproval } from './expected';
 import { checkPayInner, checkTradeInner, type ExpectedPay, type ExpectedTrade } from './inner';
 import { passes, refuse, type AllowanceChecked } from './refusals';
 import { decodeSignV2, type DecodedSignV2 } from './sign-v2';
@@ -43,6 +44,8 @@ export interface CheckedAllowanceTransaction {
   readonly inner: DecodedInstruction;
   /** What the compute budget makes the device key pay on top of the base fee. */
   readonly priorityFee: bigint;
+  /** The compute budget as @voxsol/solana reads it, for observing the simulation. */
+  readonly computeBudget: ComputeBudget;
 }
 
 function checkSigners(tx: DecodedTransaction, device: Address): AllowanceChecked<null> {
@@ -54,7 +57,7 @@ function checkSigners(tx: DecodedTransaction, device: Address): AllowanceChecked
 
 interface Split {
   readonly swig: DecodedInstruction;
-  readonly priorityFee: bigint;
+  readonly computeBudget: ComputeBudget;
 }
 
 /** The one Swig instruction, and the priority fee the compute budget beside it sets. */
@@ -72,8 +75,10 @@ function splitTopLevel(tx: DecodedTransaction, maxFee: bigint): AllowanceChecked
   if (!allowed.ok) {
     return refuse('compute_budget_invalid');
   }
-  const { priorityFee } = allowed.value.computeBudget;
-  return priorityFee > maxFee ? refuse('fee_too_high') : passes({ swig: only, priorityFee });
+  const { computeBudget } = allowed.value;
+  return computeBudget.priorityFee > maxFee
+    ? refuse('fee_too_high')
+    : passes({ swig: only, computeBudget });
 }
 
 function checkSign(
@@ -101,6 +106,7 @@ export async function checkAllowanceTransaction(
   tx: DecodedTransaction,
   expected: ExpectedAllowanceTransaction,
 ): Promise<AllowanceChecked<CheckedAllowanceTransaction>> {
+  if (!isValidApproval(expected)) return refuse('invalid_approval');
   const signers = checkSigners(tx, expected.device);
   if (!signers.ok) return signers;
   const split = splitTopLevel(tx, expected.maxPriorityFeeLamports);
@@ -119,6 +125,7 @@ export async function checkAllowanceTransaction(
     kind: expected.kind,
     roleId: sign.value.roleId,
     inner: inner.value,
-    priorityFee: split.value.priorityFee,
+    priorityFee: split.value.computeBudget.priorityFee,
+    computeBudget: split.value.computeBudget,
   });
 }

@@ -30,7 +30,9 @@ let a: Allowance;
 beforeEach(async () => {
   a = await makeAllowance();
   expectOk(await addRole(a, a.device.address, defaultTradeActions()));
-  expectOk(await addRole(a, a.device.address, defaultPayActions(await makeContacts(a.svm, 3))));
+  expectOk(
+    await addRole(a, a.device.address, await defaultPayActions(await makeContacts(a.svm, 3))),
+  );
 });
 
 function setClaimer() {

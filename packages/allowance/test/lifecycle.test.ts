@@ -72,7 +72,7 @@ async function payContact(beta: Beta, device: KeyPairSigner, amount: bigint) {
       roleId: 2,
       mint: USDC,
       decimals: 6,
-      to: beta.contacts[0]?.usdc ?? USDC,
+      contact: beta.contacts[0]?.owner.address ?? USDC,
       amount,
       computeBudget: COMPUTE,
     }),
@@ -87,7 +87,7 @@ async function refill(beta: Beta, preset: AllowancePreset): Promise<AllowancePre
   );
   expectOk(await sendPlanned(beta.svm, park, beta.main));
   const parked = view(beta);
-  expect(matchesPreset(parked, preset)).toEqual({
+  expect(await matchesPreset(parked, preset)).toEqual({
     ok: false,
     difference: { code: 'device_key', roleId: 1 },
   });
@@ -124,7 +124,10 @@ describe('an allowance from setup to home', () => {
     const { svm, plan } = beta;
     svm.warpToSlot(SLOT);
     let preset = plan.preset;
-    expect(matchesPreset(view(beta), preset)).toEqual({ ok: true, roles: { trade: 1, pay: 2 } });
+    expect(await matchesPreset(view(beta), preset)).toEqual({
+      ok: true,
+      roles: { trade: 1, pay: 2 },
+    });
 
     // A trade: 1 USDC leaves, charged to the USDC window and total.
     const pool = await makePool(svm);
@@ -146,7 +149,7 @@ describe('an allowance from setup to home', () => {
       leftNow: 2n * DOLLAR,
       risesAt: 6n * TEST_WINDOW + 1n,
     });
-    expect(matchesPreset(view(beta), preset).ok).toBe(true);
+    expect((await matchesPreset(view(beta), preset)).ok).toBe(true);
 
     // A payment: 1.5 USDC to the first contact, against its cap and the pay total.
     const pay = await payContact(beta, beta.device, (3n * DOLLAR) / 2n);
@@ -171,7 +174,10 @@ describe('an allowance from setup to home', () => {
     // A refill: the totals are reset, and the window comes back full.
     preset = await refill(beta, preset);
     expect(tokenOf(view(beta), 1, USDC)).toMatchObject({ total: usdcTotal, leftNow: 3n * DOLLAR });
-    expect(matchesPreset(view(beta), preset)).toEqual({ ok: true, roles: { trade: 1, pay: 2 } });
+    expect(await matchesPreset(view(beta), preset)).toEqual({
+      ok: true,
+      roles: { trade: 1, pay: 2 },
+    });
 
     // A new device: same role ids, and the contact's counter is kept.
     const next = await generateKeyPairSigner();
@@ -187,9 +193,12 @@ describe('an allowance from setup to home', () => {
     );
     expectOk(await sendPlanned(svm, replace, beta.main));
     expect(lamportsOf(svm, next.address)).toBe(SOL / 100n);
-    expect(matchesPreset(view(beta), preset).ok).toBe(false);
+    expect((await matchesPreset(view(beta), preset)).ok).toBe(false);
     preset = { ...preset, device: next.address };
-    expect(matchesPreset(view(beta), preset)).toEqual({ ok: true, roles: { trade: 1, pay: 2 } });
+    expect(await matchesPreset(view(beta), preset)).toEqual({
+      ok: true,
+      roles: { trade: 1, pay: 2 },
+    });
     const kept = view(beta).roles[2]?.contacts.find(
       (c) => c.destination === beta.contacts[0]?.usdc,
     );
@@ -213,7 +222,7 @@ describe('an allowance from setup to home', () => {
     expectOk(await sendPlanned(svm, stop, next));
     expect(lamportsOf(svm, beta.main.address)).toBeGreaterThan(mainBefore);
     expect(view(beta).roles.map((r) => r.id)).toEqual([0]);
-    expect(matchesPreset(view(beta), preset)).toEqual({
+    expect(await matchesPreset(view(beta), preset)).toEqual({
       ok: false,
       difference: { code: 'trade_role_missing' },
     });
@@ -233,6 +242,7 @@ describe('an allowance from setup to home', () => {
         main: beta.main.address,
         tokens: balances,
         unwrapSol: true,
+        closeTokenAccounts: true,
         walletLamports: lamportsOf(svm, wallet),
         rentExemptMinimum: svm.minimumBalanceForRentExemption(0n),
         computeBudget: COMPUTE,
@@ -257,7 +267,7 @@ describe('an allowance from setup to home', () => {
       [
         441,
         366,
-        694,
+        712,
       ]
     `);
   });

@@ -26,25 +26,33 @@ import { DOLLAR, expectOk } from './harness/allowance';
 import { COMPUTE, setUpBeta, type Beta } from './harness/beta';
 import { decodeInstructions, decodePlanned, expectPlanned, sendPlanned } from './harness/plan';
 import { PRIORITY_FEE } from './harness/svm';
-import { ata, USDC, USDT } from './harness/tokens';
+import { ata, setTokenAccount, USDC, USDT } from './harness/tokens';
 
 let beta: Beta;
 let stranger: Address;
+/** A USDC account the attacker owns: not the contact's associated account. */
+let attackers: Address;
 
 beforeAll(async () => {
   beta = await setUpBeta();
   stranger = (await generateKeyPairSigner()).address;
+  attackers = (await generateKeyPairSigner()).address;
+  setTokenAccount(beta.svm, attackers, USDC, stranger, 0n);
 });
 
 const AMOUNT = DOLLAR;
 
-/** The first contact's USDC account: the approved recipient. */
-function contactUsdc(): Address {
+function firstContact() {
   const contact = beta.contacts[0];
   if (contact === undefined) {
     throw new Error('No contact');
   }
-  return contact.usdc;
+  return contact;
+}
+
+/** The first contact's USDC account (its associated account): where the payment goes. */
+function contactUsdc(): Address {
+  return firstContact().usdc;
 }
 
 function expected(): ExpectedAllowanceTransaction {
@@ -56,7 +64,7 @@ function expected(): ExpectedAllowanceTransaction {
     maxPriorityFeeLamports: PRIORITY_FEE,
     mint: USDC,
     decimals: 6,
-    to: contactUsdc(),
+    contact: firstContact().owner.address,
     amount: AMOUNT,
   };
 }
@@ -245,6 +253,19 @@ const MUTATIONS: Mutation[] = [
     async (f) => void (f.inner = [await transfer({ amount: AMOUNT - 1n })]),
     'wrong_amount',
   ],
+  [
+    'TransferChecked with a byte more',
+    async (f) => {
+      const t = await transfer();
+      f.inner = [{ ...t, data: Uint8Array.from([...(t.data ?? []), 0]) }];
+    },
+    'not_transfer_checked',
+  ],
+  [
+    'to the attacker’s account the server said was the contact’s',
+    async (f) => void (f.inner = [await transfer({ to: attackers })]),
+    'wrong_recipient',
+  ],
 ];
 
 describe('checkAllowanceTransaction for a payment', () => {
@@ -256,7 +277,7 @@ describe('checkAllowanceTransaction for a payment', () => {
         roleId: 2,
         mint: USDC,
         decimals: 6,
-        to: contactUsdc(),
+        contact: firstContact().owner.address,
         amount: AMOUNT,
         computeBudget: COMPUTE,
       }),
@@ -293,6 +314,24 @@ describe('checkAllowanceTransaction for a payment', () => {
       ok: false,
       reason: 'not_sign_v2',
     });
+  });
+
+  it('refuses an approval with a zero amount or a contact that is not an address', async () => {
+    const decoded = await decodeInstructions(beta.svm, beta.device.address, [
+      ...computeBudgetInstructions(COMPUTE),
+      signV2(await fields()),
+    ]);
+    const bad: ExpectedAllowanceTransaction[] = [
+      { ...expected(), amount: 0n } as ExpectedAllowanceTransaction,
+      { ...expected(), contact: 'Mom' } as ExpectedAllowanceTransaction,
+      { ...expected(), roleId: 0 },
+    ];
+    for (const approval of bad) {
+      expect(await checkAllowanceTransaction(decoded, approval)).toEqual({
+        ok: false,
+        reason: 'invalid_approval',
+      });
+    }
   });
 
   it('refuses SignV2 data with a byte out of place', async () => {

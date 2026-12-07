@@ -150,7 +150,7 @@ describe('updating the pay role', () => {
     if (first === undefined || fourth === undefined) {
       throw new Error('contacts missing');
     }
-    expectOk(await addRole(a, a.device.address, defaultPayActions(contacts.slice(0, 3))));
+    expectOk(await addRole(a, a.device.address, await defaultPayActions(contacts.slice(0, 3))));
     const pay = (to: typeof first.usdc, amount: bigint) =>
       send(a.svm, a.device, [
         getSignInstruction({

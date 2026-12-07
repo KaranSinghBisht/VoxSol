@@ -166,14 +166,11 @@ describe('planSetup', () => {
         ...good,
         budget: { ...good.budget, pay: good.budget.pay.slice(1) },
       },
-      'a contact token account twice': {
+      'a contact twice for one token': {
         ...good,
         pay: good.pay && {
           ...good.pay,
-          recipients: good.pay.recipients.map((r) => ({
-            ...r,
-            tokenAccount: good.pay?.recipients[0]?.tokenAccount ?? r.tokenAccount,
-          })),
+          recipients: [...good.pay.recipients, ...good.pay.recipients.slice(0, 1)],
         },
       },
       'a fourth contact': {
@@ -182,7 +179,7 @@ describe('planSetup', () => {
           ...good.pay,
           recipients: [
             ...good.pay.recipients,
-            { owner: device.address, mint: USDC, tokenAccount: main.address, perWindow: DOLLAR },
+            { owner: device.address, mint: USDC, perWindow: DOLLAR },
           ],
         },
       },
@@ -201,6 +198,18 @@ describe('planSetup', () => {
         },
       },
       'the same account opened twice': { ...good, mints: [...good.mints, USDC] },
+      // The attack: Mom as the contact, the attacker's account as where her payments go.
+      'a contact with a token account named': {
+        ...good,
+        pay: good.pay && {
+          ...good.pay,
+          recipients: good.pay.recipients.map((r) => ({ ...r, tokenAccount: device.address })),
+        },
+      },
+      'a swap program named': {
+        ...good,
+        trade: { ...good.trade, swapProgram: device.address },
+      },
       'a price so high the total is zero': {
         ...good,
         budget: {

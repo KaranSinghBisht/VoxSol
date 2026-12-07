@@ -10,7 +10,6 @@ import { expect } from 'vitest';
 import {
   getAddRoleInstruction,
   getCreateSwigInstruction,
-  JUPITER_PROGRAM_ADDRESS,
   SWIG_PROGRAM_ADDRESS,
   payRoleActions,
   tradeRoleActions,
@@ -119,7 +118,6 @@ export async function addRole(a: Allowance, key: Address, actions: readonly Swig
 }
 
 export const DEFAULT_TRADE = {
-  swapProgram: JUPITER_PROGRAM_ADDRESS,
   windowSlots: TEST_WINDOW,
   caps: [
     { mint: USDC, perWindow: 10n * DOLLAR, total: 25n * DOLLAR },
@@ -151,13 +149,13 @@ export async function makeContacts(svm: LiteSVM, count: number): Promise<Contact
   return contacts;
 }
 
-/** USDC and USDT to each contact, 5 dollars of each per window. */
-export function defaultPayActions(contacts: readonly Contact[]): SwigAction[] {
+/** USDC and USDT to each contact's associated accounts, 5 dollars of each per window. */
+export function defaultPayActions(contacts: readonly Contact[]): Promise<SwigAction[]> {
   return payRoleActions({
     windowSlots: TEST_WINDOW,
     recipients: contacts.flatMap((c) => [
-      { owner: c.owner.address, mint: USDC, tokenAccount: c.usdc, perWindow: 5n * DOLLAR },
-      { owner: c.owner.address, mint: USDT, tokenAccount: c.usdt, perWindow: 5n * DOLLAR },
+      { owner: c.owner.address, mint: USDC, perWindow: 5n * DOLLAR },
+      { owner: c.owner.address, mint: USDT, perWindow: 5n * DOLLAR },
     ]),
   });
 }

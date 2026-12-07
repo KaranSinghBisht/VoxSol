@@ -42,6 +42,14 @@ export type PlannedEffect =
   | { readonly kind: 'wrap_sol'; readonly account: Address; readonly lamports: bigint }
   | { readonly kind: 'unwrap_sol'; readonly account: Address; readonly to: Address }
   | {
+      readonly kind: 'close_token_account';
+      readonly account: Address;
+      readonly mint: Address;
+      readonly rentTo: Address;
+    }
+  /** What a move home leaves in the allowance, and why. Always the last effect of a move home. */
+  | { readonly kind: 'left_behind'; readonly items: readonly LeftBehind[] }
+  | {
       readonly kind: 'move_token';
       readonly mint: Address;
       readonly from: Address;
@@ -85,9 +93,36 @@ export type PlannedEffect =
       readonly roleId: number;
       readonly mint: Address;
       readonly amount: bigint;
-      /** The contact's token account. */
+      /** The contact's wallet. */
+      readonly contact: Address;
+      /** The contact's associated token account for the mint, derived from the wallet. */
       readonly to: Address;
     };
+
+export type LeftBehind =
+  /** The Swig account and its rent: kept so the AI can be turned back on. Closing it is Swig's CloseSwigV1, not planned. */
+  | {
+      readonly what: 'swig_account';
+      readonly account: Address;
+      readonly reason: 'kept_for_the_allowance';
+    }
+  /** The wallet address keeps the rent-exempt minimum for an empty account. */
+  | {
+      readonly what: 'wallet_minimum';
+      readonly account: Address;
+      readonly reason: 'rent_exempt_minimum';
+    }
+  /** A token account emptied but not closed, because closing was not asked for: its rent stays. */
+  | {
+      readonly what: 'token_account';
+      readonly account: Address;
+      readonly mint: Address;
+      readonly reason: 'kept_open';
+    }
+  /** Wrapped SOL, because unwrapping was not asked for. */
+  | { readonly what: 'wrapped_sol'; readonly reason: 'not_asked' }
+  /** Any token account the wallet address owns that the caller did not list. */
+  | { readonly what: 'unlisted_tokens'; readonly owner: Address; readonly reason: 'not_listed' };
 
 export interface PlannedTransaction {
   readonly message: PlanMessage;

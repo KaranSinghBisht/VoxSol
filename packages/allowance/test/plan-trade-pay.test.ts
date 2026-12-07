@@ -50,14 +50,14 @@ async function tradeInput(amount: bigint, change: Partial<TradeInput> = {}): Pro
   };
 }
 
-function payInput(to: Address, amount: bigint) {
+function payInput(contact: Address, amount: bigint) {
   return {
     config: beta.plan.accounts.config,
     device: beta.device.address,
     roleId: 2,
     mint: USDC,
     decimals: 6,
-    to,
+    contact,
     amount,
     computeBudget: COMPUTE,
   };
@@ -179,18 +179,17 @@ describe('planTrade', () => {
 
 describe('planPay', () => {
   it('pays a contact; Swig refuses over the contact’s cap and to anyone else', async () => {
-    const contact = beta.contacts[1]?.usdc ?? wallet;
+    const contact = beta.contacts[1]?.owner.address ?? wallet;
     const ok = expectPlanned(await planPay(payInput(contact, 2n * DOLLAR)));
     expectOk(await sendPlanned(beta.svm, ok, beta.device));
-    expect(tokenBalance(beta.svm, contact)).toBe(2n * DOLLAR);
+    expect(tokenBalance(beta.svm, await ata(contact, USDC))).toBe(2n * DOLLAR);
     const over = expectPlanned(await planPay(payInput(contact, 1n)));
     expectRefused(await sendPlanned(beta.svm, over, beta.device), {
       custom: SwigErrorCode.PermissionDeniedRecurringTokenDestinationLimitExceeded,
     });
     const stranger = await generateKeyPairSigner();
-    const theirs = await ata(stranger.address, USDC);
     await fundAta(beta.svm, stranger.address, USDC, 0n);
-    const elsewhere = expectPlanned(await planPay(payInput(theirs, 1n)));
+    const elsewhere = expectPlanned(await planPay(payInput(stranger.address, 1n)));
     expectRefused(await sendPlanned(beta.svm, elsewhere, beta.device), {
       custom: SwigErrorCode.PermissionDeniedMissingPermission,
     });
@@ -203,22 +202,32 @@ describe('planPay', () => {
     expectOk(
       await sendPlanned(
         beta.svm,
-        expectPlanned(await planPay(payInput(first?.usdc ?? wallet, 2n * DOLLAR))),
+        expectPlanned(await planPay(payInput(first?.owner.address ?? wallet, 2n * DOLLAR))),
         beta.device,
       ),
     );
     const rest = total - 2n * DOLLAR;
-    const tooMuch = expectPlanned(await planPay(payInput(second?.usdc ?? wallet, rest + 1n)));
+    const tooMuch = expectPlanned(
+      await planPay(payInput(second?.owner.address ?? wallet, rest + 1n)),
+    );
     expectRefused(await sendPlanned(beta.svm, tooMuch, beta.device), {
       custom: SwigErrorCode.PermissionDeniedInsufficientBalance,
     });
     expectOk(
       await sendPlanned(
         beta.svm,
-        expectPlanned(await planPay(payInput(second?.usdc ?? wallet, rest))),
+        expectPlanned(await planPay(payInput(second?.owner.address ?? wallet, rest))),
         beta.device,
       ),
     );
+  });
+
+  it('refuses a token account or a swap program named in the input', async () => {
+    const contact = beta.contacts[0]?.owner.address ?? wallet;
+    const named = { ...payInput(contact, DOLLAR), to: await ata(wallet, USDC) };
+    expect(await planPay(named)).toEqual({ ok: false, refusal: { code: 'invalid_input' } });
+    const trade = { ...(await tradeInput(DOLLAR)), swapProgram: TOKEN_PROGRAM_ADDRESS };
+    expect(await planTrade(trade)).toEqual({ ok: false, refusal: { code: 'invalid_input' } });
   });
 
   it('refuses a zero amount before building anything', async () => {
