@@ -15,7 +15,11 @@ import { TOKEN_WARNING_KEYS } from '@/features/token-policy/warnings';
  *
  * The routes, all for the signed-in user only, each user's proposals only:
  *
- * - POST /api/sends: plan a send (PlanRequest, 201 PlanResponse).
+ * - POST /api/sends: plan a send (PlanRequest, 201 PlanResponse). Refused
+ *   with `send_in_flight` while one of the user's sends is submitted and
+ *   not yet final or failed.
+ * - GET /api/sends: the user's open sends (200 OpenSendsResponse), so a
+ *   page that reloads, or another tab, picks a send up where it is.
  * - POST /api/sends/{id}/transaction: a fresh transaction for the same
  *   proposal, when the blockhash of the last one is about to expire
  *   (empty body, 200 ReissueResponse).
@@ -172,6 +176,47 @@ export const SendStatusResponse = z.object({
 export type SendStatusResponse = z.output<typeof SendStatusResponse>;
 export type SendStatusJson = z.input<typeof SendStatusResponse>;
 
+/** The statuses of a send not yet settled: still to approve, or sent and not yet final or failed. */
+export const OPEN_SEND_STATUSES = ['pending', 'approved', 'submitted'] as const;
+
+/** At most this many open sends are listed, newest first: 3 can be pending, and few submitted. */
+export const MAX_OPEN_SENDS = 10;
+
+/** Prices as a plan used them: dollars per whole token and rupees per dollar, null where unknown. */
+const PlanPrices = z.object({
+  usdPrices: z.record(z.enum(TOKEN_SYMBOLS), PositiveNumber.nullable()),
+  inrPerUsd: PositiveNumber.nullable(),
+});
+
+/**
+ * GET /api/sends, one entry: a send of the user's not yet settled, for a
+ * page that reloaded, or another tab, to pick up. The facts are the
+ * proposal's own. A pending or approved one is offered to review (the
+ * browser fetches a fresh transaction and checks it again from scratch,
+ * with an approval built from the verified book as always) or to cancel. A
+ * submitted one carries the claimed transaction's signature and last valid
+ * height; the browser follows it on its own RPC.
+ */
+export const OpenSend = z.object({
+  proposalId: ProposalId,
+  status: z.enum(OPEN_SEND_STATUSES),
+  expiresAt: IsoTime,
+  facts: SendFacts.pick({ token: true, amount: true, recipient: true }),
+  /** The prices its plan used, for the rupee figures on a reviewed sheet. Compared under the bands. */
+  prices: PlanPrices,
+  /** Once submitted: the claimed transaction's signature. */
+  signature: Base58Signature.nullable(),
+  /** Once submitted: the claimed transaction's last valid block height. */
+  lastValidBlockHeight: U64String.nullable(),
+});
+export type OpenSend = z.output<typeof OpenSend>;
+export type OpenSendJson = z.input<typeof OpenSend>;
+
+/** GET /api/sends, 200: the user's open sends, newest first. */
+export const OpenSendsResponse = z.object({ sends: z.array(OpenSend).max(MAX_OPEN_SENDS) });
+export type OpenSendsResponse = z.output<typeof OpenSendsResponse>;
+export type OpenSendsJson = z.input<typeof OpenSendsResponse>;
+
 /** Every error the send routes may answer with, and its status. */
 export const SEND_ERRORS = {
   /** The body isn't JSON or doesn't match, or the path's ID isn't a UUID. */
@@ -198,6 +243,8 @@ export const SEND_ERRORS = {
   blockhash_expired: 409,
   /** Three proposals are already pending. */
   too_many_pending: 409,
+  /** Plan: a send of the user's is submitted and not yet final or failed. Follow it first. */
+  send_in_flight: 409,
   /** This proposal has had as many fresh transactions as it may. */
   reissue_limit: 409,
   /** The amount isn't one the token can hold: zero, too precise or too large. */

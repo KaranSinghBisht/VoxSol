@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_OPEN_SENDS,
+  OpenSendsResponse,
   PlanRequest,
   ProposalId,
   SEND_ERRORS,
@@ -105,6 +107,36 @@ describe('the wire fields', () => {
   });
 });
 
+describe('OpenSendsResponse', () => {
+  const open = {
+    proposalId: '00000000-0000-4000-8000-000000000001',
+    status: 'submitted',
+    expiresAt: '2026-12-07T10:10:00.000Z',
+    facts: { token: 'SOL', amount: '50000000', recipient: WALLET },
+    prices: { usdPrices: { SOL: 80, USDC: 1, USDT: null }, inrPerUsd: 90 },
+    signature: '5'.repeat(88),
+    lastValidBlockHeight: '1000150',
+  };
+
+  it('accepts open sends only, with a base58 signature and a u64 height', () => {
+    expect(OpenSendsResponse.safeParse({ sends: [open] }).success).toBe(true);
+    for (const change of [
+      { status: 'finalized' },
+      { signature: 'not base58' },
+      { lastValidBlockHeight: '-1' },
+      { facts: { ...open.facts, amount: '0' } },
+      { prices: { usdPrices: { SOL: -1, USDC: 1, USDT: 1 }, inrPerUsd: 90 } },
+    ]) {
+      expect(OpenSendsResponse.safeParse({ sends: [{ ...open, ...change }] }).success).toBe(false);
+    }
+  });
+
+  it('lists at most MAX_OPEN_SENDS', () => {
+    const sends = Array.from({ length: MAX_OPEN_SENDS + 1 }, () => open);
+    expect(OpenSendsResponse.safeParse({ sends }).success).toBe(false);
+  });
+});
+
 describe('the error codes', () => {
   it('give each code one status: 4xx for refusals, 502 upstream, 503 only for unavailable', () => {
     for (const [code, status] of Object.entries(SEND_ERRORS)) {
@@ -113,6 +145,7 @@ describe('the error codes', () => {
     }
     expect(SEND_ERRORS.proposal_not_found).toBe(404);
     expect(SEND_ERRORS.rate_limited).toBe(429);
+    expect(SEND_ERRORS.send_in_flight).toBe(409);
   });
 
   it('carries a figure only as a decimal, and no free text', () => {

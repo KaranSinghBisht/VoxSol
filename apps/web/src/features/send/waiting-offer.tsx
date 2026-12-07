@@ -1,0 +1,48 @@
+'use client';
+
+import type { Address } from '@solana/kit';
+import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
+import { TOKENS } from '@voxsol/intents/tokens';
+import { useLocale, useTranslations } from 'next-intl';
+import { useAddressBook } from '@/features/contacts/use-address-book';
+import type { SendController } from './send-controller';
+import { Line } from './send-progress';
+import type { WaitingSend } from './send-state';
+
+interface WaitingOfferProps {
+  readonly userId: string;
+  readonly wallet: Address;
+  readonly waiting: WaitingSend;
+  readonly controller: SendController;
+}
+
+/**
+ * A send left waiting before a reload, or in another tab: what it pays and
+ * to whom, by the address book verified in this browser, with Review
+ * (checked again from scratch, then the approval sheet) or Cancel. A
+ * recipient no longer in the book can only be cancelled.
+ */
+export function WaitingOffer({ userId, wallet, waiting, controller }: WaitingOfferProps) {
+  const t = useTranslations('Send');
+  const language = useLocale();
+  const { view } = useAddressBook(userId, wallet);
+  const cancel = { label: t('cancelWaiting'), run: controller.cancel };
+  const book = view.state === 'verified' && view.book.status !== 'unusable' ? view.book : null;
+  const entry = book?.entries.find(
+    (each) => each.address === waiting.recipient && each.setAside === null,
+  );
+  const amount = baseUnitsToDecimal(waiting.amount, TOKENS[waiting.token].decimals);
+  if (entry === undefined) {
+    const text = t('waitingUnknown', { amount, token: waiting.token });
+    return <Line text={text} actions={[cancel]} />;
+  }
+  const contact = { name: entry.name, address: entry.address };
+  const review = {
+    label: t('reviewWaiting'),
+    run: () => {
+      controller.review(contact, language);
+    },
+  };
+  const text = t('waiting', { amount, token: waiting.token, name: entry.name });
+  return <Line text={text} actions={[review, cancel]} />;
+}

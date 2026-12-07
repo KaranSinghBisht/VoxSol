@@ -21,7 +21,7 @@ type Answer<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly state: SendState };
 
 /** A route's answer, or the state to show instead: every failure before signing sends nothing. */
-function valueOf<T>(outcome: ApiOutcome<SendAnswer<T>>): Answer<T> {
+export function valueOf<T>(outcome: ApiOutcome<SendAnswer<T>>): Answer<T> {
   if (outcome.kind === 'signed-out') {
     return { ok: false, state: { phase: 'refused', refusal: { kind: 'signed_out' } } };
   }
@@ -39,8 +39,8 @@ function valueOf<T>(outcome: ApiOutcome<SendAnswer<T>>): Answer<T> {
 }
 
 /** Calls off a proposal on the server, best effort: it frees one of the three pending places. */
-function drop(flow: Flow, proposalId: string): void {
-  void flow.deps.api.cancel(proposalId);
+export function drop(flow: Flow, proposalId: string): void {
+  flow.track('cancel', () => flow.deps.api.cancel(proposalId));
 }
 
 function planRequest(choice: SendChoice, flow: Flow, context: StartContext): PlanRequest {
@@ -79,12 +79,12 @@ function offer(flow: Flow, token: number, { send, changed, hold, problem }: Offe
     });
   }
   flow.later(token, Math.max(0, send.freshUntil - flow.deps.now()), () => {
-    void refreshSend(flow, send, changed);
+    flow.track('refresh', () => refreshSend(flow, send, changed));
   });
 }
 
 /** A checked send goes to the sheet; a refusal stops it and calls off the proposal. */
-function settle(
+export function settle(
   flow: Flow,
   token: number,
   prepared: Prepared,
@@ -152,7 +152,7 @@ export async function refreshSend(flow: Flow, send: PreparedSend, changed = fals
 }
 
 const refresh = (flow: Flow, send: PreparedSend) => {
-  void refreshSend(flow, send);
+  flow.track('refresh', () => refreshSend(flow, send));
 };
 
 /** Failures a second tap can cure: the sheet stays, with the reason. */
@@ -193,14 +193,31 @@ export function approveSend(
   if (state.phase !== 'ready' || state.held) return;
   const { send } = state;
   if (flow.deps.now() >= send.freshUntil) {
-    void refreshSend(flow, send, state.changed);
+    flow.track('refresh', () => refreshSend(flow, send, state.changed));
     return;
   }
   const token = flow.step();
   flow.set(token, { phase: 'signing', send });
-  void sign(send.checked).then((signed) => {
-    afterSigning(flow, token, send, signed);
-  });
+  flow.track('signing', () =>
+    sign(send.checked).then((signed) => {
+      afterSigning(flow, token, send, signed);
+    }),
+  );
+}
+
+/** The proposal a Cancel calls off in this state, or null when there is none to call off. */
+function cancellable(state: SendState): string | null {
+  switch (state.phase) {
+    case 'checking':
+      return state.proposalId;
+    case 'ready':
+    case 'refreshing':
+      return state.send.proposalId;
+    case 'waiting':
+      return state.waiting.proposalId;
+    default:
+      return null;
+  }
 }
 
 /**
@@ -209,14 +226,8 @@ export function approveSend(
  * returns is either submitted, or refused for good.
  */
 export function cancelSend(flow: Flow): void {
-  const state = flow.state();
-  const proposalId =
-    state.phase === 'checking'
-      ? state.proposalId
-      : state.phase === 'ready' || state.phase === 'refreshing'
-        ? state.send.proposalId
-        : null;
-  if (proposalId === null && state.phase !== 'planning') return;
+  const proposalId = cancellable(flow.state());
+  if (proposalId === null && flow.state().phase !== 'planning') return;
   const token = flow.step();
   if (proposalId !== null) drop(flow, proposalId);
   flow.set(token, { phase: 'cancelled' });
@@ -234,10 +245,13 @@ export function canStart(state: SendState): boolean {
   return STARTABLE.has(state.phase);
 }
 
+/** The phases a send has ended in, from which the user goes back to the form. */
+const ENDED: ReadonlySet<SendState['phase']> = new Set(['sent', 'failed', 'unconfirmed']);
+
 /** Back to the form once a send has ended. */
 export function resetSend(flow: Flow): void {
-  const { phase } = flow.state();
-  if (canStart(flow.state()) || phase === 'sent' || phase === 'failed') flow.set(flow.step(), IDLE);
+  const state = flow.state();
+  if (canStart(state) || ENDED.has(state.phase)) flow.set(flow.step(), IDLE);
 }
 
 export { checkAgain, refresh };

@@ -7,7 +7,8 @@
  *
  * It uses the first endpoint of NEXT_PUBLIC_SOLANA_RPC_URLS in this
  * process's environment (PublicNode's when unset) and only reads: the latest
- * blockhash, three accounts, and a simulation of a 0.001 SOL transfer that
+ * blockhash, the finalized point (getEpochInfo), three accounts, and a
+ * simulation of a 0.001 SOL transfer that
  * nobody signs (sigVerify off), so nothing is sent and nothing can land. The
  * simulation's fee payer is a fresh address unless --payer names a funded
  * one; a fresh one makes the simulation fail with AccountNotFound, which
@@ -129,6 +130,7 @@ async function main(): Promise<void> {
   ]);
   await compare(urls, 'getLatestBlockhash', [{ commitment: 'confirmed' }]);
   if (!latest.ok) throw new Error(`getLatestBlockhash failed: ${latest.failure}`);
+  await compare(urls, 'getEpochInfo', [{ commitment: 'finalized' }]);
   const empty = (await generateKeyPairSigner()).address;
   const accountsConfig = { commitment: 'confirmed', encoding: 'base64' };
   await compare(urls, 'getMultipleAccounts', [[USDC_MINT, SYSTEM_PROGRAM, empty], accountsConfig]);

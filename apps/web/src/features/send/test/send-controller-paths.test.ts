@@ -6,6 +6,7 @@ import { createSendSlot } from '../send-slot';
 import { CHANGED_HOLD_MS, FRESH_FOR_MS, LIFE_LAG_BLOCKS, POLL_INTERVAL_MS } from '../send-state';
 import { BASE_FEE, ONE_SOL, tokenAccount, walletAccount } from './chain-fixtures';
 import {
+  advance,
   apiOver,
   choiceOf,
   CONTEXT,
@@ -20,10 +21,6 @@ import { HEIGHT, LIFETIME, makeWorld, type World } from './server-world';
 
 function pastTheBound(world: World): void {
   world.chain.heights.finalized = HEIGHT + LIFETIME + LIFE_LAG_BLOCKS + 1n;
-}
-
-async function turns(count = 4): Promise<void> {
-  for (let turn = 0; turn < count; turn += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
 describe('the send controller: a stale blockhash before signing', () => {
@@ -93,8 +90,7 @@ describe('the send controller: after a signature, its own RPC decides', () => {
     controller.approve(walletSigner(world));
     await until(controller, 'confirming');
     expect(world.chain.sent).toHaveLength(1);
-    time.advance(POLL_INTERVAL_MS);
-    await turns();
+    await advance(time, controller, POLL_INTERVAL_MS);
     expect(controller.getState().phase).toBe('confirming');
     land(world, controller);
     time.advance(POLL_INTERVAL_MS);
@@ -113,8 +109,7 @@ describe('the send controller: after a signature, its own RPC decides', () => {
     await until(controller, 'confirming');
     expect(world.chain.sent).toHaveLength(0);
     world.chain.heights.confirmed = HEIGHT;
-    time.advance(POLL_INTERVAL_MS);
-    await turns();
+    await advance(time, controller, POLL_INTERVAL_MS);
     expect(controller.getState().phase).toBe('confirming');
     pastTheBound(world);
     time.advance(POLL_INTERVAL_MS);
@@ -165,11 +160,9 @@ describe('the send controller: after a signature, its own RPC decides', () => {
     await until(controller, 'ready');
     controller.approve(walletSigner(world));
     await until(controller, 'confirming');
-    time.advance(POLL_INTERVAL_MS);
-    await vi.waitFor(() => {
-      const state = controller.getState();
-      expect(state.phase === 'confirming' && state.view).toBe('server_final');
-    });
+    await advance(time, controller, POLL_INTERVAL_MS);
+    const state = controller.getState();
+    expect(state.phase === 'confirming' && state.view).toBe('server_final');
   });
 
   it('when the signed transaction never reaches the server: posts it twice more, fences with cancel, then says nothing was sent', async () => {
@@ -187,10 +180,7 @@ describe('the send controller: after a signature, its own RPC decides', () => {
     await until(controller, 'ready');
     controller.approve(walletSigner(world));
     await until(controller, 'confirming');
-    for (let poll = 0; poll < 3; poll += 1) {
-      time.advance(POLL_INTERVAL_MS);
-      await turns(6);
-    }
+    for (let poll = 0; poll < 3; poll += 1) await advance(time, controller, POLL_INTERVAL_MS);
     expect(api.calls.filter((call) => call === 'submit lost')).toHaveLength(3);
     expect(api.calls).toContain('cancel');
     const fenced = controller.getState();
@@ -236,10 +226,9 @@ describe('the send controller: signing and cancelling', () => {
     await until(controller, 'ready');
     const closed: SignChecked = () => Promise.resolve({ ok: false, failure: 'cancelled' });
     controller.approve(closed);
-    await vi.waitFor(() => {
-      const state = controller.getState();
-      expect(state.phase === 'ready' && state.problem).toBe('cancelled');
-    });
+    await until(controller, 'ready');
+    const state = controller.getState();
+    expect(state.phase === 'ready' && state.problem).toBe('cancelled');
     controller.approve(walletSigner(world));
     await until(controller, 'confirming');
   });
@@ -276,9 +265,8 @@ describe('the send controller: signing and cancelling', () => {
     await until(controller, 'ready');
     controller.cancel();
     expect(controller.getState().phase).toBe('cancelled');
-    await vi.waitFor(() => {
-      expect([...world.store.proposals.values()][0]?.status).toBe('cancelled');
-    });
+    await controller.settled();
+    expect([...world.store.proposals.values()][0]?.status).toBe('cancelled');
   });
 
   it('calls off a proposal whose plan answer arrives after the user cancelled', async () => {
@@ -287,9 +275,8 @@ describe('the send controller: signing and cancelling', () => {
     const { controller } = controllerOver(world, api);
     controller.start(choiceOf(world), CONTEXT);
     controller.cancel();
-    await vi.waitFor(() => {
-      expect(api.calls).toEqual(['plan', 'cancel']);
-    });
+    await controller.settled();
+    expect(api.calls).toEqual(['plan', 'cancel']);
     expect(controller.getState().phase).toBe('cancelled');
   });
 });
@@ -307,9 +294,8 @@ describe('the send controller: everything else', () => {
     controller.start(choiceOf(world), CONTEXT);
     await until(controller, 'ready');
     slot.empty();
-    await vi.waitFor(() => {
-      expect([...world.store.proposals.values()][0]?.status).toBe('cancelled');
-    });
+    await controller.settled();
+    expect([...world.store.proposals.values()][0]?.status).toBe('cancelled');
     expect(slot.obtain(make)).not.toBe(controller);
   });
 

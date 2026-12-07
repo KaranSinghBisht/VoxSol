@@ -1,0 +1,96 @@
+import { getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder } from '@solana/kit';
+import { describe, expect, it } from 'vitest';
+import { OpenSendsResponse, PlanRequest } from '../contract';
+import { cancelSend } from '../server/cancel';
+import { listOpenSends } from '../server/open-sends';
+import { planSend } from '../server/plan';
+import { sendStatus } from '../server/status';
+import { submitSend } from '../server/submit';
+import { planned, plannedAndSigned } from './planned';
+import { HEIGHT, LIFETIME, makeWorld, PRICES, sendIntent, type World } from './server-world';
+
+async function openSends(world: World) {
+  const result = await listOpenSends(world.user, world.deps);
+  if (!result.ok) throw new Error(result.body.error);
+  return OpenSendsResponse.parse(result.value).sends;
+}
+
+async function submitted(world: World) {
+  const { plan, signed } = await plannedAndSigned(world);
+  await submitSend(world.user, plan.proposalId, { transaction: signed }, world.deps);
+  const signature = getSignatureFromTransaction(
+    getTransactionDecoder().decode(getBase64Encoder().encode(signed)),
+  );
+  return { id: plan.proposalId, signature };
+}
+
+describe('GET /api/sends: the open sends', () => {
+  it('lists a pending send with its facts and its plan’s prices, and nothing to follow', async () => {
+    const world = await makeWorld();
+    const plan = await planned(world);
+    expect(await openSends(world)).toEqual([
+      {
+        proposalId: plan.proposalId,
+        status: 'pending',
+        expiresAt: plan.expiresAt,
+        facts: { token: 'SOL', amount: '50000000', recipient: world.contact.address },
+        prices: { usdPrices: { SOL: 80, USDC: 1, USDT: 1 }, inrPerUsd: 90 },
+        signature: null,
+        lastValidBlockHeight: null,
+      },
+    ]);
+  });
+
+  it('lists a submitted send with the claimed signature and last valid height', async () => {
+    const world = await makeWorld();
+    const { id, signature } = await submitted(world);
+    const [open] = await openSends(world);
+    expect(open).toMatchObject({
+      proposalId: id,
+      status: 'submitted',
+      signature,
+      lastValidBlockHeight: String(HEIGHT + LIFETIME),
+    });
+  });
+
+  it('leaves out sends past their time, cancelled or settled, newest first otherwise', async () => {
+    const world = await makeWorld();
+    const old = await planned(world);
+    world.now += 11 * 60_000;
+    world.prices = { ...PRICES, pricedAt: world.now - 5_000 };
+    const cancelled = await planned(world);
+    await cancelSend(world.user, cancelled.proposalId, world.deps);
+    const fresh = await planned(world);
+    expect((await openSends(world)).map((send) => send.proposalId)).toEqual([fresh.proposalId]);
+    expect(old.proposalId).not.toBe(fresh.proposalId);
+  });
+
+  it('answers unavailable when the database is down', async () => {
+    const world = await makeWorld();
+    world.store.broken = true;
+    const result = await listOpenSends(world.user, world.deps);
+    expect(result.ok ? null : result.body.error).toBe('unavailable');
+  });
+});
+
+describe('POST /api/sends while a send is on its way', () => {
+  it('refuses a new plan with send_in_flight, and plans again once it has settled', async () => {
+    const world = await makeWorld();
+    const { id } = await submitted(world);
+    const input = PlanRequest.parse(sendIntent(world, { value: '0.05', unit: 'token' }, 'SOL'));
+    const refused = await planSend(world.user, input, world.deps);
+    expect(refused.ok ? null : refused.body).toEqual({ error: 'send_in_flight' });
+    world.chain.statuses = [{ state: 'finalized', slot: 4_242n, failed: false }];
+    await sendStatus(world.user, id, world.deps);
+    const again = await planSend(world.user, input, world.deps);
+    expect(again.ok).toBe(true);
+  });
+
+  it('still plans while other sends are only pending', async () => {
+    const world = await makeWorld();
+    await planned(world);
+    await planned(world);
+    const input = PlanRequest.parse(sendIntent(world, { value: '0.05', unit: 'token' }, 'SOL'));
+    expect((await planSend(world.user, input, world.deps)).ok).toBe(true);
+  });
+});

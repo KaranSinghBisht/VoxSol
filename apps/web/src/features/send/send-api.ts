@@ -1,6 +1,7 @@
 import { callApi, type ApiCallDeps } from '@/features/auth/api-call';
 import { ok, unavailable, type ApiOutcome } from '@/features/auth/api-outcome';
 import {
+  OpenSendsResponse,
   PlanResponse,
   ReissueResponse,
   SendErrorBody,
@@ -21,9 +22,11 @@ export type SendAnswer<T> =
 
 export type SendCall<T> = Promise<ApiOutcome<SendAnswer<T>>>;
 
-/** The five send routes, as the controller calls them. */
+/** The six send routes, as the controller calls them. */
 export interface SendApi {
   plan(request: PlanRequest): SendCall<PlanResponse>;
+  /** GET /api/sends: the user's open sends. */
+  list(): SendCall<OpenSendsResponse>;
   reissue(proposalId: string): SendCall<ReissueResponse>;
   submit(proposalId: string, transaction: string): SendCall<SendStatusResponse>;
   status(proposalId: string): SendCall<SendStatusResponse>;
@@ -70,6 +73,11 @@ export function createSendApi(deps: ApiCallDeps, signal: AbortSignal): SendApi {
     status: (id) =>
       callApi<SendAnswer<SendStatusResponse>>(
         { path: path(id), signal, read: reader(SendStatusResponse), readError },
+        deps,
+      ),
+    list: () =>
+      callApi<SendAnswer<OpenSendsResponse>>(
+        { path: '/api/sends', signal, read: reader(OpenSendsResponse), readError },
         deps,
       ),
   };

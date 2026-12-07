@@ -3,9 +3,9 @@ import type { Language } from '@voxsol/spoken-preview';
 import type { Checked, CheckedTransaction, SendApproval } from '@voxsol/solana/verify';
 import type { PriceSnapshot } from './amount';
 import { approvalFor, sameSend, type SendChoice } from './approval';
-import type { PlanResponse, ReissueResponse } from './contract';
+import type { PlanResponse, ReissueResponse, SendFacts } from './contract';
 import { buildSendPreview } from './preview';
-import { FRESH_FOR_MS, type PreparedSend, type SendRefusal } from './send-state';
+import { FRESH_FOR_MS, type PreparedSend, type SendRefusal, type WaitingSend } from './send-state';
 
 /** What preparing a send needs from the browser. */
 export interface PrepareDeps {
@@ -15,8 +15,9 @@ export interface PrepareDeps {
   readonly check: (wire: string, approval: SendApproval) => Promise<Checked<CheckedTransaction>>;
   /**
    * The highest block height any transaction checked now can land at, by
-   * this browser's own RPC: the newest blockhash's last valid height plus
-   * LIFE_LAG_BLOCKS. Null when the RPC gave no usable answer.
+   * this browser's own RPC: the newest blockhash's last valid height, read
+   * from a node at least as far as the check's simulation, plus
+   * LIFE_LAG_BLOCKS as a margin. Null when the RPC gave no usable answer.
    */
   readonly lifeBound: () => Promise<bigint | null>;
   /** The controller's clock, in milliseconds since the epoch. */
@@ -77,6 +78,22 @@ async function checkAndPreview(
   };
 }
 
+/** The approval from the user's choice, held against what the server says it built, then checked. */
+async function prepareAgainst(
+  choice: SendChoice,
+  facts: SendFacts,
+  offer: Offer,
+  deps: PrepareDeps,
+): Promise<Prepared> {
+  const approved = approvalFor(choice, deps.wallet, { facts, prices: offer.prices });
+  if (!approved.ok) {
+    return 'valuation' in approved
+      ? refused({ kind: 'valuation', reason: approved.valuation })
+      : refused({ kind: 'mismatch', mismatch: approved.mismatch });
+  }
+  return checkAndPreview(choice, approved.approval, offer, deps);
+}
+
 /**
  * A planned send, prepared for approval: the approval is built from the
  * user's choice, the verified book, the registry and the session's wallet
@@ -84,19 +101,13 @@ async function checkAndPreview(
  * amount must pass the compiled bands, and the transaction must pass the
  * check.
  */
-export async function prepareFromPlan(
+export function prepareFromPlan(
   choice: SendChoice,
   plan: PlanResponse,
   language: Language,
   deps: PrepareDeps,
 ): Promise<Prepared> {
   const prices = { usdPrices: plan.valuation.usdPrices, inrPerUsd: plan.valuation.inrPerUsd };
-  const approved = approvalFor(choice, deps.wallet, { facts: plan.facts, prices });
-  if (!approved.ok) {
-    return 'valuation' in approved
-      ? refused({ kind: 'valuation', reason: approved.valuation })
-      : refused({ kind: 'mismatch', mismatch: approved.mismatch });
-  }
   const offer = {
     proposalId: plan.proposalId,
     expiresAt: Date.parse(plan.expiresAt),
@@ -105,7 +116,31 @@ export async function prepareFromPlan(
     prices,
     language,
   };
-  return checkAndPreview(choice, approved.approval, offer, deps);
+  return prepareAgainst(choice, plan.facts, offer, deps);
+}
+
+/**
+ * A send left waiting before a reload, or in another tab, under review: a
+ * fresh transaction for it, prepared exactly as a planned one. The choice
+ * comes from the verified book and the send's own token and exact amount;
+ * the prices are those its plan used, under the same bands.
+ */
+export function prepareFromWaiting(
+  choice: SendChoice,
+  waiting: WaitingSend,
+  reissue: ReissueResponse,
+  language: Language,
+  deps: PrepareDeps,
+): Promise<Prepared> {
+  const offer = {
+    proposalId: waiting.proposalId,
+    expiresAt: waiting.expiresAt,
+    transaction: reissue.transaction,
+    statedLastValid: BigInt(reissue.lastValidBlockHeight),
+    prices: waiting.prices,
+    language,
+  };
+  return prepareAgainst(choice, reissue.facts, offer, deps);
 }
 
 /**

@@ -157,4 +157,40 @@ describe('getLatestBlockhash', () => {
     const { chain } = chainWith(['network-error']);
     expect(await chain.getLatestBlockhash()).toEqual({ ok: false, failure: 'unreachable' });
   });
+
+  it('is read at least as far along as the check simulated, and refuses a node behind that', async () => {
+    const accounts = [
+      rawAccount({ base64: '', lamports: '2000000000', owner: SYSTEM }),
+      rawAccount({ base64: '', lamports: '1000000', owner: SYSTEM }),
+    ];
+    const { chain, calls } = chainWith([
+      { text: (id) => simulationAnswer(id, accounts) },
+      { text: (id) => latestBlockhashAnswer(id, addressOf(9)) },
+    ]);
+    expect(chain.simulationSlot()).toBeNull();
+    await chain.check.rpc.simulate('AQID', [WALLET, FRIEND], 381_000_001n);
+    expect(chain.simulationSlot()).toBe(381_000_002n);
+    // The recorded blockhash answer is at slot 381,000,000: behind the simulation.
+    const behind = await chain.getLatestBlockhash(chain.simulationSlot() ?? undefined);
+    expect(behind).toEqual({ ok: false, failure: 'malformed' });
+    expect(calls[1]?.body.params).toEqual([
+      { commitment: 'confirmed', minContextSlot: 381_000_002 },
+    ]);
+  });
+
+  it('keeps the highest slot any simulation ran at', async () => {
+    const accounts = [
+      rawAccount({ base64: '', lamports: '2000000000', owner: SYSTEM }),
+      rawAccount({ base64: '', lamports: '1000000', owner: SYSTEM }),
+    ];
+    const older = (id: number) =>
+      simulationAnswer(id, accounts).replace('"slot":381000002', '"slot":381000001');
+    const { chain } = chainWith([
+      { text: (id) => simulationAnswer(id, accounts) },
+      { text: older },
+    ]);
+    await chain.check.rpc.simulate('AQID', [WALLET, FRIEND], 381_000_001n);
+    await chain.check.rpc.simulate('AQID', [WALLET, FRIEND], 381_000_001n);
+    expect(chain.simulationSlot()).toBe(381_000_002n);
+  });
 });

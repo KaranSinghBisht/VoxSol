@@ -16,8 +16,8 @@ import type {
 } from './records';
 
 /**
- * What the send steps (plan.ts, reissue.ts, submit.ts, status.ts,
- * cancel.ts) need from the world, injected by the route lane. Nothing here
+ * What the send steps (plan.ts, open-sends.ts, reissue.ts, submit.ts,
+ * status.ts, cancel.ts) need from the world, injected by the route lane. Nothing here
  * imports the database client, `fetch` or the environment: each route
  * builds these from @voxsol/db, its RPC and the price sources, and every
  * step is tested with stand-ins.
@@ -165,6 +165,13 @@ export interface SendStore {
   saveProposal(userId: string, draft: ProposalDraft): Promise<SaveOutcome>;
   /** getProposal, read with readStoredSend; null when the user has no such send proposal. */
   findProposal(userId: string, proposalId: string): Promise<StoredSend | null>;
+  /**
+   * listOpenProposals: the user's proposals that are pending and inside
+   * their 10 minutes, approved, or submitted, newest first, each read with
+   * readStoredSend (one that isn't a send is left out). Plan refuses while
+   * one is submitted; GET /api/sends lists them.
+   */
+  openSends(userId: string): Promise<readonly StoredSend[]>;
   /** listIssuedTransactions: the proposal's issued transactions, oldest first. */
   issuedTransactions(userId: string, proposalId: string): Promise<readonly IssuedTransaction[]>;
   /**

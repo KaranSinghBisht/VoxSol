@@ -4,6 +4,7 @@ import { ok } from '@/features/auth/api-outcome';
 import { LIFE_LAG_BLOCKS, MAX_POLLS, POLL_INTERVAL_MS } from '../send-state';
 import { bytesAddress, throwawayWallet } from './chain-fixtures';
 import {
+  advance,
   apiOver,
   boundNow,
   choiceOf,
@@ -21,11 +22,6 @@ function pastTheBound(world: World): void {
   world.chain.heights.finalized = HEIGHT + LIFETIME + LIFE_LAG_BLOCKS + 1n;
 }
 
-/** Lets a few promise turns run. */
-async function turns(count = 3): Promise<void> {
-  for (let turn = 0; turn < count; turn += 1) await new Promise((resolve) => setImmediate(resolve));
-}
-
 describe('the send controller: a send that goes through', () => {
   it('plans, checks, previews, signs, submits, and says final only when its own RPC does', async () => {
     const world = await makeWorld();
@@ -41,8 +37,7 @@ describe('the send controller: a send that goes through', () => {
     expect(controller.getState().phase).toBe('signing');
     await until(controller, 'confirming');
     expect(world.chain.sent).toHaveLength(1);
-    time.advance(POLL_INTERVAL_MS);
-    await turns();
+    await advance(time, controller, POLL_INTERVAL_MS);
     expect(controller.getState().phase).toBe('confirming');
     land(world, controller);
     time.advance(POLL_INTERVAL_MS);
@@ -88,8 +83,7 @@ describe('the send controller: a send that goes through', () => {
     controller.approve(walletSigner(world));
     await until(controller, 'confirming');
     world.chain.heights.finalized = boundNow(world);
-    time.advance(POLL_INTERVAL_MS);
-    await turns();
+    await advance(time, controller, POLL_INTERVAL_MS);
     expect(controller.getState().phase).toBe('confirming');
     pastTheBound(world);
     time.advance(POLL_INTERVAL_MS);
@@ -106,13 +100,10 @@ describe('the send controller: a send that goes through', () => {
     controller.approve(walletSigner(world));
     await until(controller, 'confirming');
     for (let poll = 0; poll < MAX_POLLS; poll += 1) {
-      time.advance(POLL_INTERVAL_MS);
-      await turns(4);
+      await advance(time, controller, POLL_INTERVAL_MS);
     }
-    await vi.waitFor(() => {
-      const state = controller.getState();
-      expect(state.phase === 'confirming' && state.slow).toBe(true);
-    });
+    const state = controller.getState();
+    expect(state.phase === 'confirming' && state.slow).toBe(true);
     expect(time.pending()).toBe(0);
     land(world, controller);
     controller.checkAgain();
@@ -148,9 +139,8 @@ describe('the send controller: a server that lies before signing', () => {
     // Approve does nothing once refused: there is no checked transaction to sign.
     controller.approve(sign);
     expect(sign).not.toHaveBeenCalled();
-    await vi.waitFor(() => {
-      expect([...world.store.proposals.values()][0]?.status).toBe('cancelled');
-    });
+    await controller.settled();
+    expect([...world.store.proposals.values()][0]?.status).toBe('cancelled');
   });
 
   it('refuses another amount than the one typed', async () => {
@@ -200,9 +190,8 @@ describe('the send controller: a server that lies before signing', () => {
       phase: 'refused',
       refusal: { kind: 'check', reason: 'wrong_recipient' },
     });
-    await vi.waitFor(() => {
-      expect(swapped.calls).toContain('cancel');
-    });
+    await controller.settled();
+    expect(swapped.calls).toContain('cancel');
   });
 
   it('refuses a transaction the server says lives longer than any can', async () => {

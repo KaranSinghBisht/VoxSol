@@ -100,6 +100,27 @@ export async function callRpc<M extends RpcMethod>(
   params: readonly unknown[],
   deps: JsonRpcDeps = {},
 ): Promise<ChainResult<RpcResult<M>>> {
+  const answer = await callRpcFrom(urls, method, params, deps);
+  return answer.ok ? { ok: true, value: answer.value.result } : answer;
+}
+
+/** A validated result, and the endpoint (its URL, as configured) that gave it. */
+export interface SourcedResult<T> {
+  readonly result: T;
+  readonly source: string;
+}
+
+/**
+ * callRpc, saying which endpoint answered: for reads whose meaning depends
+ * on the node, such as how far back its history goes (endpoints.ts), or
+ * that must come from one node together.
+ */
+export async function callRpcFrom<M extends RpcMethod>(
+  urls: readonly string[],
+  method: M,
+  params: readonly unknown[],
+  deps: JsonRpcDeps = {},
+): Promise<ChainResult<SourcedResult<RpcResult<M>>>> {
   const id = nextId++;
   const body = stringifyJsonWithBigInts({ jsonrpc: '2.0', id, method, params });
   for (const url of urls) {
@@ -107,8 +128,8 @@ export async function callRpc<M extends RpcMethod>(
     if (attempt === 'move-on') continue;
     if (!attempt.result.ok) return attempt.result;
     try {
-      const value = METHODS[method].parse(attempt.result.value, params) as RpcResult<M>;
-      return { ok: true, value };
+      const result = METHODS[method].parse(attempt.result.value, params) as RpcResult<M>;
+      return { ok: true, value: { result, source: url } };
     } catch {
       return { ok: false, failure: 'malformed' };
     }

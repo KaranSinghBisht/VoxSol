@@ -18,6 +18,7 @@ import type { SendController } from './send-controller';
 import type { SendSlot } from './send-slot';
 import { canStart } from './send-steps';
 import { useSendController } from './use-send-controller';
+import { WaitingOffer } from './waiting-offer';
 
 interface SendStartProps {
   readonly userId: string;
@@ -77,6 +78,14 @@ function SendBody({ userId, signer, slot }: SendBodyProps) {
   return (
     <>
       {signer.status === 'no-mfa' && <p role="note">{t('mfa_not_enrolled')}</p>}
+      {state.phase === 'waiting' && (
+        <WaitingOffer
+          userId={userId}
+          wallet={signer.wallet}
+          waiting={state.waiting}
+          controller={controller}
+        />
+      )}
       <SendProgress
         state={state}
         controller={controller}

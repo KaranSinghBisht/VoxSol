@@ -113,6 +113,20 @@ export class MemoryStore implements SendStore {
     return Promise.resolve(found?.userId === userId ? found : null);
   }
 
+  /** listOpenProposals: pending and inside its time, approved, or submitted; newest first. */
+  openSends(userId: string): Promise<readonly StoredSend[]> {
+    this.check();
+    const now = this.now();
+    const open = [...this.proposals.values()].filter(
+      (each) =>
+        each.userId === userId &&
+        (each.status === 'approved' ||
+          each.status === 'submitted' ||
+          (each.status === 'pending' && each.expiresAt.getTime() > now)),
+    );
+    return Promise.resolve(open.reverse());
+  }
+
   issuedTransactions(_userId: string, proposalId: string): Promise<readonly IssuedTransaction[]> {
     this.check();
     return Promise.resolve(this.issued.get(proposalId) ?? []);

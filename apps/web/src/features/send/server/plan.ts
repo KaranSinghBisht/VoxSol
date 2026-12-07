@@ -9,6 +9,7 @@ import { buildSendPreview } from '../preview';
 import { recipientTokenAccountOf } from './accounts';
 import type { ProposalDraft, SendServerDeps, SendUser, ServerContact } from './deps';
 import type { SimulatedSend } from './issue';
+import { inFlight } from './open-sends';
 import { prepareTransaction } from './prepare';
 import { contactInBook, valueSend, walletFor, type ValuedSend } from './plan-steps';
 import { rebuildJson, simulationAudit } from './records';
@@ -94,6 +95,7 @@ async function plan(
   const owner = walletFor(user, input.wallet);
   if (!owner.ok) return refuse(owner.error);
   const { wallet } = owner;
+  if (inFlight(await deps.store.openSends(user.id))) return refuse('send_in_flight');
   const book = await deps.store.addressBook(user.id);
   const contact = contactInBook(book, input.bookChange, input.intent.contact);
   if (typeof contact === 'string') return refuse(contact);
@@ -120,7 +122,9 @@ async function plan(
 /**
  * POST /api/sends: plans a send to one of the user's own contacts, in the
  * order PLAN.md section 3 asks for: the user is onboarded and posted their
- * own wallet; the contact is in the server's copy of the signed book at
+ * own wallet; no send of theirs is submitted and still unsettled (one at a
+ * time on its way, so a reload mid-send can't start a second one); the
+ * contact is in the server's copy of the signed book at
  * the change the browser verified; the wallet, the recipient and the
  * token account it is paid into are screened; the amount is valued and
  * held to the beta cap; the accounts are read, the recipient classified,

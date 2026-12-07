@@ -8,17 +8,22 @@ import { SendApproval } from './send-approval';
 import type { SendController } from './send-controller';
 import type { ConfirmView, SendState } from './send-state';
 
+interface Action {
+  readonly label: string;
+  readonly run: () => void;
+}
+
 interface LineProps {
   readonly text: string;
-  readonly action?: { readonly label: string; readonly run: () => void };
+  readonly actions?: readonly Action[];
 }
 
 /**
- * A line of status, and the one thing the user can do about it. It takes
- * the focus when it appears, so after the sheet closes the keyboard and a
- * screen reader carry on from what happened.
+ * A line of status, and what the user can do about it. It takes the focus
+ * when it appears, so after the sheet closes the keyboard and a screen
+ * reader carry on from what happened.
  */
-function Line({ text, action }: LineProps) {
+export function Line({ text, actions = [] }: LineProps) {
   const line = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     line.current?.focus();
@@ -28,10 +33,19 @@ function Line({ text, action }: LineProps) {
       <p role="status" ref={line} tabIndex={-1}>
         {text}
       </p>
-      {action !== undefined && (
-        <button type="button" className={`${SECONDARY_BUTTON} self-start`} onClick={action.run}>
-          {action.label}
-        </button>
+      {actions.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {actions.map((action) => (
+            <button
+              key={action.label}
+              type="button"
+              className={SECONDARY_BUTTON}
+              onClick={action.run}
+            >
+              {action.label}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -39,8 +53,9 @@ function Line({ text, action }: LineProps) {
 
 /** What "still confirming" says: what the server last said, never as the outcome. */
 const CONFIRMING_KEYS: Readonly<
-  Record<ConfirmView, 'confirming' | 'confirmingUnknown' | 'confirmingServerFinal'>
+  Record<ConfirmView, 'submitting' | 'confirming' | 'confirmingUnknown' | 'confirmingServerFinal'>
 > = {
+  sending: 'submitting',
   submitted: 'confirming',
   unknown: 'confirmingUnknown',
   server_final: 'confirmingServerFinal',
@@ -53,11 +68,48 @@ interface SendProgressProps {
   readonly onApprove: () => void;
 }
 
+/** After a signature: still confirming, sent and final, failed, or couldn't confirm. */
+function AfterSignature({
+  state,
+  controller,
+}: {
+  readonly state: Extract<SendState, { phase: 'confirming' | 'sent' | 'failed' | 'unconfirmed' }>;
+  readonly controller: SendController;
+}) {
+  const t = useTranslations('Send');
+  const checkAgain = { label: t('checkAgain'), run: controller.checkAgain };
+  switch (state.phase) {
+    case 'confirming':
+      return state.slow ? (
+        <Line text={t('slow')} actions={[checkAgain]} />
+      ) : (
+        <Line text={t(CONFIRMING_KEYS[state.view])} />
+      );
+    case 'sent':
+      return <Line text={t('sent')} actions={[{ label: t('another'), run: controller.reset }]} />;
+    case 'failed':
+      return (
+        <Line
+          text={t(`failed.${state.failure}`)}
+          actions={[{ label: t('startOver'), run: controller.reset }]}
+        />
+      );
+    case 'unconfirmed':
+      return (
+        <Line
+          text={t('unconfirmed')}
+          actions={[checkAgain, { label: t('done'), run: controller.reset }]}
+        />
+      );
+  }
+}
+
 /**
  * Where a send stands, in plain words: preparing, checking, the approval
- * sheet, sending, still confirming, sent and final, or failed (saying
- * whether anything left the wallet), and every refusal before signing.
- * After a signature, sent and failed come only from this browser's own RPC.
+ * sheet, sending, still confirming, sent and final, failed (saying whether
+ * anything left the wallet), couldn't confirm, and every refusal before
+ * signing. After a signature, sent and failed come only from this
+ * browser's own RPC. A waiting send is shown by WaitingOffer.
  */
 export function SendProgress({ state, controller, onApprove }: SendProgressProps) {
   const t = useTranslations('Send');
@@ -65,31 +117,20 @@ export function SendProgress({ state, controller, onApprove }: SendProgressProps
   const cancel = { label: approval('cancel'), run: controller.cancel };
   switch (state.phase) {
     case 'idle':
+    case 'waiting':
       return null;
     case 'planning':
     case 'checking':
-      return <Line key={state.phase} text={t(state.phase)} action={cancel} />;
-    case 'submitting':
-      return <Line text={t('submitting')} />;
+      return <Line key={state.phase} text={t(state.phase)} actions={[cancel]} />;
     case 'ready':
     case 'refreshing':
     case 'signing':
       return <SendApproval state={state} onApprove={onApprove} onCancel={controller.cancel} />;
     case 'confirming':
-      return state.slow ? (
-        <Line text={t('slow')} action={{ label: t('checkAgain'), run: controller.checkAgain }} />
-      ) : (
-        <Line text={t(CONFIRMING_KEYS[state.view])} />
-      );
     case 'sent':
-      return <Line text={t('sent')} action={{ label: t('another'), run: controller.reset }} />;
     case 'failed':
-      return (
-        <Line
-          text={t(`failed.${state.failure}`)}
-          action={{ label: t('startOver'), run: controller.reset }}
-        />
-      );
+    case 'unconfirmed':
+      return <AfterSignature state={state} controller={controller} />;
     case 'refused':
       return <RefusalText refusal={state.refusal} />;
     case 'cancelled':

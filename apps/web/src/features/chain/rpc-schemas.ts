@@ -91,6 +91,20 @@ const signatureStatus = z
 
 const signatureStatuses = z.object({ context, value: z.array(signatureStatus) });
 
+/**
+ * getEpochInfo at one commitment: the slot and the block height of the same
+ * bank, read together, so a height comes with the slot it was true at.
+ */
+const epochInfo = z.object({ absoluteSlot: slot, blockHeight: u64 });
+
+const minContextSlotConfig = z.object({ minContextSlot: z.union([z.bigint(), z.number()]) });
+
+/** The oldest slot a call asked to be answered at, or null when it set none. */
+function minContextSlotOf(params: Params): bigint | null {
+  const config = minContextSlotConfig.safeParse(params[0]);
+  return config.success ? BigInt(config.data.minContextSlot) : null;
+}
+
 /** How many signatures a getSignatureStatuses call asked about. */
 function signaturesAsked(params: Params): number | null {
   const [signatures] = params;
@@ -125,7 +139,13 @@ export const METHODS = {
     },
   },
   getLatestBlockhash: {
-    parse: (result: unknown) => latestBlockhash.parse(result),
+    parse: (result: unknown, params: Params) => {
+      const parsed = latestBlockhash.parse(result);
+      const asked = minContextSlotOf(params);
+      // A node behind the slot it was asked to be at broke its promise.
+      if (asked !== null && parsed.context.slot < asked) throw new RangeError('slot');
+      return parsed;
+    },
   },
   getSignatureStatuses: {
     parse: (result: unknown, params: Params) => {
@@ -134,8 +154,8 @@ export const METHODS = {
       return parsed;
     },
   },
-  getBlockHeight: {
-    parse: (result: unknown) => u64.parse(result),
+  getEpochInfo: {
+    parse: (result: unknown) => epochInfo.parse(result),
   },
 } as const;
 

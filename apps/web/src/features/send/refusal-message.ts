@@ -25,6 +25,7 @@ export const SEND_ERROR_MESSAGES = [
   'expired',
   'blockhash_expired',
   'too_many_pending',
+  'send_in_flight',
   'reissue_limit',
   'amount_invalid',
   'token_amount_required',

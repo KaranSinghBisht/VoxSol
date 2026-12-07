@@ -9,6 +9,7 @@
     "start": "next start",
     "smoke": "node scripts/smoke.ts",
     "rpc:shape": "node scripts/rpc-shape.ts",
+    "rpc:history": "node scripts/rpc-history.ts",
     "typegen": "next typegen",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run"

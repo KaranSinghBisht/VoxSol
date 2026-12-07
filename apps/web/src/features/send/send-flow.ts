@@ -2,6 +2,7 @@ import type { PrepareDeps } from './prepare-send';
 import type { SendApi } from './send-api';
 import type { AfterSignatureChain } from './send-follow-view';
 import { IDLE, type SendState } from './send-state';
+import type { SignedMemory } from './signed-memory';
 
 /** Everything the send controller needs from the page, injected so tests drive it by hand. */
 export interface SendControllerDeps extends PrepareDeps {
@@ -12,6 +13,8 @@ export interface SendControllerDeps extends PrepareDeps {
   readonly schedule: (task: () => void, ms: number) => () => void;
   /** Told once a send is final, so the portfolio reads fresh balances. */
   readonly onFinalized: () => void;
+  /** The signatures this browser made, kept across reloads (signed-memory.ts). */
+  readonly signed: SignedMemory;
 }
 
 /**
@@ -31,11 +34,44 @@ export interface Flow {
   readonly later: (token: number, ms: number, task: () => void) => void;
   readonly subscribe: (listener: () => void) => () => void;
   /**
+   * Runs `work` (an async step: a route call, a check, a signature, a chain
+   * read) and remembers it while it is in flight, under `label`. Steps
+   * handle their own failures; an unexpected rejection is left unhandled,
+   * so error reporting sees it.
+   */
+  readonly track: (label: string, work: () => Promise<unknown>) => void;
+  /**
+   * Resolves once nothing tracked is in flight, steps started meanwhile
+   * included; with `except`, steps under that label are not waited for.
+   */
+  readonly settled: (except?: string) => Promise<void>;
+  /** The labels of the steps in flight now, for a test that wants to say what is pending. */
+  readonly inFlight: () => readonly string[];
+  /**
    * Drops every step and timer: the section has gone. The state and its
    * listeners stay, so a component that mounts again (React's development
    * mode does this once) finds the controller where it was.
    */
   readonly close: () => void;
+}
+
+/** The steps in flight, by label: what `settled` waits on. */
+function createTracker(): Pick<Flow, 'track' | 'settled' | 'inFlight'> {
+  const running = new Map<Promise<unknown>, string>();
+  return {
+    track: (label, work) => {
+      const promise = work();
+      running.set(promise, label);
+      void promise.finally(() => running.delete(promise));
+    },
+    settled: async (except) => {
+      const waiting = () => [...running].filter(([, label]) => label !== except);
+      for (let left = waiting(); left.length > 0; left = waiting()) {
+        await Promise.allSettled(left.map(([promise]) => promise));
+      }
+    },
+    inFlight: () => [...running.values()],
+  };
 }
 
 export function createFlow(deps: SendControllerDeps): Flow {
@@ -72,6 +108,7 @@ export function createFlow(deps: SendControllerDeps): Flow {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    ...createTracker(),
     close: () => {
       current += 1;
       clearTimers();

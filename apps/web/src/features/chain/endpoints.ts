@@ -25,6 +25,32 @@ export const SOLANA_RPC_URLS_ENV = 'NEXT_PUBLIC_SOLANA_RPC_URLS';
  */
 export const ALLOWED_RPC_ORIGINS: readonly string[] = ['https://solana-rpc.publicnode.com'];
 
+/**
+ * How far back each allowed endpoint answers getSignatureStatuses with the
+ * history searched, in blocks past a transaction's last valid height: the
+ * window in which "not found" proves a signed send never landed
+ * (features/send/send-follow-view.ts). Further back a node may simply no
+ * longer know, so "not found" proves nothing there. An origin without an
+ * entry gets no window: a send it can't find is never called "nothing
+ * left", only "couldn't confirm".
+ *
+ * PublicNode, measured 7 Dec 2026 with real signatures: found at 200,
+ * 400, 1,500, 9,000 and 100,000 slots old; null at 2,000,000 and
+ * 20,000,000 (which Solana's own RPC found); without history search, null
+ * past about 200 slots. 10,000 blocks keeps well inside what it answered.
+ * Re-measure with the rpc:history script (scripts/rpc-history.ts).
+ */
+export const RPC_HISTORY_BLOCKS: Readonly<Record<string, bigint>> = Object.freeze({
+  'https://solana-rpc.publicnode.com': 10_000n,
+});
+
+/** The history window of the endpoint at `url`, or null when it states none. */
+export function historyWindowOf(url: string): bigint | null {
+  if (!URL.canParse(url)) return null;
+  const { origin } = new URL(url);
+  return Object.hasOwn(RPC_HISTORY_BLOCKS, origin) ? (RPC_HISTORY_BLOCKS[origin] ?? null) : null;
+}
+
 /** The endpoint used when nothing is configured. */
 export const DEFAULT_SOLANA_RPC_URLS: readonly string[] = ['https://solana-rpc.publicnode.com/'];
 

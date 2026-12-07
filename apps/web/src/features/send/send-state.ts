@@ -1,3 +1,4 @@
+import type { Address } from '@solana/kit';
 import type { Language } from '@voxsol/spoken-preview';
 import type { CheckedTransaction, RefusalReason, SendApproval } from '@voxsol/solana/verify';
 import type { SigningFailure } from '@/features/signing/signing-failure';
@@ -26,6 +27,13 @@ export const MAX_POLLS = 90;
 
 /** Times a signed transaction is posted again when the server never received it. */
 export const MAX_RESUBMITS = 2;
+
+/**
+ * How long a submit (or a status, a post again or the fence's cancel while
+ * following) may go unanswered; then it counts as unavailable, and the
+ * send is followed on the chain as unknown.
+ */
+export const SUBMIT_TIMEOUT_MS = 15_000;
 
 /**
  * Blocks added to the life bound for the browser's RPC lagging the
@@ -87,18 +95,52 @@ export interface PreparedSend {
  * from what the server last said; only this browser's own RPC moves the
  * send on to sent or failed (send-follow.ts).
  */
-export type ConfirmView = 'submitted' | 'unknown' | 'server_final';
+export type ConfirmView = 'sending' | 'submitted' | 'unknown' | 'server_final';
 
 /** A signed send being followed until this browser's own RPC decides it. */
 export interface Following {
-  readonly signedWire: string;
-  /** The wallet's signature: the transaction's ID on chain, read from the signed bytes here. */
+  /** The signed transaction, to post again if the server never got it; null for a resumed send. */
+  readonly signedWire: string | null;
+  /** The wallet's signature: the transaction's ID on chain. */
   readonly signature: string;
   readonly resubmits: number;
   /** True once the server answered a cancel with `cancelled`: it can never claim this proposal. */
   readonly fenced: boolean;
   /** Once the chain shows it can't land: fetch a fresh copy for a new tap, or say it failed. */
   readonly then: 'refresh' | 'fail';
+}
+
+/** The send a signature belongs to, as far as following it needs. */
+export interface FollowTarget {
+  readonly proposalId: string;
+  /**
+   * The highest block height the transaction can land at: this browser's
+   * own bound from the check, or for a send resumed after a reload, the
+   * claimed transaction's last valid height as stored.
+   */
+  readonly lifeBound: bigint;
+  /** When the proposal stops accepting an approval, epoch milliseconds. */
+  readonly expiresAt: number;
+  /** The send as prepared in this session, which a fresh copy is checked against; null when resumed. */
+  readonly send: PreparedSend | null;
+  /**
+   * Whether this browser made the signature (signed here, or remembered from
+   * signing here before a reload). Only then can "not found" prove that
+   * nothing left the wallet; otherwise the follow ends in sent, failed with
+   * the fee paid, or "couldn't confirm".
+   */
+  readonly ownSignature: boolean;
+}
+
+/** An open send the server listed after a reload or in another tab, still to be reviewed or cancelled. */
+export interface WaitingSend {
+  readonly proposalId: string;
+  readonly token: SendChoice['token'];
+  /** Base units: the exact amount, reviewed as a token amount. */
+  readonly amount: bigint;
+  readonly recipient: Address;
+  readonly expiresAt: number;
+  readonly prices: PriceSnapshot;
 }
 
 /**
@@ -112,6 +154,8 @@ export type SignedOutcome = (typeof SIGNED_FAILURES)[number];
 /**
  * Every state of a send, from the form to the outcome:
  * - idle: the form and the command box;
+ * - waiting: an open send from before a reload, or from another tab, to
+ *   review (checked again from scratch) or cancel;
  * - planning: the server is preparing the transaction;
  * - checking: this browser is checking it on its own RPC connection;
  * - ready: the approval sheet. `changed` once a fresh copy would show
@@ -120,18 +164,21 @@ export type SignedOutcome = (typeof SIGNED_FAILURES)[number];
  *   that didn't sign;
  * - refreshing: fetching and checking a fresh copy, the sheet held;
  * - signing: the passkey prompt is open (no Cancel: the prompt is Privy's);
- * - submitting: the signed transaction is on its way to the server;
- * - confirming: signed, and not yet decided on this browser's own RPC;
- *   `slow` once reading stopped, until "Check again";
+ * - confirming: signed, and not yet decided on this browser's own RPC
+ *   (view `sending` while the submit is still on its way); `slow` once
+ *   reading stopped, until "Check again";
  * - sent: finalized without error, as this browser's own RPC reads it;
  * - failed: landed with an error (only the fee was paid), or can no longer
  *   land and didn't (nothing left the wallet), as this browser reads it;
+ * - unconfirmed: too long ago for its RPC to say: the user checks their
+ *   balance and activity before sending again;
  * - refused: stopped before anything was signed, with the reason;
  * - cancelled: the user called it off before signing;
  * - not_available: the send routes aren't there yet.
  */
 export type SendState =
   | { readonly phase: 'idle' }
+  | { readonly phase: 'waiting'; readonly waiting: WaitingSend }
   | { readonly phase: 'planning'; readonly choice: SendChoice }
   | { readonly phase: 'checking'; readonly choice: SendChoice; readonly proposalId: string }
   | {
@@ -143,16 +190,16 @@ export type SendState =
     }
   | { readonly phase: 'refreshing'; readonly send: PreparedSend; readonly changed: boolean }
   | { readonly phase: 'signing'; readonly send: PreparedSend }
-  | { readonly phase: 'submitting'; readonly send: PreparedSend; readonly follow: Following }
   | {
       readonly phase: 'confirming';
-      readonly send: PreparedSend;
+      readonly target: FollowTarget;
       readonly view: ConfirmView;
       readonly slow: boolean;
       readonly follow: Following;
     }
-  | { readonly phase: 'sent'; readonly send: PreparedSend; readonly signature: string }
-  | { readonly phase: 'failed'; readonly send: PreparedSend; readonly failure: SignedOutcome }
+  | { readonly phase: 'sent'; readonly target: FollowTarget; readonly signature: string }
+  | { readonly phase: 'failed'; readonly target: FollowTarget; readonly failure: SignedOutcome }
+  | { readonly phase: 'unconfirmed'; readonly target: FollowTarget; readonly follow: Following }
   | { readonly phase: 'refused'; readonly refusal: SendRefusal }
   | { readonly phase: 'cancelled' | 'not_available' };
 

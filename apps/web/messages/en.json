@@ -369,7 +369,8 @@
       "too_many_this_hour": "You have started 10 payments in the last hour. Please wait a while and try again.",
       "rate_limited": "Too many tries. Please wait a moment and try again.",
       "chain_unavailable": "VoxSol couldn't reach the Solana network. Nothing was sent. Please try again in a minute.",
-      "unavailable": "Sending isn't available right now. Please try again later."
+      "unavailable": "Sending isn't available right now. Please try again later.",
+      "send_in_flight": "A send of yours is still on its way. Wait until it is final or has failed before you send again."
     },
     "mismatch": {
       "recipient": "VoxSol's server prepared a payment to an address other than your contact's saved one, so nothing was signed. Please write to support@voxsol.app.",
@@ -380,7 +381,13 @@
     "valuation": {
       "token_not_pegged": "Amounts in rupees or dollars can only be sent as USDC or USDT. For SOL, give the amount in SOL.",
       "rate_out_of_band": "The price or exchange rate VoxSol's server gave is outside what this app accepts, so nothing was signed. Give the amount in the token instead, or try again later."
-    }
+    },
+    "waiting": "You have a send waiting: {amount} {token} to {name}. Review it, and VoxSol checks it again before you approve, or cancel it.",
+    "waitingUnknown": "You have a send waiting: {amount} {token} to an address that isn't one of your contacts now. Cancel it.",
+    "reviewWaiting": "Review",
+    "cancelWaiting": "Cancel it",
+    "unconfirmed": "VoxSol couldn't confirm this send: too much time has passed for this device's Solana connection to tell whether it went through. Check your balance and recent activity before you send again.",
+    "done": "Done"
   },
   "Approval": {
     "title": "Check before you approve",
