@@ -237,6 +237,41 @@ function monitoring(path: string, contentType: string): Check {
   };
 }
 
+/**
+ * A state-changing route asked the way another site's page would: a foreign
+ * Origin and a JSON body, but no token. It must answer 401 exactly as with
+ * no Origin at all, so a request without a token learns nothing about the
+ * origin check, the body or the database. Safe against production: nothing
+ * is stored without a token.
+ */
+function foreignWrite(path: string): Check {
+  return {
+    name: `POST ${path} (foreign)`,
+    run: async (origin) => {
+      const response = await fetch(origin + path, {
+        method: 'POST',
+        headers: { origin: 'https://attacker.example', 'content-type': 'application/json' },
+        body: '{}',
+        redirect: 'manual',
+      });
+      const body = await response.text();
+      const cacheControl = response.headers.get('cache-control');
+      const problems = [
+        ...expectStatus(response, 401),
+        ...expectType(response, 'application/json'),
+        ...(cacheControl === 'no-store' ? [] : [`Cache-Control is ${String(cacheControl)}`]),
+        ...(body === JSON.stringify({ error: 'unauthorized' })
+          ? []
+          : [`body is ${body.slice(0, 80)}`]),
+      ];
+      return { detail: `${String(response.status)}, ${body.slice(0, 40)}`, problems };
+    },
+  };
+}
+
+/** The user routes that change state: first use and the address book. */
+const WRITE_ROUTES = ['/api/onboarding', '/api/contacts/changes'];
+
 /** Not a real secret: a deployment must refuse it like any other wrong one. */
 const WRONG_CRON_SECRET = 'Bearer smoke-test-wrong-secret-0000000000000000';
 
@@ -414,6 +449,8 @@ const CHECKS: readonly Check[] = [
   freshNonce('/en'),
   api('GET', '/api/me', 401, 'unauthorized'),
   api('GET', '/api/portfolio', 401, 'unauthorized'),
+  api('GET', '/api/contacts', 401, 'unauthorized'),
+  ...WRITE_ROUTES.flatMap((path) => [api('POST', path, 401, 'unauthorized'), foreignWrite(path)]),
   api('GET', '/api', 404, 'not_found'),
   api('GET', '/api/missing', 404, 'not_found'),
   api('POST', '/api/missing', 404, 'not_found'),
