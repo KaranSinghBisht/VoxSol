@@ -82,6 +82,11 @@ describe('downloadBytes and redirects', () => {
       'https://evil-sanctionslistservice.ofac.treas.gov/x',
     ],
     ['another bucket on the same storage', 'https://other.s3.us-gov-west-1.amazonaws.com/x'],
+    [
+      'a subdomain of the storage host',
+      'https://x.wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com/x',
+    ],
+    ['a subdomain of the service host', 'https://cdn.sanctionslistservice.ofac.treas.gov/x'],
     ['plain http', 'http://wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com/x'],
     ['another port', 'https://sanctionslistservice.ofac.treas.gov:8443/x'],
     ['credentials in the URL', 'https://user:pw@sanctionslistservice.ofac.treas.gov/x'],

@@ -58,6 +58,18 @@ export function textContent(raw: string): string {
 }
 
 /**
+ * Invisible formatting characters (Unicode category Cf): zero-width space,
+ * soft hyphen, word joiner, byte order mark and the like. None belongs in
+ * an address, and one inside a value would hide it from both the parser and
+ * the text scan, so both remove them after decoding entities.
+ */
+const INVISIBLE = /\p{Cf}/gu;
+
+export function stripInvisible(text: string): string {
+  return text.replace(INVISIBLE, '');
+}
+
+/**
  * Decodes numeric references and the five predefined entities. Anything
  * else is left as written, so it can't be mistaken for part of an address.
  */

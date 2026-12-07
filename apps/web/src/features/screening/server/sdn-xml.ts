@@ -1,6 +1,12 @@
 import 'server-only';
 import { isSolanaAddress } from '@voxsol/intents/address';
-import { closesWith, elementPattern, openTagPattern, textContent } from './xml-text';
+import {
+  closesWith,
+  elementPattern,
+  openTagPattern,
+  stripInvisible,
+  textContent,
+} from './xml-text';
 
 /**
  * A parser for OFAC's SDN.XML, the full Specially Designated Nationals list
@@ -25,8 +31,8 @@ import { closesWith, elementPattern, openTagPattern, textContent } from './xml-t
  * elements is enough (xml-text.ts tolerates prefixes, attributes, entities
  * and CDATA). Wholeness is checked three ways: the root closes, the header
  * has a publication date, and the entries number the header's Record_Count.
- * A pattern can still miss an address after a format change, so refresh.ts
- * also checks the result against every key in the text (document-keys.ts).
+ * A pattern can still miss an address after a format change, so the list
+ * also takes every key found in the text (document-keys.ts, fetch-list.ts).
  */
 
 /** "Digital Currency Address - SOL", in any case and spacing; the ticker is group 1. */
@@ -107,7 +113,7 @@ function addresses(xml: string): AddressStats {
   let unreadableSolanaIds = 0;
   const solana = new Set<string>();
   for (const [, block = ''] of xml.matchAll(ID_BLOCK)) {
-    const label = elementText(block, ID_TYPE).replace(/\s+/g, ' ').trim();
+    const label = stripInvisible(elementText(block, ID_TYPE)).replace(/\s+/g, ' ').trim();
     const ticker = DIGITAL_CURRENCY_LABEL.exec(label)?.[1]?.toUpperCase();
     if (ticker === undefined) continue;
     digitalCurrencyAddressCount += 1;
@@ -119,12 +125,13 @@ function addresses(xml: string): AddressStats {
 }
 
 /**
- * The id's number with every space and line break removed, which no address
- * has. Should a value ever be split over several <idNumber> elements, they
- * are joined, so the address is read whole or not at all.
+ * The id's number with every space, line break and invisible formatting
+ * character removed, none of which an address has. Should a value ever be
+ * split over several <idNumber> elements, they are joined, so the address is
+ * read whole or not at all.
  */
 function idNumber(block: string): string {
   let value = '';
   for (const [, raw = ''] of block.matchAll(ID_NUMBER)) value += textContent(raw);
-  return value.replace(/\s+/g, '');
+  return stripInvisible(value).replace(/\s+/g, '');
 }

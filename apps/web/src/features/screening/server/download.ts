@@ -9,9 +9,9 @@ export type Fetch = typeof fetch;
 export interface DownloadOptions {
   readonly fetch: Fetch;
   /**
-   * Hosts the download may touch, matched exactly or as a parent domain
-   * ("example.com" allows "a.example.com"). Checked before the first
-   * request and again before following a redirect.
+   * Hosts the download may touch, matched exactly: no subdomain of one is
+   * allowed. Checked before the first request and again before following a
+   * redirect.
    */
   readonly allowedHosts: readonly string[];
   /** The body is refused once it passes this many bytes. */
@@ -80,10 +80,7 @@ function allowedUrl(location: string, allowedHosts: readonly string[], base?: st
   } catch {
     throw new DownloadError('redirect_refused', 'not a URL');
   }
-  const host = url.hostname.toLowerCase();
-  const hostAllowed = allowedHosts.some(
-    (allowed) => host === allowed || host.endsWith(`.${allowed}`),
-  );
+  const hostAllowed = allowedHosts.includes(url.hostname.toLowerCase());
   const plain = url.username === '' && url.password === '' && url.port === '';
   if (url.protocol !== 'https:' || !hostAllowed || !plain) {
     throw new DownloadError('redirect_refused', 'host or scheme not allowed');

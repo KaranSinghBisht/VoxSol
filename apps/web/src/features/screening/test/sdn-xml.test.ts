@@ -85,16 +85,22 @@ describe('parseSdnXml on malformed rows', () => {
   it.each([
     ['an empty number', ''],
     ['an Ethereum address', '0xe05f529f5284d75624eba386cb716928c3b54a2a'],
-    [
-      'a zero-width space inside',
-      `6wjqWWra8ombzaw6VHrG5xpQ972${ZERO_WIDTH_SPACE}jCYF6bbHiFCbWmr4U`,
-    ],
   ])('treats a SOL row with %s as unreadable', (_label, value) => {
     const broken = withId(
       SHELBIT_SOL,
       SHELBIT_SOL.replace('6wjqWWra8ombzaw6VHrG5xpQ972jCYF6bbHiFCbWmr4U', value),
     );
     expect(parsed(parseSdnXml(broken)).unreadableSolanaIds).toBe(1);
+  });
+
+  it('reads an address with a zero-width space inside, which no address has', () => {
+    const hidden = withId(
+      SHELBIT_SOL,
+      SHELBIT_SOL.replace('xpQ972jCYF', `xpQ972${ZERO_WIDTH_SPACE}jCYF`),
+    );
+    const sdn = parsed(parseSdnXml(hidden));
+    expect(sdn.solanaAddresses).toEqual(LISTED_SOLANA);
+    expect(sdn.unreadableSolanaIds).toBe(0);
   });
 
   it('treats a SOL row with no number at all as unreadable', () => {

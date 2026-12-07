@@ -1,5 +1,5 @@
 import 'server-only';
-import { documentSolanaKeys, sameKeys } from './document-keys';
+import { documentSolanaKeys, sameKeys, unionOfKeys } from './document-keys';
 import {
   DownloadError,
   downloadBytes,
@@ -39,22 +39,26 @@ export const MAX_XML_BYTES = 64 * 1024 * 1024;
 /** Well inside the 300 seconds a Vercel function may run on the free plan. */
 export const DOWNLOAD_TIMEOUT_MS = 120_000;
 
-/**
- * Why a download can't become the list:
- * - unreadable_solana_ids: an address labelled SOL isn't a valid key
- * - cross_check_mismatch: the text holds a Solana key the parser didn't
- *   report, or the other way round (document-keys.ts)
- */
+/** Why a download can't become the list: it couldn't be fetched, or isn't a whole SDN.XML. */
 export type FetchProblem =
-  | `download_${DownloadProblem}`
-  | `zip_${ZipProblem}`
-  | 'not_utf8'
-  | SdnParseProblem
-  | 'unreadable_solana_ids'
-  | 'cross_check_mismatch';
+  `download_${DownloadProblem}` | `zip_${ZipProblem}` | 'not_utf8' | SdnParseProblem;
+
+/**
+ * What a person must look at in a list that is still used:
+ * - keys_differ: the parser and the text scan found different Solana keys;
+ *   the list holds both, which only blocks more
+ * - unreadable_solana_ids: an address labelled SOL isn't a valid key
+ */
+export type ReadingWarning = 'keys_differ' | 'unreadable_solana_ids';
+
+export interface CheckedSdn {
+  /** The parsed list, its Solana addresses the union of both readings. */
+  readonly sdn: ParsedSdn;
+  readonly warnings: readonly ReadingWarning[];
+}
 
 export type FetchedList =
-  | { readonly ok: true; readonly sdn: ParsedSdn; readonly download: DownloadStamp }
+  | { readonly ok: true; readonly checked: CheckedSdn; readonly download: DownloadStamp }
   | {
       readonly ok: false;
       readonly problem: FetchProblem;
@@ -86,22 +90,26 @@ export async function fetchSdnList(fetchImpl: Fetch, url: string): Promise<Fetch
   const checked = parseAndCrossCheck(xml);
   return typeof checked === 'string'
     ? { ok: false, problem: checked, download }
-    : { ok: true, sdn: checked, download };
+    : { ok: true, checked, download };
 }
 
 /**
- * The parsed list, or why it can't be used: a parse problem, an unreadable
- * SOL address, or a Solana key in the text that the parser didn't report
- * (or the other way round).
+ * The parsed list with the Solana keys of both readings, the parser's and
+ * the text scan's, or the parse problem that makes the file unusable. A
+ * difference between the readings, or an unreadable SOL address, is a
+ * warning on a list that is still used: refusing it would stop every send
+ * once the last good list is 72 hours old, while an extra key only blocks
+ * more.
  */
-export function parseAndCrossCheck(xml: string): ParsedSdn | FetchProblem {
+export function parseAndCrossCheck(xml: string): CheckedSdn | SdnParseProblem {
   const parsed = parseSdnXml(xml);
   if (!parsed.ok) return parsed.problem;
-  if (parsed.sdn.unreadableSolanaIds > 0) return 'unreadable_solana_ids';
-  if (!sameKeys(documentSolanaKeys(xml), parsed.sdn.solanaAddresses)) {
-    return 'cross_check_mismatch';
-  }
-  return parsed.sdn;
+  const inText = documentSolanaKeys(xml);
+  const warnings: ReadingWarning[] = [];
+  if (!sameKeys(inText, parsed.sdn.solanaAddresses)) warnings.push('keys_differ');
+  if (parsed.sdn.unreadableSolanaIds > 0) warnings.push('unreadable_solana_ids');
+  const solanaAddresses = unionOfKeys(parsed.sdn.solanaAddresses, inText);
+  return { sdn: { ...parsed.sdn, solanaAddresses }, warnings };
 }
 
 /** The archive's one file as text. Invalid UTF-8 is refused, not patched with replacement marks. */
