@@ -1,0 +1,226 @@
+<?xml version="1.0" standalone="yes"?>
+<sdnList xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/XML">
+  <publshInformation>
+    <Publish_Date>12/02/2026</Publish_Date>
+    <Record_Count>5</Record_Count>
+  </publshInformation>
+  <sdnEntry>
+    <uid>36</uid>
+    <lastName>AEROCARIBBEAN AIRLINES</lastName>
+    <sdnType>Entity</sdnType>
+    <programList>
+      <program>CUBA</program>
+    </programList>
+    <akaList>
+      <aka>
+        <uid>12</uid>
+        <type>a.k.a.</type>
+        <category>strong</category>
+        <lastName>AERO-CARIBBEAN</lastName>
+      </aka>
+    </akaList>
+    <addressList>
+      <address>
+        <uid>25</uid>
+        <city>Havana</city>
+        <country>Cuba</country>
+      </address>
+    </addressList>
+  </sdnEntry>
+  <sdnEntry>
+    <uid>43377</uid>
+    <firstName>Sang Man</firstName>
+    <lastName>KIM</lastName>
+    <sdnType>Individual</sdnType>
+    <programList>
+      <program>DPRK4</program>
+    </programList>
+    <idList>
+      <id>
+        <uid>162742</uid>
+        <idType>Transactions Prohibited For Persons Owned or Controlled By U.S. Financial Institutions:</idType>
+        <idNumber>North Korea Sanctions Regulations section 510.214</idNumber>
+      </id>
+      <id>
+        <uid>162812</uid>
+        <idType>Digital Currency Address - USDT</idType>
+        <idNumber>0xb6f5ec1a0a9cd1526536d3f0426c429529471f40</idNumber>
+      </id>
+      <id>
+        <uid>162813</uid>
+        <idType>Digital Currency Address - USDC</idType>
+        <idNumber>0xb6f5ec1a0a9cd1526536d3f0426c429529471f40</idNumber>
+      </id>
+      <id>
+        <uid>162809</uid>
+        <idType>Digital Currency Address - XBT</idType>
+        <idNumber>1D6gG9iKEhPitTcWRJiniuj1jYM2hNeAfJ</idNumber>
+      </id>
+      <id>
+        <uid>162814</uid>
+        <idType>Digital Currency Address - XBT</idType>
+        <idNumber>1FCNgfZWpYMeYhy9t18AAkTBu8AsdoAc1Z</idNumber>
+      </id>
+      <id>
+        <uid>162810</uid>
+        <idType>Digital Currency Address - ETH</idType>
+        <idNumber>0x97b1043abd9e6fc31681635166d430a458d14f9c</idNumber>
+      </id>
+      <id>
+        <uid>162811</uid>
+        <idType>Digital Currency Address - ETH</idType>
+        <idNumber>0xb6f5ec1a0a9cd1526536d3f0426c429529471f40</idNumber>
+      </id>
+      <id>
+        <uid>162743</uid>
+        <idType>Secondary sanctions risk:</idType>
+        <idNumber>North Korea Sanctions Regulations, sections 510.201 and 510.210</idNumber>
+      </id>
+    </idList>
+    <addressList>
+      <address>
+        <uid>64806</uid>
+        <country>Russia</country>
+      </address>
+    </addressList>
+  </sdnEntry>
+  <sdnEntry>
+    <uid>56360</uid>
+    <firstName>Rolan</firstName>
+    <lastName>SOKOLOVSKI</lastName>
+    <sdnType>Individual</sdnType>
+    <remarks>(Linked To: WEDDING, Ryan James)</remarks>
+    <programList>
+      <program>ILLICIT-DRUGS-EO14059</program>
+    </programList>
+    <idList>
+      <id>
+        <uid>194572</uid>
+        <idType>Digital Currency Address - XBT</idType>
+        <idNumber>37fKFZQGMqdBkjSUub1jCDWGgSHwv9VxfZ</idNumber>
+      </id>
+      <id>
+        <uid>194573</uid>
+        <idType>Digital Currency Address - XBT</idType>
+        <idNumber>1JPqJ8sxLBvdHBqMqSFBmUkoh2vAuCUNvs</idNumber>
+      </id>
+      <id>
+        <uid>194574</uid>
+        <idType>Digital Currency Address - ETH</idType>
+        <idNumber>0x5d5b5dafecbf31bdb08bfd3edad4f2694372d0ef</idNumber>
+      </id>
+      <id>
+        <uid>194570</uid>
+        <idType>Digital Currency Address - TRX</idType>
+        <idNumber>TCu5onCzXuqxjvVzdB2tR4FLuF66d4yRqf</idNumber>
+      </id>
+      <id>
+        <uid>194571</uid>
+        <idType>Digital Currency Address - TRX</idType>
+        <idNumber>TBcLqqqyZjNj1ptuXFgj5H768NhNU5nDyn</idNumber>
+      </id>
+      <id>
+        <uid>194579</uid>
+        <idType>Digital Currency Address - SOL</idType>
+        <idNumber>42RLPACwZPx3vYYmxSueqsogfynBDqXK298EDsNoyoHi</idNumber>
+      </id>
+    </idList>
+  </sdnEntry>
+  <sdnEntry>
+    <uid>57978</uid>
+    <firstName>Dmytro</firstName>
+    <lastName>RASHEVSKYI</lastName>
+    <sdnType>Individual</sdnType>
+    <programList>
+      <program>CYBER4</program>
+    </programList>
+    <idList>
+      <id>
+        <uid>198898</uid>
+        <idType>Digital Currency Address - ZEC</idType>
+        <idNumber>t1LHesgnkapziGQCJtrfZWYXhyjfTVo1dvh</idNumber>
+      </id>
+      <id>
+        <uid>198897</uid>
+        <idType>Digital Currency Address - DASH</idType>
+        <idNumber>XcuGqRfrR85zyDrzVr1gSL5RNjwwpbu2KS</idNumber>
+      </id>
+      <id>
+        <uid>198894</uid>
+        <idType>Digital Currency Address - LTC</idType>
+        <idNumber>LcP1DumXkNJbBtSYD3XxAfsJ2nZR5hLdpM</idNumber>
+      </id>
+      <id>
+        <uid>198896</uid>
+        <idType>Digital Currency Address - DOGE</idType>
+        <idNumber>DHzAVdEoL3PjGeLWNdEJwwMA1CeQ9J9Cpo</idNumber>
+      </id>
+      <id>
+        <uid>198893</uid>
+        <idType>Digital Currency Address - SOL</idType>
+        <idNumber>Fc1EwQUZyTEagaDvA1utHXCcZNyG1x2PLt2DfNu1cJdH</idNumber>
+      </id>
+      <id>
+        <uid>198904</uid>
+        <idType>Digital Currency Address - SOL</idType>
+        <idNumber>FuCC7GoYwt5TsNTjWL23Xx9UKCvC18chjMEFPL3vJDCC</idNumber>
+      </id>
+    </idList>
+  </sdnEntry>
+  <sdnEntry>
+    <uid>58287</uid>
+    <lastName>SHPS SHELBIT</lastName>
+    <sdnType>Entity</sdnType>
+    <programList>
+      <program>SDGT</program>
+    </programList>
+    <idList>
+      <id>
+        <uid>52957</uid>
+        <idType>Registration Number</idType>
+        <idNumber>400430477</idNumber>
+        <idCountry>Georgia</idCountry>
+      </id>
+      <id>
+        <uid>200102</uid>
+        <idType>Digital Currency Address - XBT</idType>
+        <idNumber>bc1qjzk63wwatq2f638psymq3qapn00aqgksyx56l3t8eg7zuuccwasq498khf</idNumber>
+      </id>
+      <id>
+        <uid>200098</uid>
+        <idType>Digital Currency Address - ETH</idType>
+        <idNumber>0xe05f529f5284d75624eba386cb716928c3b54a2a</idNumber>
+      </id>
+      <id>
+        <uid>200104</uid>
+        <idType>Digital Currency Address - TRX</idType>
+        <idNumber>TXN3hVukebhyYR31YPCYd7aJAvmUeXu1ab</idNumber>
+      </id>
+      <id>
+        <uid>200100</uid>
+        <idType>Digital Currency Address - SOL</idType>
+        <idNumber>6wjqWWra8ombzaw6VHrG5xpQ972jCYF6bbHiFCbWmr4U</idNumber>
+      </id>
+      <id>
+        <uid>200096</uid>
+        <idType>Website</idType>
+        <idNumber>www.shelbit.com</idNumber>
+      </id>
+    </idList>
+    <akaList>
+      <aka>
+        <uid>90175</uid>
+        <type>a.k.a.</type>
+        <category>weak</category>
+        <lastName>SHELBIT EXCHANGE</lastName>
+      </aka>
+    </akaList>
+    <addressList>
+      <address>
+        <uid>89576</uid>
+        <city>Tblisi</city>
+        <country>Georgia</country>
+      </address>
+    </addressList>
+  </sdnEntry>
+</sdnList>
