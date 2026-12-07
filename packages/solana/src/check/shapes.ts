@@ -29,7 +29,7 @@ export const INSTRUCTION_KINDS = [
 
 export type InstructionKind = (typeof INSTRUCTION_KINDS)[number];
 
-type Length = { readonly exactly: number } | { readonly atLeast: number };
+type Length = { readonly exactly: number } | { readonly atLeast: number; readonly atMost?: number };
 
 /**
  * How to recognize one instruction: the bytes its data starts with, and how
@@ -44,6 +44,8 @@ interface Shape {
   readonly accounts: Length;
   /** Accounts that must be one exact address, by position. */
   readonly fixed?: readonly (readonly [number, Address])[];
+  /** A further rule on the data, such as a fee field that must be zero. */
+  readonly dataRule?: (data: Uint8Array) => boolean;
 }
 
 /** The Rent sysvar, which SyncNative may name after the account it syncs. */
@@ -58,6 +60,20 @@ function anchor(hex: string): number[] {
 
 const exactly = (count: number): Length => ({ exactly: count });
 const atLeast = (count: number): Length => ({ atLeast: count });
+const between = (low: number, high: number): Length => ({ atLeast: low, atMost: high });
+
+/**
+ * A JupiterZ fill's data: the 8-byte discriminator, input_amount, output_amount
+ * and expire_at (u64, u64, i64), then a 5-byte trailer the program doesn't
+ * read: fee_bps (u16), flags (u8: bit 0 set is exact-out), integrator_fee_bps
+ * (u16). VoxSol takes no fee and only swaps exact-in, so the integrator fee
+ * must be 0 and bit 0 clear.
+ */
+const FILL_DATA_LENGTH = 37;
+function isFeeFreeExactInFill(data: Uint8Array): boolean {
+  const flags = data[34] ?? 0xff;
+  return (flags & 1) === 0 && data[35] === 0 && data[36] === 0;
+}
 
 /** TransferChecked: u8 12, u64 amount, u8 decimals; source, mint, destination, owner. */
 const transferChecked = (kind: InstructionKind): Shape => ({
@@ -166,20 +182,23 @@ const SHAPES: ReadonlyMap<Address, readonly Shape[]> = new Map([
   ],
   [
     JUPITER_ORDER_ENGINE,
-    // fill(input_amount u64, output_amount u64, expire_at i64) with its 11 accounts.
+    // fill with its 11 named accounts, and the temporary wrapped SOL account
+    // the program takes from its remaining accounts when it unwraps SOL.
     [
       {
         kind: 'order_engine.fill',
         discriminator: anchor('a860b7a35c0a28a0'),
-        data: exactly(32),
-        accounts: exactly(11),
+        data: exactly(FILL_DATA_LENGTH),
+        accounts: between(11, 12),
+        dataRule: isFeeFreeExactInFill,
       },
     ],
   ],
 ]);
 
 function fits(length: Length, actual: number): boolean {
-  return 'exactly' in length ? actual === length.exactly : actual >= length.atLeast;
+  if ('exactly' in length) return actual === length.exactly;
+  return actual >= length.atLeast && actual <= (length.atMost ?? Number.MAX_SAFE_INTEGER);
 }
 
 function startsWith(data: Uint8Array, prefix: readonly number[]): boolean {
@@ -196,7 +215,8 @@ function matches(shape: Shape, data: Uint8Array, accounts: readonly AccountRef[]
     startsWith(data, shape.discriminator) &&
     fits(shape.data, data.length) &&
     fits(shape.accounts, accounts.length) &&
-    (shape.fixed ?? []).every(([index, address]) => accounts[index]?.address === address)
+    (shape.fixed ?? []).every(([index, address]) => accounts[index]?.address === address) &&
+    (shape.dataRule?.(data) ?? true)
   );
 }
 

@@ -187,8 +187,24 @@ describe('the swap allowlist', () => {
     expect(await reasonFor([route], 'swap')).toBe('instruction_not_allowed');
   });
 
-  it('refuses an order-engine fill with an extra account', async () => {
-    expect(await reasonFor([orderEngineFill(12)], 'swap')).toBe('instruction_not_allowed');
+  it('passes a fill with the temporary wrapped SOL account after its 11 accounts', async () => {
+    expect(await reasonFor([orderEngineFill(12)], 'swap')).toBe('passes');
+  });
+
+  it('passes a fill whose Jupiter fee is not zero', async () => {
+    expect(await reasonFor([orderEngineFill(11, [50, 0, 0, 0, 0])], 'swap')).toBe('passes');
+  });
+
+  it.each([
+    ['too few accounts', orderEngineFill(10)],
+    ['too many accounts', orderEngineFill(13)],
+    ['no trailer', orderEngineFill(11, [])],
+    ['an integrator fee of 1 bps', orderEngineFill(11, [10, 0, 0, 1, 0])],
+    ['an integrator fee of 256 bps', orderEngineFill(11, [10, 0, 0, 0, 1])],
+    ['the exact-out flag', orderEngineFill(11, [10, 0, 1, 0, 0])],
+    ['a longer trailer', orderEngineFill(11, [10, 0, 0, 0, 0, 0])],
+  ])('refuses a fill with %s', async (_label, fill) => {
+    expect(await reasonFor([fill], 'swap')).toBe('instruction_not_allowed');
   });
 
   it('refuses an unknown order-engine instruction', async () => {

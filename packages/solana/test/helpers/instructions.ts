@@ -217,10 +217,15 @@ export function hex(bytes: string): number[] {
 export const jupiterRouteV2 = () =>
   raw(JUPITER_AGGREGATOR_V6, [...hex('bb64facc31c4af14'), ...new Array<number>(30).fill(0)], 12);
 
-/** An order-engine fill: three u64 arguments and 11 accounts. */
-export const orderEngineFill = (accountCount = 11) =>
+/**
+ * A JupiterZ fill as Jupiter's RFQ docs lay it out: discriminator, three
+ * 8-byte arguments, then the 5-byte trailer (fee_bps u16, flags u8,
+ * integrator_fee_bps u16). By default Jupiter takes 10 bps, exact-in, and no
+ * integrator fee.
+ */
+export const orderEngineFill = (accountCount = 11, trailer: readonly number[] = [10, 0, 0, 0, 0]) =>
   raw(
     JUPITER_ORDER_ENGINE,
-    [...hex('a860b7a35c0a28a0'), ...new Array<number>(24).fill(0)],
+    [...hex('a860b7a35c0a28a0'), ...new Array<number>(24).fill(0), ...trailer],
     accountCount,
   );
