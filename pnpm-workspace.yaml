@@ -95,6 +95,8 @@ catalog:
   # and the socket server the real driver connects to. No dependencies and no
   # install script. 0.6.1 and 0.3.1 came out on 27 Nov 2026, not 0.6.2 and
   # 0.3.2 (7 Dec 2026, too new to trust). Checked on npm on 7 Dec 2026.
+  # Upgrading pglite-socket? Change the version in its packageExtensions key
+  # above too, or pnpm quietly installs the seven extensions again.
   '@electric-sql/pglite': 0.6.1
   '@electric-sql/pglite-socket': 0.3.1
   '@eslint/js': 10.0.1

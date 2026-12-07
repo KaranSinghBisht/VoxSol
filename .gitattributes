@@ -1,0 +1,4 @@
+# Migrations are checksummed byte for byte (packages/db/src/migrate), so a
+# checkout that turned their line endings into CRLF would make the runner
+# refuse a database they already migrated.
+*.sql text eol=lf
