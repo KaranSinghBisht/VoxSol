@@ -100,12 +100,45 @@ describe('two tabs that signed the same proposal', () => {
   });
 });
 
+describe('a lock the browser refuses', () => {
+  it('runs the send without it, once, as where the API is missing', async () => {
+    const refusing = {
+      request: vi.fn(() => Promise.reject(new DOMException('denied', 'SecurityError'))),
+    };
+    const work = vi.fn(() => Promise.resolve());
+    await browserSendLock(refusing)('voxsol.send.x', work);
+    expect(work).toHaveBeenCalledOnce();
+  });
+
+  it('never runs the send twice when the send itself fails under the lock', async () => {
+    const request = (_name: string, callback: () => Promise<void>) => callback();
+    const work = vi.fn(() => Promise.reject(new Error('post failed')));
+    await expect(browserSendLock({ request })('voxsol.send.x', work)).rejects.toThrow(
+      'post failed',
+    );
+    expect(work).toHaveBeenCalledOnce();
+  });
+
+  it('gets a signed send past "signing" to confirming', async () => {
+    const world = await makeWorld();
+    const refusing = { request: () => Promise.reject(new DOMException('denied', 'SecurityError')) };
+    const api = apiOver(world);
+    const { controller } = controllerOver(world, { api, lock: browserSendLock(refusing) });
+    controller.start(choiceOf(world), CONTEXT);
+    await until(controller, 'ready');
+    controller.approve(walletSigner(world));
+    await until(controller, 'confirming');
+    expect(api.calls.filter((call) => call === 'submit')).toHaveLength(1);
+  });
+});
+
 describe('the browser’s lock', () => {
   it('takes the Web Locks API’s exclusive lock by name, and runs at once without it', async () => {
     const request = vi.fn((_name: string, callback: () => Promise<void>) => callback());
     const work = vi.fn(() => Promise.resolve());
     await browserSendLock({ request })('voxsol.send.x', work);
-    expect(request).toHaveBeenCalledWith('voxsol.send.x', work);
+    expect(request).toHaveBeenCalledWith('voxsol.send.x', expect.any(Function));
+    expect(work).toHaveBeenCalledOnce();
     const alone = vi.fn(() => Promise.resolve());
     await browserSendLock(undefined)('voxsol.send.x', alone);
     expect(alone).toHaveBeenCalledOnce();

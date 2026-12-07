@@ -30,5 +30,20 @@ export const RUN_AT_ONCE: SendLock = (_name, work) => work();
  */
 export function browserSendLock(locks: LockRequester | undefined = webLocks()): SendLock {
   if (locks === undefined) return RUN_AT_ONCE;
-  return (name, work) => locks.request(name, work);
+  return async (name, work) => {
+    const run = { started: false };
+    const held = () => {
+      run.started = true;
+      return work();
+    };
+    try {
+      await locks.request(name, held);
+    } catch (error) {
+      // The work's own failure is the caller's; a refused request (a
+      // SecurityError, say) must not leave a signed send unposted: it runs
+      // without the lock, as where the API is missing.
+      if (run.started) throw error;
+      await work();
+    }
+  };
 }
