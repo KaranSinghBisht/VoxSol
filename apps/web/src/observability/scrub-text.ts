@@ -56,10 +56,33 @@ function stripQuery(word: string): string {
   return cut === -1 ? word : word.slice(0, start + cut);
 }
 
+/**
+ * A character no token, key, address or email can contain: whitespace, and
+ * punctuation the rules never take in (".", "/", "@", ":", "+", "=", "%" and
+ * "-" all can be inside one).
+ */
+const DELIMITER = /[\s"'`<>,;(){}[\]|]/;
+
+/**
+ * The text cut to MAX_LENGTH, never inside a token: a cut there would leave
+ * too little of it (an address's first 20 characters, half an email) for
+ * the rules to recognise. So the cut goes back to just after the last
+ * delimiter, and text with none before the cut is dropped whole.
+ */
+function cut(text: string): string {
+  if (text.length <= MAX_LENGTH) return text;
+  let end = MAX_LENGTH;
+  if (!DELIMITER.test(text.charAt(end))) {
+    while (end > 0 && !DELIMITER.test(text.charAt(end - 1))) end -= 1;
+  }
+  return `${text.slice(0, end)}...`;
+}
+
 function prepare(text: string): string {
-  const short = text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}...` : text;
   // An encoded "@" is still an email address.
-  return short.replace(/%40/gi, '@').replace(/[^\s"'<>]+/g, stripQuery);
+  return cut(text)
+    .replace(/%40/gi, '@')
+    .replace(/[^\s"'<>]+/g, stripQuery);
 }
 
 function apply(text: string, rules: readonly Rule[]): string {

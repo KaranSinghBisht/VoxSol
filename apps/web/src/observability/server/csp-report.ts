@@ -1,9 +1,10 @@
 import 'server-only';
 import { logServerError } from '../server-log';
 import { readSentryConfig, securityEndpoint } from '../sentry-config';
-import { LEGACY_TYPE, readViolations, REPORTING_TYPE } from './csp-violation';
-import { answer, forwardToSentry, readBody, type MonitoringDeps } from './forward';
-import { reportBudget } from './report-budget';
+import { LEGACY_TYPE, readViolations, REPORTING_TYPE, type LegacyReport } from './csp-violation';
+import { answer, forwardToSentry, tooMany, type MonitoringDeps } from './forward';
+import { readBody, readDeadline, unreadable } from './read-body';
+import { reportBudget, type ReportBudget } from './report-budget';
 
 /** A violation report is under a kilobyte; a Reporting API batch holds a few. */
 const MAX_REPORT_BYTES = 64_000;
@@ -20,6 +21,25 @@ function parseJson(body: Uint8Array): unknown {
 }
 
 /**
+ * The violations the instance's budget allows, one unit each, up to
+ * MAX_FORWARDED, or how long to wait when it allows none.
+ */
+function allowed(
+  violations: readonly LegacyReport[],
+  budget: ReportBudget,
+): { readonly reports: LegacyReport[] } | { readonly retryAfterSeconds: number } {
+  const reports: LegacyReport[] = [];
+  for (const report of violations.slice(0, MAX_FORWARDED)) {
+    const decision = budget.forward();
+    if (!decision.ok) {
+      return reports.length > 0 ? { reports } : { retryAfterSeconds: decision.retryAfterSeconds };
+    }
+    reports.push(report);
+  }
+  return { reports };
+}
+
+/**
  * POST /api/monitoring/csp: Content-Security-Policy violation reports, which
  * the policy names only once a DSN is set (security/csp.ts). Both formats
  * come in: report-uri's single report, and the Reporting API's batch, which
@@ -27,7 +47,8 @@ function parseJson(body: Uint8Array): unknown {
  * Sentry's security endpoint as a legacy report (the format its docs
  * describe), cleaned by csp-violation.ts, so a source the policy is
  * missing, such as a new one after a Privy upgrade, shows up as an alert.
- * The budget (report-budget.ts) is checked before the body is read.
+ * The sender's budget is charged before the body is read, and the
+ * instance's once for each violation forwarded (report-budget.ts).
  *
  * Without a DSN this answers 404, like any unknown /api path.
  */
@@ -38,27 +59,26 @@ export async function handleCspReport(request: Request, deps: MonitoringDeps): P
   if (contentType !== LEGACY_TYPE && contentType !== REPORTING_TYPE) {
     return answer(415, 'unsupported_type');
   }
-  const budget = (deps.budget ?? reportBudget())(request);
-  if (!budget.ok) {
-    return answer(429, 'too_many_requests', [['retry-after', String(budget.retryAfterSeconds)]]);
-  }
-  const body = await readBody(request, MAX_REPORT_BYTES);
-  if (body === null) return answer(413, 'too_large');
+  const budget = deps.budget ?? reportBudget();
+  const client = budget.client(request);
+  if (!client.ok) return tooMany(client.retryAfterSeconds);
+  const body = await readBody(request, MAX_REPORT_BYTES, (deps.deadline ?? readDeadline)());
+  if (!(body instanceof Uint8Array)) return unreadable(body);
   const violations = readViolations(contentType, parseJson(body));
   if (violations === null) return answer(400, 'bad_request');
+  const forwardable = allowed(violations, budget);
+  if ('retryAfterSeconds' in forwardable) return tooMany(forwardable.retryAfterSeconds);
   const forwardDeps = { fetch: deps.fetch ?? fetch, log: deps.log ?? logServerError };
   const answers = await Promise.all(
-    violations
-      .slice(0, MAX_FORWARDED)
-      .map((report) =>
-        forwardToSentry(
-          securityEndpoint(config),
-          LEGACY_TYPE,
-          JSON.stringify(report),
-          forwardDeps,
-          'observability.sentry_unavailable',
-        ),
+    forwardable.reports.map((report) =>
+      forwardToSentry(
+        securityEndpoint(config),
+        LEGACY_TYPE,
+        JSON.stringify(report),
+        forwardDeps,
+        'observability.sentry_unavailable',
       ),
+    ),
   );
   return answers.find((response) => response.status !== 200) ?? answer(200);
 }

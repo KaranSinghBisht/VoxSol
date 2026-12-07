@@ -51,10 +51,27 @@ describe('scrubText', () => {
     }
   });
 
-  it('cuts a very long string to 4,096 characters before scrubbing it', () => {
-    const scrubbed = scrubText(`${'a'.repeat(50_000)}@${'1.'.repeat(20_000)}`);
-    // The 4,096 letters left are one long token.
-    expect(scrubbed).toBe('[key]...');
+  it('drops a long string with nowhere to cut but inside it', () => {
+    expect(scrubText(`${'a'.repeat(50_000)}@${'1.'.repeat(20_000)}`)).toBe('...');
+  });
+
+  // 4,086 characters of words, then the token across the 4,096th: a plain
+  // cut would keep its first 10 characters, too few for any rule to see.
+  const PREFIX = 'a '.repeat(2_043);
+  it.each([
+    ['an address', ADDRESS],
+    ['an email', 'someone.with.a.long.name@example.com'],
+    ['a JWT', JWT],
+    ['a UUID', UUID],
+  ])('cuts before %s that straddles the limit, keeping none of it', (_, token) => {
+    const scrubbed = scrubText(`${PREFIX}${token} and more`);
+    expect(scrubbed).toBe(`${PREFIX}...`);
+    expect(scrubbed).not.toContain(token.slice(0, 10));
+  });
+
+  it('keeps a word that ends right at the limit', () => {
+    const text = `${'a '.repeat(2_047)}ab rest`;
+    expect(scrubText(text)).toBe(`${'a '.repeat(2_047)}ab...`);
   });
 });
 
@@ -89,6 +106,19 @@ describe('scrubJson', () => {
   it('scrubs fields named like Sentry identifiers when they are not at their own place', () => {
     const nested = { extra: { release: ADDRESS, sdk: { name: ADDRESS }, debug_meta: HEX_KEY } };
     expect(JSON.stringify(scrubJson(nested))).not.toMatch(new RegExp(`${ADDRESS}|${HEX_KEY}`));
+  });
+
+  it('walks each object once, so cycles end and shared objects are marked', () => {
+    // Four ways back to itself at every level: without a visited set, 4^12 paths.
+    const node: Record<string, unknown> = { text: ADDRESS };
+    for (const key of ['a', 'b', 'c', 'd']) node[key] = node;
+    expect(scrubJson(node)).toEqual({
+      text: '[address]',
+      a: '[repeated]',
+      b: '[repeated]',
+      c: '[repeated]',
+      d: '[repeated]',
+    });
   });
 
   it('drops functions and anything nested too deep', () => {

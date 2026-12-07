@@ -8,7 +8,18 @@ export const TEST_DSN =
 export const TEST_ENV = { SENTRY_DSN: TEST_DSN, VERCEL_ENV: 'production' };
 
 /** A budget that never refuses, so a test sees only what it is about. */
-export const UNLIMITED: ReportBudget = () => ({ ok: true });
+export const UNLIMITED: ReportBudget = {
+  client: () => ({ ok: true }),
+  forward: () => ({ ok: true }),
+};
+
+/** A budget whose sender side refuses, saying to wait `seconds`. */
+export function clientRefuses(seconds: number): ReportBudget {
+  return {
+    client: () => ({ ok: false, retryAfterSeconds: seconds }),
+    forward: () => ({ ok: true }),
+  };
+}
 
 export interface SentCall {
   readonly url: string;

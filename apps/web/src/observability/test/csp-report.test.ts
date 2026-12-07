@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleCspReport } from '../server/csp-report';
 import { readViolations } from '../server/csp-violation';
-import { fakeFetch, TEST_ENV, UNLIMITED } from './sentry-helpers';
+import { clientRefuses, fakeFetch, TEST_ENV, UNLIMITED } from './sentry-helpers';
 
 const SECURITY_URL =
   'https://o123456.ingest.us.sentry.io/api/4507000000000001/security/?sentry_key=0123456789abcdef0123456789abcdef&sentry_environment=production';
@@ -154,13 +154,52 @@ describe('handleCspReport', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('answers 429 from the budget before reading the body', async () => {
+  it("answers 429 from the sender's budget before reading the body", async () => {
     const { fetch } = fakeFetch();
-    const budget = vi.fn(() => ({ ok: false as const, retryAfterSeconds: 4 }));
     const request = post(JSON.stringify(LEGACY), 'application/csp-report');
-    const response = await handleCspReport(request, { env: TEST_ENV, fetch, budget });
+    const response = await handleCspReport(request, {
+      env: TEST_ENV,
+      fetch,
+      budget: clientRefuses(4),
+    });
     expect(response.status).toBe(429);
     expect(response.headers.get('retry-after')).toBe('4');
     expect(request.bodyUsed).toBe(false);
+  });
+
+  it("charges the instance one unit for each violation it forwards, and stops when it's spent", async () => {
+    const { fetch, calls } = fakeFetch();
+    let left = 2;
+    const forward = vi.fn(() =>
+      (left -= 1) >= 0 ? { ok: true as const } : { ok: false as const, retryAfterSeconds: 60 },
+    );
+    const budget = { client: UNLIMITED.client, forward };
+    const batch = JSON.stringify(Array(3).fill(BATCH[0]));
+    await handleCspReport(post(batch, 'application/reports+json'), {
+      env: TEST_ENV,
+      fetch,
+      budget,
+    });
+    expect(forward).toHaveBeenCalledTimes(3);
+    expect(calls).toHaveLength(2);
+    const response = await handleCspReport(post(batch, 'application/reports+json'), {
+      env: TEST_ENV,
+      fetch,
+      budget,
+    });
+    expect(response.status).toBe(429);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('charges the instance nothing for a report it refuses', async () => {
+    const { fetch } = fakeFetch();
+    const forward = vi.fn(() => ({ ok: true as const }));
+    const budget = { client: UNLIMITED.client, forward };
+    await handleCspReport(post('not json', 'application/csp-report'), {
+      env: TEST_ENV,
+      fetch,
+      budget,
+    });
+    expect(forward).not.toHaveBeenCalled();
   });
 });

@@ -12,6 +12,8 @@ export interface MonitoringDeps {
   readonly log?: ServerLog;
   /** Per client and per instance; defaults to this instance's shared one. */
   readonly budget?: ReportBudget;
+  /** When reading the body gives up; defaults to 10 seconds from the call (read-body.ts). */
+  readonly deadline?: () => AbortSignal;
 }
 
 /** Sentry answers in well under a second; a function shouldn't wait on it for long. */
@@ -33,38 +35,9 @@ export function otherMethod(env: EnvSource): Response {
   return answer(405, 'method_not_allowed', [['allow', 'POST']]);
 }
 
-/** The chunks as one array. */
-function concat(chunks: readonly Uint8Array[], size: number): Uint8Array {
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return body;
-}
-
-/**
- * The request's body, or null when it is larger than `maxBytes`. A declared
- * length over the limit is refused before anything is read; a body without
- * one is read only until it passes the limit, then the rest is cancelled.
- */
-export async function readBody(request: Request, maxBytes: number): Promise<Uint8Array | null> {
-  const declared = Number(request.headers.get('content-length') ?? '0');
-  if (declared > maxBytes) return null;
-  if (request.body === null) return new Uint8Array(0);
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    size += next.value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(next.value);
-  }
-  return concat(chunks, size);
+/** A budget's refusal, with how long to wait. */
+export function tooMany(retryAfterSeconds: number): Response {
+  return answer(429, 'too_many_requests', [['retry-after', String(retryAfterSeconds)]]);
 }
 
 /** Sentry's rate-limit headers, passed back so the browser SDK backs off. */

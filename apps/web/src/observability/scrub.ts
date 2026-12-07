@@ -32,15 +32,19 @@ function isObject(value: unknown): value is Json {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** What stands in for an object met a second time in one walk. */
+const REPEATED = '[repeated]';
+
 /** A stack frame: its names with the frame rules, everything else in full. */
-function scrubFrame(frame: unknown, depth: number): unknown {
-  if (!isObject(frame)) return scrubJson(frame, depth);
+function scrubFrame(frame: unknown, depth: number, seen: WeakSet<object>): unknown {
+  if (!isObject(frame) || seen.has(frame)) return scrubJson(frame, depth, seen);
+  seen.add(frame);
   return Object.fromEntries(
     Object.entries(frame).map(([key, value]) => [
       scrubText(key),
       FRAME_NAMES.has(key) && typeof value === 'string'
         ? scrubFrameText(value)
-        : scrubJson(value, depth + 1),
+        : scrubJson(value, depth + 1, seen),
     ]),
   );
 }
@@ -48,21 +52,25 @@ function scrubFrame(frame: unknown, depth: number): unknown {
 /**
  * Every key and string in a JSON-like value, scrubbed, at any depth; the
  * frames of a stack trace keep their names readable. Functions and anything
- * deeper than MAX_DEPTH are dropped.
+ * deeper than MAX_DEPTH are dropped. Each object is walked once: one met
+ * again (a cycle, or one shared by two fields) becomes "[repeated]", so a
+ * value full of cycles can't make the walk grow without end.
  */
-export function scrubJson(value: unknown, depth = 0): unknown {
+export function scrubJson(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
   if (typeof value === 'string') return scrubText(value);
   if (typeof value !== 'object' || value === null) {
     return typeof value === 'function' ? undefined : value;
   }
   if (depth >= MAX_DEPTH) return undefined;
-  if (Array.isArray(value)) return value.map((item) => scrubJson(item, depth + 1));
+  if (seen.has(value)) return REPEATED;
+  seen.add(value);
+  if (Array.isArray(value)) return value.map((item) => scrubJson(item, depth + 1, seen));
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
       scrubText(key),
       key === 'frames' && Array.isArray(item)
-        ? item.map((frame) => scrubFrame(frame, depth + 2))
-        : scrubJson(item, depth + 1),
+        ? item.map((frame) => scrubFrame(frame, depth + 2, seen))
+        : scrubJson(item, depth + 1, seen),
     ]),
   );
 }
