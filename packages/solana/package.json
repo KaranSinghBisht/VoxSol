@@ -18,7 +18,8 @@
     "./message": "./src/message/index.ts",
     "./observe": "./src/observe/index.ts",
     "./verify": "./src/verify/index.ts",
-    "./send": "./src/send/index.ts"
+    "./send": "./src/send/index.ts",
+    "./swap": "./src/swap/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

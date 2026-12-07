@@ -8,6 +8,6 @@ export {
 } from './allowlist';
 export { MAX_COMPUTE_UNIT_LIMIT, type ComputeBudget } from './compute-budget';
 export { checkSigners, type Counterparty, type SignerPolicy } from './signers';
-export { INSTRUCTION_KINDS, type InstructionKind } from './shapes';
+export { identifyInstruction, INSTRUCTION_KINDS, type InstructionKind } from './shapes';
 export * from '../programs';
 export { REFUSAL_REASONS, isRefusalReason, type Checked, type RefusalReason } from '../refusal';
