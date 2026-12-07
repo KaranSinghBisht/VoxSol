@@ -15,7 +15,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "jupiter:shape": "node src/jupiter/cli/shape.ts"
   },
   "dependencies": {
     "@solana/kit": "catalog:",
