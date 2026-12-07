@@ -67,6 +67,10 @@ const OWN_STATES: Readonly<Record<string, DbErrorCode>> = {
   VX008: 'invalid_input',
   VX009: 'contact_change_out_of_order',
   VX010: 'contact_not_found',
+  // The 20-per-proposal limit on issued transactions (0011). A conflict, like
+  // the same message issued twice: apps/web maps every code to a status, and
+  // the send route answers both by refusing another fresh transaction.
+  VX011: 'conflict',
 };
 
 /** Unique and foreign-key constraints whose name says what went wrong. */
@@ -83,6 +87,7 @@ const CONSTRAINTS: Readonly<Record<string, DbErrorCode>> = {
   idempotency_keys_pkey: 'idempotency_key_taken',
   idempotency_keys_user_id_fkey: 'user_not_found',
   proposals_contact: 'contact_not_found',
+  issued_transactions_proposal: 'proposal_not_found',
   ledger_entries_proposal: 'proposal_not_found',
   audit_log_proposal: 'proposal_not_found',
   invite_redemptions_user_id_fkey: 'user_not_found',

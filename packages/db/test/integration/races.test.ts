@@ -5,9 +5,17 @@ import { verifiedContactChange } from '../../src/contacts/contact-change.ts';
 import { applyContactChange, getAddressBook } from '../../src/contacts/contacts.ts';
 import { toDbError } from '../../src/errors.ts';
 import { createInvite, redeemInvite } from '../../src/invites/invites.ts';
+import { recordIssuedTransaction } from '../../src/proposals/issued.ts';
 import { approveProposal, markProposalSubmitted } from '../../src/proposals/proposal-status.ts';
 import { createProposal } from '../../src/proposals/proposals.ts';
-import { changeFields, newUser, signature, swapProposal } from '../support/fixtures.ts';
+import {
+  changeFields,
+  newContact,
+  newUser,
+  sendProposal,
+  signature,
+  swapProposal,
+} from '../support/fixtures.ts';
 import {
   startRealDatabase,
   TEST_DATABASE_URL,
@@ -88,6 +96,32 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
     expect(claims.map((claim) => claim.outcome).sort()).toEqual(['already_claimed', 'claimed']);
     const signatures = new Set(claims.map((claim) => claim.proposal.transactionSignature));
     expect(signatures.size).toBe(1);
+  });
+
+  it('records at most 20 transactions for one send when the last place is raced', async () => {
+    const user = await newUser(client(0));
+    const mom = await newContact(client(0), user, 'Mom');
+    const { id } = await createProposal(client(0), user.id, sendProposal(mom));
+    const issued = (n: number) => ({
+      messageHash: n.toString(16).padStart(64, '0'),
+      lastValidBlockHeight: '1000150',
+      networkFee: '5000',
+      accountDeposit: '0',
+    });
+    for (let n = 1; n < 20; n += 1)
+      await recordIssuedTransaction(client(0), user.id, id, issued(n));
+    const gate = await database.hold(
+      (tx) => tx`select 1 from voxsol.proposals where id = ${id} for update`,
+    );
+    const calls = clients.map((c, i) => recordIssuedTransaction(c, user.id, id, issued(100 + i)));
+    expect(
+      await waitForBlocked(database.owner, CONTENDERS),
+      'issues never all blocked on the proposal row',
+    ).toBe(true);
+    await gate.release();
+    const outcomes = await settle(calls);
+    expect(count(outcomes, 'ok')).toBe(1);
+    expect(count(outcomes, 'conflict')).toBe(CONTENDERS - 1);
   });
 
   it('keeps one unbroken audit chain when many appends for one user arrive together', async () => {

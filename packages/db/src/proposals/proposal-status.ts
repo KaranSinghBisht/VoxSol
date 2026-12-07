@@ -1,6 +1,15 @@
 import type { Queryable } from '../client.ts';
 import { DbError, guard } from '../errors.ts';
-import { Base58Signature, FixedCode, parseInput, parseRow, RowId, UserId } from '../schemas.ts';
+import { z } from 'zod';
+import {
+  Base58Signature,
+  BaseUnits,
+  FixedCode,
+  parseInput,
+  parseRow,
+  RowId,
+  UserId,
+} from '../schemas.ts';
 import type { ProposalStatus } from './proposal-input.ts';
 import { ProposalRow, type Proposal } from './proposal-row.ts';
 
@@ -85,6 +94,14 @@ export type SubmitClaim =
 /** Statuses a proposal can only reach after someone claimed it. */
 const CLAIMED: ReadonlySet<ProposalStatus> = new Set(['submitted', 'finalized']);
 
+/** Which issued transaction a send's claim takes (migration 0011). */
+const ClaimedInput = z.strictObject({
+  messageHash: z.string().regex(/^[0-9a-f]{64}$/),
+  lastValidBlockHeight: BaseUnits,
+});
+
+export type ClaimedInput = z.input<typeof ClaimedInput>;
+
 /**
  * approved to submitted, recording the transaction's signature: the claim
  * that stops one signed transaction from being sent twice. Exactly one
@@ -94,19 +111,29 @@ const CLAIMED: ReadonlySet<ProposalStatus> = new Set(['submitted', 'finalized'])
  * by the row lock: the second waits, then finds the status changed. A
  * proposal that was never approved, or was cancelled, expired or failed
  * before a claim, still throws (invalid_transition, proposal_not_found).
+ *
+ * A send passes `claimed`, the issued transaction it is sending (its message
+ * hash and last valid block height), which is recorded with the claim. The
+ * database refuses one that wasn't issued for this proposal, and a send with
+ * issued transactions claimed without one (invalid_input).
  */
 export async function markProposalSubmitted(
   db: Queryable,
   userId: string,
   proposalId: string,
   transactionSignature: string,
+  claimedTransaction?: ClaimedInput,
 ): Promise<SubmitClaim> {
   const id = parseInput(UserId, userId);
   const proposal = parseInput(RowId, proposalId);
   const signature = parseInput(Base58Signature, transactionSignature);
+  const claim =
+    claimedTransaction === undefined ? null : parseInput(ClaimedInput, claimedTransaction);
   return guard(async () => {
     const claimed = await db`
-      update voxsol.proposals set status = 'submitted', transaction_signature = ${signature}
+      update voxsol.proposals set status = 'submitted', transaction_signature = ${signature},
+        claimed_message_hash = ${claim?.messageHash ?? null},
+        claimed_last_valid_block_height = ${claim?.lastValidBlockHeight ?? null}
       where id = ${proposal} and user_id = ${id} and status = 'approved'
       returning *
     `;

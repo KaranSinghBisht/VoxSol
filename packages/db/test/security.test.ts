@@ -47,7 +47,7 @@ describe("the tables are out of reach of Supabase's public API", () => {
         order by c.relname
       `,
     );
-    expect(rows).toHaveLength(15);
+    expect(rows).toHaveLength(16);
     for (const row of rows) expect([row.relname, row.relrowsecurity]).toEqual([row.relname, true]);
     const policies = await database.asOwner(
       (sql) => sql<
@@ -154,6 +154,7 @@ describe('the app role', () => {
       ['audit_log', true, true],
       ['contact_changes', true, true],
       ['first_use_statements', true, true],
+      ['issued_transactions', true, true],
       ['ledger_movements', true, true],
     ]);
     const movements = (): Promise<unknown> =>

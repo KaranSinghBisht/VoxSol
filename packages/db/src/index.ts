@@ -76,8 +76,16 @@ export {
   markProposalFailed,
   markProposalFinalized,
   markProposalSubmitted,
+  type ClaimedInput,
   type SubmitClaim,
 } from './proposals/proposal-status.ts';
+export {
+  ISSUED_PER_PROPOSAL_LIMIT,
+  listIssuedTransactions,
+  recordIssuedTransaction,
+  type IssuedTransaction,
+  type NewIssuedTransaction,
+} from './proposals/issued.ts';
 export {
   PROPOSAL_LIFETIME_MS,
   PROPOSAL_SOURCES,
@@ -87,7 +95,7 @@ export {
   type ProposalSource,
   type ProposalStatus,
 } from './proposals/proposal-input.ts';
-export type { Proposal, ProposalBounds } from './proposals/proposal-row.ts';
+export type { ClaimedTransaction, Proposal, ProposalBounds } from './proposals/proposal-row.ts';
 
 export {
   getLedgerEntry,

@@ -61,6 +61,18 @@ function toBounds(row: BoundsRow): ProposalBounds | null {
   return null;
 }
 
+/** The issued transaction a submit claimed (migration 0011): its message hash and last valid height. */
+export interface ClaimedTransaction {
+  readonly messageHash: string;
+  readonly lastValidBlockHeight: string;
+}
+
+function claimedOf(hash: string | null, height: string | null): ClaimedTransaction | null {
+  return hash === null || height === null
+    ? null
+    : { messageHash: hash, lastValidBlockHeight: height };
+}
+
 export const ProposalRow = Bounds.extend({
   id: RowId,
   user_id: UserId,
@@ -77,6 +89,8 @@ export const ProposalRow = Bounds.extend({
   created_at: z.date(),
   expires_at: z.date(),
   status_changed_at: z.date(),
+  claimed_message_hash: z.string().nullable(),
+  claimed_last_valid_block_height: z.string().nullable(),
 }).transform((row, ctx) => {
   const bounds = toBounds(row);
   if (bounds === null) {
@@ -96,6 +110,7 @@ export const ProposalRow = Bounds.extend({
     status: row.status,
     transactionSignature: row.transaction_signature,
     failureCode: row.failure_code,
+    claimedTransaction: claimedOf(row.claimed_message_hash, row.claimed_last_valid_block_height),
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     statusChangedAt: row.status_changed_at,

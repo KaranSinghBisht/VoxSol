@@ -52,6 +52,7 @@ describe('toDbError', () => {
       ['23503', 'contact_changes_signer', 'wallet_mismatch'],
       ['VX009', undefined, 'contact_change_out_of_order'],
       ['VX010', undefined, 'contact_not_found'],
+      ['VX011', undefined, 'conflict'],
       ['23505', 'contact_changes_user_id_change_number_key', 'contact_change_out_of_order'],
       ['23505', 'contacts_live_name', 'contact_name_taken'],
       ['23505', 'first_use_statements_signature_key', 'first_use_replayed'],

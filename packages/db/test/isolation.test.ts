@@ -25,13 +25,19 @@ let database: TestDatabase;
 let alice: User;
 let mallory: User;
 let eve: User;
-const ids = { contact: '', pending: '', approved: '', claimed: '', invite: '' };
+const ids = { contact: '', pending: '', approved: '', claimed: '', invite: '', issuedSend: '' };
 const ALICE_TX = signature('alice-tx');
 const ALICE_STATEMENT = signature('alice-first-use');
 const ALICE_KEY = {
   key: '0b6c4c1e-8a59-4a8e-9e43-7d1b2f0c9a11',
   route: 'test.write',
   requestHash: 'a'.repeat(64),
+};
+const ALICE_ISSUE = {
+  messageHash: 'a1'.repeat(32),
+  lastValidBlockHeight: '1000150',
+  networkFee: '5000',
+  accountDeposit: '0',
 };
 let before = '';
 
@@ -46,6 +52,7 @@ async function aliceRows(): Promise<string> {
         'contacts', (select jsonb_agg(c order by c.id) from voxsol.contacts c where c.user_id = ${alice.id}),
         'changes', (select jsonb_agg(h order by h.change_number) from voxsol.contact_changes h where h.user_id = ${alice.id}),
         'proposals', (select jsonb_agg(p order by p.id) from voxsol.proposals p where p.user_id = ${alice.id}),
+        'issued', (select jsonb_agg(t order by t.id) from voxsol.issued_transactions t where t.user_id = ${alice.id}),
         'ledger', (select jsonb_agg(e order by e.id) from voxsol.ledger_entries e where e.user_id = ${alice.id}),
         'movements', (select jsonb_agg(m order by m.entry_id, m.ordinal) from voxsol.ledger_movements m where m.user_id = ${alice.id}),
         'audit', (select jsonb_agg(a order by a.seq) from voxsol.audit_log a where a.user_id = ${alice.id}),
@@ -79,6 +86,8 @@ async function buildAlicesWorld(): Promise<void> {
   await ageProposal(database, overdue.id, 11);
   ids.approved = (await db.createProposal(database.app, alice.id, swapProposal())).id;
   await db.approveProposal(database.app, alice.id, ids.approved);
+  ids.issuedSend = (await db.createProposal(database.app, alice.id, sendProposal(mom))).id;
+  await db.recordIssuedTransaction(database.app, alice.id, ids.issuedSend, ALICE_ISSUE);
   ids.claimed = (await db.createProposal(database.app, alice.id, sendProposal(mom))).id;
   await db.approveProposal(database.app, alice.id, ids.claimed);
   await db.markProposalSubmitted(database.app, alice.id, ids.claimed, ALICE_TX);
@@ -222,6 +231,15 @@ const CASES: Record<string, () => Promise<void>> = {
     notFound(db.markProposalFinalized(database.app, mallory.id, ids.claimed)),
   markProposalFailed: () =>
     notFound(db.markProposalFailed(database.app, mallory.id, ids.approved, 'x')),
+  recordIssuedTransaction: () =>
+    notFound(
+      db.recordIssuedTransaction(database.app, mallory.id, ids.issuedSend, {
+        ...ALICE_ISSUE,
+        messageHash: 'b2'.repeat(32),
+      }),
+    ),
+  listIssuedTransactions: () =>
+    sees(db.listIssuedTransactions(database.app, mallory.id, ids.issuedSend), []),
   recordLedgerEntry: () => notFound(db.recordLedgerEntry(database.app, mallory.id, aliceSend())),
   getLedgerEntry: () => sees(db.getLedgerEntry(database.app, mallory.id, ALICE_TX), null),
   listLedger: () => sees(db.listLedger(database.app, mallory.id, { limit: 100 }), []),
