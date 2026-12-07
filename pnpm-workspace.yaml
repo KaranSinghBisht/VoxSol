@@ -83,6 +83,13 @@ catalog:
   # on npm on 7 Dec 2026.
   '@sentry/browser': 11.23.0
   '@sentry/core': 11.23.0
+  # The MCP server for Claude (features/mcp): the official TypeScript SDK's
+  # web-standard handler, serving MCP 2026-07-28 and 2025-era clients. Its
+  # only dependencies are @modelcontextprotocol/core 2.4.0 and zod 4; no
+  # install script. 2.4.0 came out on 23 Oct 2026. Not mcp-handler, which
+  # wraps this same handler and adds nothing VoxSol uses (features/mcp
+  # README). Checked on npm on 7 Dec 2026.
+  '@modelcontextprotocol/server': 2.4.0
   # Packages
   zod: 4.6.7
   to-words: 7.5.1

@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "catalog:",
     "@privy-io/react-auth": "catalog:",
     "@sentry/browser": "catalog:",
     "@sentry/core": "catalog:",
