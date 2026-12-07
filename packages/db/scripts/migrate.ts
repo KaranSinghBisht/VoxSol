@@ -12,10 +12,11 @@
  * and it imports only what needs neither Next.js nor @voxsol/intents.
  */
 import postgres from 'postgres';
-import { parseDatabaseUrl, POOLER_SAFE_OPTIONS } from '../src/client.ts';
+import { parseDatabaseUrl, POOLER_SAFE_OPTIONS, verifiedTls } from '../src/client.ts';
 import { DbError, toDbError } from '../src/errors.ts';
 import { loadMigrations, MigrationError } from '../src/migrate/migrations.ts';
 import { migrate } from '../src/migrate/runner.ts';
+import { SUPABASE_ROOT_CA } from '../src/tls/supabase-ca.ts';
 
 function describe(error: unknown): string {
   if (error instanceof MigrationError) return `${error.code} (${error.migration})`;
@@ -31,7 +32,9 @@ async function main(): Promise<number> {
   }
   const url = parseDatabaseUrl(value);
   const migrations = loadMigrations();
-  const db = postgres(url.href, { ...POOLER_SAFE_OPTIONS, max: 1, ssl: 'require' });
+  // The owner's login travels on this connection: verify the server first.
+  const ssl = verifiedTls(url, SUPABASE_ROOT_CA);
+  const db = postgres(url.href, { ...POOLER_SAFE_OPTIONS, max: 1, ssl });
   try {
     const result = await migrate(db, migrations);
     const names = result.applied.length === 0 ? 'none' : result.applied.join(', ');

@@ -8,8 +8,9 @@ import {
   setUserWallet,
   upsertUser,
 } from '../src/users/users.ts';
+import { dbNow, expectBetween } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
-import { address, expectDbError, minutesAfter, newUser, T0 } from './support/fixtures.ts';
+import { address, expectDbError, newUser } from './support/fixtures.ts';
 
 let database: TestDatabase;
 
@@ -21,11 +22,32 @@ afterAll(async () => {
   await database.stop();
 });
 
+const NOBODY = '00000000-0000-4000-8000-000000000000';
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Moves one of a user's recorded times a day into the past, as the owner. */
+async function backdate(userId: string, column: 'last_seen' | 'verified' | 'adult'): Promise<void> {
+  await database.asOwner(async (sql) => {
+    if (column === 'last_seen') {
+      await sql`update voxsol.users set created_at = created_at - interval '1 day',
+        last_seen_at = last_seen_at - interval '1 day' where id = ${userId}`;
+    }
+    if (column === 'verified') {
+      await sql`update voxsol.users set wallet_verified_at = wallet_verified_at - interval '1 day'
+        where id = ${userId}`;
+    }
+    if (column === 'adult') {
+      await sql`update voxsol.users set adult_confirmed_at = adult_confirmed_at - interval '1 day'
+        where id = ${userId}`;
+    }
+  });
+}
+
 describe('upsertUser', () => {
-  it('creates the user on first sight with nothing but the Privy ID and times', async () => {
-    const user = await upsertUser(database.app, 'did:privy:cmx5firstsight000000000000', T0);
-    expect(user).toEqual({
-      id: expect.stringMatching(/^[0-9a-f-]{36}$/) as unknown,
+  it('creates the user on first sight with only the Privy ID, timed by the database', async () => {
+    const before = await dbNow(database);
+    const user = await upsertUser(database.app, 'did:privy:cmx5firstsight000000000000');
+    expect(user).toMatchObject({
       privyUserId: 'did:privy:cmx5firstsight000000000000',
       walletAddress: null,
       walletVerifiedAt: null,
@@ -33,38 +55,31 @@ describe('upsertUser', () => {
       currency: null,
       adultConfirmedAt: null,
       termsVersion: null,
-      termsAcceptedAt: null,
       privacyVersion: null,
-      privacyAcceptedAt: null,
-      createdAt: T0,
-      lastSeenAt: T0,
     });
+    expectBetween(user.createdAt, before, await dbNow(database));
+    expect(user.lastSeenAt).toEqual(user.createdAt);
   });
 
-  it('returns the same user later, with last_seen_at moved forward but never back', async () => {
-    const first = await upsertUser(database.app, 'did:privy:cmx5returning0000000000000', T0);
-    const later = await upsertUser(
-      database.app,
-      'did:privy:cmx5returning0000000000000',
-      minutesAfter(T0, 5),
-    );
+  it('returns the same user later, with last_seen_at moved to now', async () => {
+    const first = await upsertUser(database.app, 'did:privy:cmx5returning0000000000000');
+    await backdate(first.id, 'last_seen');
+    const later = await upsertUser(database.app, 'did:privy:cmx5returning0000000000000');
     expect(later.id).toBe(first.id);
-    expect(later.createdAt).toEqual(T0);
-    expect(later.lastSeenAt).toEqual(minutesAfter(T0, 5));
-    const earlier = await upsertUser(database.app, 'did:privy:cmx5returning0000000000000', T0);
-    expect(earlier.lastSeenAt).toEqual(minutesAfter(T0, 5));
+    expect(later.createdAt.getTime()).toBe(first.createdAt.getTime() - DAY_MS);
+    expect(later.lastSeenAt.getTime()).toBeGreaterThanOrEqual(first.lastSeenAt.getTime());
   });
 
   it('refuses anything that is not a Privy user ID', async () => {
-    for (const id of [
-      '',
-      'did:privy:',
-      'user-1',
-      'did:privy:abc def',
-      "did:privy:x'; drop table users;--",
-    ]) {
-      await expectDbError(upsertUser(database.app, id, T0), 'invalid_input');
-    }
+    const bad = ['', 'did:privy:', 'user-1', 'did:privy:abc def', "did:privy:x'; drop table x;--"];
+    for (const id of bad) await expectDbError(upsertUser(database.app, id), 'invalid_input');
+  });
+
+  it('lets the app write no time of its own', async () => {
+    const write = database.app`
+      insert into voxsol.users (privy_user_id, created_at) values ('did:privy:cmx5x', '2000-01-01')
+    `;
+    await expect(write).rejects.toThrow(/permission denied/);
   });
 });
 
@@ -72,42 +87,33 @@ describe('getUser', () => {
   it('finds a user by our ID and returns null for an unknown one', async () => {
     const user = await newUser(database.app);
     expect((await getUser(database.app, user.id))?.id).toBe(user.id);
-    expect(await getUser(database.app, '00000000-0000-4000-8000-000000000000')).toBeNull();
+    expect(await getUser(database.app, NOBODY)).toBeNull();
     await expectDbError(getUser(database.app, 'not-a-uuid'), 'invalid_input');
   });
 });
 
 describe('setUserWallet', () => {
   it('records the verified wallet once; the same address again keeps the first time', async () => {
-    const user = await upsertUser(database.app, 'did:privy:cmx5wallet00000000000000000', T0);
+    const user = await upsertUser(database.app, 'did:privy:cmx5wallet00000000000000000');
     const wallet = address('wallet one');
-    const set = await setUserWallet(database.app, user.id, wallet, T0);
+    const before = await dbNow(database);
+    const set = await setUserWallet(database.app, user.id, wallet);
     expect(set.walletAddress).toBe(wallet);
-    expect(set.walletVerifiedAt).toEqual(T0);
-    const again = await setUserWallet(database.app, user.id, wallet, minutesAfter(T0, 1));
-    expect(again.walletVerifiedAt).toEqual(T0);
+    expectBetween(set.walletVerifiedAt, before, await dbNow(database));
+    await backdate(user.id, 'verified');
+    const again = await setUserWallet(database.app, user.id, wallet);
+    expect(again.walletVerifiedAt?.getTime()).toBe((set.walletVerifiedAt?.getTime() ?? 0) - DAY_MS);
   });
 
   it('refuses a different wallet, a wallet another user has, and a non-address', async () => {
     const user = await newUser(database.app);
     const other = await newUser(database.app);
-    await expectDbError(
-      setUserWallet(database.app, user.id, address('a new one'), T0),
-      'wallet_mismatch',
-    );
-    const fresh = await upsertUser(database.app, 'did:privy:cmx5walletclash0000000000', T0);
-    await expectDbError(
-      setUserWallet(database.app, fresh.id, other.walletAddress ?? '', T0),
-      'wallet_taken',
-    );
-    await expectDbError(
-      setUserWallet(database.app, fresh.id, '0OIl'.repeat(10), T0),
-      'invalid_input',
-    );
-    await expectDbError(
-      setUserWallet(database.app, '00000000-0000-4000-8000-000000000000', address('nobody'), T0),
-      'user_not_found',
-    );
+    await expectDbError(setUserWallet(database.app, user.id, address('new')), 'wallet_mismatch');
+    const fresh = await upsertUser(database.app, 'did:privy:cmx5walletclash0000000000');
+    const taken = other.walletAddress ?? '';
+    await expectDbError(setUserWallet(database.app, fresh.id, taken), 'wallet_taken');
+    await expectDbError(setUserWallet(database.app, fresh.id, '0OIl'.repeat(10)), 'invalid_input');
+    await expectDbError(setUserWallet(database.app, NOBODY, address('nobody')), 'user_not_found');
   });
 });
 
@@ -119,39 +125,36 @@ describe('preferences, age and legal acceptance', () => {
     const rupees = await setUserPreferences(database.app, user.id, { currency: 'INR' });
     expect([rupees.language, rupees.currency]).toEqual(['hi', 'INR']);
     await expectDbError(setUserPreferences(database.app, user.id, {}), 'invalid_input');
-    await expectDbError(
-      setUserPreferences(database.app, user.id, { currency: 'inr' }),
-      'invalid_input',
-    );
+    const lower = setUserPreferences(database.app, user.id, { currency: 'inr' });
+    await expectDbError(lower, 'invalid_input');
   });
 
   it('keeps the first 18+ confirmation', async () => {
     const user = await newUser(database.app);
-    expect((await confirmAdult(database.app, user.id, T0)).adultConfirmedAt).toEqual(T0);
-    expect(
-      (await confirmAdult(database.app, user.id, minutesAfter(T0, 9))).adultConfirmedAt,
-    ).toEqual(T0);
+    const before = await dbNow(database);
+    const first = await confirmAdult(database.app, user.id);
+    expectBetween(first.adultConfirmedAt, before, await dbNow(database));
+    await backdate(user.id, 'adult');
+    const second = await confirmAdult(database.app, user.id);
+    const firstTime = first.adultConfirmedAt?.getTime() ?? 0;
+    expect(second.adultConfirmedAt?.getTime()).toBe(firstTime - DAY_MS);
   });
 
   it('records the Terms and privacy notice versions accepted, and when', async () => {
     const user = await newUser(database.app);
-    await acceptTerms(database.app, user.id, '2026-12-02', T0);
-    const updated = await acceptPrivacyNotice(database.app, user.id, 'v1.1', minutesAfter(T0, 1));
-    expect(updated).toMatchObject({
-      termsVersion: '2026-12-02',
-      termsAcceptedAt: T0,
-      privacyVersion: 'v1.1',
-      privacyAcceptedAt: minutesAfter(T0, 1),
-    });
-    await expectDbError(acceptTerms(database.app, user.id, 'not a version!', T0), 'invalid_input');
+    const before = await dbNow(database);
+    await acceptTerms(database.app, user.id, '2026-12-02');
+    const updated = await acceptPrivacyNotice(database.app, user.id, 'v1.1');
+    const after = await dbNow(database);
+    expect(updated).toMatchObject({ termsVersion: '2026-12-02', privacyVersion: 'v1.1' });
+    expectBetween(updated.termsAcceptedAt, before, after);
+    expectBetween(updated.privacyAcceptedAt, before, after);
+    await expectDbError(acceptTerms(database.app, user.id, 'not a version!'), 'invalid_input');
   });
 
   it('reports a missing user', async () => {
-    const nobody = '00000000-0000-4000-8000-000000000000';
-    await expectDbError(confirmAdult(database.app, nobody, T0), 'user_not_found');
-    await expectDbError(
-      setUserPreferences(database.app, nobody, { language: 'en' }),
-      'user_not_found',
-    );
+    await expectDbError(confirmAdult(database.app, NOBODY), 'user_not_found');
+    const prefs = setUserPreferences(database.app, NOBODY, { language: 'en' });
+    await expectDbError(prefs, 'user_not_found');
   });
 });

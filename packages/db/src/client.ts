@@ -1,5 +1,8 @@
+import { isIP } from 'node:net';
+import { checkServerIdentity, type ConnectionOptions } from 'node:tls';
 import postgres from 'postgres';
 import { DbError } from './errors.ts';
+import { SUPABASE_ROOT_CA } from './tls/supabase-ca.ts';
 
 /** A connection pool. Create one per server instance, at module scope. */
 export type Db = postgres.Sql;
@@ -42,16 +45,17 @@ export interface DbOptions {
   /** Connections this instance may open at once. Default 3. */
   readonly max?: number;
   /**
-   * The database's root certificate (PEM; public, not a secret). With it the
-   * server's certificate and host name are verified. Without it the
-   * connection is still encrypted, and refused without TLS, but not verified.
+   * The root certificate (PEM) the server's certificate must chain to.
+   * Defaults to SUPABASE_ROOT_CA; tests pass their own.
    */
   readonly caCertificate?: string;
 }
 
 /**
  * The connection string, checked for shape without ever echoing it: it
- * holds the database password.
+ * holds the database password. No query string is accepted: sslmode,
+ * sslrootcert and the like there would change how postgres.js checks the
+ * server's certificate.
  */
 export function parseDatabaseUrl(value: string | undefined): URL {
   if (value === undefined || value === '') throw new DbError('config_invalid');
@@ -62,20 +66,31 @@ export function parseDatabaseUrl(value: string | undefined): URL {
     throw new DbError('config_invalid');
   }
   const scheme = url.protocol === 'postgres:' || url.protocol === 'postgresql:';
-  if (!scheme || url.hostname === '' || url.username === '' || url.password === '') {
+  const missing = url.hostname === '' || url.username === '' || url.password === '';
+  if (!scheme || missing || url.search !== '' || url.hash !== '') {
     throw new DbError('config_invalid');
   }
   return url;
 }
 
-/** A pool for the app's server code, from DATABASE_URL. Throws config_invalid on a bad URL. */
+/**
+ * TLS that verifies the server: its certificate must chain to `ca` and
+ * name the host we dialled. A server that offers no TLS, a certificate from
+ * another authority or for another name, all fail the connection
+ * (tls_unverified). Without a certificate to check against, nothing
+ * connects (tls_ca_missing).
+ */
+export function verifiedTls(url: URL, ca: string | null): ConnectionOptions {
+  if (ca === null || ca === '') throw new DbError('tls_ca_missing');
+  const servername = isIP(url.hostname) === 0 ? url.hostname : undefined;
+  return { ca, rejectUnauthorized: true, servername, checkServerIdentity };
+}
+
+/** A pool for the app's server code, from DATABASE_URL. Connects lazily, on the first query. */
 export function createDb(databaseUrl: string | undefined, options: DbOptions = {}): Db {
   const url = parseDatabaseUrl(databaseUrl);
   const max = options.max ?? SERVERLESS_POOL.max;
   if (!Number.isInteger(max) || max < 1 || max > 20) throw new DbError('config_invalid');
-  const ssl =
-    options.caCertificate === undefined
-      ? ('require' as const)
-      : { ca: options.caCertificate, rejectUnauthorized: true };
+  const ssl = verifiedTls(url, options.caCertificate ?? SUPABASE_ROOT_CA);
   return postgres(url.href, { ...POOLER_SAFE_OPTIONS, ...SERVERLESS_POOL, max, ssl });
 }

@@ -6,9 +6,11 @@ import {
   getContact,
   listContacts,
   removeContact,
+  verifiedContact,
 } from '../src/contacts/contacts.ts';
+import { DbError, toDbError } from '../src/errors.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
-import { contactInput, expectDbError, minutesAfter, newUser, T0 } from './support/fixtures.ts';
+import { address, contactFields, expectDbError, newUser, signature } from './support/fixtures.ts';
 
 let database: TestDatabase;
 
@@ -21,104 +23,128 @@ afterAll(async () => {
 });
 
 describe('contactNameKey', () => {
-  it("compares names in @voxsol/intents' normal form, ignoring case and repeated spaces", () => {
+  it("compares names in @voxsol/intents' normal form, folding case and repeated spaces", () => {
     expect(contactNameKey('Mom')).toBe(contactNameKey('mom'));
     expect(contactNameKey('Ravi  Kumar')).toBe(contactNameKey('ravi kumar'));
     expect(contactNameKey('Ｍｏｍ')).toBe(contactNameKey('Mom'));
     expect(contactNameKey('मम्मी')).toBe('मम्मी');
     expect(contactNameKey('Mom')).not.toBe(contactNameKey('Mum'));
   });
+
+  it('folds case beyond lower-casing: ß as ss, and both Greek sigmas', () => {
+    expect(contactNameKey('Straße')).toBe(contactNameKey('STRASSE'));
+    expect(contactNameKey('ΟΔΟΣ')).toBe(contactNameKey('οδοσ'));
+    expect(contactNameKey('ΟΔΟΣ')).toBe(contactNameKey('οδος'));
+  });
 });
 
+describe('verifiedContact', () => {
+  it('brands the fields after checking their shapes, never the signature', () => {
+    expect(() => verifiedContact({ ...contactFieldsFor('x'), address: 'nope' })).toThrow(DbError);
+    expect(() => verifiedContact({ ...contactFieldsFor('x'), name: '7xKX...gAsU' })).toThrow(
+      DbError,
+    );
+    expect(() =>
+      verifiedContact({ ...contactFieldsFor('x'), signedMessage: new Uint8Array(1025) }),
+    ).toThrow(DbError);
+    expect(() =>
+      verifiedContact({ ...contactFieldsFor('x'), signature: signature('x').slice(0, 40) }),
+    ).toThrow(DbError);
+  });
+});
+
+/** Fields shaped right but signed by nobody in particular, for shape checks only. */
+function contactFieldsFor(name: string) {
+  return {
+    name,
+    address: address(`to:${name}`),
+    signer: address(`signer:${name}`),
+    signedMessage: new TextEncoder().encode(name),
+    signature: signature(name),
+  };
+}
+
 describe('addContact', () => {
-  it('saves the name, address, exact signed message, signature and signing time', async () => {
+  it('saves the name, address, signer, exact signed bytes and signature', async () => {
     const user = await newUser(database.app);
-    const input = contactInput('मम्मी', 'mummy');
-    const saved = await addContact(database.app, user.id, input, minutesAfter(T0, 1));
-    expect(saved).toEqual({
-      id: expect.any(String) as unknown,
+    const fields = contactFields(user, 'मम्मी', 'mummy');
+    const saved = await addContact(database.app, user.id, verifiedContact(fields));
+    expect(saved).toMatchObject({
       name: 'मम्मी',
-      address: input.address,
-      signedMessage: input.signedMessage,
-      signature: input.signature,
-      signedAt: T0,
-      createdAt: minutesAfter(T0, 1),
+      address: fields.address,
+      signer: user.walletAddress,
+      signature: fields.signature,
     });
+    expect(Array.from(saved.signedMessage)).toEqual(Array.from(fields.signedMessage));
   });
 
-  it('refuses a second live contact with the same name in compared form', async () => {
+  it("refuses a signer other than the user's own verified wallet", async () => {
+    const [user, other] = [await newUser(database.app), await newUser(database.app)];
+    const theirs = verifiedContact(contactFields(other, 'Mom'));
+    await expectDbError(addContact(database.app, user.id, theirs), 'wallet_mismatch');
+    const stranger = verifiedContact({ ...contactFields(user, 'Dad'), signer: address('x') });
+    await expectDbError(addContact(database.app, user.id, stranger), 'wallet_mismatch');
+  });
+
+  it('refuses a second live contact whose name matches in compared form', async () => {
     const user = await newUser(database.app);
-    await addContact(database.app, user.id, contactInput('Mom', 'first'), T0);
-    await expectDbError(
-      addContact(database.app, user.id, contactInput('mom', 'second'), T0),
-      'contact_name_taken',
-    );
-    await expectDbError(
-      addContact(database.app, user.id, contactInput('MOM', 'third'), T0),
-      'contact_name_taken',
-    );
+    await addContact(database.app, user.id, verifiedContact(contactFields(user, 'Straße', 'a')));
+    const clash = verifiedContact(contactFields(user, 'STRASSE', 'b'));
+    await expectDbError(addContact(database.app, user.id, clash), 'contact_name_taken');
   });
 
   it('lets two users each have a "Mom"', async () => {
     const [a, b] = [await newUser(database.app), await newUser(database.app)];
-    await addContact(database.app, a.id, contactInput('Mom', 'a'), T0);
-    await expect(
-      addContact(database.app, b.id, contactInput('Mom', 'b'), T0),
-    ).resolves.toBeDefined();
-  });
-
-  it("refuses a name @voxsol/intents refuses, a bad address or signature, and a message that doesn't bind both", async () => {
-    const user = await newUser(database.app);
-    const good = contactInput('Papa');
-    const bad = [
-      { ...contactInput('7xKX...gAsU'), name: '7xKX...gAsU' },
-      { ...good, name: '9876543210' },
-      { ...good, address: 'not an address' },
-      { ...good, signature: good.signature.slice(0, 40) },
-      { ...good, signedMessage: 'I approve.' },
-      { ...good, signedMessage: `Address: ${good.address}` },
-      { ...good, signedMessage: `${good.signedMessage}\u0000` },
-    ];
-    for (const contact of bad)
-      await expectDbError(addContact(database.app, user.id, contact, T0), 'invalid_input');
+    await addContact(database.app, a.id, verifiedContact(contactFields(a, 'Mom')));
+    const theirs = addContact(database.app, b.id, verifiedContact(contactFields(b, 'Mom')));
+    await expect(theirs).resolves.toBeDefined();
   });
 });
 
 describe('finding, listing and removing contacts', () => {
   it('finds a contact by any spelling of its name, and lists live contacts by name', async () => {
     const user = await newUser(database.app);
-    const mom = await addContact(database.app, user.id, contactInput('Mom', `${user.id}m`), T0);
-    await addContact(database.app, user.id, contactInput('Bhaiya', `${user.id}b`), T0);
+    const mom = await addContact(
+      database.app,
+      user.id,
+      verifiedContact(contactFields(user, 'Mom')),
+    );
+    await addContact(database.app, user.id, verifiedContact(contactFields(user, 'Bhaiya')));
     expect((await findContactByName(database.app, user.id, '  MOM '))?.id).toBe(mom.id);
     expect(await findContactByName(database.app, user.id, 'Dad')).toBeNull();
-    expect((await listContacts(database.app, user.id)).map((contact) => contact.name)).toEqual([
-      'Bhaiya',
-      'Mom',
-    ]);
+    const names = (await listContacts(database.app, user.id)).map((contact) => contact.name);
+    expect(names).toEqual(['Bhaiya', 'Mom']);
     expect((await getContact(database.app, user.id, mom.id))?.address).toBe(mom.address);
   });
 
   it('keeps a removed contact as a row, hides it, and frees its name', async () => {
     const user = await newUser(database.app);
-    const mom = await addContact(database.app, user.id, contactInput('Mom', `${user.id}old`), T0);
-    await removeContact(database.app, user.id, mom.id, minutesAfter(T0, 1));
+    const old = verifiedContact(contactFields(user, 'Mom', `${user.id}old`));
+    const mom = await addContact(database.app, user.id, old);
+    await removeContact(database.app, user.id, mom.id);
     expect(await listContacts(database.app, user.id)).toEqual([]);
     expect(await getContact(database.app, user.id, mom.id)).toBeNull();
     expect(await findContactByName(database.app, user.id, 'Mom')).toBeNull();
-    const kept = await database.asOwner(
-      (sql) => sql`select removed_at from voxsol.contacts where id = ${mom.id}`,
-    );
-    expect(kept[0]?.removed_at).toEqual(minutesAfter(T0, 1));
-    await expectDbError(
-      removeContact(database.app, user.id, mom.id, minutesAfter(T0, 2)),
-      'contact_not_found',
-    );
-    const renewed = await addContact(
+    await expectDbError(removeContact(database.app, user.id, mom.id), 'contact_not_found');
+    const fresh = verifiedContact(contactFields(user, 'Mom', `${user.id}new`));
+    expect((await addContact(database.app, user.id, fresh)).id).not.toBe(mom.id);
+  });
+
+  it('never brings a removed contact back, whoever tries', async () => {
+    const user = await newUser(database.app);
+    const mom = await addContact(
       database.app,
       user.id,
-      contactInput('Mom', `${user.id}new`),
-      minutesAfter(T0, 3),
+      verifiedContact(contactFields(user, 'Mom')),
     );
-    expect(renewed.id).not.toBe(mom.id);
+    await removeContact(database.app, user.id, mom.id);
+    const revive = (): Promise<unknown> =>
+      database.app`update voxsol.contacts set removed_at = null where id = ${mom.id}`;
+    expect(
+      await revive().then(
+        () => 'succeeded',
+        (error: unknown) => toDbError(error).code,
+      ),
+    ).toBe('immutable');
   });
 });

@@ -4,6 +4,8 @@ import postgres from 'postgres';
 export const DB_ERROR_CODES = [
   'invalid_input',
   'config_invalid',
+  'tls_ca_missing',
+  'tls_unverified',
   'user_not_found',
   'wallet_mismatch',
   'wallet_taken',
@@ -58,6 +60,7 @@ const OWN_STATES: Readonly<Record<string, DbErrorCode>> = {
   VX005: 'immutable',
   VX006: 'proposal_expired',
   VX007: 'wallet_mismatch',
+  VX008: 'invalid_input',
 };
 
 /** Unique and foreign-key constraints whose name says what went wrong. */
@@ -66,6 +69,7 @@ const CONSTRAINTS: Readonly<Record<string, DbErrorCode>> = {
   invite_redemptions_user_id_key: 'invite_already_redeemed',
   invite_redemptions_pkey: 'invite_already_redeemed',
   contacts_live_name: 'contact_name_taken',
+  contacts_signer: 'wallet_mismatch',
   proposals_contact: 'contact_not_found',
   ledger_entries_proposal: 'proposal_not_found',
   audit_log_proposal: 'proposal_not_found',
@@ -89,6 +93,17 @@ const CLIENT_CODES: Readonly<Record<string, DbErrorCode>> = {
   EAI_AGAIN: 'unavailable',
   QUEUE_TIMEOUT: 'timeout',
   QUERY_TIMEOUT: 'timeout',
+  // The server's certificate didn't check out, or it offered no TLS at all.
+  SSL_NOT_SUPPORTED: 'tls_unverified',
+  ERR_TLS_CERT_ALTNAME_INVALID: 'tls_unverified',
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'tls_unverified',
+  UNABLE_TO_GET_ISSUER_CERT_LOCALLY: 'tls_unverified',
+  UNABLE_TO_GET_ISSUER_CERT: 'tls_unverified',
+  SELF_SIGNED_CERT_IN_CHAIN: 'tls_unverified',
+  DEPTH_ZERO_SELF_SIGNED_CERT: 'tls_unverified',
+  CERT_HAS_EXPIRED: 'tls_unverified',
+  CERT_NOT_YET_VALID: 'tls_unverified',
+  CERT_SIGNATURE_FAILURE: 'tls_unverified',
 };
 
 function fromSqlState(state: string, constraint: string | undefined): DbErrorCode {

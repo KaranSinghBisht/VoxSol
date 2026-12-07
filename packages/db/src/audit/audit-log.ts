@@ -1,10 +1,10 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import type { Queryable } from '../client.ts';
+import type { Queryable, Tx } from '../client.ts';
 import { guard } from '../errors.ts';
-import { Moment, parseInput, parseRow, RowId, UserId } from '../schemas.ts';
+import { parseInput, parseRow, RowId, UserId } from '../schemas.ts';
 import { inTransaction } from '../transaction.ts';
-import { NewAuditEntry } from './audit-entry.ts';
-import { auditHash, GENESIS_HASH } from './audit-hash.ts';
+import { NewAuditEntry, NewTranscript, TranscriptEntry } from './audit-entry.ts';
 import {
   CHAIN_START,
   walkAuditRows,
@@ -13,7 +13,7 @@ import {
   type StoredAuditRow,
 } from './audit-verify.ts';
 
-const HeadRow = z.object({ seq: z.string(), hash: z.instanceof(Buffer) });
+const AppendedRow = z.object({ seq: z.string(), hash: z.instanceof(Buffer) });
 
 const AuditRow = z
   .object({
@@ -43,49 +43,80 @@ const PAGE_SIZE = 500;
 export interface AuditAppend {
   /** The new row's sequence number in the user's chain, as a decimal string. */
   readonly seq: string;
-  /** The new row's hash in hex: the chain's new head. */
-  readonly hash: string;
+  /**
+   * The new row's hash in hex: the chain's new head. Hand it to the user's
+   * browser at each approval; a client that remembers the last head it saw
+   * can notice if the newest rows are ever deleted or rewritten.
+   */
+  readonly head: string;
+}
+
+type ParsedEntry = z.output<typeof NewAuditEntry> | z.output<typeof TranscriptEntry>;
+
+/** The insert itself: the database writes seq, prev_hash, created_at and hash. */
+async function insertEntry(
+  db: Queryable,
+  userId: string,
+  entry: ParsedEntry,
+): Promise<AuditAppend> {
+  const rows = await db`
+    insert into voxsol.audit_log (user_id, kind, proposal_id, data)
+    values (${userId}, ${entry.kind}, ${entry.proposalId}, ${db.json(entry.data)})
+    returning seq, hash
+  `;
+  const row = parseRow(AppendedRow, rows[0]);
+  return { seq: row.seq, head: row.hash.toString('hex') };
 }
 
 /**
- * Appends an entry to the user's chain. Under the chain's lock it reads
- * the head, hashes the new row over it and inserts it; the database checks
- * the link again under the same lock, so two requests racing for one user
- * queue up instead of forking the chain. Call it inside the transaction
- * that makes the change it records, so both land or neither does.
+ * Appends an entry to the user's chain. The database takes the chain's
+ * lock, links the row to the head and hashes it, so two requests for one
+ * user queue up instead of forking the chain, and no caller can write a
+ * wrong hash. Call it inside the transaction that makes the change it
+ * records, so both land or neither does.
  */
 export async function appendAudit(
   db: Queryable,
   userId: string,
   entry: NewAuditEntry,
-  now: Date,
 ): Promise<AuditAppend> {
   const id = parseInput(UserId, userId);
   const input = parseInput(NewAuditEntry, entry);
-  const at = parseInput(Moment, now);
+  return guard(() => insertEntry(db, id, input));
+}
+
+/** The user's transcript key, made on first use. */
+async function transcriptKey(tx: Tx, userId: string): Promise<Buffer> {
+  await tx`
+    insert into voxsol.transcript_keys (user_id, key) values (${userId}, ${randomBytes(32)})
+    on conflict (user_id) do nothing
+  `;
+  const rows = await tx`select key from voxsol.transcript_keys where user_id = ${userId}`;
+  return parseRow(z.object({ key: z.instanceof(Buffer) }), rows[0]).key;
+}
+
+/**
+ * Records that a transcript was heard, as HMAC-SHA256 of its text under
+ * the user's own random key. The text is never stored. Erasing the user
+ * deletes the key, after which the HMAC can't be tested against guesses.
+ */
+export async function appendTranscript(
+  db: Queryable,
+  userId: string,
+  transcript: NewTranscript,
+): Promise<AuditAppend> {
+  const id = parseInput(UserId, userId);
+  const input = parseInput(NewTranscript, transcript);
   return guard(() =>
     inTransaction(db, async (tx) => {
-      await tx`select voxsol.lock_audit_chain(${id})`;
-      const heads = await tx`
-        select seq, hash from voxsol.audit_log
-        where user_id = ${id}
-        order by seq desc
-        limit 1
-      `;
-      const head = heads[0] === undefined ? null : parseRow(HeadRow, heads[0]);
-      const seq = head === null ? '1' : String(BigInt(head.seq) + 1n);
-      const prevHash = head === null ? GENESIS_HASH : head.hash;
-      const link = { userId: id, seq, kind: input.kind, proposalId: input.proposalId };
-      const hash = auditHash({ ...link, createdAt: at, data: input.data, prevHash });
-      await tx`
-        insert into voxsol.audit_log
-          (user_id, seq, kind, proposal_id, data, created_at, prev_hash, hash)
-        values (
-          ${id}, ${seq}, ${input.kind}, ${input.proposalId}, ${tx.json(input.data)},
-          ${at}, ${prevHash}, ${hash}
-        )
-      `;
-      return { seq, hash: hash.toString('hex') };
+      const key = await transcriptKey(tx, id);
+      const hmac = createHmac('sha256', key).update(input.text, 'utf8').digest('hex');
+      const entry = parseInput(TranscriptEntry, {
+        kind: 'transcript',
+        proposalId: input.proposalId,
+        data: { hmac, language: input.language, source: input.source },
+      });
+      return insertEntry(tx, id, entry);
     }),
   );
 }
@@ -102,9 +133,10 @@ async function readPage(db: Queryable, userId: string, after: number): Promise<S
 }
 
 /**
- * Walks the user's chain from its first row, recomputing every hash, and
- * reports the first break: a missing or reordered row, a broken link, or
- * a row whose contents no longer match its hash.
+ * Walks the user's chain from its first row, recomputing every hash with
+ * this package's own canonical JSON (not the database's), and reports the
+ * first break: a missing or reordered row, a broken link, or a row whose
+ * contents no longer match its hash.
  */
 export async function verifyAuditChain(db: Queryable, userId: string): Promise<AuditChainReport> {
   const id = parseInput(UserId, userId);

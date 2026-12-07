@@ -1,168 +1,244 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { verifyAuditChain, appendAudit } from '../src/audit/audit-log.ts';
-import {
-  findContactByName,
-  getContact,
-  listContacts,
-  removeContact,
-} from '../src/contacts/contacts.ts';
-import {
-  getLedgerEntry,
-  listLedger,
-  markLedgerFailed,
-  markLedgerFinalized,
-  recordLedgerEntry,
-} from '../src/ledger/ledger.ts';
-import {
-  approveProposal,
-  cancelProposal,
-  markProposalFailed,
-  markProposalSubmitted,
-} from '../src/proposals/proposal-status.ts';
-import {
-  createProposal,
-  expireOverdueProposals,
-  getProposal,
-  listPendingProposals,
-} from '../src/proposals/proposals.ts';
-import type { User } from '../src/users/user-row.ts';
+import * as db from '../src/index.ts';
+import { ageProposal } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import {
+  contactFields,
   expectDbError,
-  minutesAfter,
   newContact,
   newUser,
   sendProposal,
   signature,
-  T0,
+  swapProposal,
   USDC_MINT,
 } from './support/fixtures.ts';
+import type { DbErrorCode } from '../src/errors.ts';
+import type { User } from '../src/users/user-row.ts';
+
+/**
+ * Every exported function that takes a user's ID, called with Mallory's ID
+ * against Alice's rows: each must read nothing of Alice's, and, checked at
+ * the end, change nothing of Alice's either.
+ */
 
 let database: TestDatabase;
 let alice: User;
 let mallory: User;
-let aliceContactId: string;
-let aliceProposalId: string;
+let eve: User;
+const ids = { contact: '', pending: '', approved: '', claimed: '', invite: '' };
 const ALICE_TX = signature('alice-tx');
+let before = '';
+
+/** Every row of Alice's, in every table, as the owner sees it. */
+async function aliceRows(): Promise<string> {
+  const rows = await database.asOwner(
+    (sql) => sql<{ snapshot: unknown }[]>`
+      select jsonb_build_object(
+        'user', (select to_jsonb(u) from voxsol.users u where u.id = ${alice.id}),
+        'invite', (select to_jsonb(i) from voxsol.invites i where i.id = ${ids.invite}),
+        'redemptions', (select jsonb_agg(r) from voxsol.invite_redemptions r where r.user_id = ${alice.id}),
+        'contacts', (select jsonb_agg(c order by c.id) from voxsol.contacts c where c.user_id = ${alice.id}),
+        'proposals', (select jsonb_agg(p order by p.id) from voxsol.proposals p where p.user_id = ${alice.id}),
+        'ledger', (select jsonb_agg(e order by e.id) from voxsol.ledger_entries e where e.user_id = ${alice.id}),
+        'movements', (select jsonb_agg(m order by m.entry_id, m.ordinal) from voxsol.ledger_movements m where m.user_id = ${alice.id}),
+        'audit', (select jsonb_agg(a order by a.seq) from voxsol.audit_log a where a.user_id = ${alice.id}),
+        'keys', (select jsonb_agg(k) from voxsol.transcript_keys k where k.user_id = ${alice.id})
+      ) as snapshot
+    `,
+  );
+  return JSON.stringify(rows[0]?.snapshot);
+}
+
+async function buildAlicesWorld(): Promise<void> {
+  [alice, mallory, eve] = [
+    await newUser(database.app),
+    await newUser(database.app),
+    await newUser(database.app),
+  ];
+  const mom = await newContact(database.app, alice, 'Mom');
+  ids.contact = mom.id;
+  const invite = await db.createInvite(database.app, {
+    note: 'Alice',
+    maxUses: 1,
+    expiresAt: new Date('2999-01-01'),
+  });
+  ids.invite = invite.inviteId;
+  await db.redeemInvite(database.app, alice.id, invite.code);
+  await db.setUserPreferences(database.app, alice.id, { language: 'hi', currency: 'INR' });
+  ids.pending = (await db.createProposal(database.app, alice.id, swapProposal())).id;
+  const overdue = await db.createProposal(database.app, alice.id, swapProposal());
+  await ageProposal(database, overdue.id, 11);
+  ids.approved = (await db.createProposal(database.app, alice.id, swapProposal())).id;
+  await db.approveProposal(database.app, alice.id, ids.approved);
+  ids.claimed = (await db.createProposal(database.app, alice.id, sendProposal(mom))).id;
+  await db.approveProposal(database.app, alice.id, ids.claimed);
+  await db.markProposalSubmitted(database.app, alice.id, ids.claimed, ALICE_TX);
+  await db.recordLedgerEntry(database.app, alice.id, aliceSend());
+  await db.appendAudit(database.app, alice.id, {
+    kind: 'signature',
+    proposalId: ids.claimed,
+    data: { signature: ALICE_TX },
+  });
+  await db.appendTranscript(database.app, alice.id, {
+    proposalId: ids.claimed,
+    text: 'Mom ko bhejo',
+    language: 'hi',
+    source: 'voice',
+  });
+}
+
+function aliceSend(): db.NewLedgerEntry {
+  return {
+    signature: ALICE_TX,
+    kind: 'send',
+    proposalId: ids.claimed,
+    status: 'submitted',
+    finalizedSlot: null,
+    feeLamports: '5000',
+    valuation: null,
+    movements: [
+      { direction: 'out', mint: USDC_MINT, amount: '1500000', usdPrice: null, fiatValue: null },
+    ],
+  };
+}
 
 beforeAll(async () => {
   database = await startTestDatabase();
-  alice = await newUser(database.app);
-  mallory = await newUser(database.app);
-  const mom = await newContact(database.app, alice, 'Mom');
-  aliceContactId = mom.id;
-  aliceProposalId = (await createProposal(database.app, alice.id, sendProposal(mom), T0)).id;
-  await recordLedgerEntry(
-    database.app,
-    alice.id,
-    {
-      signature: ALICE_TX,
-      kind: 'send',
-      proposalId: aliceProposalId,
-      status: 'submitted',
-      finalizedSlot: null,
-      feeLamports: '5000',
-      valuation: null,
-      movements: [
-        { direction: 'out', mint: USDC_MINT, amount: '1500000', usdPrice: null, fiatValue: null },
-      ],
-    },
-    T0,
-  );
-  await appendAudit(
-    database.app,
-    alice.id,
-    { kind: 'signature', proposalId: aliceProposalId, data: { signature: ALICE_TX } },
-    T0,
-  );
+  await buildAlicesWorld();
+  before = await aliceRows();
 });
 
 afterAll(async () => {
   await database.stop();
 });
 
-describe("one user can't read another's rows through this package", () => {
-  it('contacts', async () => {
-    expect(await listContacts(database.app, mallory.id)).toEqual([]);
-    expect(await getContact(database.app, mallory.id, aliceContactId)).toBeNull();
-    expect(await findContactByName(database.app, mallory.id, 'Mom')).toBeNull();
-  });
+/** The call returns Mallory's own row. */
+async function ownRow(call: Promise<{ readonly id: string }>): Promise<void> {
+  expect((await call).id).toBe(mallory.id);
+}
 
-  it('proposals', async () => {
-    expect(await getProposal(database.app, mallory.id, aliceProposalId)).toBeNull();
-    expect(await listPendingProposals(database.app, mallory.id, T0)).toEqual([]);
-  });
+/** The call reads exactly `expected`: nothing of Alice's. */
+async function sees(call: Promise<unknown>, expected: unknown): Promise<void> {
+  expect(await call).toEqual(expected);
+}
 
-  it('the ledger and the audit chain', async () => {
-    expect(await getLedgerEntry(database.app, mallory.id, ALICE_TX)).toBeNull();
-    expect(await listLedger(database.app, mallory.id, { limit: 100 })).toEqual([]);
-    expect(await verifyAuditChain(database.app, mallory.id)).toEqual({
-      ok: true,
-      length: 0,
-      head: null,
+/** The call is refused with this code. */
+async function refused(call: Promise<unknown>, code: DbErrorCode): Promise<void> {
+  await expectDbError(call, code);
+}
+
+const FAR_FUTURE = new Date('2999-01-01T00:00:00.000Z');
+const EMPTY_CHAIN = { ok: true, length: 0, head: null };
+
+/** One case per exported function that takes a user's ID: Mallory's ID, Alice's rows. */
+const CASES: Record<string, () => Promise<void>> = {
+  getUser: () => ownRow(db.getUser(database.app, mallory.id).then((user) => user ?? { id: '' })),
+  setUserWallet: () =>
+    refused(
+      db.setUserWallet(database.app, mallory.id, alice.walletAddress ?? ''),
+      'wallet_mismatch',
+    ),
+  setUserPreferences: () =>
+    ownRow(db.setUserPreferences(database.app, mallory.id, { language: 'en' })),
+  confirmAdult: () => ownRow(db.confirmAdult(database.app, mallory.id)),
+  acceptTerms: () => ownRow(db.acceptTerms(database.app, mallory.id, 'v9')),
+  acceptPrivacyNotice: () => ownRow(db.acceptPrivacyNotice(database.app, mallory.id, 'v9')),
+  eraseUser: async () => {
+    await refused(db.eraseUser(database.app, mallory.id), 'permission_denied');
+    await database.asOwner((sql) => db.eraseUser(sql, eve.id));
+  },
+  redeemInvite: async () => {
+    const fresh = await db.createInvite(database.app, {
+      note: 'M',
+      maxUses: 1,
+      expiresAt: FAR_FUTURE,
     });
-  });
-});
-
-describe("one user can't change another's rows through this package", () => {
-  it('contacts', async () => {
-    await expectDbError(
-      removeContact(database.app, mallory.id, aliceContactId, T0),
-      'contact_not_found',
-    );
-    expect(await getContact(database.app, alice.id, aliceContactId)).not.toBeNull();
-  });
-
-  it('proposals', async () => {
-    const later = minutesAfter(T0, 1);
-    await expectDbError(
-      approveProposal(database.app, mallory.id, aliceProposalId, later),
-      'proposal_not_found',
-    );
-    await expectDbError(
-      cancelProposal(database.app, mallory.id, aliceProposalId, later),
-      'proposal_not_found',
-    );
-    await expectDbError(
-      markProposalSubmitted(database.app, mallory.id, aliceProposalId, signature('m'), later),
-      'proposal_not_found',
-    );
-    await expectDbError(
-      markProposalFailed(database.app, mallory.id, aliceProposalId, 'x', later),
-      'proposal_not_found',
-    );
-    expect(await expireOverdueProposals(database.app, mallory.id, minutesAfter(T0, 60))).toBe(0);
-    expect((await getProposal(database.app, alice.id, aliceProposalId))?.status).toBe('pending');
-  });
-
-  it("proposals that name the other user's contact", async () => {
-    const mom = await getContact(database.app, alice.id, aliceContactId);
+    await expect(db.redeemInvite(database.app, mallory.id, fresh.code)).resolves.toBeDefined();
+  },
+  hasRedeemedInvite: () => sees(db.hasRedeemedInvite(database.app, eve.id), false),
+  addContact: () => {
+    const signedByAlice = db.verifiedContact(contactFields(alice, 'Mom', 'mallory-copy'));
+    return refused(db.addContact(database.app, mallory.id, signedByAlice), 'wallet_mismatch');
+  },
+  listContacts: () => sees(db.listContacts(database.app, mallory.id), []),
+  findContactByName: () => sees(db.findContactByName(database.app, mallory.id, 'Mom'), null),
+  getContact: () => sees(db.getContact(database.app, mallory.id, ids.contact), null),
+  removeContact: () =>
+    refused(db.removeContact(database.app, mallory.id, ids.contact), 'contact_not_found'),
+  createProposal: async () => {
+    const mom = await db.getContact(database.app, alice.id, ids.contact);
     if (mom === null) throw new Error('fixture missing');
-    await expectDbError(
-      createProposal(database.app, mallory.id, sendProposal(mom), T0),
+    await refused(
+      db.createProposal(database.app, mallory.id, sendProposal(mom)),
       'contact_not_found',
     );
+  },
+  expireOverdueProposals: () => sees(db.expireOverdueProposals(database.app, mallory.id), 0),
+  getProposal: () => sees(db.getProposal(database.app, mallory.id, ids.pending), null),
+  listPendingProposals: () => sees(db.listPendingProposals(database.app, mallory.id), []),
+  approveProposal: () => notFound(db.approveProposal(database.app, mallory.id, ids.pending)),
+  cancelProposal: () => notFound(db.cancelProposal(database.app, mallory.id, ids.pending)),
+  markProposalSubmitted: () =>
+    notFound(db.markProposalSubmitted(database.app, mallory.id, ids.approved, signature('m'))),
+  markProposalFinalized: () =>
+    notFound(db.markProposalFinalized(database.app, mallory.id, ids.claimed)),
+  markProposalFailed: () =>
+    notFound(db.markProposalFailed(database.app, mallory.id, ids.approved, 'x')),
+  recordLedgerEntry: () => notFound(db.recordLedgerEntry(database.app, mallory.id, aliceSend())),
+  getLedgerEntry: () => sees(db.getLedgerEntry(database.app, mallory.id, ALICE_TX), null),
+  listLedger: () => sees(db.listLedger(database.app, mallory.id, { limit: 100 }), []),
+  markLedgerFinalized: () =>
+    refused(
+      db.markLedgerFinalized(database.app, mallory.id, ALICE_TX, '1'),
+      'ledger_entry_not_found',
+    ),
+  markLedgerFailed: () =>
+    refused(db.markLedgerFailed(database.app, mallory.id, ALICE_TX), 'ledger_entry_not_found'),
+  appendAudit: () =>
+    notFound(
+      db.appendAudit(database.app, mallory.id, {
+        kind: 'signature',
+        proposalId: ids.claimed,
+        data: { signature: ALICE_TX },
+      }),
+    ),
+  appendTranscript: () =>
+    notFound(
+      db.appendTranscript(database.app, mallory.id, {
+        proposalId: ids.claimed,
+        text: 'x',
+        language: 'en',
+        source: 'chat',
+      }),
+    ),
+  verifyAuditChain: () => sees(db.verifyAuditChain(database.app, mallory.id), EMPTY_CHAIN),
+};
+
+async function notFound(call: Promise<unknown>): Promise<void> {
+  await refused(call, 'proposal_not_found');
+}
+
+/** The exported functions whose second parameter is a user's ID, read from their source. */
+function userScopedExports(): string[] {
+  return Object.entries(db as Record<string, unknown>)
+    .filter(([, value]) => typeof value === 'function')
+    .map(([name, value]) => [name, Function.prototype.toString.call(value)] as const)
+    .filter(([, source]) => !source.startsWith('class'))
+    .filter(([, source]) => /\(([^)]*)\)/.exec(source)?.[1]?.split(',')[1]?.trim() === 'userId')
+    .map(([name]) => name)
+    .sort();
+}
+
+describe("one user can't read or change another's rows through this package", () => {
+  it('covers every exported function that takes a user ID', () => {
+    expect(Object.keys(CASES).sort()).toEqual(userScopedExports());
   });
 
-  it('the ledger', async () => {
-    await expectDbError(
-      markLedgerFinalized(database.app, mallory.id, ALICE_TX, '1', T0),
-      'ledger_entry_not_found',
-    );
-    await expectDbError(
-      markLedgerFailed(database.app, mallory.id, ALICE_TX, T0),
-      'ledger_entry_not_found',
-    );
-    expect((await getLedgerEntry(database.app, alice.id, ALICE_TX))?.status).toBe('submitted');
+  it.each(Object.keys(CASES))('%s', async (name) => {
+    await CASES[name]?.();
   });
 
-  it("the audit chain, which can't point at the other user's proposal", async () => {
-    const entry = {
-      kind: 'signature',
-      proposalId: aliceProposalId,
-      data: { signature: signature('m') },
-    } as const;
-    await expectDbError(appendAudit(database.app, mallory.id, entry, T0), 'proposal_not_found');
-    expect(await verifyAuditChain(database.app, alice.id)).toMatchObject({ ok: true, length: 1 });
+  it("left every row of Alice's exactly as it was", async () => {
+    expect(await aliceRows()).toBe(before);
   });
 });

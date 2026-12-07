@@ -10,6 +10,7 @@ export {
   type Queryable,
   type Tx,
 } from './client.ts';
+export { SUPABASE_ROOT_CA } from './tls/supabase-ca.ts';
 export { DB_ERROR_CODES, DbError, type DbErrorCode } from './errors.ts';
 export { inTransaction } from './transaction.ts';
 export type { JsonObject, JsonValue } from './json.ts';
@@ -25,6 +26,7 @@ export {
   type UserPreferences,
 } from './users/users.ts';
 export type { User } from './users/user-row.ts';
+export { eraseUser } from './users/erase.ts';
 
 export {
   createInvite,
@@ -40,8 +42,10 @@ export {
   getContact,
   listContacts,
   removeContact,
+  verifiedContact,
   type Contact,
-  type NewContact,
+  type ContactFields,
+  type VerifiedContact,
 } from './contacts/contacts.ts';
 export { contactNameKey } from './contacts/contact-key.ts';
 
@@ -57,6 +61,7 @@ export {
   markProposalFailed,
   markProposalFinalized,
   markProposalSubmitted,
+  type SubmitClaim,
 } from './proposals/proposal-status.ts';
 export {
   PROPOSAL_LIFETIME_MS,
@@ -75,6 +80,7 @@ export {
   markLedgerFailed,
   markLedgerFinalized,
   recordLedgerEntry,
+  type LedgerCursor,
 } from './ledger/ledger.ts';
 export {
   LEDGER_KINDS,
@@ -86,8 +92,13 @@ export {
 } from './ledger/ledger-input.ts';
 export type { LedgerEntry } from './ledger/ledger-row.ts';
 
-export { appendAudit, verifyAuditChain, type AuditAppend } from './audit/audit-log.ts';
-export type { AuditKind, NewAuditEntry } from './audit/audit-entry.ts';
+export {
+  appendAudit,
+  appendTranscript,
+  verifyAuditChain,
+  type AuditAppend,
+} from './audit/audit-log.ts';
+export type { AuditKind, NewAuditEntry, NewTranscript } from './audit/audit-entry.ts';
 export { auditHash, auditMessage, GENESIS_HASH, type AuditLink } from './audit/audit-hash.ts';
 export { canonicalJson } from './audit/canonical-json.ts';
 export type { AuditBreak, AuditChainReport } from './audit/audit-verify.ts';

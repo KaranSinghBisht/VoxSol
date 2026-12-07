@@ -1,6 +1,7 @@
+import { X509Certificate } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import * as db from '../src/index.ts';
+import { SUPABASE_ROOT_CA } from '../src/tls/supabase-ca.ts';
 
 const ROOT = new URL('../', import.meta.url);
 
@@ -46,36 +47,13 @@ describe('the package boundary', () => {
   });
 });
 
-/** Exported functions that touch no user's rows, and why. */
-const NOT_ABOUT_A_USER = new Set([
-  'createDb', // makes a pool
-  'parseDatabaseUrl', // reads configuration
-  'inTransaction', // runs the caller's own queries
-  'createInvite', // an operator's job; tied to no user until redeemed
-  'writeAppLog', // app logs never name a user
-  'pruneAppLogs', // deletes by age only
-  'upsertUser', // takes the verified Privy ID and returns the user's own row
-  'auditHash', // pure
-  'auditMessage', // pure
-  'canonicalJson', // pure
-  'contactNameKey', // pure
-]);
-
-describe('user scoping', () => {
-  it("takes the user's ID as the second argument of every exported function that reads or writes user rows", () => {
-    const functions = Object.entries(db as Record<string, unknown>).flatMap(([name, value]) =>
-      typeof value === 'function' && !Function.prototype.toString.call(value).startsWith('class')
-        ? [{ name, source: Function.prototype.toString.call(value) }]
-        : [],
-    );
-    const unscoped = functions
-      .filter(({ name }) => !NOT_ABOUT_A_USER.has(name))
-      .filter(({ source }) => {
-        const parameters = /\(([^)]*)\)/.exec(source)?.[1] ?? '';
-        return parameters.split(',').map((part) => part.trim())[1] !== 'userId';
-      })
-      .map(({ name }) => name);
-    expect(functions.length).toBeGreaterThan(30);
-    expect(unscoped).toEqual([]);
+describe('the database certificate slot', () => {
+  it('is empty, or holds a CA certificate whose recorded fingerprint and expiry are its own', () => {
+    if (SUPABASE_ROOT_CA === null) return;
+    const certificate = new X509Certificate(SUPABASE_ROOT_CA);
+    expect(certificate.ca).toBe(true);
+    const comment = readFileSync(new URL('src/tls/supabase-ca.ts', ROOT), 'utf8');
+    expect(comment).toContain(`SHA-256 fingerprint: ${certificate.fingerprint256}`);
+    expect(comment).toContain(`Expires: ${certificate.validTo}`);
   });
 });

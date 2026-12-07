@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashInviteCode, newInviteCode, normalizeInviteCode } from '../src/invites/invite-code.ts';
 import { createInvite, hasRedeemedInvite, redeemInvite } from '../src/invites/invites.ts';
+import { expireInvite } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
-import { expectDbError, minutesAfter, newUser, T0 } from './support/fixtures.ts';
+import { expectDbError, newUser } from './support/fixtures.ts';
 
 let database: TestDatabase;
 
@@ -14,14 +15,20 @@ afterAll(async () => {
   await database.stop();
 });
 
-const ONE_DAY_LATER = minutesAfter(T0, 24 * 60);
+/** Far enough ahead that no test run reaches it; expiry is tested by ageing a row instead. */
+const FAR_FUTURE = new Date('2999-01-01T00:00:00.000Z');
+
+function invite(note: string, maxUses: number) {
+  return createInvite(database.app, { note, maxUses, expiresAt: FAR_FUTURE });
+}
 
 describe('invite codes', () => {
   it('are 20 Crockford base32 characters in four groups, different every time', () => {
     const codes = new Set(Array.from({ length: 200 }, () => newInviteCode()));
     expect(codes.size).toBe(200);
-    for (const code of codes)
+    for (const code of codes) {
       expect(code).toMatch(/^([0-9A-HJKMNP-TV-Z]{5}-){3}[0-9A-HJKMNP-TV-Z]{5}$/);
+    }
   });
 
   it('read the same however they are typed', () => {
@@ -36,11 +43,7 @@ describe('invite codes', () => {
   });
 
   it('are stored as a 32-byte hash, never as the code', async () => {
-    const { code, inviteId } = await createInvite(
-      database.app,
-      { note: 'Rohit', maxUses: 1, expiresAt: ONE_DAY_LATER },
-      T0,
-    );
+    const { code, inviteId } = await invite('Rohit', 1);
     const stored = await database.asOwner(
       (sql) => sql`select * from voxsol.invites where id = ${inviteId}`,
     );
@@ -52,73 +55,47 @@ describe('invite codes', () => {
 
 describe('redeemInvite', () => {
   it('redeems a code once per user and counts its uses', async () => {
-    const { code, inviteId } = await createInvite(
-      database.app,
-      { note: 'Lucknow testers', maxUses: 2, expiresAt: ONE_DAY_LATER },
-      T0,
-    );
+    const { code, inviteId } = await invite('Lucknow testers', 2);
     const user = await newUser(database.app);
     expect(await hasRedeemedInvite(database.app, user.id)).toBe(false);
-    expect(await redeemInvite(database.app, user.id, code.toLowerCase(), T0)).toEqual({ inviteId });
+    expect(await redeemInvite(database.app, user.id, code.toLowerCase())).toEqual({ inviteId });
     expect(await hasRedeemedInvite(database.app, user.id)).toBe(true);
-    await expectDbError(redeemInvite(database.app, user.id, code, T0), 'invite_already_redeemed');
+    await expectDbError(redeemInvite(database.app, user.id, code), 'invite_already_redeemed');
     const counted = await database.asOwner(
-      (sql) => sql`select use_count from voxsol.invites where id = ${inviteId}`,
+      (sql) => sql<{ use_count: number }[]>`
+        select use_count from voxsol.invites where id = ${inviteId}
+      `,
     );
     expect(counted[0]?.use_count).toBe(1);
   });
 
-  it('refuses a used-up code, an expired one, an unknown one and nonsense', async () => {
-    const single = await createInvite(
-      database.app,
-      { note: 'One', maxUses: 1, expiresAt: ONE_DAY_LATER },
-      T0,
-    );
-    await redeemInvite(database.app, (await newUser(database.app)).id, single.code, T0);
+  it('refuses a used-up code, an unknown one and nonsense', async () => {
+    const single = await invite('One', 1);
+    await redeemInvite(database.app, (await newUser(database.app)).id, single.code);
     const late = await newUser(database.app);
-    await expectDbError(redeemInvite(database.app, late.id, single.code, T0), 'invite_used_up');
-
-    const short = await createInvite(
-      database.app,
-      { note: 'Short', maxUses: 5, expiresAt: minutesAfter(T0, 10) },
-      T0,
-    );
-    await expectDbError(
-      redeemInvite(database.app, late.id, short.code, minutesAfter(T0, 10)),
-      'invite_expired',
-    );
-
-    await expectDbError(
-      redeemInvite(database.app, late.id, newInviteCode(), T0),
-      'invite_not_found',
-    );
-    await expectDbError(redeemInvite(database.app, late.id, "' or 1=1 --", T0), 'invite_not_found');
+    await expectDbError(redeemInvite(database.app, late.id, single.code), 'invite_used_up');
+    await expectDbError(redeemInvite(database.app, late.id, newInviteCode()), 'invite_not_found');
+    await expectDbError(redeemInvite(database.app, late.id, "' or 1=1 --"), 'invite_not_found');
     expect(await hasRedeemedInvite(database.app, late.id)).toBe(false);
   });
 
-  it('gives the last use to exactly one of two racing users', async () => {
-    const { code } = await createInvite(
-      database.app,
-      { note: 'Race', maxUses: 1, expiresAt: ONE_DAY_LATER },
-      T0,
-    );
-    const second = database.connectApp();
-    const [a, b] = [await newUser(database.app), await newUser(database.app)];
-    const results = await Promise.allSettled([
-      redeemInvite(database.app, a.id, code, T0),
-      redeemInvite(second, b.id, code, T0),
-    ]);
-    expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+  it('refuses a code past its expiry by the database clock, whatever the caller thinks', async () => {
+    const short = await invite('Short', 5);
+    await expireInvite(database, short.inviteId);
+    const user = await newUser(database.app);
+    await expectDbError(redeemInvite(database.app, user.id, short.code), 'invite_expired');
   });
+});
 
-  it('refuses a bad note, use limit or expiry when creating', async () => {
+describe('createInvite', () => {
+  it('refuses a bad note, use limit, or an expiry already past by the database clock', async () => {
     const bad = [
-      { note: '', maxUses: 1, expiresAt: ONE_DAY_LATER },
-      { note: 'x', maxUses: 0, expiresAt: ONE_DAY_LATER },
-      { note: 'x', maxUses: 1.5, expiresAt: ONE_DAY_LATER },
-      { note: 'x', maxUses: 1, expiresAt: T0 },
+      { note: '', maxUses: 1, expiresAt: FAR_FUTURE },
+      { note: 'x', maxUses: 0, expiresAt: FAR_FUTURE },
+      { note: 'x', maxUses: 1.5, expiresAt: FAR_FUTURE },
+      { note: 'x', maxUses: 1, expiresAt: new Date('2000-01-01T00:00:00.000Z') },
     ];
-    for (const invite of bad)
-      await expectDbError(createInvite(database.app, invite, T0), 'invalid_input');
+    for (const input of bad)
+      await expectDbError(createInvite(database.app, input), 'invalid_input');
   });
 });

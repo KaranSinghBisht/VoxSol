@@ -8,15 +8,16 @@ import {
   recordLedgerEntry,
 } from '../src/ledger/ledger.ts';
 import { createProposal } from '../src/proposals/proposals.ts';
+import { ageLedger, dbNow, expectBetween } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import {
   expectDbError,
-  minutesAfter,
+  newContact,
   newUser,
+  sendProposal,
   signature,
   SOL_MINT,
   swapProposal,
-  T0,
   USDC_MINT,
 } from './support/fixtures.ts';
 
@@ -68,15 +69,15 @@ function receiveEntry(label: string, amount: string): NewLedgerEntry {
 describe('recordLedgerEntry', () => {
   it('records a swap with its movements, amounts and values exactly as given', async () => {
     const user = await newUser(database.app);
-    const proposal = await createProposal(database.app, user.id, swapProposal(), T0);
-    const { created, entry } = await recordLedgerEntry(
+    const proposal = await createProposal(database.app, user.id, swapProposal());
+    const before = await dbNow(database);
+    const recorded = await recordLedgerEntry(
       database.app,
       user.id,
       swapEntry('swap-1', proposal.id),
-      T0,
     );
-    expect(created).toBe(true);
-    expect(entry).toMatchObject({
+    expect(recorded.created).toBe(true);
+    expect(recorded.entry).toMatchObject({
       signature: signature('swap-1'),
       kind: 'swap',
       proposalId: proposal.id,
@@ -85,31 +86,22 @@ describe('recordLedgerEntry', () => {
       feeLamports: '5000',
       valuation: { currency: 'INR', usdRate: '84.125' },
       movements: swapEntry('swap-1', null).movements,
-      createdAt: T0,
     });
+    expectBetween(recorded.entry.createdAt, before, await dbNow(database));
   });
 
   it('keeps every digit of a u64 amount', async () => {
     const user = await newUser(database.app);
-    const { entry } = await recordLedgerEntry(
-      database.app,
-      user.id,
-      receiveEntry('max', '18446744073709551615'),
-      T0,
-    );
+    const max = receiveEntry('max', '18446744073709551615');
+    const { entry } = await recordLedgerEntry(database.app, user.id, max);
     expect(entry.movements[0]?.amount).toBe('18446744073709551615');
     expect(entry.finalizedSlot).toBe('312345678');
   });
 
   it('records a retried signature once, and says so', async () => {
     const user = await newUser(database.app);
-    const first = await recordLedgerEntry(database.app, user.id, receiveEntry('retry', '1000'), T0);
-    const again = await recordLedgerEntry(
-      database.app,
-      user.id,
-      receiveEntry('retry', '999'),
-      minutesAfter(T0, 1),
-    );
+    const first = await recordLedgerEntry(database.app, user.id, receiveEntry('retry', '1000'));
+    const again = await recordLedgerEntry(database.app, user.id, receiveEntry('retry', '999'));
     expect(again.created).toBe(false);
     expect(again.entry).toEqual(first.entry);
     expect(await listLedger(database.app, user.id, { limit: 10 })).toHaveLength(1);
@@ -124,41 +116,43 @@ describe('recordLedgerEntry', () => {
         { direction: 'out', mint: USDC_MINT, amount: '1500000', usdPrice: null, fiatValue: null },
       ],
     };
-    expect((await recordLedgerEntry(database.app, sender.id, send, T0)).created).toBe(true);
-    expect(
-      (
-        await recordLedgerEntry(
-          database.app,
-          receiver.id,
-          receiveEntry('between-us', '1500000'),
-          T0,
-        )
-      ).created,
-    ).toBe(true);
+    expect((await recordLedgerEntry(database.app, sender.id, send)).created).toBe(true);
+    const received = receiveEntry('between-us', '1500000');
+    expect((await recordLedgerEntry(database.app, receiver.id, received)).created).toBe(true);
   });
 
-  it("refuses another user's proposal, and malformed entries", async () => {
+  it("refuses another user's proposal, one of another kind, and a proposal recorded twice", async () => {
     const [user, other] = [await newUser(database.app), await newUser(database.app)];
-    const theirs = await createProposal(database.app, other.id, swapProposal(), T0);
-    await expectDbError(
-      recordLedgerEntry(database.app, user.id, swapEntry('stolen', theirs.id), T0),
-      'proposal_not_found',
-    );
+    const theirs = await createProposal(database.app, other.id, swapProposal());
+    const stolen = recordLedgerEntry(database.app, user.id, swapEntry('stolen', theirs.id));
+    await expectDbError(stolen, 'proposal_not_found');
+    const mom = await newContact(database.app, user, 'Mom');
+    const send = await createProposal(database.app, user.id, sendProposal(mom));
+    const wrongKind = recordLedgerEntry(database.app, user.id, swapEntry('wrong-kind', send.id));
+    await expectDbError(wrongKind, 'proposal_not_found');
+    const swap = await createProposal(database.app, user.id, swapProposal());
+    await recordLedgerEntry(database.app, user.id, swapEntry('once', swap.id));
+    const twice = recordLedgerEntry(database.app, user.id, swapEntry('twice', swap.id));
+    await expectDbError(twice, 'conflict');
+  });
+
+  it('refuses malformed entries', async () => {
+    const user = await newUser(database.app);
     const good = swapEntry('bad', null);
+    const [out, into] = good.movements;
     const bad: unknown[] = [
       { ...good, movements: [] },
       { ...good, status: 'finalized' },
       { ...good, kind: 'receive' },
-      { ...receiveEntry('r', '1'), proposalId: theirs.id },
       { ...good, valuation: null },
-      { ...good, movements: [{ ...good.movements[0], amount: 1.5 }, good.movements[1]] },
-      { ...good, movements: [{ ...good.movements[0], usdPrice: '1e3' }, good.movements[1]] },
+      { ...good, movements: [{ ...out, amount: 1.5 }, into] },
+      { ...good, movements: [{ ...out, usdPrice: '1e3' }, into] },
       { ...good, valuation: { currency: 'INR', usdRate: '0' } },
       { ...good, signature: 'not-a-signature' },
     ];
     for (const entry of bad) {
       await expectDbError(
-        recordLedgerEntry(database.app, user.id, entry as never, T0),
+        recordLedgerEntry(database.app, user.id, entry as never),
         'invalid_input',
       );
     }
@@ -168,70 +162,62 @@ describe('recordLedgerEntry', () => {
 describe('ledger status', () => {
   it('moves submitted to finalized with its slot, or to failed, and nowhere else', async () => {
     const user = await newUser(database.app);
-    await recordLedgerEntry(database.app, user.id, swapEntry('to-final', null), T0);
+    await recordLedgerEntry(database.app, user.id, swapEntry('to-final', null));
     const done = await markLedgerFinalized(
       database.app,
       user.id,
       signature('to-final'),
       '312345999',
-      minutesAfter(T0, 1),
     );
-    expect([done.status, done.finalizedSlot, done.statusChangedAt]).toEqual([
-      'finalized',
-      '312345999',
-      minutesAfter(T0, 1),
-    ]);
-    await expectDbError(
-      markLedgerFailed(database.app, user.id, signature('to-final'), minutesAfter(T0, 2)),
-      'invalid_transition',
-    );
+    expect([done.status, done.finalizedSlot]).toEqual(['finalized', '312345999']);
+    const late = markLedgerFailed(database.app, user.id, signature('to-final'));
+    await expectDbError(late, 'invalid_transition');
+    const again = markLedgerFinalized(database.app, user.id, signature('to-final'), '1');
+    await expectDbError(again, 'invalid_transition');
 
-    await recordLedgerEntry(database.app, user.id, swapEntry('to-fail', null), T0);
-    expect((await markLedgerFailed(database.app, user.id, signature('to-fail'), T0)).status).toBe(
+    await recordLedgerEntry(database.app, user.id, swapEntry('to-fail', null));
+    expect((await markLedgerFailed(database.app, user.id, signature('to-fail'))).status).toBe(
       'failed',
     );
-    await expectDbError(
-      markLedgerFinalized(database.app, user.id, signature('to-fail'), '1', T0),
-      'invalid_transition',
-    );
-    await expectDbError(
-      markLedgerFailed(database.app, user.id, signature('nothing'), T0),
-      'ledger_entry_not_found',
-    );
+    const missing = markLedgerFailed(database.app, user.id, signature('nothing'));
+    await expectDbError(missing, 'ledger_entry_not_found');
   });
 });
 
 describe('reading the ledger', () => {
-  it('lists newest first, a page at a time', async () => {
+  it('pages newest first on (time, id), skipping nothing when entries share a time', async () => {
     const user = await newUser(database.app);
-    for (let i = 0; i < 3; i += 1) {
-      await recordLedgerEntry(
-        database.app,
-        user.id,
-        receiveEntry(`page-${String(i)}`, '1'),
-        minutesAfter(T0, i),
-      );
-    }
-    const first = await listLedger(database.app, user.id, { limit: 2 });
-    expect(first.map((entry) => entry.signature)).toEqual([
-      signature('page-2'),
-      signature('page-1'),
-    ]);
-    const next = await listLedger(database.app, user.id, {
-      limit: 2,
-      before: first[1]?.createdAt ?? null,
+    // One transaction: every entry gets the same time from the database's clock.
+    await database.app.begin(async (tx) => {
+      for (let i = 0; i < 5; i += 1) {
+        await recordLedgerEntry(tx, user.id, receiveEntry(`tie-${String(i)}`, '1'));
+      }
     });
-    expect(next.map((entry) => entry.signature)).toEqual([signature('page-0')]);
+    await recordLedgerEntry(database.app, user.id, receiveEntry('older', '1'));
+    await ageLedger(database, signature('older'), 60);
+    const seen: string[] = [];
+    let page = await listLedger(database.app, user.id, { limit: 2 });
+    while (page.length > 0) {
+      seen.push(...page.map((entry) => entry.signature));
+      const last = page[page.length - 1];
+      if (last === undefined) break;
+      page = await listLedger(database.app, user.id, {
+        limit: 2,
+        before: { createdAt: last.createdAt, id: last.id },
+      });
+    }
+    expect(seen).toHaveLength(6);
+    expect(new Set(seen).size).toBe(6);
+    expect(seen[5]).toBe(signature('older'));
     await expectDbError(listLedger(database.app, user.id, { limit: 0 }), 'invalid_input');
     await expectDbError(listLedger(database.app, user.id, { limit: 101 }), 'invalid_input');
   });
 
   it('gets one entry by signature, or null', async () => {
     const user = await newUser(database.app);
-    await recordLedgerEntry(database.app, user.id, receiveEntry('one', '7'), T0);
-    expect(
-      (await getLedgerEntry(database.app, user.id, signature('one')))?.movements[0]?.amount,
-    ).toBe('7');
+    await recordLedgerEntry(database.app, user.id, receiveEntry('one', '7'));
+    const one = await getLedgerEntry(database.app, user.id, signature('one'));
+    expect(one?.movements[0]?.amount).toBe('7');
     expect(await getLedgerEntry(database.app, user.id, signature('none'))).toBeNull();
   });
 });

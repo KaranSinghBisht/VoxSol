@@ -61,11 +61,16 @@ const ApprovalEntry = entry(
 
 const SignatureEntry = entry('signature', z.strictObject({ signature: Base58Signature }));
 
-/** Only the SHA-256 of the transcript, so the transcript itself can be deleted. */
-const TranscriptEntry = entry(
+/**
+ * Only an HMAC of the transcript under the user's own random key, so the
+ * transcript itself can be deleted, a short command can't be guessed back
+ * from the log, and erasing the key ends any way to test a guess. Written
+ * by appendTranscript only, which computes the HMAC.
+ */
+export const TranscriptEntry = entry(
   'transcript',
   z.strictObject({
-    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    hmac: z.string().regex(/^[0-9a-f]{64}$/),
     language: Language,
     source: z.enum(['voice', 'chat', 'mcp']),
   }),
@@ -80,14 +85,24 @@ const OutcomeEntry = entry(
   }),
 );
 
+/** Every entry appendAudit takes. A transcript goes through appendTranscript instead. */
 export const NewAuditEntry = z.discriminatedUnion('kind', [
   IntentEntry,
   SimulationEntry,
   ApprovalEntry,
   SignatureEntry,
-  TranscriptEntry,
   OutcomeEntry,
 ]);
 
 export type NewAuditEntry = z.input<typeof NewAuditEntry>;
-export type AuditKind = NewAuditEntry['kind'];
+export type AuditKind = NewAuditEntry['kind'] | 'transcript';
+
+/** A transcript to record: its text is hashed with the user's key and never stored. */
+export const NewTranscript = z.strictObject({
+  proposalId: RowId.nullable(),
+  text: z.string().min(1).max(10_000),
+  language: Language,
+  source: z.enum(['voice', 'chat', 'mcp']),
+});
+
+export type NewTranscript = z.input<typeof NewTranscript>;

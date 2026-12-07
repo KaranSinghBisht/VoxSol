@@ -3,7 +3,7 @@ import { appendAudit } from '../src/audit/audit-log.ts';
 import { toDbError } from '../src/errors.ts';
 import { createProposal } from '../src/proposals/proposals.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
-import { address, newUser, swapProposal, T0 } from './support/fixtures.ts';
+import { address, newUser, signature, swapProposal } from './support/fixtures.ts';
 
 const API_ROLES = ['anon', 'authenticated', 'service_role'] as const;
 
@@ -38,22 +38,35 @@ async function failureOf(run: () => Promise<unknown>): Promise<string> {
 }
 
 describe("the tables are out of reach of Supabase's public API", () => {
-  it('has row level security on every table, and no policies', async () => {
+  it('has row level security on every table, and policies only for the app role', async () => {
     const rows = await database.asOwner(
-      (sql) => sql<{ relname: string; relrowsecurity: boolean; policies: string }[]>`
-        select c.relname, c.relrowsecurity,
-          (select count(*) from pg_policy p where p.polrelid = c.oid) as policies
+      (sql) => sql<{ relname: string; relrowsecurity: boolean; relforcerowsecurity: boolean }[]>`
+        select c.relname, c.relrowsecurity, c.relforcerowsecurity
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'voxsol' and c.relkind = 'r'
+        order by c.relname
       `,
     );
-    expect(rows.length).toBe(10);
-    for (const row of rows) {
-      expect({ table: row.relname, rls: row.relrowsecurity, policies: row.policies }).toEqual({
-        table: row.relname,
-        rls: true,
-        policies: '0',
-      });
+    expect(rows).toHaveLength(11);
+    for (const row of rows) expect([row.relname, row.relrowsecurity]).toEqual([row.relname, true]);
+    const policies = await database.asOwner(
+      (sql) => sql<
+        { tablename: string; roles: string[]; cmd: string; permissive: string; qual: string }[]
+      >`
+        select tablename, roles, cmd, permissive, qual from pg_policies
+        where schemaname = 'voxsol' order by tablename
+      `,
+    );
+    const withPolicy = rows
+      .map((row) => row.relname)
+      .filter((name) => name !== 'schema_migrations');
+    expect(policies.map((policy) => policy.tablename)).toEqual(withPolicy);
+    for (const policy of policies) {
+      expect([policy.roles, policy.cmd, policy.permissive]).toEqual([
+        ['voxsol_app'],
+        'ALL',
+        'PERMISSIVE',
+      ]);
     }
   });
 
@@ -79,7 +92,7 @@ describe("the tables are out of reach of Supabase's public API", () => {
 
   it('still shows anon no rows if a grant ever leaks, because no policy lets it', async () => {
     const user = await newUser(database.app);
-    await createProposal(database.app, user.id, swapProposal(), T0);
+    await createProposal(database.app, user.id, swapProposal());
     const counted = await database.asOwner(async (sql) => {
       await sql`grant usage on schema voxsol to anon`;
       await sql`grant select on all tables in schema voxsol to anon`;
@@ -113,7 +126,7 @@ describe('the app role', () => {
       rolcanlogin: false,
       rolcreaterole: false,
       rolcreatedb: false,
-      rolbypassrls: true,
+      rolbypassrls: false,
       rolinherit: false,
     });
   });
@@ -128,13 +141,11 @@ describe('the app role', () => {
 
   it('can not update an audit row, and even the owner is refused by the trigger', async () => {
     const user = await newUser(database.app);
-    const transcript = { sha256: 'a'.repeat(64), language: 'hi', source: 'voice' } as const;
-    await appendAudit(
-      database.app,
-      user.id,
-      { kind: 'transcript', proposalId: null, data: transcript },
-      T0,
-    );
+    await appendAudit(database.app, user.id, {
+      kind: 'signature',
+      proposalId: null,
+      data: { signature: signature('s') },
+    });
     const update = (): Promise<unknown> =>
       database.app`update voxsol.audit_log set kind = 'intent' where user_id = ${user.id}`;
     expect(await failureOf(update)).toBe('permission_denied');
@@ -151,7 +162,7 @@ describe('the app role', () => {
 
   it('can not change what a proposal showed or the bounds the user approved', async () => {
     const user = await newUser(database.app);
-    const { id } = await createProposal(database.app, user.id, swapProposal(), T0);
+    const { id } = await createProposal(database.app, user.id, swapProposal());
     const changes = [
       () => database.app`update voxsol.proposals set input_amount = 1 where id = ${id}`,
       () => database.app`update voxsol.proposals set min_output_amount = 1 where id = ${id}`,

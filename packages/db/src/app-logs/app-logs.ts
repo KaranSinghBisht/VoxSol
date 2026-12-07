@@ -2,7 +2,7 @@ import { containsAddressLike } from '@voxsol/intents';
 import { z } from 'zod';
 import type { Queryable } from '../client.ts';
 import { guard } from '../errors.ts';
-import { Moment, parseInput, parseRow, StorableText } from '../schemas.ts';
+import { parseInput, parseRow, StorableText } from '../schemas.ts';
 
 /** How long app logs are kept. The plan's rule, and the database function's. */
 export const APP_LOG_RETENTION_DAYS = 180;
@@ -37,27 +37,25 @@ const NewAppLog = z.strictObject({
 
 export type NewAppLog = z.input<typeof NewAppLog>;
 
-/** Writes one structured log line. Not tied to a user, and must never name one. */
-export async function writeAppLog(db: Queryable, line: NewAppLog, now: Date): Promise<void> {
+/** Writes one structured log line, timed by the database. Not tied to a user, and must never name one. */
+export async function writeAppLog(db: Queryable, line: NewAppLog): Promise<void> {
   const input = parseInput(NewAppLog, line);
-  const at = parseInput(Moment, now);
   await guard(async () => {
     await db`
-      insert into voxsol.app_logs (logged_at, level, event, fields)
-      values (${at}, ${input.level}, ${input.event}, ${db.json(input.fields)})
+      insert into voxsol.app_logs (level, event, fields)
+      values (${input.level}, ${input.event}, ${db.json(input.fields)})
     `;
   });
 }
 
 /**
- * Deletes app logs older than 180 days before `now` and returns how many.
- * The database never deletes past its own clock, whatever `now` says.
- * Meant for a daily job; the README shows how to schedule it in Postgres.
+ * Deletes app logs older than 180 days by the database's clock and returns
+ * how many. Meant for a daily job; the README shows how to schedule it in
+ * Postgres itself.
  */
-export async function pruneAppLogs(db: Queryable, now: Date): Promise<number> {
-  const at = parseInput(Moment, now);
+export async function pruneAppLogs(db: Queryable): Promise<number> {
   return guard(async () => {
-    const rows = await db`select voxsol.prune_app_logs(${at}) as pruned`;
+    const rows = await db`select voxsol.prune_app_logs() as pruned`;
     return Number(parseRow(z.object({ pruned: z.string() }), rows[0]).pruned);
   });
 }

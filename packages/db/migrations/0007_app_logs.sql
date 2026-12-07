@@ -8,7 +8,7 @@
 
 create table voxsol.app_logs (
   id bigint generated always as identity primary key,
-  logged_at timestamptz not null,
+  logged_at timestamptz not null default voxsol.clock(),
   level text not null check (level in ('info', 'warn', 'error')),
   event text not null
     check (char_length(event) <= 64 and event ~ '^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$'),
@@ -18,11 +18,10 @@ create table voxsol.app_logs (
 
 create index app_logs_logged_at on voxsol.app_logs (logged_at);
 
--- Deletes the rows older than 180 days and returns how many. The app may
--- call it but can't delete rows itself, and `as_of` can only make it delete
--- less: the cutoff is never later than the database's own clock allows.
--- Schedule it daily (the README shows pg_cron).
-create function voxsol.prune_app_logs(as_of timestamptz default now())
+-- Deletes the rows older than 180 days by the database's clock and returns
+-- how many. The app may call it but can't delete rows itself. Schedule it
+-- daily (the README shows pg_cron).
+create function voxsol.prune_app_logs()
 returns bigint
 language sql
 security definer
@@ -30,16 +29,17 @@ set search_path = ''
 as $$
   with pruned as (
     delete from voxsol.app_logs
-    where logged_at < least(as_of, pg_catalog.now()) - interval '180 days'
+    where logged_at < voxsol.clock() - interval '180 days'
     returning 1
   )
   select count(*) from pruned;
 $$;
-revoke all on function voxsol.prune_app_logs(timestamptz) from public;
-grant execute on function voxsol.prune_app_logs(timestamptz) to voxsol_app;
+revoke all on function voxsol.prune_app_logs() from public;
+grant execute on function voxsol.prune_app_logs() to voxsol_app;
 
 alter table voxsol.app_logs enable row level security;
+create policy app_access on voxsol.app_logs to voxsol_app using (true) with check (true);
 revoke all on table voxsol.app_logs from public;
-grant insert on table voxsol.app_logs to voxsol_app;
+grant insert (level, event, fields) on table voxsol.app_logs to voxsol_app;
 
 call voxsol.revoke_api_roles();

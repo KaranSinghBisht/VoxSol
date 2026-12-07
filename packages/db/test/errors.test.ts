@@ -48,6 +48,8 @@ describe('toDbError', () => {
       ['VX005', undefined, 'immutable'],
       ['VX006', undefined, 'proposal_expired'],
       ['VX007', undefined, 'wallet_mismatch'],
+      ['VX008', undefined, 'invalid_input'],
+      ['23503', 'contacts_signer', 'wallet_mismatch'],
       ['23505', 'contacts_live_name', 'contact_name_taken'],
       ['23505', 'something_else', 'conflict'],
       ['23503', 'proposals_contact', 'contact_not_found'],
@@ -73,6 +75,9 @@ describe('toDbError', () => {
     expect(toDbError(withCode('ECONNREFUSED')).code).toBe('unavailable');
     expect(toDbError(withCode('CONNECT_TIMEOUT')).code).toBe('unavailable');
     expect(toDbError(withCode('QUEUE_TIMEOUT')).code).toBe('timeout');
+    expect(toDbError(withCode('SELF_SIGNED_CERT_IN_CHAIN')).code).toBe('tls_unverified');
+    expect(toDbError(withCode('ERR_TLS_CERT_ALTNAME_INVALID')).code).toBe('tls_unverified');
+    expect(toDbError(withCode('SSL_NOT_SUPPORTED')).code).toBe('tls_unverified');
     expect(toDbError(withCode('lower-case code')).code).toBe('database_error');
     expect(toDbError(new TypeError('x')).code).toBe('database_error');
     expect(toDbError('a string').code).toBe('database_error');
@@ -96,6 +101,8 @@ describe('the connection string', () => {
       'mysql://user:s3cret@host/db',
       'postgresql://host:5432/postgres',
       'postgresql://user@host:5432/postgres',
+      'postgresql://user:s3cret@host:5432/postgres?sslmode=disable',
+      'postgresql://user:s3cret@host:5432/postgres?sslrootcert=/tmp/x',
     ];
     for (const value of bad) {
       let thrown: unknown;
@@ -110,22 +117,27 @@ describe('the connection string', () => {
     }
   });
 
-  it('builds a pool without connecting, and refuses a silly pool size', async () => {
-    const db = createDb(GOOD);
+  const CA = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
+
+  it('refuses to make a pool with no certificate to verify the server against', () => {
+    expect(() => createDb(GOOD)).toThrow(expect.objectContaining({ code: 'tls_ca_missing' }));
+    expect(() => createDb(GOOD, { caCertificate: '' })).toThrow(
+      expect.objectContaining({ code: 'tls_ca_missing' }),
+    );
+  });
+
+  it('builds a pool that verifies the server, without connecting', async () => {
+    const db = createDb(GOOD, { caCertificate: CA });
     expect(db.options.prepare).toBe(false);
     expect(db.options.max_pipeline).toBe(1);
     expect(db.options.max).toBe(3);
-    expect(db.options.ssl).toBe('require');
-    await db.end();
-    expect(() => createDb(GOOD, { max: 0 })).toThrow(DbError);
-    expect(() => createDb(GOOD, { max: 1.5 })).toThrow(DbError);
-  });
-
-  it('verifies the server certificate when given the root certificate', async () => {
-    const db = createDb(GOOD, {
-      caCertificate: '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
+    expect(db.options.ssl).toMatchObject({
+      ca: CA,
+      rejectUnauthorized: true,
+      servername: 'aws-0-ap-south-1.pooler.supabase.com',
     });
-    expect(db.options.ssl).toMatchObject({ rejectUnauthorized: true });
     await db.end();
+    expect(() => createDb(GOOD, { caCertificate: CA, max: 0 })).toThrow(DbError);
+    expect(() => createDb(GOOD, { caCertificate: CA, max: 1.5 })).toThrow(DbError);
   });
 });

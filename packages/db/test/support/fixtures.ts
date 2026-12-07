@@ -3,7 +3,12 @@ import { TOKENS } from '@voxsol/intents';
 import { expect } from 'vitest';
 import type { Db } from '../../src/client.ts';
 import { DbError, type DbErrorCode } from '../../src/errors.ts';
-import { addContact, type Contact } from '../../src/contacts/contacts.ts';
+import {
+  addContact,
+  verifiedContact,
+  type Contact,
+  type ContactFields,
+} from '../../src/contacts/contacts.ts';
 import type { NewProposal } from '../../src/proposals/proposal-input.ts';
 import { setUserWallet, upsertUser } from '../../src/users/users.ts';
 import type { User } from '../../src/users/user-row.ts';
@@ -53,37 +58,34 @@ export function signature(label: string): string {
 export const SOL_MINT = TOKENS.SOL.mint;
 export const USDC_MINT = TOKENS.USDC.mint;
 
-/** The fixed clock every test starts from. */
-export const T0 = new Date('2026-12-07T10:00:00.000Z');
-
-export function minutesAfter(start: Date, minutes: number): Date {
-  return new Date(start.getTime() + minutes * 60_000);
-}
-
 let users = 0;
 
 /** A new user, with a verified wallet of its own. */
 export async function newUser(db: Db): Promise<User> {
   users += 1;
   const label = `${String(process.pid)}x${String(users)}`;
-  const user = await upsertUser(db, `did:privy:test${label}`, T0);
-  return setUserWallet(db, user.id, address(`wallet:${label}`), T0);
+  const user = await upsertUser(db, `did:privy:test${label}`);
+  return setUserWallet(db, user.id, address(`wallet:${label}`));
 }
 
-/** A signed contact, in the shape the browser would send. */
-export function contactInput(name: string, label = name) {
+/** A contact record as the signed-message verifier would hand it over, signed by `user`'s wallet. */
+export function contactFields(
+  user: User,
+  name: string,
+  label = `${user.id}:${name}`,
+): ContactFields {
   const to = address(`contact:${label}`);
   return {
     name,
     address: to,
-    signedMessage: `VoxSol contact\nName: ${name}\nAddress: ${to}`,
+    signer: user.walletAddress ?? '',
+    signedMessage: new TextEncoder().encode(`VoxSol contact\nName: ${name}\nAddress: ${to}`),
     signature: signature(`contact:${label}`),
-    signedAt: T0,
   };
 }
 
 export async function newContact(db: Db, user: User, name: string): Promise<Contact> {
-  return addContact(db, user.id, contactInput(name, `${user.id}:${name}`), T0);
+  return addContact(db, user.id, verifiedContact(contactFields(user, name)));
 }
 
 /** A swap proposal: 0.5 SOL for at least 60 USDC. */

@@ -4,7 +4,6 @@ import { DbError, guard } from '../errors.ts';
 import {
   CurrencyCode,
   Language,
-  Moment,
   parseInput,
   parseRow,
   PrivyUserId,
@@ -29,19 +28,17 @@ function theUser(rows: readonly unknown[]): User {
 
 /**
  * The user for a verified Privy user ID, created on first sight, with
- * last_seen_at moved forward. Call it with the `sub` of a token the server
- * has verified, never with an ID from the request.
+ * last_seen_at set to now. Call it with the `sub` of a token the server has
+ * verified, never with an ID from the request. Every time this package
+ * records comes from the database's clock (voxsol.clock()).
  */
-export async function upsertUser(db: Queryable, privyUserId: string, now: Date): Promise<User> {
+export async function upsertUser(db: Queryable, privyUserId: string): Promise<User> {
   const id = parseInput(PrivyUserId, privyUserId);
-  const at = parseInput(Moment, now);
   return guard(async () =>
     theUser(
       await db`
-        insert into voxsol.users (privy_user_id, created_at, last_seen_at)
-        values (${id}, ${at}, ${at})
-        on conflict (privy_user_id) do update
-          set last_seen_at = greatest(voxsol.users.last_seen_at, excluded.last_seen_at)
+        insert into voxsol.users (privy_user_id) values (${id})
+        on conflict (privy_user_id) do update set last_seen_at = voxsol.clock()
         returning *
       `,
     ),
@@ -66,15 +63,14 @@ export async function setUserWallet(
   db: Queryable,
   userId: string,
   walletAddress: string,
-  now: Date,
 ): Promise<User> {
   const id = parseInput(UserId, userId);
   const address = parseInput(SolanaAddress, walletAddress);
-  const at = parseInput(Moment, now);
   return guard(async () => {
     const rows = await db`
       update voxsol.users
-      set wallet_address = ${address}, wallet_verified_at = coalesce(wallet_verified_at, ${at})
+      set wallet_address = ${address},
+          wallet_verified_at = coalesce(wallet_verified_at, voxsol.clock())
       where id = ${id} and (wallet_address is null or wallet_address = ${address})
       returning *
     `;
@@ -106,13 +102,12 @@ export async function setUserPreferences(
 }
 
 /** Records that the user confirmed being 18 or older. The first time counts; later calls keep it. */
-export async function confirmAdult(db: Queryable, userId: string, now: Date): Promise<User> {
+export async function confirmAdult(db: Queryable, userId: string): Promise<User> {
   const id = parseInput(UserId, userId);
-  const at = parseInput(Moment, now);
   return guard(async () =>
     theUser(
       await db`
-        update voxsol.users set adult_confirmed_at = coalesce(adult_confirmed_at, ${at})
+        update voxsol.users set adult_confirmed_at = coalesce(adult_confirmed_at, voxsol.clock())
         where id = ${id}
         returning *
       `,
@@ -120,20 +115,14 @@ export async function confirmAdult(db: Queryable, userId: string, now: Date): Pr
   );
 }
 
-/** Records which version of the Terms the user accepted, and when. */
-export async function acceptTerms(
-  db: Queryable,
-  userId: string,
-  version: string,
-  now: Date,
-): Promise<User> {
+/** Records which version of the Terms the user accepted, now. */
+export async function acceptTerms(db: Queryable, userId: string, version: string): Promise<User> {
   const id = parseInput(UserId, userId);
   const label = parseInput(DocumentVersion, version);
-  const at = parseInput(Moment, now);
   return guard(async () =>
     theUser(
       await db`
-        update voxsol.users set terms_version = ${label}, terms_accepted_at = ${at}
+        update voxsol.users set terms_version = ${label}, terms_accepted_at = voxsol.clock()
         where id = ${id}
         returning *
       `,
@@ -141,20 +130,18 @@ export async function acceptTerms(
   );
 }
 
-/** Records which version of the privacy notice the user accepted, and when. */
+/** Records which version of the privacy notice the user accepted, now. */
 export async function acceptPrivacyNotice(
   db: Queryable,
   userId: string,
   version: string,
-  now: Date,
 ): Promise<User> {
   const id = parseInput(UserId, userId);
   const label = parseInput(DocumentVersion, version);
-  const at = parseInput(Moment, now);
   return guard(async () =>
     theUser(
       await db`
-        update voxsol.users set privacy_version = ${label}, privacy_accepted_at = ${at}
+        update voxsol.users set privacy_version = ${label}, privacy_accepted_at = voxsol.clock()
         where id = ${id}
         returning *
       `,

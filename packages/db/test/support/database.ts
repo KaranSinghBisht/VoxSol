@@ -29,6 +29,8 @@ export interface TestDatabase {
   readonly asOwner: <T>(work: (sql: Tx) => Promise<T>) => Promise<T>;
   /** Another connection as voxsol_app, for racing two requests. */
   readonly connectApp: () => Db;
+  /** The Unix socket PGlite listens on, for tests that put something in front of it. */
+  readonly socketPath: string;
   readonly stop: () => Promise<void>;
 }
 
@@ -47,9 +49,10 @@ async function createSupabaseRoles(owner: Db): Promise<void> {
 export async function startTestDatabase(options: TestDatabaseOptions = {}): Promise<TestDatabase> {
   const dir = mkdtempSync(join(tmpdir(), 'voxsol-db-'));
   const pglite = await PGlite.create();
+  const socketPath = join(dir, '.s.PGSQL.5432');
   const server = new PGLiteSocketServer({
     db: pglite,
-    path: join(dir, '.s.PGSQL.5432'),
+    path: socketPath,
     maxConnections: 8,
   });
   await server.start();
@@ -90,5 +93,5 @@ export async function startTestDatabase(options: TestDatabaseOptions = {}): Prom
     await pglite.close();
     rmSync(dir, { recursive: true, force: true });
   };
-  return { app: connect(), owner, asOwner, connectApp: connect, stop };
+  return { app: connect(), owner, asOwner, connectApp: connect, socketPath, stop };
 }

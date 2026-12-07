@@ -1,23 +1,36 @@
 import { z } from 'zod';
 import type { Queryable, Tx } from '../client.ts';
 import { DbError, guard } from '../errors.ts';
-import { Base58Signature, BaseUnits, Moment, parseInput, parseRow, UserId } from '../schemas.ts';
+import {
+  Base58Signature,
+  BaseUnits,
+  Moment,
+  parseInput,
+  parseRow,
+  RowId,
+  UserId,
+} from '../schemas.ts';
 import { inTransaction } from '../transaction.ts';
 import { NewLedgerEntry } from './ledger-input.ts';
 import { LedgerEntryRow, type LedgerEntry } from './ledger-row.ts';
 
 type EntryInput = z.output<typeof NewLedgerEntry>;
 
+/** Where a page of the ledger ends: the last entry's time and ID. */
+const Cursor = z.strictObject({ createdAt: Moment, id: RowId });
+export type LedgerCursor = z.input<typeof Cursor>;
+
 interface EntryFilter {
   readonly signature: string | null;
-  readonly before: Date | null;
+  readonly before: z.output<typeof Cursor> | null;
   readonly limit: number;
 }
 
 /**
- * The user's entries, newest first, each with its movements in order. The
- * movements are built as JSON with every number cast to text first, so no
- * amount passes through a JavaScript number.
+ * The user's entries, newest first, each with its movements in order. Ties
+ * on time are broken by ID, so paging on (created_at, id) skips nothing.
+ * The movements are built as JSON with every number cast to text first, so
+ * no amount passes through a JavaScript number.
  */
 async function selectEntries(
   db: Queryable,
@@ -37,7 +50,8 @@ async function selectEntries(
     from voxsol.ledger_entries e
     where e.user_id = ${userId}
       and (${filter.signature}::text is null or e.signature = ${filter.signature})
-      and (${filter.before}::timestamptz is null or e.created_at < ${filter.before})
+      and (${filter.before?.createdAt ?? null}::timestamptz is null
+        or (e.created_at, e.id) < (${filter.before?.createdAt ?? null}, ${filter.before?.id ?? null}::uuid))
     order by e.created_at desc, e.id desc
     limit ${filter.limit}
   `;
@@ -52,8 +66,8 @@ async function readEntry(db: Queryable, userId: string, signature: string): Prom
 
 const ListOptions = z.strictObject({
   limit: z.int().min(1).max(100),
-  /** Only entries created before this moment: pass the last entry's createdAt to page. */
-  before: Moment.nullable().optional(),
+  /** Only entries after this one in the listing: pass the last entry's createdAt and id to page. */
+  before: Cursor.nullable().optional(),
 });
 
 /** The user's ledger, newest first, `limit` entries at a time. */
@@ -67,15 +81,15 @@ export async function listLedger(
   return guard(() => selectEntries(db, id, { signature: null, before: before ?? null, limit }));
 }
 
-async function insertEntry(tx: Tx, userId: string, entry: EntryInput, now: Date) {
+async function insertEntry(tx: Tx, userId: string, entry: EntryInput): Promise<string | null> {
   const rows = await tx`
     insert into voxsol.ledger_entries (
       user_id, signature, kind, proposal_id, status, finalized_slot, fee_lamports,
-      currency, usd_rate, created_at, status_changed_at
+      currency, usd_rate
     ) values (
       ${userId}, ${entry.signature}, ${entry.kind}, ${entry.proposalId}, ${entry.status},
       ${entry.finalizedSlot}, ${entry.feeLamports}, ${entry.valuation?.currency ?? null},
-      ${entry.valuation?.usdRate ?? null}, ${now}, ${now}
+      ${entry.valuation?.usdRate ?? null}
     )
     on conflict (user_id, signature) do nothing
     returning id
@@ -87,22 +101,24 @@ async function insertEntry(tx: Tx, userId: string, entry: EntryInput, now: Date)
  * Records a swap, send or receive with its token movements. A signature
  * this user already has is not recorded again: the result says
  * `created: false` and carries the entry as first written, so a retry is
- * harmless. proposal_not_found if proposalId is not one of this user's.
+ * harmless. proposal_not_found if proposalId is not one of this user's
+ * proposals of the same kind; conflict if that proposal is already recorded
+ * under another signature. The caller must have checked on chain that the
+ * transaction involves the user's verified wallet.
  */
 export async function recordLedgerEntry(
   db: Queryable,
   userId: string,
   entry: NewLedgerEntry,
-  now: Date,
 ): Promise<{ readonly created: boolean; readonly entry: LedgerEntry }> {
   const id = parseInput(UserId, userId);
   const input = parseInput(NewLedgerEntry, entry);
-  const at = parseInput(Moment, now);
   return guard(() =>
     inTransaction(db, async (tx) => {
-      const entryId = await insertEntry(tx, id, input, at);
-      if (entryId === null)
+      const entryId = await insertEntry(tx, id, input);
+      if (entryId === null) {
         return { created: false, entry: await readEntry(tx, id, input.signature) };
+      }
       for (const [ordinal, movement] of input.movements.entries()) {
         await tx`
           insert into voxsol.ledger_movements
@@ -127,12 +143,8 @@ export async function getLedgerEntry(
   const id = parseInput(UserId, userId);
   const sig = parseInput(Base58Signature, signature);
   return guard(async () => {
-    try {
-      return await readEntry(db, id, sig);
-    } catch (error) {
-      if (error instanceof DbError && error.code === 'ledger_entry_not_found') return null;
-      throw error;
-    }
+    const [entry] = await selectEntries(db, id, { signature: sig, before: null, limit: 1 });
+    return entry ?? null;
   });
 }
 
@@ -142,16 +154,13 @@ export async function markLedgerFinalized(
   userId: string,
   signature: string,
   slot: string,
-  now: Date,
 ): Promise<LedgerEntry> {
   const id = parseInput(UserId, userId);
   const sig = parseInput(Base58Signature, signature);
   const finalizedSlot = parseInput(BaseUnits, slot);
-  const at = parseInput(Moment, now);
   return guard(async () => {
     const rows = await db`
-      update voxsol.ledger_entries
-      set status = 'finalized', finalized_slot = ${finalizedSlot}, status_changed_at = ${at}
+      update voxsol.ledger_entries set status = 'finalized', finalized_slot = ${finalizedSlot}
       where user_id = ${id} and signature = ${sig}
       returning id
     `;
@@ -165,14 +174,12 @@ export async function markLedgerFailed(
   db: Queryable,
   userId: string,
   signature: string,
-  now: Date,
 ): Promise<LedgerEntry> {
   const id = parseInput(UserId, userId);
   const sig = parseInput(Base58Signature, signature);
-  const at = parseInput(Moment, now);
   return guard(async () => {
     const rows = await db`
-      update voxsol.ledger_entries set status = 'failed', status_changed_at = ${at}
+      update voxsol.ledger_entries set status = 'failed'
       where user_id = ${id} and signature = ${sig}
       returning id
     `;

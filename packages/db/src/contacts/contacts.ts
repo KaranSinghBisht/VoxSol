@@ -2,54 +2,62 @@ import { ContactName } from '@voxsol/intents';
 import { z } from 'zod';
 import type { Queryable } from '../client.ts';
 import { DbError, guard } from '../errors.ts';
-import {
-  Base58Signature,
-  Moment,
-  parseInput,
-  parseRow,
-  RowId,
-  SolanaAddress,
-  StorableText,
-  UserId,
-} from '../schemas.ts';
+import { Base58Signature, parseInput, parseRow, RowId, SolanaAddress, UserId } from '../schemas.ts';
 import { contactNameKey } from './contact-key.ts';
 
-const NewContact = z
-  .strictObject({
-    name: ContactName,
-    address: SolanaAddress,
-    /** The exact text the user's wallet signed. It must name the contact and its address. */
-    signedMessage: StorableText.min(1).max(1000),
-    /** The wallet's Ed25519 signature over signedMessage, in base58. */
-    signature: Base58Signature,
-    signedAt: Moment,
-  })
-  // Without both, the signature would not bind this name to this address.
-  .refine(
-    (contact) =>
-      contact.signedMessage.includes(contact.address) &&
-      contact.signedMessage.includes(contact.name),
-  );
+const ContactFields = z.strictObject({
+  name: ContactName,
+  address: SolanaAddress,
+  /** The wallet that signed: must be the user's own verified wallet. */
+  signer: SolanaAddress,
+  /** The exact bytes the wallet signed. */
+  signedMessage: z
+    .instanceof(Uint8Array)
+    .refine((bytes) => bytes.length >= 1 && bytes.length <= 1024),
+  /** The wallet's Ed25519 signature over signedMessage, in base58. */
+  signature: Base58Signature,
+});
 
-export type NewContact = z.input<typeof NewContact>;
+export type ContactFields = z.input<typeof ContactFields>;
+
+declare const verifiedBrand: unique symbol;
+
+/**
+ * A contact record whose signature the caller has verified. The only way to
+ * make one is verifiedContact(), which a route calls after
+ * @voxsol/solana/message has checked that `signature` is `signer`'s over
+ * exactly `signedMessage`, and that the message names exactly `name` and
+ * `address`. This package can't check that itself, so the type makes
+ * skipping it a deliberate act instead of an accident.
+ */
+export type VerifiedContact = z.output<typeof ContactFields> & { readonly [verifiedBrand]: true };
+
+/**
+ * Marks a contact record as verified. Call it only with the fields the
+ * signed-message verifier returned, after it accepted them. It checks their
+ * shapes, not the signature.
+ */
+export function verifiedContact(fields: ContactFields): VerifiedContact {
+  return parseInput(ContactFields, fields) as VerifiedContact;
+}
 
 const ContactRow = z
   .object({
     id: RowId,
     name: z.string(),
     address: z.string(),
-    signed_message: z.string(),
+    signer: z.string(),
+    signed_message: z.instanceof(Uint8Array),
     signature: z.string(),
-    signed_at: z.date(),
     created_at: z.date(),
   })
   .transform((row) => ({
     id: row.id,
     name: row.name,
     address: row.address,
-    signedMessage: row.signed_message,
+    signer: row.signer,
+    signedMessage: new Uint8Array(row.signed_message),
     signature: row.signature,
-    signedAt: row.signed_at,
     createdAt: row.created_at,
   }));
 
@@ -61,26 +69,26 @@ const ContactRow = z
 export type Contact = z.output<typeof ContactRow>;
 
 /**
- * Saves a signed contact. contact_name_taken if a contact of this user,
- * not removed, has the same name in compared form (see contactNameKey).
- * Checking the signature itself is the browser's job.
+ * Saves a contact whose signature the route has verified (see
+ * VerifiedContact). The database refuses a signer that is not this user's
+ * own verified wallet (wallet_mismatch), and a name that matches one of the
+ * user's live contacts in compared form (contact_name_taken; see
+ * contactNameKey).
  */
 export async function addContact(
   db: Queryable,
   userId: string,
-  contact: NewContact,
-  now: Date,
+  contact: VerifiedContact,
 ): Promise<Contact> {
   const id = parseInput(UserId, userId);
-  const input = parseInput(NewContact, contact);
-  const at = parseInput(Moment, now);
+  const input = parseInput(ContactFields, contact);
   return guard(async () => {
     const rows = await db`
       insert into voxsol.contacts
-        (user_id, name, name_key, address, signed_message, signature, signed_at, created_at)
+        (user_id, name, name_key, address, signer, signed_message, signature)
       values (
-        ${id}, ${input.name}, ${contactNameKey(input.name)}, ${input.address},
-        ${input.signedMessage}, ${input.signature}, ${input.signedAt}, ${at}
+        ${id}, ${input.name}, ${contactNameKey(input.name)}, ${input.address}, ${input.signer},
+        ${Buffer.from(input.signedMessage)}, ${input.signature}
       )
       returning *
     `;
@@ -95,7 +103,7 @@ export async function listContacts(db: Queryable, userId: string): Promise<Conta
     const rows = await db`
       select * from voxsol.contacts
       where user_id = ${id} and removed_at is null
-      order by name_key
+      order by name_key, id
     `;
     return rows.map((row) => parseRow(ContactRow, row));
   });
@@ -136,22 +144,20 @@ export async function getContact(
 }
 
 /**
- * Marks the contact removed. The row stays, so proposals that named it
- * still say who they paid. contact_not_found if the user has no such
- * contact, or it is already removed.
+ * Marks the contact removed, for good. The row stays, so proposals that
+ * named it still say who they paid. contact_not_found if the user has no
+ * such contact, or it is already removed.
  */
 export async function removeContact(
   db: Queryable,
   userId: string,
   contactId: string,
-  now: Date,
 ): Promise<void> {
   const id = parseInput(UserId, userId);
   const contact = parseInput(RowId, contactId);
-  const at = parseInput(Moment, now);
   await guard(async () => {
     const rows = await db`
-      update voxsol.contacts set removed_at = ${at}
+      update voxsol.contacts set removed_at = voxsol.clock()
       where id = ${contact} and user_id = ${id} and removed_at is null
       returning id
     `;

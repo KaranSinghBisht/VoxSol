@@ -5,14 +5,17 @@
 -- told, and the bounds the user approves. Amounts are whole base units in
 -- numeric(20,0), which holds every u64; never floating point.
 --
--- The database enforces the lifecycle, so no code path can skip a step:
+-- The database enforces the lifecycle, by its own clock, so no code path
+-- and no caller's clock can skip a step:
 --   pending  -> approved -> submitted -> finalized
 --                        \-> failed      \-> failed
 --   pending  -> expired | cancelled
 -- approved -> failed covers a signature that never happens (the browser
 -- check refuses, or the quote can't be honoured). A status never moves back
--- and never repeats. It also enforces the plan's limits: at most 3 pending
--- proposals per user and 10 created in any hour.
+-- and never repeats; approval after the 10 minutes is refused; and once a
+-- transaction signature is recorded it never changes. It also enforces the
+-- plan's limits: at most 3 pending proposals per user and 10 created in any
+-- hour. Every time in this table comes from voxsol.clock().
 
 create table voxsol.proposals (
   id uuid primary key default gen_random_uuid(),
@@ -43,13 +46,15 @@ create table voxsol.proposals (
   ),
   transaction_signature text check (transaction_signature ~ '^[1-9A-HJ-NP-Za-km-z]{64,88}$'),
   failure_code text check (failure_code ~ '^[a-z][a-z0-9_]{0,63}$'),
-  created_at timestamptz not null,
-  expires_at timestamptz not null,
-  status_changed_at timestamptz not null,
+  created_at timestamptz not null default voxsol.clock(),
+  expires_at timestamptz not null default voxsol.clock() + interval '10 minutes',
+  status_changed_at timestamptz not null default voxsol.clock(),
   unique (id, user_id),
-  -- A send names one of this user's own contacts.
-  constraint proposals_contact foreign key (contact_id, user_id)
-    references voxsol.contacts (id, user_id),
+  -- Lets a ledger entry name this user's proposal of its own kind (0005).
+  unique (id, user_id, kind),
+  -- A send names one of this user's own contacts, at that contact's address.
+  constraint proposals_contact foreign key (contact_id, user_id, recipient_address)
+    references voxsol.contacts (id, user_id, address),
   constraint proposals_ten_minutes check (expires_at = created_at + interval '10 minutes'),
   constraint proposals_kind_bounds check (
     (kind = 'swap' and output_mint is not null and min_output_amount is not null
@@ -72,13 +77,28 @@ create table voxsol.proposals (
 create index proposals_user_status on voxsol.proposals (user_id, status, expires_at);
 create index proposals_user_created on voxsol.proposals (user_id, created_at);
 
--- Allowed moves only, forward in time, and approval only before expiry.
+-- Allowed moves only, timed by the database. Every update must be one of
+-- them: the status never stays put or repeats. (Tests age a row as the
+-- owner with this trigger switched off for one transaction.)
 create function voxsol.proposals_check_transition()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
+declare
+  at timestamptz := voxsol.clock();
 begin
+  if old.transaction_signature is not null
+    and new.transaction_signature is distinct from old.transaction_signature then
+    raise exception using errcode = 'VX005', message = 'the transaction signature is recorded for good';
+  end if;
+  if new.status = old.status then
+    raise exception using errcode = 'VX001', message = 'proposal status can not repeat';
+  end if;
+  if new.status = 'approved'
+    and (old.status = 'expired' or (old.status = 'pending' and at >= old.expires_at)) then
+    raise exception using errcode = 'VX006', message = 'proposal expired';
+  end if;
   if not ((old.status, new.status) in (
     ('pending', 'approved'), ('pending', 'expired'), ('pending', 'cancelled'),
     ('approved', 'submitted'), ('approved', 'failed'),
@@ -86,15 +106,10 @@ begin
   )) then
     raise exception using errcode = 'VX001', message = 'proposal status can not move that way';
   end if;
-  if new.status_changed_at < old.status_changed_at then
-    raise exception using errcode = 'VX001', message = 'proposal status can not move back in time';
-  end if;
-  if new.status = 'approved' and new.status_changed_at >= old.expires_at then
-    raise exception using errcode = 'VX006', message = 'proposal expired';
-  end if;
-  if new.status = 'expired' and new.status_changed_at < old.expires_at then
+  if new.status = 'expired' and at < old.expires_at then
     raise exception using errcode = 'VX001', message = 'proposal has not expired yet';
   end if;
+  new.status_changed_at := at;
   return new;
 end
 $$;
@@ -104,26 +119,29 @@ create trigger proposals_check_transition
   before update on voxsol.proposals
   for each row execute function voxsol.proposals_check_transition();
 
--- At most 3 pending and 10 an hour per user. The lock serializes a user's
--- inserts, so two racing requests can't both see room for one more.
+-- At most 3 pending and 10 an hour per user, by the database's clock. The
+-- lock serializes a user's inserts, so two racing requests can't both see
+-- room for one more.
 create function voxsol.proposals_check_limits()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
+declare
+  at timestamptz := voxsol.clock();
 begin
   perform pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended('voxsol.proposals:' || new.user_id::text, 0)
   );
   if (
     select count(*) from voxsol.proposals
-    where user_id = new.user_id and status = 'pending' and expires_at > new.created_at
+    where user_id = new.user_id and status = 'pending' and expires_at > at
   ) >= 3 then
     raise exception using errcode = 'VX002', message = 'too many pending proposals';
   end if;
   if (
     select count(*) from voxsol.proposals
-    where user_id = new.user_id and created_at > new.created_at - interval '1 hour'
+    where user_id = new.user_id and created_at > at - interval '1 hour'
   ) >= 10 then
     raise exception using errcode = 'VX003', message = 'too many proposals this hour';
   end if;
@@ -137,10 +155,16 @@ create trigger proposals_check_limits
   for each row execute function voxsol.proposals_check_limits();
 
 alter table voxsol.proposals enable row level security;
+create policy app_access on voxsol.proposals to voxsol_app using (true) with check (true);
 revoke all on table voxsol.proposals from public;
-grant select, insert on table voxsol.proposals to voxsol_app;
+grant select on table voxsol.proposals to voxsol_app;
+-- No status, signature or time: a new proposal is always pending, from now.
+grant insert (
+  user_id, source, kind, intent, language, preview_text, preview_speech,
+  input_mint, input_amount, output_mint, min_output_amount, contact_id, recipient_address,
+  max_fee_lamports, unsigned_transaction, rebuild
+) on table voxsol.proposals to voxsol_app;
 -- Everything the user was shown and approved stays as it was written.
-grant update (status, status_changed_at, transaction_signature, failure_code)
-  on table voxsol.proposals to voxsol_app;
+grant update (status, transaction_signature, failure_code) on table voxsol.proposals to voxsol_app;
 
 call voxsol.revoke_api_roles();

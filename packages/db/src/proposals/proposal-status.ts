@@ -1,47 +1,33 @@
 import type { Queryable } from '../client.ts';
 import { DbError, guard } from '../errors.ts';
-import {
-  Base58Signature,
-  FixedCode,
-  Moment,
-  parseInput,
-  parseRow,
-  RowId,
-  UserId,
-} from '../schemas.ts';
+import { Base58Signature, FixedCode, parseInput, parseRow, RowId, UserId } from '../schemas.ts';
 import type { ProposalStatus } from './proposal-input.ts';
 import { ProposalRow, type Proposal } from './proposal-row.ts';
 
 interface Move {
   readonly status: ProposalStatus;
-  readonly signature: string | null;
   readonly failureCode: string | null;
 }
 
 /**
  * Moves one of the user's proposals to a new status. Whether the move is
- * allowed is the database's decision (migrations/0004_proposals.sql), so
- * it is decided once: invalid_transition, or proposal_expired for an
- * approval after the 10 minutes. proposal_not_found if the user has no
- * proposal with this ID.
+ * allowed, and when it happened, is the database's decision
+ * (migrations/0004_proposals.sql): invalid_transition, or proposal_expired
+ * for an approval after the 10 minutes by its clock. proposal_not_found if
+ * the user has no proposal with this ID.
  */
 async function move(
   db: Queryable,
   userId: string,
   proposalId: string,
   change: Move,
-  now: Date,
 ): Promise<Proposal> {
   const id = parseInput(UserId, userId);
   const proposal = parseInput(RowId, proposalId);
-  const at = parseInput(Moment, now);
   return guard(async () => {
     const rows = await db`
       update voxsol.proposals
-      set status = ${change.status},
-          status_changed_at = ${at},
-          transaction_signature = coalesce(${change.signature}, transaction_signature),
-          failure_code = ${change.failureCode}
+      set status = ${change.status}, failure_code = ${change.failureCode}
       where id = ${proposal} and user_id = ${id}
       returning *
     `;
@@ -55,15 +41,8 @@ export async function approveProposal(
   db: Queryable,
   userId: string,
   proposalId: string,
-  now: Date,
 ): Promise<Proposal> {
-  return move(
-    db,
-    userId,
-    proposalId,
-    { status: 'approved', signature: null, failureCode: null },
-    now,
-  );
+  return move(db, userId, proposalId, { status: 'approved', failureCode: null });
 }
 
 /** pending to cancelled: the user, or Claude through cancel_proposal, called it off. */
@@ -71,27 +50,8 @@ export async function cancelProposal(
   db: Queryable,
   userId: string,
   proposalId: string,
-  now: Date,
 ): Promise<Proposal> {
-  return move(
-    db,
-    userId,
-    proposalId,
-    { status: 'cancelled', signature: null, failureCode: null },
-    now,
-  );
-}
-
-/** approved to submitted: the signed transaction was sent, with this signature. */
-export async function markProposalSubmitted(
-  db: Queryable,
-  userId: string,
-  proposalId: string,
-  transactionSignature: string,
-  now: Date,
-): Promise<Proposal> {
-  const signature = parseInput(Base58Signature, transactionSignature);
-  return move(db, userId, proposalId, { status: 'submitted', signature, failureCode: null }, now);
+  return move(db, userId, proposalId, { status: 'cancelled', failureCode: null });
 }
 
 /** submitted to finalized: the transaction is finalized on chain. */
@@ -99,15 +59,8 @@ export async function markProposalFinalized(
   db: Queryable,
   userId: string,
   proposalId: string,
-  now: Date,
 ): Promise<Proposal> {
-  return move(
-    db,
-    userId,
-    proposalId,
-    { status: 'finalized', signature: null, failureCode: null },
-    now,
-  );
+  return move(db, userId, proposalId, { status: 'finalized', failureCode: null });
 }
 
 /**
@@ -119,14 +72,55 @@ export async function markProposalFailed(
   userId: string,
   proposalId: string,
   failureCode: string,
-  now: Date,
 ): Promise<Proposal> {
   const code = parseInput(FixedCode, failureCode);
-  return move(
-    db,
-    userId,
-    proposalId,
-    { status: 'failed', signature: null, failureCode: code },
-    now,
-  );
+  return move(db, userId, proposalId, { status: 'failed', failureCode: code });
+}
+
+/** The outcome of claiming the right to send a proposal's signed transaction. */
+export type SubmitClaim =
+  | { readonly outcome: 'claimed'; readonly proposal: Proposal }
+  | { readonly outcome: 'already_claimed'; readonly proposal: Proposal };
+
+/** Statuses a proposal can only reach after someone claimed it. */
+const CLAIMED: ReadonlySet<ProposalStatus> = new Set(['submitted', 'finalized']);
+
+/**
+ * approved to submitted, recording the transaction's signature: the claim
+ * that stops one signed transaction from being sent twice. Exactly one
+ * caller gets `claimed` and may send; every other caller, now or later,
+ * gets `already_claimed` with the proposal as it stands (and its recorded
+ * signature) and must not send. Two callers at the same moment are settled
+ * by the row lock: the second waits, then finds the status changed. A
+ * proposal that was never approved, or was cancelled, expired or failed
+ * before a claim, still throws (invalid_transition, proposal_not_found).
+ */
+export async function markProposalSubmitted(
+  db: Queryable,
+  userId: string,
+  proposalId: string,
+  transactionSignature: string,
+): Promise<SubmitClaim> {
+  const id = parseInput(UserId, userId);
+  const proposal = parseInput(RowId, proposalId);
+  const signature = parseInput(Base58Signature, transactionSignature);
+  return guard(async () => {
+    const claimed = await db`
+      update voxsol.proposals set status = 'submitted', transaction_signature = ${signature}
+      where id = ${proposal} and user_id = ${id} and status = 'approved'
+      returning *
+    `;
+    if (claimed[0] !== undefined) {
+      return { outcome: 'claimed', proposal: parseRow(ProposalRow, claimed[0]) } as const;
+    }
+    const rows =
+      await db`select * from voxsol.proposals where id = ${proposal} and user_id = ${id}`;
+    if (rows[0] === undefined) throw new DbError('proposal_not_found');
+    const current = parseRow(ProposalRow, rows[0]);
+    const wasClaimed =
+      CLAIMED.has(current.status) ||
+      (current.status === 'failed' && current.transactionSignature !== null);
+    if (!wasClaimed) throw new DbError('invalid_transition');
+    return { outcome: 'already_claimed', proposal: current } as const;
+  });
 }
