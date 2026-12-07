@@ -82,6 +82,13 @@ export {
   type SubmitClaim,
 } from './proposals/proposal-status.ts';
 export {
+  claimProposal,
+  databaseClock,
+  listSubmittedSends,
+  lockProposal,
+  type SubmittedSend,
+} from './proposals/proposal-lock.ts';
+export {
   ISSUED_PER_PROPOSAL_LIMIT,
   listIssuedTransactions,
   recordIssuedTransaction,

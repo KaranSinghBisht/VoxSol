@@ -37,11 +37,21 @@ const IntentEntry = entry(
   z.strictObject({ source: z.enum(PROPOSAL_SOURCES), intent: Intent }),
 );
 
+/**
+ * What a simulation showed. For a send, `messageHash` names the issued
+ * transaction it simulated (the SHA-256 of its message bytes, as
+ * issued_transactions keeps it), so each transaction the server issues is
+ * in the chain with what it does.
+ */
 const SimulationEntry = entry(
   'simulation',
   z.strictObject({
     changes: z.array(z.strictObject({ mint: SolanaAddress, delta: SignedBaseUnits })).max(16),
     feeLamports: BaseUnits,
+    messageHash: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
   }),
 );
 

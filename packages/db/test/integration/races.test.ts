@@ -6,6 +6,7 @@ import { applyContactChange, getAddressBook } from '../../src/contacts/contacts.
 import { toDbError } from '../../src/errors.ts';
 import { createInvite, redeemInvite } from '../../src/invites/invites.ts';
 import { recordIssuedTransaction } from '../../src/proposals/issued.ts';
+import { claimProposal } from '../../src/proposals/proposal-lock.ts';
 import { approveProposal, markProposalSubmitted } from '../../src/proposals/proposal-status.ts';
 import { createProposal } from '../../src/proposals/proposals.ts';
 import {
@@ -125,6 +126,35 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
     expect(claims.map((claim) => claim.outcome).sort()).toEqual(['already_claimed', 'claimed']);
     const signatures = new Set(claims.map((claim) => claim.proposal.transactionSignature));
     expect(signatures.size).toBe(1);
+  });
+
+  it('gives a pending send’s claim to exactly one of two submits, the other already_claimed', async () => {
+    const user = await newUser(client(0));
+    const mom = await newContact(client(0), user, 'Mom');
+    const { id } = await createProposal(client(0), user.id, sendProposal(mom));
+    const { messageHash, lastValidBlockHeight } = issued(1);
+    await recordIssuedTransaction(client(0), user.id, id, issued(1));
+    const gate = await database.hold(
+      (tx) => tx`select 1 from voxsol.proposals where id = ${id} for update`,
+    );
+    // Each submit approves the pending send and claims it, in a transaction of its own.
+    const calls = [1, 2].map((n) =>
+      client(n).begin((tx) =>
+        claimProposal(tx, user.id, id, signature(`send ${String(n)}`), {
+          messageHash,
+          lastValidBlockHeight,
+        }),
+      ),
+    );
+    expect(await waitForBlocked(database.owner, 2), 'claims never both blocked on the row').toBe(
+      true,
+    );
+    await gate.release();
+    const outcomes = await settle(calls);
+    expect(outcomes).toEqual(['ok', 'ok']);
+    const claims = await Promise.all(calls);
+    expect(claims.map((claim) => claim.outcome).sort()).toEqual(['already_claimed', 'claimed']);
+    expect(new Set(claims.map((claim) => claim.proposal.transactionSignature)).size).toBe(1);
   });
 
   it('records at most 20 transactions for one send when the last place is raced', async () => {
