@@ -33,12 +33,16 @@ afterAll(async () => {
 
 const Echo = z.strictObject({ word: z.string().max(4096) });
 type Echo = z.infer<typeof Echo>;
-const ECHO_ERRORS = { nope: 409, reload: 409 } as const;
+const ECHO_ERRORS = { nope: 409, reload: 409, over: 422, upstream: 502 } as const;
 type EchoError = keyof typeof ECHO_ERRORS;
 
 /** A stand-in handler: echoes the word, or refuses or throws on cue. */
 function echo({ user, input }: UserCall<Echo, undefined, EchoError>) {
   if (input.word === 'nope') return Promise.resolve(refuse<EchoError>('nope'));
+  if (input.word === 'over') {
+    return Promise.resolve(refuse<EchoError>('over', { valueInr: '18500.00', error: 'nope' }));
+  }
+  if (input.word === 'upstream') return Promise.resolve(refuse<EchoError>('upstream'));
   if (input.word === 'reload') throw new DbError('contact_change_out_of_order');
   if (input.word === 'outage') throw new DbError('unavailable');
   if (input.word === 'bug') throw new Error('secret detail did:privy:abc');
@@ -235,6 +239,27 @@ describe('writeRoute: answers and failures', () => {
     expect(logInfo).toHaveBeenCalledWith('api.refused', { route: 'test.echo', error: 'nope' });
     const reload = await write(post('/api/test', { word: 'reload' }, { token }), deps);
     expect(await read(reload)).toEqual([409, { error: 'reload' }, 'no-store']);
+  });
+
+  it('sends the figures a refusal carries beside its code, never in place of it', async () => {
+    const { write } = routes();
+    const { deps, logInfo } = watched();
+    const token = await privy.tokenFor(newPrivyUserId());
+    const over = await write(post('/api/test', { word: 'over' }, { token }), deps);
+    expect(await read(over)).toEqual([422, { valueInr: '18500.00', error: 'over' }, 'no-store']);
+    expect(over.headers.get('retry-after')).toBeNull();
+    expect(logInfo).toHaveBeenCalledWith('api.refused', { route: 'test.echo', error: 'over' });
+  });
+
+  it('asks a client to come back after a 502, as after an outage', async () => {
+    const { write } = routes();
+    const token = await privy.tokenFor(newPrivyUserId());
+    const upstream = await write(
+      post('/api/test', { word: 'upstream' }, { token }),
+      watched().deps,
+    );
+    expect(await read(upstream)).toEqual([502, { error: 'upstream' }, 'no-store']);
+    expect(upstream.headers.get('retry-after')).toBe('30');
   });
 
   it('answers a database outage with 503 unavailable and Retry-After', async () => {

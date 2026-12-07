@@ -7,10 +7,17 @@ export { KIT_ERRORS, type KitError };
 /** A JSON object to answer with. */
 export type JsonBody = Readonly<Record<string, unknown>>;
 
+/**
+ * Figures a refusal carries beside its code, for the words the client shows
+ * (such as the value a send was over its cap by): decimal strings the
+ * route computed, never input echoed back or an internal detail.
+ */
+export type RefusalFigures = Readonly<Record<string, string>>;
+
 /** What a handler decides: a body to send, or one of its route's fixed error codes. */
 export type RouteAnswer<Code extends string> =
   | { readonly ok: true; readonly status: 200 | 201; readonly body: JsonBody }
-  | { readonly ok: false; readonly error: Code };
+  | { readonly ok: false; readonly error: Code; readonly figures?: RefusalFigures };
 
 export function answerOk<Code extends string>(
   body: JsonBody,
@@ -19,8 +26,11 @@ export function answerOk<Code extends string>(
   return { ok: true, status, body };
 }
 
-export function refuse<Code extends string>(error: Code): RouteAnswer<Code> {
-  return { ok: false, error };
+export function refuse<Code extends string>(
+  error: Code,
+  figures?: RefusalFigures,
+): RouteAnswer<Code> {
+  return figures === undefined ? { ok: false, error } : { ok: false, error, figures };
 }
 
 /** Any JSON answer, never cached, with extra headers when given. */
@@ -35,12 +45,19 @@ export function jsonResponse(
 /** Refusals worth retrying soon: an outage, or no current screening list. */
 const RETRY_SOON: ReadonlySet<string> = new Set(['unavailable', 'screening_unavailable']);
 
-/** `{ "error": code }` with its status; a refusal worth retrying soon says when. */
-export function errorResponse(error: string, status: number): Response {
-  const retry: Record<string, string> = RETRY_SOON.has(error)
-    ? { 'Retry-After': String(RETRY_AFTER_SECONDS) }
-    : {};
-  return jsonResponse({ error }, status, retry);
+/**
+ * `{ "error": code }` with its status, and any figures beside it (never in
+ * place of the code). A refusal worth retrying soon says when: an outage,
+ * no current screening list, or an upstream that gave no usable answer (502).
+ */
+export function errorResponse(
+  error: string,
+  status: number,
+  figures: RefusalFigures = {},
+): Response {
+  const retry: Record<string, string> =
+    RETRY_SOON.has(error) || status === 502 ? { 'Retry-After': String(RETRY_AFTER_SECONDS) } : {};
+  return jsonResponse({ ...figures, error }, status, retry);
 }
 
 /** One of the kit's own refusals. */

@@ -19,6 +19,7 @@ import {
   jsonResponse,
   KIT_ERRORS,
   type KitError,
+  type RefusalFigures,
   type RouteAnswer,
 } from './route-answers';
 import { failureOf, type DbErrorMap, type ReportError } from './route-failure';
@@ -132,6 +133,7 @@ export function refusalResponse(
   spec: { readonly name: string; readonly errors: Readonly<Record<string, number>> },
   deps: RouteDeps,
   error: string,
+  figures?: RefusalFigures,
 ): Response {
   logsOf(deps).info('api.refused', { route: spec.name, error });
   const status =
@@ -139,7 +141,7 @@ export function refusalResponse(
     (SCREENING_ERRORS as Readonly<Record<string, number>>)[error] ??
     (KIT_ERRORS as Readonly<Record<string, number>>)[error] ??
     500;
-  return errorResponse(error, status);
+  return errorResponse(error, status, figures);
 }
 
 export function kitRefused(spec: { readonly name: string }, deps: RouteDeps, error: KitError) {
@@ -217,7 +219,7 @@ function answerWith<Code extends string>(
   answer: HandlerAnswer<Code>,
 ): Response {
   if (answer.ok) return jsonResponse(answer.body, answer.status);
-  return refusalResponse(spec, deps, answer.error);
+  return refusalResponse(spec, deps, answer.error, answer.figures);
 }
 
 /** On an idempotent route: the answer to send without running the handler, or null to run it. */
