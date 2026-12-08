@@ -1,0 +1,51 @@
+import 'server-only';
+import { ledgerSignaturesAmong, listLedger, sendRecipients, type Db } from '@voxsol/db';
+import type { EnvSource } from '@/features/auth/public-env';
+import {
+  signaturesForAddress,
+  transactionForHistory,
+} from '@/features/chain/server/server-history';
+import { ServerRpcError } from '@/features/chain/server/server-rpc';
+import { reportConfigProblem } from '@/features/portfolio/server/config-report';
+import { readPortfolioKeys } from '@/features/portfolio/server/env';
+import type { ServerLog } from '@/observability/server-log';
+import type { ActivityChain } from './chain-reads';
+import type { ActivityStore } from './load-activity';
+
+/** The user's rows over @voxsol/db, every read scoped to `userId`. */
+export function dbActivityStore(db: Db, userId: string): ActivityStore {
+  return {
+    ledgerPage: (before, limit) => listLedger(db, userId, { limit, before }),
+    ledgerSignaturesAmong: (signatures) => ledgerSignaturesAmong(db, userId, signatures),
+    sendRecipients: (proposalIds) => sendRecipients(db, userId, proposalIds),
+  };
+}
+
+/** A chain with no usable key: every read fails, so the page shows the ledger alone. */
+function unusableChain(): ActivityChain {
+  const fail = () => Promise.reject(new ServerRpcError('unreachable', 'none'));
+  return { signatures: fail, transaction: fail };
+}
+
+/**
+ * The server's RPC for one page: Helius with HELIUS_API_KEY in a header
+ * (features/chain/server), every read stopped by `signal` (the request's,
+ * and the page's chain deadline). Without a usable key nothing is asked,
+ * and the problem is logged at most every 10 minutes per instance.
+ */
+export function liveActivityChain(
+  env: EnvSource,
+  signal: AbortSignal,
+  log: ServerLog,
+): ActivityChain {
+  const keys = readPortfolioKeys(env);
+  if (!keys.ok) {
+    reportConfigProblem(log, 'activity.helius_key_unusable', { helius: keys.helius });
+    return unusableChain();
+  }
+  const options = { apiKey: keys.keys.helius, signal };
+  return {
+    signatures: (account, page) => signaturesForAddress(options, account, page),
+    transaction: (signature) => transactionForHistory(options, signature),
+  };
+}

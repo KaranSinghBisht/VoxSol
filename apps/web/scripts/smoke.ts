@@ -462,6 +462,7 @@ const CHECKS: readonly Check[] = [
   api('GET', '/api/contacts', 401, 'unauthorized'),
   api('GET', '/api/sends', 401, 'unauthorized'),
   api('GET', `/api/sends/${SOME_PROPOSAL}`, 401, 'unauthorized'),
+  api('GET', '/api/activity', 401, 'unauthorized'),
   ...WRITE_ROUTES.flatMap((path) => [api('POST', path, 401, 'unauthorized'), foreignWrite(path)]),
   api('GET', '/api', 404, 'not_found'),
   api('GET', '/api/missing', 404, 'not_found'),
