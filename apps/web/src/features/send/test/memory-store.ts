@@ -57,6 +57,11 @@ export class MemoryStore implements SendStore {
     this.book = book;
   }
 
+  /** A swap of the user's submitted and unsettled, which this store of sends can't list. */
+  otherActionInFlight = false;
+  /** Lets several sends be submitted at once, as rows from before the in-flight rule can be. */
+  ignoreInFlight = false;
+
   private check(): void {
     if (this.broken) throw new Error('database down');
   }
@@ -169,6 +174,12 @@ export class MemoryStore implements SendStore {
     this.check();
     const found = this.proposals.get(proposalId);
     if (found?.userId !== userId) throw new Error('proposal_not_found');
+    // As the database does: one action in flight per user, across sends and swaps.
+    const another = [...this.proposals.entries()].some(
+      ([id, each]) => id !== proposalId && each.userId === userId && each.status === 'submitted',
+    );
+    const blocked = (another && !this.ignoreInFlight) || this.otherActionInFlight;
+    if (blocked) return Promise.resolve({ outcome: 'in_flight' });
     if (found.status === 'pending') {
       if (found.expiresAt.getTime() <= this.now()) return Promise.resolve({ outcome: 'expired' });
       this.update(proposalId, { status: 'approved' });

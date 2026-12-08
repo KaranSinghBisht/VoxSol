@@ -152,7 +152,9 @@ export type ClaimOutcome =
   /** DbError proposal_expired: the approval came after the 10 minutes. */
   | { readonly outcome: 'expired' }
   /** DbError invalid_transition: cancelled, expired or failed before a claim. */
-  | { readonly outcome: 'not_claimable' };
+  | { readonly outcome: 'not_claimable' }
+  /** DbError action_in_flight: another of the user's sends or swaps is submitted and unsettled. */
+  | { readonly outcome: 'in_flight' };
 
 export type ReissueOutcome = 'recorded' | 'reissue_limit' | 'not_pending' | 'expired';
 
@@ -170,7 +172,7 @@ export interface SendStore {
   /** getAddressBook: the live contacts and the latest change number. */
   addressBook(userId: string): Promise<ServerBook>;
   /**
-   * In one transaction: sendInFlight (under the user's proposals lock, so
+   * In one transaction: actionInFlight (under the user's proposals lock, so
    * a claim since the plan's read refuses it), createProposal(draft.proposal), then appendAudit
    * for the intent and the simulation with the new proposal's ID, then
    * recordIssuedTransaction(draft.issued), then `respond` for the answer.

@@ -28,6 +28,7 @@ const CONFLICTS: ReadonlySet<DbErrorCode> = new Set<DbErrorCode>([
   'invite_already_redeemed',
   'invalid_transition',
   'proposal_expired',
+  'action_in_flight',
   'conflict',
   'wallet_mismatch',
   'wallet_taken',

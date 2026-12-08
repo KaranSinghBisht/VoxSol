@@ -23,6 +23,7 @@ export const DB_ERROR_CODES = [
   'proposal_expired',
   'proposal_limit_pending',
   'proposal_limit_hourly',
+  'action_in_flight',
   'ledger_entry_not_found',
   'invalid_transition',
   'audit_chain_conflict',

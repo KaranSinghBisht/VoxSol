@@ -246,7 +246,10 @@ export const SEND_ERRORS = {
   blockhash_expired: 409,
   /** Three proposals are already pending. */
   too_many_pending: 409,
-  /** Plan: a send of the user's is submitted and not yet final or failed. Follow it first. */
+  /**
+   * Plan, or a submit's claim: a send or swap of the user's is submitted and
+   * not yet final or failed. Follow it first.
+   */
   send_in_flight: 409,
   /** This proposal has had as many fresh transactions as it may. */
   reissue_limit: 409,

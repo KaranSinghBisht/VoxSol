@@ -109,6 +109,8 @@ describe('POST /api/sends while a send is on its way', () => {
 
   it(`settles at most ${String(MAX_SETTLED_PER_LIST)} sends a list, the rest at the next`, async () => {
     const world = await makeWorld();
+    // Three on their way at once: only rows from before the one-in-flight rule can be.
+    world.store.ignoreInFlight = true;
     const plans = [await planned(world), await planned(world), await planned(world)];
     for (const plan of plans) {
       const signed = await signWire(plan.transaction, world.wallet);

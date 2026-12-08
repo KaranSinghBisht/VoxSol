@@ -232,9 +232,9 @@ const CASES: Record<string, () => Promise<void>> = {
     notFound(db.markProposalFinalized(database.app, mallory.id, ids.claimed)),
   markProposalFailed: () =>
     notFound(db.markProposalFailed(database.app, mallory.id, ids.approved, 'x')),
-  sendInFlight: () =>
+  actionInFlight: () =>
     sees(
-      database.app.begin((tx) => db.sendInFlight(tx, mallory.id)),
+      database.app.begin((tx) => db.actionInFlight(tx, mallory.id)),
       false,
     ),
   lockProposal: () =>

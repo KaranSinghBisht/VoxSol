@@ -370,7 +370,7 @@
       "rate_limited": "Too many tries. Please wait a moment and try again.",
       "chain_unavailable": "VoxSol couldn't reach the Solana network. Nothing was sent. Please try again in a minute.",
       "unavailable": "Sending isn't available right now. Please try again later.",
-      "send_in_flight": "A send of yours is still on its way. Wait until it is final or has failed before you send again."
+      "send_in_flight": "A send or swap of yours is still on its way. Wait until it is final or has failed before you send again."
     },
     "mismatch": {
       "recipient": "VoxSol's server prepared a payment to an address other than your contact's saved one, so nothing was signed. Please write to support@voxsol.app.",

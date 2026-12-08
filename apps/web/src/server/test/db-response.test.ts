@@ -42,6 +42,7 @@ describe('dbErrorStatus', () => {
     proposal_expired: 409,
     proposal_limit_pending: 429,
     proposal_limit_hourly: 429,
+    action_in_flight: 409,
     ledger_entry_not_found: 404,
     invalid_transition: 409,
     audit_chain_conflict: 500,

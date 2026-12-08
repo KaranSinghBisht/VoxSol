@@ -82,11 +82,13 @@ export {
   type SubmitClaim,
 } from './proposals/proposal-status.ts';
 export {
+  actionInFlight,
   claimProposal,
   databaseClock,
+  listSubmittedProposals,
   listSubmittedSends,
   lockProposal,
-  sendInFlight,
+  type SubmittedProposal,
   type SubmittedSend,
 } from './proposals/proposal-lock.ts';
 export {

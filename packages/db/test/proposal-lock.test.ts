@@ -2,11 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendAudit, verifyAuditChain } from '../src/audit/audit-log.ts';
 import { recordIssuedTransaction } from '../src/proposals/issued.ts';
 import {
+  actionInFlight,
   claimProposal,
   databaseClock,
+  listSubmittedProposals,
   listSubmittedSends,
   lockProposal,
-  sendInFlight,
 } from '../src/proposals/proposal-lock.ts';
 import { cancelProposal, markProposalFinalized } from '../src/proposals/proposal-status.ts';
 import { createProposal } from '../src/proposals/proposals.ts';
@@ -48,6 +49,17 @@ async function pendingSend(): Promise<{ userId: string; id: string }> {
   return { userId: user.id, id };
 }
 
+/** A pending swap for `userId`, with one transaction issued from a Jupiter order. */
+async function pendingSwap(userId: string): Promise<string> {
+  const { id } = await createProposal(database.app, userId, swapProposal());
+  await recordIssuedTransaction(database.app, userId, id, {
+    ...ISSUED,
+    orderRequestId: 'req-1',
+    minOutputAmount: '60000000',
+  });
+  return id;
+}
+
 function claim(userId: string, id: string, label: string) {
   return database.app.begin((tx) => claimProposal(tx, userId, id, signature(label), CLAIMED));
 }
@@ -72,6 +84,19 @@ describe('claimProposal', () => {
     expect(after?.status).toBe('pending');
   });
 
+  it('refuses while another of the user’s actions is submitted, a swap or a send', async () => {
+    const { userId, id } = await pendingSend();
+    const swap = await pendingSwap(userId);
+    expect((await claim(userId, swap, 'swap first')).outcome).toBe('claimed');
+    await expectDbError(claim(userId, id, 'send second'), 'action_in_flight');
+    const after = await database.app.begin((tx) => lockProposal(tx, userId, id));
+    expect(after?.status).toBe('pending');
+    await markProposalFinalized(database.app, userId, swap);
+    expect((await claim(userId, id, 'send now')).outcome).toBe('claimed');
+    // A claim of the proposal already in flight still reports it, never refuses.
+    expect((await claim(userId, id, 'send again')).outcome).toBe('already_claimed');
+  });
+
   it('refuses a cancelled send, and another user’s', async () => {
     const { userId, id } = await pendingSend();
     const stranger = await newUser(database.app);
@@ -81,15 +106,18 @@ describe('claimProposal', () => {
   });
 });
 
-describe('sendInFlight', () => {
-  it('says whether a send of the user’s is submitted and not yet final or failed', async () => {
+describe('actionInFlight', () => {
+  it('says whether a send or swap of the user’s is submitted and not yet final or failed', async () => {
     const { userId, id } = await pendingSend();
-    const inFlight = () => database.app.begin((tx) => sendInFlight(tx, userId));
+    const inFlight = () => database.app.begin((tx) => actionInFlight(tx, userId));
     expect(await inFlight()).toBe(false);
     await claim(userId, id, 'in flight');
     expect(await inFlight()).toBe(true);
     await markProposalFinalized(database.app, userId, id);
     expect(await inFlight()).toBe(false);
+    const swap = await pendingSwap(userId);
+    await claim(userId, swap, 'swap in flight');
+    expect(await inFlight()).toBe(true);
   });
 });
 
@@ -123,6 +151,23 @@ describe('listSubmittedSends', () => {
     expect(listed.find((each) => each.proposal.id === b.id)?.userId).toBe(b.userId);
     expect(listed.every((each) => each.proposal.status === 'submitted')).toBe(true);
     expect(await listSubmittedSends(database.app, 1)).toHaveLength(1);
+  });
+
+  it('lists submitted swaps apart from sends', async () => {
+    const send = await pendingSend();
+    const swapper = await newUser(database.app);
+    const swap = await pendingSwap(swapper.id);
+    await claim(send.userId, send.id, 'listed send');
+    await claim(swapper.id, swap, 'listed swap');
+    const swaps = (await listSubmittedProposals(database.app, 'swap', 100)).map(
+      (e) => e.proposal.id,
+    );
+    expect(swaps).toContain(swap);
+    expect(swaps).not.toContain(send.id);
+    await expectDbError(
+      listSubmittedProposals(database.app, 'receive' as 'swap', 1),
+      'invalid_input',
+    );
   });
 
   it('takes a limit of 1 to 100 only', async () => {

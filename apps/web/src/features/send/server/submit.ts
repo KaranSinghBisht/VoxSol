@@ -90,6 +90,7 @@ async function submit(
   if (claim.outcome === 'already_claimed') return answer(statusOf(claim.proposal, deps.clock()));
   if (claim.outcome === 'expired') return refuse('expired');
   if (claim.outcome === 'not_claimable') return refuse('not_pending');
+  if (claim.outcome === 'in_flight') return refuse('send_in_flight');
   return sendClaimed(deps, user.id, proposal, signed.value);
 }
 

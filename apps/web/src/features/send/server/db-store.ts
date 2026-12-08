@@ -87,6 +87,7 @@ const REISSUE_REFUSALS = {
 const CLAIM_REFUSALS = {
   proposal_expired: 'expired',
   invalid_transition: 'not_claimable',
+  action_in_flight: 'in_flight',
 } as const;
 
 /** The claim and everything it records, in one transaction (deps.ts, SendStore.claim). */

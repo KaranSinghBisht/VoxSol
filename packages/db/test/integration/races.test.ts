@@ -157,6 +157,73 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
     expect(new Set(claims.map((claim) => claim.proposal.transactionSignature)).size).toBe(1);
   });
 
+  it('lets one of a user’s two actions claim at a time: the other is action_in_flight', async () => {
+    const user = await newUser(client(0));
+    const mom = await newContact(client(0), user, 'Mom');
+    const send = await createProposal(client(0), user.id, sendProposal(mom));
+    await recordIssuedTransaction(client(0), user.id, send.id, issued(1));
+    const swap = await createProposal(client(0), user.id, swapProposal());
+    await recordIssuedTransaction(client(0), user.id, swap.id, {
+      ...issued(2),
+      orderRequestId: 'race-order',
+      minOutputAmount: '60000000',
+    });
+    const gate = await database.hold(
+      (tx) =>
+        tx`select pg_advisory_xact_lock(hashtextextended(${`voxsol.proposals:${user.id}`}, 0))`,
+    );
+    const claimOf = (n: number, id: string, hash: number) =>
+      client(n).begin((tx) =>
+        claimProposal(tx, user.id, id, signature(`action ${String(n)}`), {
+          messageHash: issued(hash).messageHash,
+          lastValidBlockHeight: issued(hash).lastValidBlockHeight,
+        }),
+      );
+    const calls = [claimOf(1, send.id, 1), claimOf(2, swap.id, 2)];
+    expect(
+      await waitForBlocked(database.owner, 2),
+      'claims never both blocked on the user lock',
+    ).toBe(true);
+    await gate.release();
+    const outcomes = await settle(calls);
+    expect(outcomes.sort()).toEqual(['action_in_flight', 'ok']);
+    const rows = await database.owner`
+      select count(*)::int as n from voxsol.proposals
+      where user_id = ${user.id} and status = 'submitted'
+    `;
+    expect(Number(rows[0]?.n)).toBe(1);
+  });
+
+  it('takes the user’s proposals lock before the audit lock when creating a proposal', async () => {
+    const user = await newUser(client(0));
+    const overdue = await createProposal(client(0), user.id, swapProposal());
+    // An overdue proposal, so the create expires it and appends its audit entry.
+    await database.owner`
+      alter table voxsol.proposals disable trigger proposals_check_transition
+    `;
+    await database.owner`
+      update voxsol.proposals set created_at = created_at - interval '11 minutes',
+        expires_at = expires_at - interval '11 minutes'
+      where id = ${overdue.id}
+    `;
+    await database.owner`alter table voxsol.proposals enable trigger proposals_check_transition`;
+    const gate = await database.hold(
+      (tx) =>
+        tx`select pg_advisory_xact_lock(hashtextextended(${`voxsol.proposals:${user.id}`}, 0))`,
+    );
+    const creating = createProposal(client(1), user.id, swapProposal());
+    expect(await waitForBlocked(database.owner, 1), 'the create never blocked').toBe(true);
+    // Blocked on the proposals lock, it must hold nothing of the audit chain yet.
+    const free = await database.owner.begin(
+      (tx) => tx`
+        select pg_try_advisory_xact_lock(hashtextextended(${`voxsol.audit:${user.id}`}, 0)) as free
+      `,
+    );
+    await gate.release();
+    await creating;
+    expect(free[0]?.free).toBe(true);
+  });
+
   it('records at most 20 transactions for one send when the last place is raced', async () => {
     const { userId, id } = await nineteenIssued();
     const gate = await database.hold(

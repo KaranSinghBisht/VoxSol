@@ -71,6 +71,21 @@ describe('submitSend: the transaction it issued, signed by the wallet', () => {
     });
   });
 
+  it('refuses while another action of the user’s, such as a swap, is on its way', async () => {
+    const world = await makeWorld();
+    const { plan, signed } = await plannedAndSigned(world);
+    world.store.otherActionInFlight = true;
+    const result = await submitSend(
+      world.user,
+      plan.proposalId,
+      { transaction: signed },
+      world.deps,
+    );
+    expect(result).toEqual({ ok: false, body: { error: 'send_in_flight' } });
+    expect(world.chain.sent).toEqual([]);
+    expect(world.store.proposals.get(plan.proposalId)?.status).toBe('pending');
+  });
+
   it('sends nothing on a second submit, at the same moment or later, and reports the send', async () => {
     const world = await makeWorld();
     const { plan, signed } = await plannedAndSigned(world);

@@ -130,13 +130,46 @@ describe('recordIssuedTransaction', () => {
     await expectDbError(expired, 'proposal_expired');
   });
 
-  it('refuses a swap, and another user’s proposal, whose rows that user can’t list either', async () => {
+  it('records a swap’s only with its order’s request ID, and a send’s only without one', async () => {
     const user = await newUser(database.app);
     const swap = await createProposal(database.app, user.id, swapProposal());
     await expectDbError(
       recordIssuedTransaction(database.app, user.id, swap.id, issue(1)),
       'invalid_input',
     );
+    const recorded = await recordIssuedTransaction(database.app, user.id, swap.id, {
+      ...issue(1),
+      orderRequestId: 'a1b2-c3',
+      minOutputAmount: '60000000',
+    });
+    expect([recorded.orderRequestId, recorded.minOutputAmount]).toEqual(['a1b2-c3', '60000000']);
+    const listed = await listIssuedTransactions(database.app, user.id, swap.id);
+    expect(listed.map((row) => row.minOutputAmount)).toEqual(['60000000']);
+    await expectDbError(
+      recordIssuedTransaction(database.app, user.id, swap.id, { ...issue(3), orderRequestId: 'x' }),
+      'invalid_input',
+    );
+    const send = await pendingSend();
+    await expectDbError(
+      recordIssuedTransaction(database.app, send.userId, send.id, {
+        ...issue(1),
+        orderRequestId: 'a1b2-c3',
+        minOutputAmount: '1',
+      }),
+      'invalid_input',
+    );
+    await expectDbError(
+      recordIssuedTransaction(database.app, user.id, swap.id, {
+        ...issue(2),
+        orderRequestId: 'a b',
+        minOutputAmount: '1',
+      }),
+      'invalid_input',
+    );
+  });
+
+  it('refuses another user’s proposal, whose rows that user can’t list either', async () => {
+    const user = await newUser(database.app);
     const theirs = await pendingSend();
     await recordIssuedTransaction(database.app, theirs.userId, theirs.id, issue(1));
     await expectDbError(

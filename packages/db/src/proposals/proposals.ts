@@ -5,6 +5,7 @@ import { parseInput, parseRow, RowId, UserId } from '../schemas.ts';
 import { inTransaction } from '../transaction.ts';
 import { EXPIRED_PER_RUN, EXPIRED_PER_USER, expireOverdueIn } from './expiry.ts';
 import { NewProposal } from './proposal-input.ts';
+import { lockUsersProposals } from './proposal-lock.ts';
 import { ProposalRow, type Proposal } from './proposal-row.ts';
 
 type ProposalInput = z.output<typeof NewProposal>;
@@ -50,7 +51,10 @@ async function insertProposal(tx: Tx, userId: string, input: ProposalInput): Pro
 
 /**
  * Puts a proposal in the user's approvals inbox, pending for 10 minutes by
- * the database's clock. Overdue pending proposals are expired first. The
+ * the database's clock. It takes the user's proposals lock first, before
+ * expiring overdue proposals writes their audit entries under the audit
+ * chain's lock, in the order a claim takes them, so a plan and a claim
+ * never wait on each other. Overdue pending proposals are expired first. The
  * database refuses a 4th pending proposal (proposal_limit_pending) and an
  * 11th in an hour (proposal_limit_hourly). A send must name one of the
  * user's own contacts that is not removed (contact_not_found); its address
@@ -65,6 +69,7 @@ export async function createProposal(
   const input = parseInput(NewProposal, proposal);
   return guard(() =>
     inTransaction(db, async (tx) => {
+      await lockUsersProposals(tx, id);
       await expireOverdueIn(tx, id, EXPIRED_PER_USER);
       return insertProposal(tx, id, input);
     }),
