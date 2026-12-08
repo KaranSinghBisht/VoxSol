@@ -32,7 +32,12 @@ export {
   type ExecutedAmounts,
   type PendingLookup,
 } from './execute-outcome';
-export { CLAIM_TIMEOUT_MS, type ClaimExecution, type ExecuteRequest } from './execute-request';
+export {
+  CLAIM_TIMEOUT_MS,
+  type ClaimExecution,
+  type ExecutableOrder,
+  type ExecuteRequest,
+} from './execute-request';
 export { MIN_SIGNING_MARGIN_MS, blocksLeft, msLeftOnQuote, type OrderExpiry } from './timing';
 export {
   ORDER_ENGINE_LABEL,

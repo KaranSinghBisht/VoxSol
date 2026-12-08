@@ -1,7 +1,7 @@
 import type { Clock } from './clock';
 import { JupiterError, describeThrown } from './errors';
 import type { ExecuteContext } from './execute-outcome';
-import type { Order } from './order-facts';
+import type { OrderFacts } from './order-facts';
 import { decodeTransaction, sameMessage } from './signers';
 
 /**
@@ -14,10 +14,22 @@ import { decodeTransaction, sameMessage } from './signers';
  */
 export type ClaimExecution = (requestId: string) => Promise<'claimed' | 'already_claimed'>;
 
+/**
+ * What /execute needs of an order: its request ID, its taker and expiry,
+ * and its transaction. An `Order` from `order()` is one; a server that
+ * stored these when it issued the order (and found the signed transaction
+ * among the ones it issued) can rebuild one in a later request.
+ */
+export interface ExecutableOrder {
+  readonly facts: Pick<OrderFacts, 'requestId' | 'taker' | 'expiry'>;
+  /** The order's transaction, base64: the signed one must carry exactly its message. */
+  readonly transaction: string;
+}
+
 /** What the caller hands back after the user approved and signed. */
 export interface ExecuteRequest {
-  /** The order exactly as `order()` returned it. */
-  readonly order: Order;
+  /** The order as `order()` returned it, or rebuilt from what was stored (ExecutableOrder). */
+  readonly order: ExecutableOrder;
   /** The order's transaction, base64, with the taker's signature added and nothing else changed. */
   readonly signedTransaction: string;
   /** The durable, shared claim. Required: an in-memory guard alone can't stop a second instance. */
