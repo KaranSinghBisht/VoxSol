@@ -37,6 +37,13 @@
  * in: off for a local server, read from /.well-known/ for a deployment. A
  * local run without --reporting then starts a second server with
  * MCP_ENABLED=1 and checks the connection switched on.
+ *
+ * Voice (features/voice) is off unless the server has VOICE_ENABLED=1 and a
+ * Sarvam key, and then its routes answer 404 like any unknown /api path. A
+ * local server always runs with it off, so .env.local can't change what this
+ * checks. A deployment is expected off too; once voice is switched on there,
+ * add --voice-on, and the routes must refuse a request without a token:
+ *   pnpm --filter @voxsol/web smoke https://voxsol.app --voice-on
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -149,6 +156,10 @@ const EXPECTED_HEADERS: Readonly<Record<string, string>> = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'DENY',
   'referrer-policy': 'strict-origin-when-cross-origin',
+  // Voice records with the microphone and QR scanning uses the camera, both
+  // for our own origin only and never for a frame; nothing else is allowed.
+  // Pinned since voice landed, so a looser policy fails here.
+  'permissions-policy': 'camera=(self), microphone=(self), geolocation=(), browsing-topics=()',
 };
 
 /** Two requests for a page must get two different nonces: a reused nonce protects nothing. */
@@ -291,6 +302,25 @@ const WRITE_ROUTES = [
   `/api/swaps/${SOME_PROPOSAL}/submit`,
   `/api/swaps/${SOME_PROPOSAL}/cancel`,
 ];
+
+/** The voice routes (features/voice): 404 while voice is off, as if they didn't exist. */
+const VOICE_ROUTES = [
+  ['POST', '/api/voice/transcribe'],
+  ['POST', '/api/voice/speak'],
+  ['GET', '/api/voice/status'],
+  ['GET', '/api/voice/transcribe'],
+] as const;
+
+/** Each voice route answers 404 while voice is off; with --voice-on, 401 without a token (405 for a method it doesn't take). */
+function voiceChecks(voiceOn: boolean): Check[] {
+  return VOICE_ROUTES.map(([method, path]) => {
+    if (!voiceOn) return api(method, path, 404, 'not_found');
+    if (method === 'GET' && path.endsWith('transcribe')) {
+      return api(method, path, 405, 'method_not_allowed');
+    }
+    return api(method, path, 401, 'unauthorized');
+  });
+}
 
 /** Not a real secret: a deployment must refuse it like any other wrong one. */
 const WRONG_CRON_SECRET = 'Bearer smoke-test-wrong-secret-0000000000000000';
@@ -452,7 +482,7 @@ function legalTraces(): Check {
   };
 }
 
-const CHECKS: readonly Check[] = [
+const BASE_CHECKS: readonly Check[] = [
   page('/en', 200, ['href="/en/terms"', 'href="/en/privacy"', 'href="/en/disclaimer"']),
   page('/hi', 200, ['href="/hi/terms"', 'href="/hi/privacy"', 'href="/hi/disclaimer"']),
   legalPage('/en/terms', 'VoxSol Terms of Service', EN_NOTICE),
@@ -530,6 +560,9 @@ function startServer(port: number, reporting: boolean, mcp: McpMode = 'off'): Ch
       ...process.env,
       NEXT_PUBLIC_PRIVY_APP_ID: DUMMY_PRIVY_APP_ID,
       [SOLANA_RPC_URLS_ENV]: RPC_URLS_SETTING,
+      // Voice off, whatever .env.local says: the voice routes must answer 404.
+      VOICE_ENABLED: '',
+      SARVAM_API_KEY: '',
       NEXT_TELEMETRY_DISABLED: '1',
       ...reportingEnv(reporting),
       ...mcpEnv(mcp, port),
@@ -583,8 +616,12 @@ async function reportingMode(origin: string): Promise<boolean> {
   return csp.split(';').some((directive) => directive.trim().startsWith('report-to '));
 }
 
-/** `expected`: the state a local server was started in; a deployment's is read from it. */
-async function runChecks(origin: string, expected?: boolean): Promise<number> {
+/**
+ * `expected`: the state a local server was started in; a deployment's is read from it.
+ * `voiceOn`: the deployment has voice switched on (--voice-on).
+ */
+async function runChecks(origin: string, expected?: boolean, voiceOn = false): Promise<number> {
+  const checks = [...BASE_CHECKS, ...voiceChecks(voiceOn)];
   const reporting = await reportingMode(origin);
   process.stdout.write(
     `Error reporting: ${reporting ? 'on (the policy asks for violation reports)' : 'off (no Sentry DSN)'}\n`,
@@ -600,7 +637,7 @@ async function runChecks(origin: string, expected?: boolean): Promise<number> {
   }
   const mcp = expected === undefined ? await mcpMode(origin) : 'off';
   process.stdout.write(`Claude connection: ${mcp}\n\n`);
-  return runList(origin, reporting, [...CHECKS, ...mcpChecks(mcp, page)]);
+  return runList(origin, reporting, [...checks, ...mcpChecks(mcp, page)]);
 }
 
 /** Runs checks in order, one line each, and says how many passed. */
@@ -654,13 +691,16 @@ function deployedOrigin(argument: string | undefined): string | null {
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const reporting = args.includes('--reporting');
+  const voiceOn = args.includes('--voice-on');
   const deployed = deployedOrigin(args.find((arg) => !arg.startsWith('--')));
   if (deployed !== null) {
     if (reporting)
       throw new Error('--reporting is for a local server; a deployment is read as it is.');
     process.stdout.write(`Smoke test against the deployment at ${deployed}\n\n`);
-    return await runChecks(deployed);
+    return await runChecks(deployed, undefined, voiceOn);
   }
+  if (voiceOn)
+    throw new Error('--voice-on is for a deployment; a local server runs with voice off.');
   const off = await localRun(reporting, 'off', (origin) => runChecks(origin, reporting));
   if (reporting) return off;
   // The same build again with the connection switched on: its own checks only.
