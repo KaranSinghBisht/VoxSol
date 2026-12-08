@@ -666,5 +666,68 @@
     "copy": "Copy",
     "copied": "Copied",
     "copyFailed": "Couldn't copy. Select the text above and copy it yourself."
+  },
+  "Voice": {
+    "title": "Talk to VoxSol",
+    "intro": "Say a command in English, Hindi or Hinglish, such as \"Mom ko 500 rupaye bhejo\". VoxSol shows what it heard and what it understood. Nothing moves until you check the preview in Send and approve it.",
+    "privacy": "Your recording is sent to Sarvam AI, a speech service in India, to be turned into text. VoxSol's server keeps neither the audio nor the words, only how many seconds it was, to cap the cost.",
+    "aiLabel": "This is an AI voice (Sarvam AI's Bulbul).",
+    "micNote": "The first time you press the button, your browser asks to use the microphone. VoxSol listens only while the button says so.",
+    "listening": "Listening… {seconds} s of {max} s",
+    "heard": "I heard",
+    "withheld": "What I heard had something like an address in it, so it isn't shown. Addresses are never taken by voice: paste or scan them in Contacts.",
+    "nothingHeard": "Nothing. Please try again a little closer to the microphone.",
+    "understood": "I understood",
+    "useInSend": "Use in Send",
+    "typeInstead": "You can always type a command in Send instead.",
+    "button": {
+      "talk": "Hold to talk, or tap",
+      "send": "Tap to send",
+      "opening": "Starting the microphone…",
+      "sending": "Working…",
+      "cancel": "Cancel"
+    },
+    "reading": {
+      "send_token": "Send {value} {token} to {contact}.",
+      "send_money": "Send {symbol}{value} in {token} to {contact}.",
+      "swap_token": "Swap {value} {from} for {to}.",
+      "swap_money": "Swap {symbol}{value} of {from} for {to}.",
+      "quote_token": "How much {to} you would get for {value} {from}.",
+      "quote_money": "How much {to} you would get for {symbol}{value} of {from}.",
+      "price": "The price of {token}.",
+      "portfolio": "Your balances.",
+      "cancel": "Stop."
+    },
+    "failed": {
+      "mic_denied": "VoxSol can't use the microphone. Allow it in your browser's site settings, or type in Send instead.",
+      "mic_unavailable": "This browser can't record here. You can type in Send instead.",
+      "too_short": "That was too short to hear. Hold the button while you speak.",
+      "daily_limit": "You've used today's voice limit. It starts again at midnight, India time. Typing in Send works now.",
+      "budget_spent": "Voice is paused for everyone this month to keep costs in check. Typing in Send works as usual.",
+      "rate_limited": "Too many tries in a row. Please wait a minute.",
+      "not_heard": "That couldn't be turned into text. Please try again, or type it in Send.",
+      "unavailable": "Voice isn't answering right now. Please try again, or type it in Send.",
+      "signed_out": "Your session has ended. Please sign in again."
+    },
+    "paused": {
+      "daily_limit": "You've used today's voice limit. It starts again at midnight, India time. Typing in Send works now.",
+      "budget_spent": "Voice is paused for everyone this month to keep costs in check. Typing in Send works as usual."
+    },
+    "example": {
+      "title": "Hear VoxSol's AI voice",
+      "note": "An example preview with illustrative figures: a swap of 0.01 SOL. No money moves and no wallet is used."
+    },
+    "player": {
+      "play": "Hear it in VoxSol's AI voice",
+      "stop": "Stop",
+      "loading": "Getting the voice…",
+      "noAudio": "This browser can't play VoxSol's voice, but the words are shown.",
+      "failed": {
+        "daily_limit": "You've used today's voice limit. It starts again at midnight, India time. Typing in Send works now.",
+        "budget_spent": "Voice is paused for everyone this month to keep costs in check. Typing in Send works as usual.",
+        "rate_limited": "Too many tries in a row. Please wait a minute.",
+        "unavailable": "VoxSol's voice isn't available right now, but the words are shown."
+      }
+    }
   }
 }

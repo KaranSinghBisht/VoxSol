@@ -13,6 +13,7 @@ import type { SendController } from '@/features/send/send-controller';
 import { createSendSlot, type SendSlot } from '@/features/send/send-slot';
 import { SignatureSupportNotice } from '@/features/signing/signature-support-notice';
 import type { SwapController } from '@/features/swap/swap-controller';
+import { useVoiceEntry, VoiceSectionEntry } from '@/features/voice/voice-entry';
 import { findEmbeddedSolanaWallet } from './embedded-wallet';
 import { SectionSwitch, type Section } from './section-switch';
 import { SessionPanel, type SessionPanelProps } from './session-panel';
@@ -89,11 +90,15 @@ export function SignedInView(props: SessionPanelProps) {
   // The section belongs to one user: the next sign-in starts at home.
   const [chosen, setChosen] = useState<{ userId: string; section: Section } | null>(null);
   const signedIn = ready && authenticated && user !== null;
-  const section = signedIn && chosen?.userId === user.id ? chosen.section : 'home';
   const wallet = signedIn ? (findEmbeddedSolanaWallet(user)?.address ?? null) : null;
   const canSwitch = signedIn && wallet !== null && refusedUserId !== user.id;
   const sendSlot = useSlot<SendController>(wallet);
   const swapSlot = useSlot<SwapController>(wallet);
+  // Shown only when the server says voice is on (features/voice/README.md). STUB:
+  // SendSection should take voice.handoff and give CommandBox handoff.take() as its
+  // first text; the Send lane adds that (features/voice/command-handoff.ts).
+  const voice = useVoiceEntry(canSwitch ? user.id : null, setChosen);
+  const section = voice.shown(signedIn && chosen?.userId === user.id ? chosen.section : 'home');
 
   return (
     <>
@@ -102,6 +107,7 @@ export function SignedInView(props: SessionPanelProps) {
         {canSwitch && (
           <SectionSwitch
             value={section}
+            voice={voice.status !== null}
             onChange={(next) => {
               setChosen({ userId: user.id, section: next });
             }}
@@ -117,6 +123,7 @@ export function SignedInView(props: SessionPanelProps) {
             <SwapSection slot={swapSlot} />
           </Suspense>
         )}
+        {canSwitch && section === 'voice' && <VoiceSectionEntry voice={voice} />}
         {canSwitch && section === 'activity' && <ActivitySection />}
         {canSwitch && section === 'contacts' && <ContactsSection />}
         {(!canSwitch || section === 'home') && (

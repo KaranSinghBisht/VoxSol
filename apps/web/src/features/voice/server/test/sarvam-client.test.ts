@@ -128,10 +128,11 @@ describe('speech to text', () => {
 
   it('turns a network failure into a fixed result', async () => {
     const fetchImpl = vi.fn(() => Promise.reject(new TypeError('fetch failed')));
-    const result = await createSarvamProvider(
-      { sarvamKey: KEY },
-      fetchImpl,
-    ).transcribe(WAV, 'hi', NO_STOP);
+    const result = await createSarvamProvider({ sarvamKey: KEY }, fetchImpl).transcribe(
+      WAV,
+      'hi',
+      NO_STOP,
+    );
     expect(failure(result)).toEqual(['network', true]);
   });
 });
