@@ -10,6 +10,7 @@ import type { EnvSource } from '@/features/auth/public-env';
 import { getDb, type DbAccess } from '@/server/db';
 import { failureOf, type Job, type JobOutcome } from './job-handler';
 import { settleSends } from './settle-sends';
+import { settleSwaps } from './settle-swaps';
 
 /** Every step is a @voxsol/db function: they throw DbError only, so an outage is a 503. */
 export interface HousekeepingDeps {
@@ -22,6 +23,8 @@ export interface HousekeepingDeps {
   readonly pruneOAuth: (db: Db) => Promise<number>;
   /** Settles submitted sends nobody is following (settle-sends.ts); how many it settled. */
   readonly settle: (db: Db, env: EnvSource) => Promise<number>;
+  /** Settles submitted swaps nobody is following (settle-swaps.ts); how many it settled. */
+  readonly settleSwaps: (db: Db, env: EnvSource) => Promise<number>;
 }
 
 const DEFAULTS: HousekeepingDeps = {
@@ -31,6 +34,7 @@ const DEFAULTS: HousekeepingDeps = {
   pruneKeys: pruneIdempotencyKeys,
   pruneOAuth,
   settle: (db, env) => settleSends(db, env),
+  settleSwaps: (db, env) => settleSwaps(db, env),
 };
 
 /** One step's result: a count, or why it failed, in fixed words. */
@@ -54,12 +58,13 @@ export interface HousekeepingSteps {
   readonly prunedKeys: Step;
   readonly prunedOAuth: Step;
   readonly settled: Step;
+  readonly settledSwaps: Step;
 }
 
 /**
  * Expires overdue proposals, deletes app logs past 180 days, idempotency
  * keys past a day and the Claude connection's dead rows, and settles
- * submitted sends the chain has decided. Each
+ * submitted sends and swaps the chain has decided. Each
  * step runs even if another failed, and all are safe to repeat: a second
  * run finds nothing left to do.
  */
@@ -75,7 +80,15 @@ export function housekeepingJob(deps: HousekeepingDeps = DEFAULTS): Job {
       const prunedKeys = await step(() => deps.pruneKeys(access.db));
       const prunedOAuth = await step(() => deps.pruneOAuth(access.db));
       const settled = await step(() => deps.settle(access.db, env));
-      return housekeepingOutcome({ expired, pruned, prunedKeys, prunedOAuth, settled });
+      const settledSwaps = await step(() => deps.settleSwaps(access.db, env));
+      return housekeepingOutcome({
+        expired,
+        pruned,
+        prunedKeys,
+        prunedOAuth,
+        settled,
+        settledSwaps,
+      });
     },
   };
 }
@@ -97,6 +110,12 @@ const STEPS = [
     reason: 'prune_oauth_failed',
   },
   { step: 'settled', count: 'settledSends', failure: 'settleFailure', reason: 'settle_failed' },
+  {
+    step: 'settledSwaps',
+    count: 'settledSwaps',
+    failure: 'settleSwapsFailure',
+    reason: 'settle_swaps_failed',
+  },
 ] as const;
 
 /** Done when every step ran; an alert naming each step that failed. */
