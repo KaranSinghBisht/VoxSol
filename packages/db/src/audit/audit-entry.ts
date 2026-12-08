@@ -152,6 +152,46 @@ const ContactChangeEntry = accountEntry(
   }),
 );
 
+/**
+ * A connected app's client ID: an https URL such as Claude's metadata
+ * document, no query or fragment. Only clients compiled into the app reach
+ * the log, but the shape is checked here too.
+ */
+const OAuthClientId = z
+  .string()
+  .max(256)
+  .regex(/^https:\/\/[a-z0-9.-]+(?:\/[A-Za-z0-9._~-]+)*$/);
+
+/** Which connection, and to which client. */
+const Connection = { grantId: RowId, clientId: OAuthClientId };
+
+/** A connection completed its first token exchange, with what it may do. */
+const McpConnectEntry = accountEntry(
+  'mcp_connect',
+  z.strictObject({ ...Connection, scope: z.enum(['read', 'read propose']) }),
+);
+
+/**
+ * A live connection ended: by the user (Connected apps), by the client
+ * itself (RFC 7009), by a newer connection to the same client, or by a
+ * code exchange that failed its checks. `connected` says whether it had
+ * ever completed, so an approval that never did reads as one.
+ */
+const McpRevokeEntry = accountEntry(
+  'mcp_revoke',
+  z.strictObject({
+    ...Connection,
+    by: z.enum(['user', 'client', 'replaced', 'mismatch']),
+    connected: z.boolean(),
+  }),
+);
+
+/** A code or a retired refresh token came back: two parties held it, so the connection ended. */
+const McpReuseEntry = accountEntry(
+  'mcp_reuse',
+  z.strictObject({ ...Connection, token: z.enum(['code', 'refresh']) }),
+);
+
 /** Every entry appendAudit takes. A transcript goes through appendTranscript instead. */
 export const NewAuditEntry = z.discriminatedUnion('kind', [
   IntentEntry,
@@ -161,6 +201,9 @@ export const NewAuditEntry = z.discriminatedUnion('kind', [
   OutcomeEntry,
   FirstUseEntry,
   ContactChangeEntry,
+  McpConnectEntry,
+  McpRevokeEntry,
+  McpReuseEntry,
 ]);
 
 export type NewAuditEntry = z.input<typeof NewAuditEntry>;
@@ -168,9 +211,9 @@ export type AuditKind = NewAuditEntry['kind'] | 'transcript';
 
 /**
  * Every kind the audit_log table takes, in one place: the check in
- * migrations/0010_first_use_and_idempotency.sql must list exactly these
- * (test/account-audit.test.ts compares them, and the AuditKind union).
- * A migration that adds a kind replaces that check whole, listing all.
+ * migrations/0013_oauth.sql (the latest to replace it) must list exactly
+ * these (test/account-audit.test.ts compares them, and the AuditKind
+ * union). A migration that adds a kind replaces that check whole, listing all.
  */
 export const AUDIT_KINDS = [
   'intent',
@@ -181,6 +224,9 @@ export const AUDIT_KINDS = [
   'outcome',
   'first_use',
   'contact_change',
+  'mcp_connect',
+  'mcp_revoke',
+  'mcp_reuse',
 ] as const satisfies readonly AuditKind[];
 
 /** A transcript to record: its text is hashed with the user's key and never stored. */

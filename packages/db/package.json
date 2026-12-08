@@ -7,12 +7,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./test/support/testing.ts"
+    "./testing": "./test/support/testing.ts",
+    "./oauth-contract": "./test/support/oauth-contract.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:integration": "vitest run test/integration",
+    "test:integration": "vitest run test/integration --no-file-parallelism",
     "migrate": "node scripts/migrate.ts"
   },
   "dependencies": {

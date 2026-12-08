@@ -143,6 +143,25 @@ export { auditHash, auditMessage, GENESIS_HASH, type AuditLink } from './audit/a
 export { canonicalJson } from './audit/canonical-json.ts';
 export type { AuditBreak, AuditChainReport } from './audit/audit-verify.ts';
 
+export { oauthStore } from './oauth/oauth-store.ts';
+export { pruneOAuth } from './oauth/oauth-apps.ts';
+export {
+  OAUTH_SCOPES,
+  type AccessLookup,
+  type CodeRecord,
+  type ConnectionEvent,
+  type Grant,
+  type ListedGrant,
+  type NewGrant,
+  type OAuthScope,
+  type OAuthStore,
+  type PendingRequest,
+  type RedeemedCode,
+  type RevokedBy,
+  type RotatedRefresh,
+  type TokenRecord,
+} from './oauth/oauth-types.ts';
+
 export {
   APP_LOG_RETENTION_DAYS,
   MAX_APP_LOG_BATCH,

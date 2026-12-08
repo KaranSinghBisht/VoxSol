@@ -29,6 +29,7 @@ describe('the package boundary', () => {
     expect(manifest.exports).toEqual({
       '.': './src/index.ts',
       './testing': './test/support/testing.ts',
+      './oauth-contract': './test/support/oauth-contract.ts',
     });
     const source = readFileSync(new URL('src/index.ts', ROOT), 'utf8');
     const firstImport = /^(import|export) .*$/m.exec(source)?.[0];

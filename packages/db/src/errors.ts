@@ -71,6 +71,10 @@ const OWN_STATES: Readonly<Record<string, DbErrorCode>> = {
   // the same message issued twice: apps/web maps every code to a status, and
   // the send route answers both by refusing another fresh transaction.
   VX011: 'conflict',
+  // 1,000 authorization requests already wait for a decision (0013). A
+  // conflict, like VX011: apps/web maps every code to a status, and the
+  // authorize route answers any refusal to store with temporarily_unavailable.
+  VX012: 'conflict',
 };
 
 /** Unique and foreign-key constraints whose name says what went wrong. */
@@ -95,6 +99,8 @@ const CONSTRAINTS: Readonly<Record<string, DbErrorCode>> = {
   proposals_user_id_fkey: 'user_not_found',
   ledger_entries_user_id_fkey: 'user_not_found',
   audit_log_user_id_fkey: 'user_not_found',
+  oauth_requests_user_id_fkey: 'user_not_found',
+  oauth_grants_user_id_fkey: 'user_not_found',
 };
 
 /** Errors postgres.js raises itself, before or instead of a server answer. */

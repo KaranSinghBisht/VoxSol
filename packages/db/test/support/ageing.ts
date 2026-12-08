@@ -64,6 +64,33 @@ export async function ageAppLogs(
   );
 }
 
+/**
+ * Makes `seconds` pass for every OAuth row (migration 0013): each time
+ * column moves that far into the past, so whatever expires does, by the
+ * database's own clock. The move triggers don't look at times.
+ */
+export async function ageOAuth(database: TestDatabase, seconds: number): Promise<void> {
+  await database.asOwner(async (sql) => {
+    const by = sql`make_interval(secs => ${seconds})`;
+    await sql`
+      update voxsol.oauth_requests
+      set created_at = created_at - ${by}, expires_at = expires_at - ${by}
+    `;
+    await sql`
+      update voxsol.oauth_grants
+      set created_at = created_at - ${by}, expires_at = expires_at - ${by},
+        connected_at = connected_at - ${by}, last_used_at = last_used_at - ${by},
+        revoked_at = revoked_at - ${by}
+    `;
+    await sql`
+      update voxsol.oauth_codes set created_at = created_at - ${by}, expires_at = expires_at - ${by}
+    `;
+    await sql`
+      update voxsol.oauth_tokens set created_at = created_at - ${by}, expires_at = expires_at - ${by}
+    `;
+  });
+}
+
 /** Moves a user's ledger entries this many seconds into the past. */
 export async function ageLedger(
   database: TestDatabase,
