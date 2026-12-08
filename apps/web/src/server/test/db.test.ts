@@ -27,10 +27,12 @@ describe('getDb, with the real @voxsol/db', () => {
     }
   });
 
-  it('refuses to connect while no certificate is committed, and never echoes the URL', () => {
+  it('makes a pool that verifies the server against the committed certificate, without connecting', async () => {
     const access = getDb({ DATABASE_URL: URL_WITH_PASSWORD });
-    expect(access).toEqual({ ok: false, reason: 'certificate_missing' });
-    expect(JSON.stringify(access)).not.toContain('s3cret');
+    expect(access.ok).toBe(true);
+    if (!access.ok) return;
+    expect(access.db.options.ssl).toMatchObject({ rejectUnauthorized: true });
+    await access.db.end();
   });
 });
 

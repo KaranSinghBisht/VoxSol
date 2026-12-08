@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../src/client.ts';
 import { toDbError } from '../src/errors.ts';
+import { SUPABASE_ROOT_CA } from '../src/tls/supabase-ca.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import { makeAuthority, startTlsFront, type TestAuthority } from './support/tls-front.ts';
 
@@ -64,8 +65,15 @@ describe('createDb verifies the server it connects to', () => {
   });
 
   it('refuses to start without a certificate to check against', () => {
-    expect(() => createDb('postgresql://u:p@localhost:5432/postgres')).toThrow(
-      expect.objectContaining({ code: 'tls_ca_missing' }),
-    );
+    expect(() =>
+      createDb('postgresql://u:p@localhost:5432/postgres', { caCertificate: '' }),
+    ).toThrow(expect.objectContaining({ code: 'tls_ca_missing' }));
+  });
+
+  it('checks against the committed Supabase root when no other certificate is given', async () => {
+    const db = createDb('postgresql://u:p@localhost:5432/postgres');
+    expect(SUPABASE_ROOT_CA).not.toBeNull();
+    expect(db.options.ssl).toMatchObject({ ca: SUPABASE_ROOT_CA, rejectUnauthorized: true });
+    await db.end();
   });
 });

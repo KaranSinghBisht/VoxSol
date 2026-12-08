@@ -128,7 +128,6 @@ describe('the connection string', () => {
   const CA = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----';
 
   it('refuses to make a pool with no certificate to verify the server against', () => {
-    expect(() => createDb(GOOD)).toThrow(expect.objectContaining({ code: 'tls_ca_missing' }));
     expect(() => createDb(GOOD, { caCertificate: '' })).toThrow(
       expect.objectContaining({ code: 'tls_ca_missing' }),
     );
