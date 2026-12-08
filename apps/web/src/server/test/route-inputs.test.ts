@@ -152,9 +152,11 @@ describe('a body stream that fails, and a browser that leaves', () => {
       timeoutMs,
       handle: ({ signal }) =>
         new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => {
+          const leave = () => {
             reject(signal.reason as Error);
-          });
+          };
+          if (signal.aborted) leave();
+          else signal.addEventListener('abort', leave);
         }),
     });
   }
@@ -182,5 +184,37 @@ describe('a body stream that fails, and a browser that leaves', () => {
     }, 20);
     const response = await answer;
     expect([response.status, await response.text()]).toEqual([499, '']);
+  });
+
+  it('never starts the handler for a browser that left while the kit was still checking', async () => {
+    const browser = new AbortController();
+    // The browser leaves at the kit's first database call, which comes before the handler.
+    const leavingAtFirstQuery = new Proxy(database.app, {
+      apply: (target, self, args: unknown[]) => {
+        browser.abort();
+        return Reflect.apply(target as unknown as (...values: unknown[]) => unknown, self, args);
+      },
+      get: (target, key, receiver) => {
+        if (key === 'begin') browser.abort();
+        return Reflect.get(target, key, receiver) as unknown;
+      },
+    });
+    let started = false;
+    const route = writeRoute({
+      ...BASE,
+      input: Word,
+      screening: 'none',
+      idempotency: 'none',
+      handle: () => {
+        started = true;
+        return Promise.resolve(answerOk({}));
+      },
+    });
+    const response = await route(
+      post('/api/test', { word: 'a' }, { token: await token(), signal: browser.signal }),
+      routeDeps(privy, leavingAtFirstQuery).deps,
+    );
+    expect([response.status, await response.text()]).toEqual([499, '']);
+    expect(started).toBe(false);
   });
 });

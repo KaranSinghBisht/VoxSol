@@ -259,6 +259,10 @@ export async function serveUser<Input, Params, Code extends string>(
     if (earlier !== null) return earlier;
     const stored: StoredAnswer = { answer: null };
     const call = callFor(spec, parsed, { user, db: context.db, signal, stored }, deps);
+    // The clock started above, and the steps before this line take time. A
+    // handler that only listens for "abort" would wait for ever on a signal
+    // that has already fired, so an expired or abandoned call never starts.
+    signal.throwIfAborted();
     const answer = await spec.handle(call);
     checkStored(parsed, stored, answer);
     return answerWith(spec, deps, answer);

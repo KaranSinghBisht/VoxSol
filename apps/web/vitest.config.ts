@@ -19,5 +19,11 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     // next-intl's ESM imports 'next/server' without an extension, which Node can't resolve; Vite can.
     server: { deps: { inline: ['next-intl'] } },
+    // Route tests start an in-process Postgres and do real signature checks.
+    // On a machine running several suites at once they passed alone and
+    // timed out together at the 5-second default, so the limits are wide. A
+    // test that hangs still fails; no test may wait on the clock to pass.
+    hookTimeout: 60_000,
+    testTimeout: 30_000,
   },
 });
