@@ -42,7 +42,7 @@ Sarvam sees our server's address, not the user's. What Sarvam keeps is set by it
 
 - **Audio:** never. It lives in the request's memory only.
 - **The transcript:** never, not even its keyed hash. The audit log keeps an HMAC of a transcript under a per-user key the app role can read (`packages/db/README.md`, "Known limits"); writing one here would add guessable rows for every turn, including the ones that never became a proposal. So these routes write none, and that limit is not made worse. When a proposal is made from a heard command, the Send flow records it like any typed command.
-- **The spend guard's rows** (`packages/db`, migration 0014): per paid call, the user, the kind (`speech_to_text` or `text_to_speech`), the units (whole seconds heard, or characters spoken), what was reserved and what it settled to, the day and month in India, and times; a counter per user per day and one for the app per month.
+- **The spend guard's rows** (`packages/db`, migration 0015): per paid call, the user, the kind (`speech_to_text` or `text_to_speech`), the units (whole seconds heard, or characters spoken), what was reserved and what it settled to, the day and month in India, and times; a counter per user per day and one for the app per month.
 - **Logs:** the kit's `api.refused` line (route name and code), `voice.provider_failed` (which call, and one fixed word: `timeout`, `network`, `refused`, `rate_limited`, `upstream`, `malformed`) and `voice.settle_failed` (a database code). Never the transcript, the audio, a sentence, a provider's message or the key.
 
 ## Costs and limits
@@ -102,7 +102,7 @@ These hold before `VOICE_ENABLED` is set, from the security review (8 Dec 2026):
 
 ### Steps
 
-1. Migration 0014 runs with the others (`pnpm --filter @voxsol/db migrate`).
+1. Migration 0015 runs with the others (`pnpm --filter @voxsol/db migrate`).
 2. Check the key once, with nothing echoed: `read -rs SARVAM_API_KEY && export SARVAM_API_KEY`, then `pnpm --filter @voxsol/web voice:shape`, then `unset SARVAM_API_KEY`. It makes four small paid calls and prints field names, types, the error code word and the transcript of a fixed sentence; never the key. Confirm: the MP3 starts as MP3, the WAV at 16 kHz is PCM mono 16-bit, the transcript has a `transcript` string, and the refusal's code is a word.
 3. In Vercel, production only: `vercel env add SARVAM_API_KEY production --sensitive` (on stdin), then `printf '1' | vercel env add VOICE_ENABLED production`. Redeploy.
 4. `pnpm smoke https://voxsol.app --voice-on`: the voice routes refuse a request without a token. Before step 3 the plain smoke test expects them to answer 404.

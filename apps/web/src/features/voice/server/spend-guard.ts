@@ -26,7 +26,7 @@ function usedUnits(result: ProviderResult<unknown>, reserved: number): number {
 }
 
 /**
- * Runs one paid call under the spend guard (@voxsol/db, migration 0014):
+ * Runs one paid call under the spend guard (@voxsol/db, migration 0015):
  * reserves what it can cost at most, refuses with a fixed code when the
  * user's day or the app's month would pass its limit, otherwise makes the
  * call and settles it. The reservation commits on the pool before the call
