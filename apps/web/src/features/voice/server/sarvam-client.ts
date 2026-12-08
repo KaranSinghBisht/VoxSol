@@ -46,7 +46,7 @@ export const PROVIDER_TIMEOUT_MS = 8_000;
 /**
  * Why a call gave nothing usable, as one fixed word for the log:
  * - timeout, network: no answer, or it stopped midway;
- * - refused: a 4xx (a bad request, the key, a missing resource);
+ * - refused: a 4xx other than 429 (a bad request, the key, the credit, a missing resource);
  * - rate_limited: 429, Sarvam's rate or quota;
  * - upstream: a 5xx;
  * - malformed: a 200 we don't take (shape, size, an empty or foreign audio).
@@ -55,9 +55,13 @@ export type ProviderFailure =
   'timeout' | 'network' | 'refused' | 'rate_limited' | 'upstream' | 'malformed';
 
 /**
- * A call's result. `billed` says whether the call may have cost money: a
- * refusal (4xx) was not processed, so it wasn't; a timeout, an outage or a
- * malformed answer may have been, so the spend guard keeps its reservation.
+ * A call's result. `billed` says whether the call may have cost money. Only
+ * answers that cannot have been billed say false: the key refused (401,
+ * 403), the credit spent (402) or the rate passed (429), each turned away
+ * before any audio or text is processed. Every other failure may have been
+ * billed, a 400 or a 422 included (Sarvam's pricing does not say whether a
+ * request that fails on its content is charged, and the audio is the
+ * caller's to choose), so the spend guard keeps its reservation for it.
  */
 export type ProviderResult<T> =
   | { readonly ok: true; readonly value: T }
@@ -81,10 +85,13 @@ function failed(failure: ProviderFailure, billed: boolean): ProviderResult<never
   return { ok: false, failure, billed };
 }
 
+/** Statuses Sarvam answers before it looks at the request's content: never billed. */
+const NOT_BILLED: ReadonlySet<number> = new Set([401, 402, 403, 429]);
+
 /** A failed status as a fixed failure; its body is never read. */
 function statusFailure(status: number): ProviderResult<never> {
   if (status === 429) return failed('rate_limited', false);
-  if (status >= 400 && status < 500) return failed('refused', false);
+  if (status >= 400 && status < 500) return failed('refused', !NOT_BILLED.has(status));
   return failed('upstream', true);
 }
 

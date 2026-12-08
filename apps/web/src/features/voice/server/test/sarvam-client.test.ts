@@ -91,10 +91,16 @@ describe('speech to text', () => {
   });
 
   it.each([
-    [400, 'refused', false],
+    // Turned away before the content is processed: never billed.
+    [401, 'refused', false],
+    [402, 'refused', false],
     [403, 'refused', false],
-    [422, 'refused', false],
     [429, 'rate_limited', false],
+    // Refused on the content, which may still be billed: the charge is kept.
+    [400, 'refused', true],
+    [404, 'refused', true],
+    [413, 'refused', true],
+    [422, 'refused', true],
     [500, 'upstream', true],
     [503, 'upstream', true],
   ] as const)('turns a %i into %s (billed: %s), its body unread', async (status, kind, billed) => {
@@ -187,8 +193,10 @@ describe('text to speech', () => {
     expect(failure(result)).toEqual(['malformed', true]);
   });
 
-  it('turns a refusal into a fixed result that cost nothing', async () => {
-    const result = await provider(fakeFetch(() => jsonAnswer({}, 400))).speak('one', 'en', NO_STOP);
-    expect(result).toEqual({ ok: false, failure: 'refused', billed: false });
+  it('takes spent credit as costing nothing, and a refused request as maybe billed', async () => {
+    const spent = await provider(fakeFetch(() => jsonAnswer({}, 402))).speak('one', 'en', NO_STOP);
+    expect(spent).toEqual({ ok: false, failure: 'refused', billed: false });
+    const bad = await provider(fakeFetch(() => jsonAnswer({}, 400))).speak('one', 'en', NO_STOP);
+    expect(bad).toEqual({ ok: false, failure: 'refused', billed: true });
   });
 });

@@ -20,7 +20,7 @@ export type GuardedCall<T> =
   | { readonly kind: 'refused'; readonly error: SpendRefusal }
   | { readonly kind: 'called'; readonly result: ProviderResult<T> };
 
-/** The units the provider bills a call for: all it reserved, or none when it refused the call. */
+/** The units a call is settled to: all it reserved, or none only when it cannot have been billed. */
 function usedUnits(result: ProviderResult<unknown>, reserved: number): number {
   return result.ok || result.billed ? reserved : 0;
 }
@@ -30,10 +30,11 @@ function usedUnits(result: ProviderResult<unknown>, reserved: number): number {
  * reserves what it can cost at most, refuses with a fixed code when the
  * user's day or the app's month would pass its limit, otherwise makes the
  * call and settles it. The reservation commits on the pool before the call
- * starts. A call the provider refused (4xx) is settled to nothing; one that
- * may have been billed (an answer, a timeout, an outage) keeps all it
- * reserved. If settling fails, the reservation stays: the guard then counts
- * too much, never too little.
+ * starts. Only a call that cannot have been billed (the provider turned it
+ * away by key, credit or rate: 401, 402, 403, 429, sarvam-client.ts) is
+ * settled to nothing; every other outcome (an answer, any other 4xx, a
+ * timeout, an outage) keeps all it reserved. If settling fails, the
+ * reservation stays: the guard then counts too much, never too little.
  */
 export async function guardedCall<T>(
   db: Db,
