@@ -515,6 +515,7 @@
       "oracle_unavailable": "VoxSol couldn't read SOL's price on the Solana network, so it can't check this rate. Nothing was signed. Please try again in a minute.",
       "oracle_invalid": "SOL's price on the Solana network didn't look as expected, so VoxSol can't check this rate. Nothing was signed. Please write to support@voxsol.app.",
       "oracle_stale": "SOL's price on the Solana network hasn't been updated for a while, so VoxSol can't check this rate. Nothing was signed. Please try again in a few minutes.",
+      "oracle_stale_aged": "SOL's price on the Solana network was last updated {seconds} seconds ago ({slots} slots), too long ago for VoxSol to check this rate. Nothing was signed. Please try again in a few minutes.",
       "oracle_uncertain": "SOL's price on the Solana network is too uncertain right now to check this rate. Nothing was signed. Please try again in a few minutes."
     }
   },

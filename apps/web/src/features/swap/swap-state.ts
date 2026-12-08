@@ -1,6 +1,6 @@
 import type { Language } from '@voxsol/spoken-preview';
 import type { CheckedTransaction, RefusalReason, SwapApproval } from '@voxsol/solana/verify';
-import type { OracleRefusal } from '@/features/chain/sol-usd-oracle';
+import type { OracleAges, OracleRefusal } from '@/features/chain/sol-usd-oracle';
 import type { PriceSnapshot } from '@/features/send/amount';
 import type { SigningFailure } from '@/features/signing/signing-failure';
 import type { ApprovalRefusal, SwapChoice } from './approval';
@@ -21,7 +21,7 @@ export type SwapRefusal =
   | { readonly kind: 'server'; readonly error: SwapErrorBody }
   | { readonly kind: 'check'; readonly reason: RefusalReason }
   | { readonly kind: 'approval'; readonly refusal: ApprovalRefusal }
-  | { readonly kind: 'oracle'; readonly reason: OracleRefusal }
+  | { readonly kind: 'oracle'; readonly reason: OracleRefusal; readonly ages?: OracleAges }
   | { readonly kind: 'signing'; readonly failure: SigningFailure }
   | { readonly kind: 'preview' }
   | { readonly kind: 'signed_out' }

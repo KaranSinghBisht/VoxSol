@@ -1,6 +1,8 @@
 import { getBase58Encoder } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_AHEAD_S,
+  MAX_PRICE_AGE_S,
   MAX_PRICE_AGE_SLOTS,
   PYTH_RECEIVER_PROGRAM,
   PYTH_SOL_USD_ACCOUNT,
@@ -88,11 +90,28 @@ describe('readSolUsd: SOL’s dollar price from Pyth’s feed account', () => {
     });
   });
 
-  it('refuses a price published more than 90 seconds before the chain’s clock, or ahead of it', () => {
-    const stale = { ok: false, reason: 'oracle_stale' };
-    expect(readSolUsd(account({}, { clock: READ.publishTime + 91n }))).toEqual(stale);
-    expect(readSolUsd(account({}, { clock: READ.publishTime + 90n })).ok).toBe(true);
-    expect(readSolUsd(account({}, { clock: READ.publishTime - 31n }))).toEqual(stale);
+  it('refuses a price published more than 90 seconds before the chain’s clock, or ahead of it, with its ages', () => {
+    const slots = READ.contextSlot - READ.postedSlot;
+    expect(readSolUsd(account({}, { clock: READ.publishTime + 91n }))).toEqual({
+      ok: false,
+      reason: 'oracle_stale',
+      ages: { slots, seconds: 91n },
+    });
+    expect(readSolUsd(account({}, { clock: READ.publishTime + MAX_PRICE_AGE_S })).ok).toBe(true);
+    expect(readSolUsd(account({}, { clock: READ.publishTime - MAX_AHEAD_S })).ok).toBe(true);
+    expect(readSolUsd(account({}, { clock: READ.publishTime - 31n }))).toEqual({
+      ok: false,
+      reason: 'oracle_stale',
+      ages: { slots, seconds: -31n },
+    });
+  });
+
+  it('takes an update 240 slots old whose price was published 52 seconds before, as one was seen', () => {
+    const seen = account(
+      { postedSlot: READ.contextSlot - 240n },
+      { clock: READ.publishTime + 52n },
+    );
+    expect(readSolUsd(seen).ok).toBe(true);
   });
 
   it('refuses without the Clock sysvar, or with another account in its place', () => {
@@ -123,14 +142,20 @@ describe('readSolUsd: SOL’s dollar price from Pyth’s feed account', () => {
   });
 
   it('refuses a price older than the bound by the chain’s own slots, or posted ahead of the read', () => {
+    expect(MAX_PRICE_AGE_SLOTS).toBe(400n);
     const old = READ.contextSlot - MAX_PRICE_AGE_SLOTS - 1n;
-    expect(readSolUsd(account({ postedSlot: old }))).toEqual({ ok: false, reason: 'oracle_stale' });
+    expect(readSolUsd(account({ postedSlot: old }))).toEqual({
+      ok: false,
+      reason: 'oracle_stale',
+      ages: { slots: 401n, seconds: 10n },
+    });
     const edge = READ.contextSlot - MAX_PRICE_AGE_SLOTS;
     expect(readSolUsd(account({ postedSlot: edge })).ok).toBe(true);
     const ahead = READ.contextSlot + 1n;
-    expect(readSolUsd(account({ postedSlot: ahead }))).toEqual({
+    expect(readSolUsd(account({ postedSlot: ahead }))).toMatchObject({
       ok: false,
       reason: 'oracle_stale',
+      ages: { slots: -1n },
     });
   });
 

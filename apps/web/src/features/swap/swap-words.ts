@@ -46,6 +46,16 @@ function approvalWords(refusal: Extract<SwapRefusal, { kind: 'approval' }>['refu
   }
 }
 
+/** A stale price says how old it was, by the chain's clock and slots, when it was too old. */
+function oracleWords(refusal: Extract<SwapRefusal, { kind: 'oracle' }>): SwapWords {
+  const { reason, ages } = refusal;
+  if (reason !== 'oracle_stale' || ages === undefined || ages.slots < 0n || ages.seconds < 0n) {
+    return { namespace: 'Swap', key: `oracle.${reason}` };
+  }
+  const values = { seconds: ages.seconds.toString(), slots: ages.slots.toString() };
+  return { namespace: 'Swap', key: 'oracle.oracle_stale_aged', values };
+}
+
 export function swapWordsOf(refusal: SwapRefusal): SwapWords {
   switch (refusal.kind) {
     case 'server':
@@ -58,7 +68,7 @@ export function swapWordsOf(refusal: SwapRefusal): SwapWords {
     case 'approval':
       return approvalWords(refusal.refusal);
     case 'oracle':
-      return { namespace: 'Swap', key: `oracle.${refusal.reason}` };
+      return oracleWords(refusal);
     case 'signing':
       return { namespace: 'SigningFailure', key: refusal.failure };
     case 'preview':

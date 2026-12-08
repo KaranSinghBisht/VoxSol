@@ -42,6 +42,7 @@ function everyRefusal(): SwapRefusal[] {
     { kind: 'approval', refusal: { kind: 'rate', reason: 'out_of_bound' } },
     { kind: 'approval', refusal: { kind: 'rate', reason: 'oracle_needed' } },
     ...ORACLE_REFUSALS.map((reason): SwapRefusal => ({ kind: 'oracle', reason })),
+    { kind: 'oracle', reason: 'oracle_stale', ages: { slots: 401n, seconds: 95n } },
     ...SIGNING_FAILURES.map((failure): SwapRefusal => ({ kind: 'signing', failure })),
     { kind: 'preview' },
     { kind: 'signed_out' },
@@ -64,9 +65,34 @@ describe('the swap messages', () => {
       const words = swapWordsOf(refusal);
       for (const catalog of Object.values(CATALOGS)) {
         const text = lookup(catalog, words.namespace, words.key);
-        expect(typeof text, JSON.stringify(refusal)).toBe('string');
+        const named = JSON.stringify(refusal, (_key, value: unknown) =>
+          typeof value === 'bigint' ? value.toString() : value,
+        );
+        expect(typeof text, named).toBe('string');
       }
     }
+  });
+
+  it('say how old a stale price was, only when it was too old rather than dated ahead', () => {
+    const aged = swapWordsOf({
+      kind: 'oracle',
+      reason: 'oracle_stale',
+      ages: { slots: 401n, seconds: 95n },
+    });
+    expect(aged).toEqual({
+      namespace: 'Swap',
+      key: 'oracle.oracle_stale_aged',
+      values: { seconds: '95', slots: '401' },
+    });
+    for (const catalog of Object.values(CATALOGS)) {
+      const text = String(lookup(catalog, 'Swap', aged.key));
+      expect(text).toContain('{seconds}');
+      expect(text).toContain('{slots}');
+    }
+    const ahead = { slots: 10n, seconds: -31n };
+    expect(swapWordsOf({ kind: 'oracle', reason: 'oracle_stale', ages: ahead }).key).toBe(
+      'oracle.oracle_stale',
+    );
   });
 
   it('word every outcome, and no em dash anywhere', () => {

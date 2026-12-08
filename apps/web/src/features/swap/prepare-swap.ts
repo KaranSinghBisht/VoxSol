@@ -56,7 +56,7 @@ async function oracleFor(
   const reading = readSolUsd(read.ok ? read.value : null);
   return reading.ok
     ? { ok: true, price: reading.price }
-    : { ok: false, refusal: { kind: 'oracle', reason: reading.reason } };
+    : { ok: false, refusal: { kind: 'oracle', reason: reading.reason, ages: reading.ages } };
 }
 
 /** When the quote must be replaced: 40 seconds on, or 15 before an RFQ quote runs out. */

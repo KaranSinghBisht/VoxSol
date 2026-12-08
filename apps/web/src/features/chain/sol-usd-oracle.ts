@@ -22,7 +22,14 @@ import { getBase58Encoder, getBase64Encoder } from '@solana/kit';
  * - Read once from PublicNode (endpoints.ts) on 8 Dec 2026: owner,
  *   discriminator, Full, the feed id and the write authority as above;
  *   exponent -8; conf about 0.02% of the price; posted 137 slots before
- *   the read (the feed updates every 60 seconds or on a 0.5% move).
+ *   the read. A later read found it posted 240 slots before, with its price
+ *   published 52 seconds before.
+ * - Its updates: Pyth's sponsored Solana feeds default to a 60-second
+ *   heartbeat or a 0.5% move (two feeds 30 seconds, one 4 minutes; the
+ *   docs' table naming them didn't render, so SOL/USD's own row is
+ *   unconfirmed), and "may occasionally experience delays in updates
+ *   caused by chain halts, gas estimations and other issues"
+ *   (https://docs.pyth.network/price-feeds/core/push-feeds/solana).
  *
  * Every rule fails closed: any other owner, length, discriminator, level,
  * feed, authority or exponent; a price posted more than MAX_PRICE_AGE_SLOTS
@@ -43,13 +50,12 @@ const ACCOUNT_LENGTH = 134;
 export const PRICE_EXPONENT = -8;
 
 /**
- * The oldest price used, in slots between the slot it was posted in and
- * the slot the read answered at: the feed's 60-second heartbeat (about
- * 150 slots) and room for posting, so a quiet market's last price still
- * counts and a stopped feed doesn't. Chain time only, never this device's
- * clock.
+ * The oldest update used, in slots between the slot it was posted in and
+ * the slot the read answered at: a backstop on the chain's own slots (one
+ * was seen 240 slots old), never this device's clock. The publish time
+ * (MAX_PRICE_AGE_S) is what bounds freshness.
  */
-export const MAX_PRICE_AGE_SLOTS = 250n;
+export const MAX_PRICE_AGE_SLOTS = 400n;
 
 /** The widest confidence used, in basis points of the price. It sat near 2 bps when read. */
 export const MAX_CONFIDENCE_BPS = 100n;
@@ -90,9 +96,15 @@ export interface OracleRead {
   readonly contextSlot: bigint;
 }
 
+/** How old an update is: by the chain's slots since it was posted, and by its clock since it was published. */
+export interface OracleAges {
+  readonly slots: bigint;
+  readonly seconds: bigint;
+}
+
 export type OracleReading =
   | { readonly ok: true; readonly price: SolUsdPrice }
-  | { readonly ok: false; readonly reason: OracleRefusal };
+  | { readonly ok: false; readonly reason: OracleRefusal; readonly ages?: OracleAges };
 
 /** The Clock sysvar: the chain's own Unix time, read with the feed so the two agree. */
 export const CLOCK_SYSVAR = 'SysvarC1ock11111111111111111111111111111111';
@@ -100,14 +112,16 @@ const SYSVAR_OWNER = 'Sysvar1111111111111111111111111111111111111';
 
 /**
  * The oldest publish time used, against the chain's own clock: the feed's
- * 60-second heartbeat and room for posting. The posted slot alone isn't
+ * 60-second heartbeat and 30 seconds for posting, so an ordinary update
+ * (52 seconds old when seen) passes and a delayed one refuses the swap
+ * until the next arrives. The posted slot alone isn't
  * enough: anyone may post an update carrying a newer timestamp than the
  * stored one, so a stalled sponsor could let someone post a real but old
  * price in a fresh slot.
  */
 export const MAX_PRICE_AGE_S = 90n;
 /** A publish time this far ahead of the chain's clock can't be right. */
-const MAX_AHEAD_S = 30n;
+export const MAX_AHEAD_S = 30n;
 
 const refuse = (reason: OracleRefusal): OracleReading => ({ ok: false, reason });
 
@@ -141,10 +155,10 @@ function clockTime(clock: OracleAccount | null): bigint | null {
   return new DataView(bytes.buffer, bytes.byteOffset, 40).getBigInt64(32, true);
 }
 
-/** Too old by the chain's slots or its clock, or dated ahead of the clock. */
-function stale(posted: bigint, published: bigint, read: OracleRead, now: bigint): boolean {
-  if (posted > read.contextSlot || read.contextSlot - posted > MAX_PRICE_AGE_SLOTS) return true;
-  return published < now - MAX_PRICE_AGE_S || published > now + MAX_AHEAD_S;
+/** Too old by the chain's slots or its clock, or dated ahead of either. */
+function stale(ages: OracleAges): boolean {
+  if (ages.slots < 0n || ages.slots > MAX_PRICE_AGE_SLOTS) return true;
+  return ages.seconds > MAX_PRICE_AGE_S || ages.seconds < -MAX_AHEAD_S;
 }
 
 /**
@@ -164,8 +178,11 @@ export function readSolUsd(read: OracleRead | null): OracleReading {
   const price = view.getBigInt64(73, true);
   const conf = view.getBigUint64(81, true);
   if (view.getInt32(89, true) !== PRICE_EXPONENT) return refuse('oracle_invalid');
-  const published = view.getBigInt64(93, true);
-  if (stale(view.getBigUint64(125, true), published, read, now)) return refuse('oracle_stale');
+  const ages = {
+    slots: read.contextSlot - view.getBigUint64(125, true),
+    seconds: now - view.getBigInt64(93, true),
+  };
+  if (stale(ages)) return { ok: false, reason: 'oracle_stale', ages };
   if (price < MIN_PRICE || price > MAX_PRICE) return refuse('oracle_invalid');
   if (conf * 10_000n > price * MAX_CONFIDENCE_BPS) return refuse('oracle_uncertain');
   return { ok: true, price: { price, conf } };
