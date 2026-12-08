@@ -91,6 +91,7 @@ export {
   type SubmittedProposal,
   type SubmittedSend,
 } from './proposals/proposal-lock.ts';
+export { getSwapSearch, saveSwapSearch, type SwapSearch } from './proposals/swap-search.ts';
 export {
   ISSUED_PER_PROPOSAL_LIMIT,
   listIssuedTransactions,

@@ -35,7 +35,8 @@ export async function saveProposalIn(
   draft: ProposalDraft,
   respond: PlanAnswer,
 ): Promise<SaveOutcome> {
-  if (await actionInFlight(tx, userId)) return { ok: false, reason: 'send_in_flight' };
+  const height = draft.finalizedHeight === null ? null : draft.finalizedHeight.toString();
+  if (await actionInFlight(tx, userId, height)) return { ok: false, reason: 'send_in_flight' };
   let created: Awaited<ReturnType<typeof createProposal>>;
   try {
     created = await createProposal(tx, userId, draft.proposal);

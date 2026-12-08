@@ -258,6 +258,11 @@ const CASES: Record<string, () => Promise<void>> = {
         messageHash: 'b2'.repeat(32),
       }),
     ),
+  getSwapSearch: () => sees(db.getSwapSearch(database.app, mallory.id, ids.pending), null),
+  saveSwapSearch: () =>
+    notFound(
+      db.saveSwapSearch(database.app, mallory.id, ids.pending, { upperSlot: '1', examined: 0 }),
+    ),
   listIssuedTransactions: () =>
     sees(db.listIssuedTransactions(database.app, mallory.id, ids.issuedSend), []),
   recordLedgerEntry: () => notFound(db.recordLedgerEntry(database.app, mallory.id, aliceSend())),

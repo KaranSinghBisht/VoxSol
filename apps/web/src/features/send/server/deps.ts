@@ -103,6 +103,12 @@ export interface StoredSend {
 
 /** Everything a new proposal writes, in one transaction. */
 export interface ProposalDraft {
+  /**
+   * The finalized height the plan read on the server's RPC, for the
+   * in-flight test (an action that can no longer land doesn't block): null
+   * when the RPC gave none.
+   */
+  readonly finalizedHeight: bigint | null;
   /** @voxsol/db's NewProposal, exactly: pass it to createProposal as it is. */
   readonly proposal: NewSendProposal;
   /** appendAudit({ kind: 'intent', proposalId: <the new ID>, data }) */
@@ -134,6 +140,8 @@ export type SaveOutcome =
 
 /** What a winning submit writes, in the same transaction as the claim. */
 export interface SubmissionRecord {
+  /** The finalized height the submit read, for the claim's in-flight test: null when none. */
+  readonly finalizedHeight: bigint | null;
   /** The transaction's signature (the wallet's, base58): markProposalSubmitted's argument. */
   readonly signature: string;
   /** The issued transaction being sent: markProposalSubmitted's `claimedTransaction`. */

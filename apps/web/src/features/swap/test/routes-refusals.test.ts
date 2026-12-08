@@ -335,11 +335,8 @@ describe('whatever /execute answers, only the chain settles the swap', () => {
     world.chain.listingFails = true;
     expect(await calls.status(plan.proposalId)).toEqual([502, { error: 'chain_unavailable' }]);
     world.chain.listingFails = false;
-    world.chain.base.statusBehind = 10n;
-    expect(await calls.status(plan.proposalId)).toEqual([502, { error: 'chain_unavailable' }]);
     expect(await storedSwapStatus(world, plan.proposalId)).toBe('submitted');
-    world.chain.base.statusBehind = 0n;
-    // A history longer than the search reads can't prove anything either.
+    // A listed transaction the node can't serve stops the search there: no proof either.
     world.chain.listing = Array.from({ length: 50 }, (_, n) => ({
       signature: `${'H'.repeat(80)}${String(n).padStart(7, '0')}`,
       slot: 400_999_000n,

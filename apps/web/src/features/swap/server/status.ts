@@ -2,14 +2,18 @@ import 'server-only';
 import type { FinalizedTransaction } from '@/features/chain/swap-reads';
 import type { SwapStatusJson } from '../contract';
 import { feePaidBy, legsOf, transactionIdOf } from '../landed';
-import type { StoredSwap, SwapServerDeps, SwapSettlement, SwapUser } from './deps';
-import { searchWallet } from './find-landed';
+import type { IssuedSwap, StoredSwap, SwapServerDeps, SwapSettlement, SwapUser } from './deps';
 import { approvedLegs, swapLedgerEntry } from './records';
-import { answer, ChainFault, fromChain, guarded, refuse, type SwapResult } from './result';
+import { answer, guarded, refuse, type SwapResult } from './result';
+import {
+  settleBySearch,
+  settleByStatus,
+  type SettleContext,
+  type SettleDeps,
+} from './settle-by-search';
 import { statusOf } from './stored-swap';
 
-/** What settling needs: the store, the server's RPC and its log. */
-export type SettleDeps = Pick<SwapServerDeps, 'store' | 'chain' | 'log'>;
+export type { SettleDeps } from './settle-by-search';
 
 const STILL = (proposal: StoredSwap): SwapStatusJson => ({
   status: 'submitted',
@@ -18,36 +22,40 @@ const STILL = (proposal: StoredSwap): SwapStatusJson => ({
   failure: null,
 });
 
-/** The claimed transaction's minimum: the approved floor a swap that didn't swap is recorded with. */
-async function claimedMinimum(deps: SettleDeps, userId: string, proposal: StoredSwap) {
+/** The issued transaction the claim took, from the store. */
+async function claimedOf(deps: SettleDeps, userId: string, proposal: StoredSwap) {
   const issued = await deps.store.issuedTransactions(userId, proposal.id);
-  const claimed = issued.find((each) => each.messageHash === proposal.claimed?.messageHash);
-  return claimed?.minOutput ?? proposal.minOutput;
+  return issued.find((each) => each.messageHash === proposal.claimed?.messageHash) ?? null;
 }
 
-/** A landed transaction's outcome: finalized with its legs read back, or failed with its fee. */
+async function settle(deps: SettleDeps, context: SettleContext, settlement: SwapSettlement) {
+  await deps.store.settle(context.userId, context.proposal.id, settlement);
+}
+
+/** A landed transaction: finalized with its legs read back, or failed with the fee it paid. */
 async function recordLanded(
   deps: SettleDeps,
-  context: { userId: string; wallet: string; proposal: StoredSwap },
+  context: SettleContext,
+  claimed: IssuedSwap | null,
   transaction: FinalizedTransaction,
 ): Promise<SwapStatusJson> {
-  const { userId, wallet, proposal } = context;
-  const id = transactionIdOf(transaction) ?? proposal.signature ?? '';
+  const { wallet, proposal } = context;
+  const id = transactionIdOf(transaction) ?? context.signature;
   const read = legsOf(transaction, wallet, proposal.from, proposal.to);
   const failed = transaction.meta.err !== null;
   const feePaid = feePaidBy(transaction, wallet);
-  const legs =
-    failed || read === null
-      ? approvedLegs(proposal, await claimedMinimum(deps, userId, proposal), feePaid)
-      : read;
-  // A landed swap whose legs can't be read back is recorded as approved, and the line says so.
+  const minimum = claimed?.minOutput ?? proposal.minOutput;
+  const legs = failed || read === null ? approvedLegs(proposal, minimum, feePaid) : read;
   if (!failed && read === null) deps.log('swap.legs_unreadable', { step: 'settle' });
   const status = failed ? 'failed' : 'finalized';
   const ledger = swapLedgerEntry(proposal, { signature: id, status, slot: transaction.slot, legs });
-  const settlement: SwapSettlement = failed
-    ? { status: 'failed', code: 'transaction_failed', slot: transaction.slot, ledger }
-    : { status: 'finalized', slot: transaction.slot, ledger };
-  await deps.store.settle(userId, proposal.id, settlement);
+  await settle(
+    deps,
+    context,
+    failed
+      ? { status: 'failed', code: 'transaction_failed', slot: transaction.slot, ledger }
+      : { status: 'finalized', slot: transaction.slot, ledger },
+  );
   return {
     status,
     signature: proposal.signature,
@@ -56,30 +64,52 @@ async function recordLanded(
   };
 }
 
+/** Finalized by status, but the transaction itself unreadable: the approved legs and the fee planned. */
+async function recordUnread(
+  deps: SettleDeps,
+  context: SettleContext,
+  claimed: IssuedSwap | null,
+  landed: { readonly slot: bigint; readonly failed: boolean },
+): Promise<SwapStatusJson> {
+  const { proposal, signature } = context;
+  deps.log('swap.legs_unreadable', { step: 'settle_by_status' });
+  const legs = approvedLegs(
+    proposal,
+    claimed?.minOutput ?? proposal.minOutput,
+    claimed?.networkFee ?? 0n,
+  );
+  const status = landed.failed ? 'failed' : 'finalized';
+  const ledger = swapLedgerEntry(proposal, { signature, status, slot: landed.slot, legs });
+  await settle(
+    deps,
+    context,
+    landed.failed
+      ? { status: 'failed', code: 'transaction_failed', slot: landed.slot, ledger }
+      : { status: 'finalized', slot: landed.slot, ledger },
+  );
+  const failure = landed.failed ? 'transaction_failed' : null;
+  return { status, signature, transactionId: signature, failure };
+}
+
 /** Proven never to have landed and never to be able to: failed, nothing swapped, no fee paid. */
-async function recordNever(deps: SettleDeps, userId: string, proposal: StoredSwap) {
-  const signature = proposal.signature ?? '';
-  const legs = approvedLegs(proposal, await claimedMinimum(deps, userId, proposal), 0n);
+async function recordNever(deps: SettleDeps, context: SettleContext, claimed: IssuedSwap | null) {
+  const { proposal, signature } = context;
+  const legs = approvedLegs(proposal, claimed?.minOutput ?? proposal.minOutput, 0n);
   const ledger = swapLedgerEntry(proposal, { signature, status: 'failed', slot: null, legs });
-  await deps.store.settle(userId, proposal.id, {
-    status: 'failed',
-    code: 'expired_unlanded',
-    slot: null,
-    ledger,
-  });
+  await settle(deps, context, { status: 'failed', code: 'expired_unlanded', slot: null, ledger });
   return { status: 'failed', signature, transactionId: null, failure: 'expired_unlanded' } as const;
 }
 
 /**
- * A submitted swap's outcome from the server's RPC. The finalized point is
- * read first, so a transaction that landed at or below its bound is already
- * finalized when it is looked for. Then the wallet's signature: finalized
- * as an ID (the wallet paid) settles it; processed or confirmed waits.
- * Otherwise the wallet's own finalized transactions since the proposal are
- * searched for one carrying that signature. Not found anywhere: if the
- * finalized height is past the claimed transaction's bound, the status
- * answer came from a node at or past that height's slot, and the search
- * was complete, it can never land; otherwise it stays submitted.
+ * A submitted swap's outcome from the server's RPC, by who paid its fee
+ * (the claimed transaction's simulated network fee: above 0 only when the
+ * wallet pays). The wallet paid: its signature is the ID, and the status
+ * alone decides, as for sends, with no search a stranger's transfers could
+ * stall. Someone else paid: the wallet's own transactions are searched,
+ * only inside the window it could have landed in, from where the last run
+ * stopped (settle-by-search.ts). Until a proof, it stays submitted; once
+ * past its bound it no longer blocks the user's next action
+ * (@voxsol/db actionInFlight), while the search goes on for the ledger.
  */
 export async function settleSubmitted(
   deps: SettleDeps,
@@ -89,24 +119,16 @@ export async function settleSubmitted(
   const signature = proposal.signature;
   const bound = proposal.claimed?.lastValidBlockHeight ?? null;
   if (signature === null || bound === null) return STILL(proposal);
-  const context = { userId: user.id, wallet: user.wallet, proposal };
-  const point = await fromChain(() => deps.chain.finalizedPoint());
-  const seen = await fromChain(() => deps.chain.signatureStatus(signature));
-  if (seen.state === 'pending') return STILL(proposal);
-  if (seen.state === 'finalized') {
-    const own = await fromChain(() => deps.chain.finalizedTransaction(signature));
-    if (own !== null) return recordLanded(deps, context, own);
-  }
-  const since = { createdAt: proposal.createdAt, minContextSlot: point.slot };
-  const found = await searchWallet(deps.chain, user.wallet, signature, since);
-  if (found.kind === 'found') return recordLanded(deps, context, found.transaction);
-  if (point.height <= bound || found.kind === 'incomplete') return STILL(proposal);
-  if (seen.state === 'not_found' && seen.contextSlot < point.slot) {
-    throw new ChainFault(
-      new RangeError('The status came from a node behind the finalized height.'),
-    );
-  }
-  return recordNever(deps, user.id, proposal);
+  const context = { userId: user.id, wallet: user.wallet, proposal, signature, bound };
+  const claimed = await claimedOf(deps, user.id, proposal);
+  const walletPays = claimed !== null && claimed.networkFee > 0n;
+  const outcome = walletPays
+    ? await settleByStatus(deps, context)
+    : await settleBySearch(deps, context);
+  if (outcome.kind === 'found') return recordLanded(deps, context, claimed, outcome.transaction);
+  if (outcome.kind === 'landed_unread') return recordUnread(deps, context, claimed, outcome);
+  if (outcome.kind === 'never') return recordNever(deps, context, claimed);
+  return STILL(proposal);
 }
 
 async function status(

@@ -115,4 +115,71 @@ revoke all on function voxsol.proposals_check_claim() from public;
 grant insert (order_request_id, min_output_amount)
   on table voxsol.issued_transactions to voxsol_app;
 
+-- Where the search for a swap whose fee someone else paid has got to. Once
+-- the finalized chain is past the claimed transaction's life bound, the
+-- server lists the wallet's transactions between the plan and the slot it
+-- saw that past (`upper_slot`, fixed from then on, so the list never
+-- changes) and reads them oldest first, a few each run; `examined` says how
+-- many it has read, so a wallet flooded with unrelated transfers is still
+-- searched to the end, run after run. One row per swap proposal, updated
+-- only forward.
+create table voxsol.swap_searches (
+  proposal_id uuid primary key,
+  user_id uuid not null,
+  upper_slot numeric(20, 0) not null check (upper_slot between 0 and 18446744073709551615),
+  examined integer not null check (examined >= 0),
+  constraint swap_searches_proposal foreign key (proposal_id, user_id)
+    references voxsol.proposals (id, user_id)
+);
+
+create function voxsol.swap_searches_forward()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.upper_slot <> old.upper_slot or new.examined < old.examined then
+    raise exception using errcode = 'VX005', message = 'a swap search only moves forward';
+  end if;
+  return new;
+end
+$$;
+revoke all on function voxsol.swap_searches_forward() from public;
+
+create trigger swap_searches_forward
+  before update on voxsol.swap_searches
+  for each row execute function voxsol.swap_searches_forward();
+
+alter table voxsol.swap_searches enable row level security;
+create policy app_access on voxsol.swap_searches to voxsol_app using (true) with check (true);
+revoke all on table voxsol.swap_searches from public;
+grant select, insert (proposal_id, user_id, upper_slot, examined) on table voxsol.swap_searches
+  to voxsol_app;
+grant update (examined) on table voxsol.swap_searches to voxsol_app;
+
+-- Erasure deletes a user's swap searches before their proposals.
+create or replace function voxsol.erase_user(target uuid)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  perform pg_catalog.set_config('voxsol.erasing', target::text, true);
+  delete from voxsol.audit_log where user_id = target;
+  delete from voxsol.transcript_keys where user_id = target;
+  delete from voxsol.ledger_movements where user_id = target;
+  delete from voxsol.ledger_entries where user_id = target;
+  delete from voxsol.issued_transactions where user_id = target;
+  delete from voxsol.issued_counts where user_id = target;
+  delete from voxsol.swap_searches where user_id = target;
+  delete from voxsol.proposals where user_id = target;
+  delete from voxsol.contacts where user_id = target;
+  delete from voxsol.contact_changes where user_id = target;
+  delete from voxsol.invite_redemptions where user_id = target;
+  delete from voxsol.users where id = target;
+  perform pg_catalog.set_config('voxsol.erasing', '', true);
+end
+$$;
+revoke all on function voxsol.erase_user(uuid) from public;
+
 call voxsol.revoke_api_roles();

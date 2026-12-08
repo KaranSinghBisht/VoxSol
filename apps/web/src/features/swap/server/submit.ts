@@ -6,6 +6,7 @@ import {
   type ClaimExecution,
   type ExecuteOutcome,
 } from '@voxsol/solana/jupiter';
+import { finalizedHeightOn } from '@/features/chain/server/finalized-height';
 import { describeError } from '@/observability/error-detail';
 import type { SubmitRequest, SwapStatusJson } from '../contract';
 import type { ClaimOutcome, IssuedSwap, StoredSwap, SwapServerDeps, SwapUser } from './deps';
@@ -83,6 +84,7 @@ async function execute(
 ): Promise<Execution> {
   let claimed: ClaimOutcome | null = null;
   const record = {
+    finalizedHeight: await finalizedHeightOn(deps.chain, deps.log, 'swap_submit'),
     signature: signed.signature,
     claimed: { messageHash: issued.messageHash, lastValidBlockHeight: issued.lastValidBlockHeight },
     approval: approvalAudit(context.proposal, issued),

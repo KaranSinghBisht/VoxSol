@@ -7,6 +7,8 @@ import { swapStatus } from '../server/status';
 import { submitSwap } from '../server/submit';
 import { AMOUNT, MINIMUM, QUOTED } from './swap-fixtures';
 import {
+  NOW,
+  strangersInto,
   landedOf,
   makeSwapWorld,
   signedBy,
@@ -44,6 +46,13 @@ function withSponsorSignature(wire: string): string {
   const bytes = Uint8Array.from(getBase64Encoder().encode(wire));
   bytes.fill(7, 1, 65);
   return Buffer.from(bytes).toString('base64');
+}
+
+/** The order's transaction as Jupiter issued it: no wallet signature, so a stranger's stand-in. */
+function swapWireOf(world: SwapWorld): string {
+  const [order] = world.jupiter.orders;
+  if (order === undefined) throw new Error('no order');
+  return order.wire;
 }
 
 const status = (world: SwapWorld, id: string) => swapStatus(world.user, id, world.deps);
@@ -151,11 +160,15 @@ describe('swapStatus settles a submitted swap only on the chain’s word', () =>
     world.chain.base.heights.finalized = 1_000_300n;
     world.chain.listingFails = true;
     expect(await status(world, id)).toEqual({ ok: false, body: { error: 'chain_unavailable' } });
-    world.chain.listingFails = false;
-    world.chain.base.statusBehind = 10n;
-    expect(await status(world, id)).toEqual({ ok: false, body: { error: 'chain_unavailable' } });
     expect(world.store.proposals.get(id)?.status).toBe('submitted');
-    expect(world.store.ledger).toEqual([]);
+    const own = await submitted();
+    own.world.chain.base.heights.finalized = 1_000_300n;
+    own.world.chain.base.statusBehind = 10n;
+    expect(await status(own.world, own.id)).toEqual({
+      ok: false,
+      body: { error: 'chain_unavailable' },
+    });
+    expect(own.world.store.ledger).toEqual([]);
   });
 
   it('keeps it submitted when the history is too long to search', async () => {
@@ -169,6 +182,60 @@ describe('swapStatus settles a submitted swap only on the chain’s word', () =>
     }));
     expect((await status(world, id)).ok).toBe(true);
     expect(world.store.proposals.get(id)?.status).toBe('submitted');
+  });
+
+  it('settles a swap the wallet paid for by its status alone: strangers’ transfers change nothing', async () => {
+    const { world, id, signed } = await submitted();
+    await strangersInto(world, swapWireOf(world), 21, { slot: 401_000_100n, blockTime: null });
+    let reads = 0;
+    world.chain.finalizedTransaction = (signature) => {
+      reads += 1;
+      return Promise.resolve(world.chain.transactions.get(signature) ?? null);
+    };
+    world.chain.base.heights.finalized = 1_000_300n;
+    const result = await status(world, id);
+    expect(result.ok && result.value).toMatchObject({
+      status: 'failed',
+      failure: 'expired_unlanded',
+    });
+    expect(reads).toBe(0);
+    expect(signed.length).toBeGreaterThan(0);
+  });
+
+  it('reads a crowded window to its end across runs, and never what lies outside it', async () => {
+    const { world, id } = await submitted({ payer: 'jupiter' });
+    const wire = swapWireOf(world);
+    // Newest first: after the bound passed, then 21 inside the window, then before the plan.
+    await strangersInto(world, wire, 5, { slot: 401_000_900n, blockTime: null });
+    await strangersInto(world, wire, 21, { slot: 401_000_100n, blockTime: null, from: 5 });
+    const old = BigInt(Math.floor(NOW / 1000)) - 1_000n;
+    await strangersInto(world, wire, 5, { slot: 400_000_000n, blockTime: old, from: 26 });
+    const read: string[] = [];
+    world.chain.finalizedTransaction = (signature) => {
+      read.push(signature);
+      return Promise.resolve(world.chain.transactions.get(signature) ?? null);
+    };
+    world.chain.base.heights.finalized = 1_000_300n;
+    const first = await status(world, id);
+    expect(first.ok && first.value.status).toBe('submitted');
+    expect(world.store.searches.get(id)).toEqual({ upperSlot: 401_000_300n, examined: 20 });
+    world.chain.base.heights.finalized = 1_000_900n;
+    const second = await status(world, id);
+    expect(second.ok && second.value).toMatchObject({ failure: 'expired_unlanded' });
+    expect(read).toHaveLength(21);
+    expect(new Set(read).size).toBe(21);
+  });
+
+  it('finds a sponsor-paid swap that landed amid strangers’ transfers', async () => {
+    const { world, id, signed } = await submitted({ payer: 'jupiter' });
+    const landed = withSponsorSignature(signed);
+    await strangersInto(world, swapWireOf(world), 25, { slot: 401_000_200n, blockTime: null });
+    const txId = signatureAt(landed, 0);
+    world.chain.transactions.set(txId, await landedOf(world, landed));
+    world.chain.listing.push({ signature: txId, slot: 401_000_050n, err: null, blockTime: null });
+    world.chain.base.heights.finalized = 1_000_300n;
+    const result = await status(world, id);
+    expect(result.ok && result.value).toMatchObject({ status: 'finalized', transactionId: txId });
   });
 
   it('the list settles a submitted swap too', async () => {

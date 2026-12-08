@@ -1,89 +1,101 @@
 import 'server-only';
-import { WALLET_SIGNATURES_LIMIT, type FinalizedTransaction } from '@/features/chain/swap-reads';
+import { SERVER_SIGNATURES_LIMIT } from '@/features/chain/server/swap-server-chain';
+import type { FinalizedTransaction, WalletSignature } from '@/features/chain/swap-reads';
 import { carriesSignature } from '../landed';
 import type { SwapChain } from './deps';
 import { fromChain } from './result';
 
 /**
- * Finding a swap's transaction on the server's RPC by the wallet's own
- * signature. When the wallet pays the fee, that signature is the
- * transaction's ID and its status says where it stands. When Jupiter's gas
- * sponsor or a market maker pays, the ID is theirs and may never have come
- * back from /execute: the transaction is then found among the wallet's own
- * finalized transactions since the proposal was made, as the one carrying
- * the wallet's signature. Helius serves this history from its archive.
+ * Finding a swap whose fee someone else paid (Jupiter's gas sponsor or a
+ * market maker) on the server's RPC: its ID is theirs and may never have
+ * come back from /execute, so it is found among the wallet's own finalized
+ * transactions as the one carrying the wallet's signature. Only the window
+ * in which it could have landed is listed: from the proposal's creation
+ * (by block time, with a margin) up to a slot past which the chain was
+ * already beyond the transaction's life bound. Entries outside it are never
+ * read, so transfers into the wallet before or after can't stall the search;
+ * the ones inside are read a few at a time, and the caller keeps the place
+ * between runs (migration 0013, swap_searches).
  */
 
-/** Wallet listings read per search: pages of the node's limit, newest first. */
-export const MAX_PAGES = 4;
-/** Transactions read in full per search: past this the search can't decide, and says so. */
+/** Pages listed per search: past this the window is too crowded to list, and the search waits. */
+export const MAX_PAGES = 10;
+/** Transactions read in full per run: the rest wait for the next run, from where this one stopped. */
 export const MAX_READS = 20;
-/** How far before the proposal's creation the listing must reach: chain times drift. */
+/** How far before the proposal's creation the window starts: chain times drift. */
 export const CUTOFF_MARGIN_S = 300n;
 
-export type Search =
-  | { readonly kind: 'found'; readonly transaction: FinalizedTransaction }
-  | { readonly kind: 'not_found' }
-  /** The listing didn't reach back to the proposal, or too many transactions to read. */
-  | { readonly kind: 'incomplete' };
-
-interface Scan {
+export interface Window {
   readonly wallet: string;
   readonly signature: string;
-  /** Unix seconds: transactions older than this can't be the swap. */
+  /** Unix seconds: transactions older than this were before the plan. */
   readonly cutoff: bigint;
+  /** Entries at or past this slot were after the bound passed; null lists up to now. */
+  readonly upperSlot: bigint | null;
+  /** The finalized point's slot: the node must be at least there. */
   readonly minContextSlot: bigint;
 }
 
-/** One page: a match, the next page's `before`, or the end. */
-async function page(
-  chain: SwapChain,
-  scan: Scan,
-  before: string | null,
-  reads: { left: number },
-): Promise<Search | { kind: 'next'; before: string }> {
-  const asked = { before, minContextSlot: scan.minContextSlot };
-  const listed = await fromChain(() => chain.walletSignatures(scan.wallet, asked));
-  for (const entry of listed) {
-    if (
-      entry.blockTime !== undefined &&
-      entry.blockTime !== null &&
-      entry.blockTime < scan.cutoff
-    ) {
-      return { kind: 'not_found' };
-    }
-    if (reads.left <= 0) return { kind: 'incomplete' };
-    reads.left -= 1;
-    const transaction = await fromChain(() => chain.finalizedTransaction(entry.signature));
-    if (transaction !== null && carriesSignature(transaction, scan.wallet, scan.signature)) {
-      return { kind: 'found', transaction };
-    }
-  }
-  const last = listed.at(-1);
-  // A short page is the end of the wallet's history on this node.
-  if (last === undefined || listed.length < WALLET_SIGNATURES_LIMIT) return { kind: 'not_found' };
-  return { kind: 'next', before: last.signature };
-}
-
-/**
- * The finalized transaction carrying the wallet's signature, listed from a
- * node at least at `minContextSlot` and back to the proposal's creation;
- * `incomplete` when it can't say within MAX_PAGES and MAX_READS.
- */
-export async function searchWallet(
-  chain: SwapChain,
+export function windowOf(
   wallet: string,
   signature: string,
   since: { readonly createdAt: Date; readonly minContextSlot: bigint },
-): Promise<Search> {
+  upperSlot: bigint | null,
+): Window {
   const cutoff = BigInt(Math.floor(since.createdAt.getTime() / 1000)) - CUTOFF_MARGIN_S;
-  const scan = { wallet, signature, cutoff, minContextSlot: since.minContextSlot };
-  const reads = { left: MAX_READS };
-  let before: string | null = null;
+  return { wallet, signature, cutoff, upperSlot, minContextSlot: since.minContextSlot };
+}
+
+const before = (entry: WalletSignature, window: Window) =>
+  entry.blockTime !== undefined && entry.blockTime !== null && entry.blockTime < window.cutoff;
+
+/** The window's entries, newest first, or null when it doesn't fit in MAX_PAGES pages. */
+export async function listWindow(
+  chain: SwapChain,
+  window: Window,
+): Promise<WalletSignature[] | null> {
+  const listed: WalletSignature[] = [];
+  let cursor: string | null = null;
   for (let pages = 0; pages < MAX_PAGES; pages += 1) {
-    const result = await page(chain, scan, before, reads);
-    if (result.kind !== 'next') return result;
-    before = result.before;
+    const page: { before: string | null; minContextSlot: bigint } = {
+      before: cursor,
+      minContextSlot: window.minContextSlot,
+    };
+    const entries: readonly WalletSignature[] = await fromChain(() =>
+      chain.walletSignatures(window.wallet, page),
+    );
+    for (const entry of entries) {
+      if (before(entry, window)) return listed;
+      if (window.upperSlot === null || entry.slot < window.upperSlot) listed.push(entry);
+    }
+    const last: WalletSignature | undefined = entries.at(-1);
+    if (last === undefined || entries.length < SERVER_SIGNATURES_LIMIT) return listed;
+    cursor = last.signature;
   }
-  return { kind: 'incomplete' };
+  return null;
+}
+
+export type Scan =
+  | { readonly kind: 'found'; readonly transaction: FinalizedTransaction }
+  /** Read up to `next`; `stuck` when a listed transaction couldn't be read, so the search waits there. */
+  | { readonly kind: 'read'; readonly next: number; readonly stuck: boolean };
+
+/** Reads `entries` from `from`, at most MAX_READS, for the one carrying the wallet's signature. */
+export async function scanEntries(
+  chain: SwapChain,
+  window: Window,
+  entries: readonly WalletSignature[],
+  from: number,
+): Promise<Scan> {
+  const end = Math.min(entries.length, from + MAX_READS);
+  for (let index = from; index < end; index += 1) {
+    const entry = entries[index];
+    if (entry === undefined) break;
+    const transaction = await fromChain(() => chain.finalizedTransaction(entry.signature));
+    if (transaction === null) return { kind: 'read', next: index, stuck: true };
+    if (carriesSignature(transaction, window.wallet, window.signature)) {
+      return { kind: 'found', transaction };
+    }
+  }
+  return { kind: 'read', next: end, stuck: false };
 }

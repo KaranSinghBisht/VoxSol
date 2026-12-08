@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Queryable, Tx } from '../client.ts';
 import { DbError, guard } from '../errors.ts';
-import { parseInput, parseRow, RowId, UserId } from '../schemas.ts';
+import { BaseUnits, parseInput, parseRow, RowId, UserId } from '../schemas.ts';
 import {
   approveProposal,
   markProposalSubmitted,
@@ -44,13 +44,31 @@ export async function lockUsersProposals(tx: Tx, userId: string): Promise<void> 
   await tx`select pg_advisory_xact_lock(hashtextextended(${`voxsol.proposals:${userId}`}, 0))`;
 }
 
-/** Whether another of the user's proposals than `except` is submitted; the caller holds the lock. */
-async function submittedOtherThan(tx: Tx, userId: string, except: string | null): Promise<boolean> {
+/** The finalized block height, as the caller's own RPC read it: a u64, or null when it couldn't. */
+const Height = BaseUnits.nullable();
+
+/**
+ * Whether another of the user's proposals than `except` is submitted and
+ * can still land; the caller holds the lock. One whose claimed transaction's
+ * last valid height is below `finalizedHeight` (the finalized chain is past
+ * it) can never land, so it no longer counts, even while its outcome is
+ * still being looked up. Without a height, or without a claimed height on
+ * record, every submitted proposal counts.
+ */
+async function submittedOtherThan(
+  tx: Tx,
+  userId: string,
+  except: string | null,
+  finalizedHeight: string | null,
+): Promise<boolean> {
   const rows = await tx`
     select exists (
       select 1 from voxsol.proposals
       where user_id = ${userId} and status = 'submitted'
         and (${except}::uuid is null or id <> ${except}::uuid)
+        and (${finalizedHeight}::numeric is null
+          or claimed_last_valid_block_height is null
+          or claimed_last_valid_block_height >= ${finalizedHeight}::numeric)
     ) as in_flight
   `;
   return parseRow(z.object({ in_flight: z.boolean() }), rows[0]).in_flight;
@@ -62,21 +80,29 @@ async function submittedOtherThan(tx: Tx, userId: string, except: string | null)
  * takes too: a plan that checks this and then stores its proposal in the
  * same transaction does both as one step, and a claim at the same moment
  * comes wholly before it or wholly after. One action in flight per user,
- * across sends and swaps.
+ * across sends and swaps. `finalizedHeight` is the finalized block height
+ * the caller's RPC reads now (a decimal string): an action whose claimed
+ * transaction can no longer land doesn't count (submittedOtherThan).
  */
-export async function actionInFlight(tx: Tx, userId: string): Promise<boolean> {
+export async function actionInFlight(
+  tx: Tx,
+  userId: string,
+  finalizedHeight: string | null = null,
+): Promise<boolean> {
   const id = parseInput(UserId, userId);
+  const height = parseInput(Height, finalizedHeight);
   return guard(async () => {
     await lockUsersProposals(tx, id);
-    return submittedOtherThan(tx, id, null);
+    return submittedOtherThan(tx, id, null, height);
   });
 }
 
 /**
  * A send's or swap's submit claim, under the user's proposals lock
  * (actionInFlight) and then the proposal's row lock. While another of the
- * user's proposals is submitted and not yet settled it refuses
- * (action_in_flight): one action in flight per user. Otherwise it approves
+ * user's proposals is submitted and can still land (by `finalizedHeight`,
+ * as actionInFlight) it refuses (action_in_flight): one action in flight
+ * per user. Otherwise it approves
  * the proposal while it is still pending (proposal_expired once its 10
  * minutes are up by the database's clock), then markProposalSubmitted with
  * the issued transaction it sends. Two claims at once take turns on the
@@ -92,12 +118,14 @@ export async function claimProposal(
   proposalId: string,
   transactionSignature: string,
   claimedTransaction: ClaimedInput,
+  finalizedHeight: string | null = null,
 ): Promise<SubmitClaim> {
   const id = parseInput(UserId, userId);
   const proposal = parseInput(RowId, proposalId);
+  const height = parseInput(Height, finalizedHeight);
   await guard(async () => {
     await lockUsersProposals(tx, id);
-    if (await submittedOtherThan(tx, id, proposal)) throw new DbError('action_in_flight');
+    if (await submittedOtherThan(tx, id, proposal, height)) throw new DbError('action_in_flight');
   });
   const locked = await lockProposal(tx, userId, proposalId);
   if (locked === null) throw new DbError('proposal_not_found');

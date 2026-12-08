@@ -6,6 +6,7 @@ import {
   createProposal,
   DbError,
   getProposal,
+  getSwapSearch,
   listIssuedTransactions,
   listOpenProposals,
   lockProposal,
@@ -13,6 +14,7 @@ import {
   markProposalFinalized,
   recordIssuedTransaction,
   recordLedgerEntry,
+  saveSwapSearch,
   transaction,
   type Db,
   type IssuedTransaction as StoredIssued,
@@ -103,7 +105,8 @@ async function saveIn(
   draft: SwapDraft,
   respond: PlanAnswer,
 ): Promise<SaveOutcome> {
-  if (await actionInFlight(tx, userId)) return { ok: false, reason: 'action_in_flight' };
+  const height = draft.finalizedHeight === null ? null : draft.finalizedHeight.toString();
+  if (await actionInFlight(tx, userId, height)) return { ok: false, reason: 'action_in_flight' };
   let created: Awaited<ReturnType<typeof createProposal>>;
   try {
     created = await createProposal(tx, userId, draft.proposal);
@@ -129,7 +132,8 @@ async function claimIn(
     messageHash: record.claimed.messageHash,
     lastValidBlockHeight: record.claimed.lastValidBlockHeight.toString(),
   };
-  const claim = await claimProposal(tx, userId, proposalId, record.signature, claimed);
+  const height = record.finalizedHeight === null ? null : record.finalizedHeight.toString();
+  const claim = await claimProposal(tx, userId, proposalId, record.signature, claimed, height);
   if (claim.outcome === 'already_claimed') {
     const proposal = readStoredSwap(claim.proposal);
     if (proposal === null) throw new DbError('invalid_input');
@@ -179,6 +183,23 @@ async function cancelIn(tx: Tx, audit: AuditWriter, userId: string, proposalId: 
   return { outcome: 'cancelled' } as CancelOutcome;
 }
 
+/** Where the search for a swap whose fee someone else paid has got to (migration 0013). */
+function searchStore(db: Db): Pick<SwapStore, 'searchOf' | 'saveSearch'> {
+  return {
+    searchOf: async (userId, proposalId) => {
+      const found = await getSwapSearch(db, userId, proposalId);
+      return found === null
+        ? null
+        : { upperSlot: BigInt(found.upperSlot), examined: found.examined };
+    },
+    saveSearch: (userId, proposalId, place) =>
+      saveSwapSearch(db, userId, proposalId, {
+        upperSlot: place.upperSlot.toString(),
+        examined: place.examined,
+      }),
+  };
+}
+
 /**
  * The swap steps' store over @voxsol/db (deps.ts, SwapStore). Every write
  * runs in one transaction with its audit entry; claim, settle and cancel
@@ -197,8 +218,15 @@ export function dbSwapStore(context: StoreContext): SwapStore {
       return row === null ? null : readStoredSwap(row);
     },
     openSwaps: async (userId) => toSwaps(await listOpenProposals(db, userId)),
-    actionInFlight: async (userId) =>
-      (await listOpenProposals(db, userId)).some((row) => row.status === 'submitted'),
+    actionInFlight: async (userId, height) =>
+      (await listOpenProposals(db, userId)).some((row) => {
+        if (row.status !== 'submitted') return false;
+        const claimed = row.claimedTransaction;
+        return (
+          height === null || claimed === null || BigInt(claimed.lastValidBlockHeight) >= height
+        );
+      }),
+    ...searchStore(db),
     issuedTransactions: async (userId, proposalId) =>
       (await listIssuedTransactions(db, userId, proposalId)).flatMap((row) => issuedOf(row) ?? []),
     recordRequote: (userId, proposalId, issued, simulation) =>

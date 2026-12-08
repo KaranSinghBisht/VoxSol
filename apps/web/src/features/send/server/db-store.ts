@@ -102,7 +102,8 @@ async function claimIn(
     messageHash: record.claimed.messageHash,
     lastValidBlockHeight: record.claimed.lastValidBlockHeight.toString(),
   };
-  const claim = await claimProposal(tx, userId, proposalId, record.signature, claimed);
+  const height = record.finalizedHeight === null ? null : record.finalizedHeight.toString();
+  const claim = await claimProposal(tx, userId, proposalId, record.signature, claimed, height);
   if (claim.outcome === 'already_claimed') {
     const proposal = readStoredSend(claim.proposal);
     if (proposal === null) throw new DbError('invalid_input');

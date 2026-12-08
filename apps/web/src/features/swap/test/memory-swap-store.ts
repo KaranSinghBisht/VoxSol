@@ -9,6 +9,7 @@ import type {
   SaveOutcome,
   StoredSwap,
   SwapDraft,
+  SwapSearchPlace,
   SwapSettlement,
   SwapStore,
 } from '../server/deps';
@@ -35,6 +36,7 @@ export class MemorySwapStore implements SwapStore {
   readonly issued = new Map<string, IssuedSwap[]>();
   readonly audit: AuditRow[] = [];
   readonly ledger: SwapLedgerEntry[] = [];
+  readonly searches = new Map<string, SwapSearchPlace>();
   /** A send of the user's submitted and unsettled, which this store of swaps can't list. */
   otherActionInFlight = false;
   broken = false;
@@ -46,11 +48,16 @@ export class MemorySwapStore implements SwapStore {
     if (this.broken) throw new Error('database down');
   }
 
-  private inFlight(userId: string, except: string | null): boolean {
+  /** As the database does: a submitted action counts until the finalized chain is past its bound. */
+  private inFlight(userId: string, except: string | null, height: bigint | null = null): boolean {
     return (
       this.otherActionInFlight ||
       [...this.proposals.values()].some(
-        (each) => each.userId === userId && each.status === 'submitted' && each.id !== except,
+        (each) =>
+          each.userId === userId &&
+          each.status === 'submitted' &&
+          each.id !== except &&
+          (height === null || each.claimed === null || each.claimed.lastValidBlockHeight >= height),
       )
     );
   }
@@ -63,8 +70,9 @@ export class MemorySwapStore implements SwapStore {
 
   saveProposal(userId: string, draft: SwapDraft, respond: PlanAnswer): Promise<SaveOutcome> {
     this.check();
-    if (this.inFlight(userId, null))
+    if (this.inFlight(userId, null, draft.finalizedHeight)) {
       return Promise.resolve({ ok: false, reason: 'action_in_flight' });
+    }
     const id = `00000000-0000-4000-9000-${String(this.next++).padStart(12, '0')}`;
     const expiresAt = new Date(this.now() + TEN_MINUTES);
     const { bounds } = draft.proposal;
@@ -112,9 +120,25 @@ export class MemorySwapStore implements SwapStore {
     return Promise.resolve(open.reverse());
   }
 
-  actionInFlight(userId: string): Promise<boolean> {
+  actionInFlight(userId: string, height: bigint | null): Promise<boolean> {
     this.check();
-    return Promise.resolve(this.inFlight(userId, null));
+    return Promise.resolve(this.inFlight(userId, null, height));
+  }
+
+  searchOf(_userId: string, proposalId: string): Promise<SwapSearchPlace | null> {
+    return Promise.resolve(this.searches.get(proposalId) ?? null);
+  }
+
+  saveSearch(_userId: string, proposalId: string, place: SwapSearchPlace): Promise<void> {
+    const before = this.searches.get(proposalId);
+    if (
+      before !== undefined &&
+      (before.upperSlot !== place.upperSlot || before.examined > place.examined)
+    ) {
+      throw new Error('immutable');
+    }
+    this.searches.set(proposalId, place);
+    return Promise.resolve();
   }
 
   issuedTransactions(_userId: string, proposalId: string): Promise<readonly IssuedSwap[]> {
@@ -148,7 +172,9 @@ export class MemorySwapStore implements SwapStore {
     if (found.status === 'submitted' || found.status === 'finalized') {
       return Promise.resolve({ outcome: 'already_claimed', proposal: found });
     }
-    if (this.inFlight(userId, proposalId)) return Promise.resolve({ outcome: 'in_flight' });
+    if (this.inFlight(userId, proposalId, record.finalizedHeight)) {
+      return Promise.resolve({ outcome: 'in_flight' });
+    }
     if (found.status !== 'pending' && found.status !== 'approved') {
       return Promise.resolve({ outcome: 'not_claimable' });
     }

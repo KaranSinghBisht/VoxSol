@@ -1,4 +1,5 @@
 import 'server-only';
+import { finalizedHeightOn } from '@/features/chain/server/finalized-height';
 import { describeError } from '@/observability/error-detail';
 import type { SendStatusJson, SubmitRequest } from '../contract';
 import type { IssuedTransaction, SendServerDeps, SendUser, StoredSend } from './deps';
@@ -81,6 +82,7 @@ async function submit(
   const issued = await issuedFor(deps, user.id, proposalId, signed.value);
   if (typeof issued === 'string') return refuse(issued);
   const record = {
+    finalizedHeight: await finalizedHeightOn(deps.chain, deps.log, 'send_submit'),
     signature: signed.value.signature,
     claimed: { messageHash: issued.messageHash, lastValidBlockHeight: issued.lastValidBlockHeight },
     approval: approvalAudit(proposal),

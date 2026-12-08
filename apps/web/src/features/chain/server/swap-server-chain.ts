@@ -1,7 +1,6 @@
 import 'server-only';
 import type { GetMultipleAccountsApi, Rpc } from '@solana/kit';
 import { createLookupTableLoader, type LookupTableLoader } from '@voxsol/solana/decode';
-import { WALLET_SIGNATURES_LIMIT } from '../swap-reads';
 import type { FinalizedTransaction, WalletSignature } from '../swap-reads';
 import { createServerChain, type ServerChainConnection } from './server-chain';
 import { callServerRpc, type ServerRpcOptions } from './server-rpc';
@@ -23,6 +22,9 @@ export interface SwapServerChainConnection extends ServerChainConnection {
   finalizedTransaction(signature: string): Promise<FinalizedTransaction | null>;
 }
 
+/** Signatures listed per page on the server's RPC (Helius serves them from its archive). */
+export const SERVER_SIGNATURES_LIMIT = 1000;
+
 /** getMultipleAccounts in Kit's calling shape, all the lookup table loader calls. */
 function loaderRpc(options: ServerRpcOptions): Rpc<GetMultipleAccountsApi> {
   const rpc = {
@@ -41,7 +43,7 @@ export function createSwapServerChain(options: ServerRpcOptions): SwapServerChai
     walletSignatures: (wallet, page) => {
       const config = {
         commitment: 'finalized',
-        limit: WALLET_SIGNATURES_LIMIT,
+        limit: SERVER_SIGNATURES_LIMIT,
         minContextSlot: page.minContextSlot,
         ...(page.before === null ? {} : { before: page.before }),
       };

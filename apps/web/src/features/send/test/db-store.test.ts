@@ -123,6 +123,7 @@ describe('the store over @voxsol/db: what the database refuses, as the steps nam
     const store = storeOf(world);
     const plan = await plannedOver(world);
     const record = {
+      finalizedHeight: null,
       signature: '5'.repeat(88),
       claimed: { messageHash: issued(1).messageHash, lastValidBlockHeight: 1n },
       approval: {

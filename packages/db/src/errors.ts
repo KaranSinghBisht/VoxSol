@@ -93,6 +93,7 @@ const CONSTRAINTS: Readonly<Record<string, DbErrorCode>> = {
   idempotency_keys_user_id_fkey: 'user_not_found',
   proposals_contact: 'contact_not_found',
   issued_transactions_proposal: 'proposal_not_found',
+  swap_searches_proposal: 'proposal_not_found',
   ledger_entries_proposal: 'proposal_not_found',
   audit_log_proposal: 'proposal_not_found',
   invite_redemptions_user_id_fkey: 'user_not_found',

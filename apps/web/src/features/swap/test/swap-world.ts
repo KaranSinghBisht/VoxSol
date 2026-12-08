@@ -1,4 +1,5 @@
 import {
+  getBase58Decoder,
   getBase64EncodedWireTransaction,
   getBase64Encoder,
   getCompiledTransactionMessageDecoder,
@@ -220,6 +221,33 @@ export async function landedOf(
       postTokenBalances: tokens('post'),
     },
   };
+}
+
+/** A made-up transaction ID for the nth stranger's transfer: 64 bytes in base58, nobody's. */
+export function strangerId(n: number): string {
+  const bytes = new Uint8Array(64).fill(200);
+  bytes[0] = n % 256;
+  bytes[1] = Math.floor(n / 256) % 256;
+  return getBase58Decoder().decode(bytes);
+}
+
+/**
+ * `count` transfers from strangers into the wallet, finalized and listed
+ * (newest first, after whatever the listing holds): transactions that touch
+ * the wallet and carry no signature of its. `wire` is any transaction
+ * without the wallet's signature.
+ */
+export async function strangersInto(
+  world: Pick<SwapWorld, 'wallet' | 'chain'>,
+  wire: string,
+  count: number,
+  at: { readonly slot: bigint; readonly blockTime: bigint | null; readonly from?: number },
+): Promise<void> {
+  for (let n = 0; n < count; n += 1) {
+    const id = strangerId((at.from ?? 0) + n);
+    world.chain.transactions.set(id, await landedOf(world, wire, { slot: at.slot }));
+    world.chain.listing.push({ signature: id, slot: at.slot, err: null, blockTime: at.blockTime });
+  }
 }
 
 function balance(

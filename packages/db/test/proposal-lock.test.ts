@@ -11,6 +11,7 @@ import {
 } from '../src/proposals/proposal-lock.ts';
 import { cancelProposal, markProposalFinalized } from '../src/proposals/proposal-status.ts';
 import { createProposal } from '../src/proposals/proposals.ts';
+import { getSwapSearch, saveSwapSearch } from '../src/proposals/swap-search.ts';
 import { ageProposal, dbNow, expectBetween } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import {
@@ -118,6 +119,47 @@ describe('actionInFlight', () => {
     const swap = await pendingSwap(userId);
     await claim(userId, swap, 'swap in flight');
     expect(await inFlight()).toBe(true);
+  });
+
+  it('stops counting one whose claimed transaction can no longer land, by the finalized height', async () => {
+    const { userId, id } = await pendingSend();
+    await claim(userId, id, 'lapsing');
+    const at = (height: string | null) =>
+      database.app.begin((tx) => actionInFlight(tx, userId, height));
+    // Claimed with a last valid height of 1,000,150: it can land while the finalized height is at most that.
+    expect([await at(null), await at('1000000'), await at('1000150')]).toEqual([true, true, true]);
+    expect(await at('1000151')).toBe(false);
+    const swap = await pendingSwap(userId);
+    const claimed = database.app.begin((tx) =>
+      claimProposal(tx, userId, swap, signature('next'), CLAIMED, '1000151'),
+    );
+    expect((await claimed).outcome).toBe('claimed');
+  });
+});
+
+describe('the swap search cursor', () => {
+  it('starts empty, then records its upper slot once and moves only forward', async () => {
+    const user = await newUser(database.app);
+    const swap = await pendingSwap(user.id);
+    expect(await getSwapSearch(database.app, user.id, swap)).toBeNull();
+    await saveSwapSearch(database.app, user.id, swap, { upperSlot: '400', examined: 20 });
+    await saveSwapSearch(database.app, user.id, swap, { upperSlot: '400', examined: 40 });
+    expect(await getSwapSearch(database.app, user.id, swap)).toEqual({
+      upperSlot: '400',
+      examined: 40,
+    });
+    await expectDbError(
+      saveSwapSearch(database.app, user.id, swap, { upperSlot: '400', examined: 10 }),
+      'immutable',
+    );
+    const stranger = await newUser(database.app);
+    await saveSwapSearch(database.app, stranger.id, swap, { upperSlot: '9', examined: 99 }).catch(
+      () => undefined,
+    );
+    expect(await getSwapSearch(database.app, user.id, swap)).toEqual({
+      upperSlot: '400',
+      examined: 40,
+    });
   });
 });
 

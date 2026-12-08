@@ -1,6 +1,7 @@
 import 'server-only';
 import { TOKENS } from '@voxsol/intents/tokens';
 import type { z } from 'zod';
+import { finalizedHeightOn } from '@/features/chain/server/finalized-height';
 import { tokenWarnings } from '@/features/token-policy/warnings';
 import { rupeesText } from '@/features/send/amount';
 import { simulationAudit } from '@/features/send/server/records';
@@ -16,7 +17,12 @@ import { answer, guarded, refuse, type SwapResult } from './result';
 
 export type PlanInput = z.output<typeof PlanRequest>;
 
-function draftOf(input: PlanInput, valued: ValuedSwap, checked: CheckedOrder): SwapDraft | null {
+function draftOf(
+  input: PlanInput,
+  valued: ValuedSwap,
+  checked: CheckedOrder,
+  finalizedHeight: bigint | null,
+): SwapDraft | null {
   const { facts, observed, issued, order } = checked;
   const preview = buildSwapPreview(
     observed,
@@ -26,6 +32,7 @@ function draftOf(input: PlanInput, valued: ValuedSwap, checked: CheckedOrder): S
   );
   if (preview === null) return null;
   return {
+    finalizedHeight,
     proposal: {
       source: 'app',
       intent: input.intent,
@@ -73,11 +80,13 @@ async function before(
   input: PlanInput,
   deps: SwapServerDeps,
 ): Promise<
-  { ok: true; spec: SwapSpec; valued: ValuedSwap } | { ok: false; result: SwapResult<never> }
+  | { ok: true; spec: SwapSpec; valued: ValuedSwap; height: bigint | null }
+  | { ok: false; result: SwapResult<never> }
 > {
   const owner = walletFor(user, input.wallet);
   if (!owner.ok) return { ok: false, result: refuse(owner.error) };
-  if (await deps.store.actionInFlight(user.id)) {
+  const height = await finalizedHeightOn(deps.chain, deps.log, 'swap_plan');
+  if (await deps.store.actionInFlight(user.id, height)) {
     return { ok: false, result: refuse('action_in_flight') };
   }
   const screened = await screenWallet(deps, owner.wallet);
@@ -88,7 +97,7 @@ async function before(
   const spec = { wallet: owner.wallet, from, to, amount: valued.value.amount };
   const funds = await checkFunds(deps, owner.wallet, from, spec.amount);
   if (funds !== null) return { ok: false, result: { ok: false, body: funds } };
-  return { ok: true, spec, valued: valued.value };
+  return { ok: true, spec, valued: valued.value, height };
 }
 
 async function plan(
@@ -103,7 +112,7 @@ async function plan(
   if (!order.ok) return { ok: false, body: order.body };
   const checked = await checkOrder(deps, spec, order.value);
   if (!checked.ok) return { ok: false, body: checked.body };
-  const draft = draftOf(input, valued, checked.value);
+  const draft = draftOf(input, valued, checked.value, ready.height);
   if (draft === null) return refuse('check_refused');
   const saved = await deps.store.saveProposal(user.id, draft, responseOf(valued, checked.value));
   return saved.ok ? answer(saved.response, 201) : refuse(saved.reason);

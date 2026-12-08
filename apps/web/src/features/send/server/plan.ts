@@ -1,6 +1,7 @@
 import 'server-only';
 import { TOKENS } from '@voxsol/intents/tokens';
 import type { z } from 'zod';
+import { finalizedHeightOn } from '@/features/chain/server/finalized-height';
 import { tokenWarnings } from '@/features/token-policy/warnings';
 import { rupeesText } from '../amount';
 import { SEND_FEE_CEILING } from '../ceilings';
@@ -25,11 +26,13 @@ function draftOf(
   valued: ValuedSend,
   simulated: SimulatedSend,
   deps: SendServerDeps,
+  finalizedHeight: bigint | null,
 ): ProposalDraft | null {
   const { token } = input.intent;
   const preview = buildSendPreview(simulated.observed, contact, valued.prices, input.language);
   if (preview === null) return null;
   return {
+    finalizedHeight,
     proposal: {
       source: 'app',
       intent: input.intent,
@@ -112,7 +115,8 @@ async function plan(
     computeUnitPrice: deps.computeUnitPrice,
   });
   if (!simulated.ok) return { ok: false, body: simulated.body };
-  const draft = draftOf(input, contact, valued.value, simulated.value, deps);
+  const height = await finalizedHeightOn(deps.chain, deps.log, 'send_plan');
+  const draft = draftOf(input, contact, valued.value, simulated.value, deps, height);
   if (draft === null) return refuse('check_refused');
   return save(deps, user, draft, (id, expiresAt) =>
     responseOf(id, expiresAt, valued.value, simulated.value),

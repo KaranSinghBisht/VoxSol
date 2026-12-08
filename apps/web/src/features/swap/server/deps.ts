@@ -59,6 +59,12 @@ export interface SwapRebuild {
   readonly prices: PriceSnapshot;
 }
 
+/** How far the search for a swap's transaction has got: its fixed upper slot and the entries read. */
+export interface SwapSearchPlace {
+  readonly upperSlot: bigint;
+  readonly examined: number;
+}
+
 /** A swap proposal as stored (stored-swap.ts reads one from @voxsol/db's Proposal). */
 export interface StoredSwap {
   readonly id: string;
@@ -79,6 +85,8 @@ export interface StoredSwap {
 }
 
 export interface SwapDraft {
+  /** The finalized height the plan read, for the in-flight test: null when the RPC gave none. */
+  readonly finalizedHeight: bigint | null;
   readonly proposal: NewSwapProposal;
   readonly intent: IntentAudit;
   readonly simulation: SimulationAudit;
@@ -96,6 +104,8 @@ export type SaveOutcome =
 
 /** What a winning claim writes in its transaction: the approval and signature entries. */
 export interface ClaimRecord {
+  /** The finalized height the submit read, for the in-flight test: null when the RPC gave none. */
+  readonly finalizedHeight: bigint | null;
   /** The wallet's signature: markProposalSubmitted's argument. */
   readonly signature: string;
   readonly claimed: { readonly messageHash: string; readonly lastValidBlockHeight: bigint };
@@ -131,8 +141,16 @@ export interface SwapStore {
   findProposal(userId: string, proposalId: string): Promise<StoredSwap | null>;
   /** listOpenProposals, swaps only, newest first. */
   openSwaps(userId: string): Promise<readonly StoredSwap[]>;
-  /** Whether any action of the user's (a send or a swap) is submitted and unsettled. */
-  actionInFlight(userId: string): Promise<boolean>;
+  /**
+   * Whether any action of the user's (a send or a swap) is submitted and can
+   * still land: one whose claimed transaction's last valid height is below
+   * `finalizedHeight` can't, and doesn't count (null counts every one).
+   */
+  actionInFlight(userId: string, finalizedHeight: bigint | null): Promise<boolean>;
+  /** Where the search for a swap someone else paid for has got to (migration 0013), or null. */
+  searchOf(userId: string, proposalId: string): Promise<SwapSearchPlace | null>;
+  /** Records the search's place: its upper slot once, then only forward. */
+  saveSearch(userId: string, proposalId: string, place: SwapSearchPlace): Promise<void>;
   issuedTransactions(userId: string, proposalId: string): Promise<readonly IssuedSwap[]>;
   /** recordIssuedTransaction and its simulation entry, in one transaction. */
   recordRequote(
