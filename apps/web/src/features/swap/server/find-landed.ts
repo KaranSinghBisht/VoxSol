@@ -15,7 +15,7 @@ import { fromChain } from './result';
  * already beyond the transaction's life bound. Entries outside it are never
  * read, so transfers into the wallet before or after can't stall the search;
  * the ones inside are read a few at a time, and the caller keeps the place
- * between runs (migration 0013, swap_searches).
+ * between runs (migration 0014, swap_searches).
  */
 
 /** Pages listed per search: past this the window is too crowded to list, and the search waits. */

@@ -39,7 +39,7 @@ export interface SwapUser {
   readonly onboarded: boolean;
 }
 
-/** A transaction the server issued for a swap proposal (@voxsol/db, migrations 0011 and 0013). */
+/** A transaction the server issued for a swap proposal (@voxsol/db, migrations 0011 and 0014). */
 export interface IssuedSwap {
   readonly messageHash: string;
   /** The highest block height the transaction can land at, by the server's own bound. */
@@ -147,7 +147,7 @@ export interface SwapStore {
    * `finalizedHeight` can't, and doesn't count (null counts every one).
    */
   actionInFlight(userId: string, finalizedHeight: bigint | null): Promise<boolean>;
-  /** Where the search for a swap someone else paid for has got to (migration 0013), or null. */
+  /** Where the search for a swap someone else paid for has got to (migration 0014), or null. */
   searchOf(userId: string, proposalId: string): Promise<SwapSearchPlace | null>;
   /** Records the search's place: its upper slot once, then only forward. */
   saveSearch(userId: string, proposalId: string, place: SwapSearchPlace): Promise<void>;

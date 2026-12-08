@@ -183,7 +183,7 @@ async function cancelIn(tx: Tx, audit: AuditWriter, userId: string, proposalId: 
   return { outcome: 'cancelled' } as CancelOutcome;
 }
 
-/** Where the search for a swap whose fee someone else paid has got to (migration 0013). */
+/** Where the search for a swap whose fee someone else paid has got to (migration 0014). */
 function searchStore(db: Db): Pick<SwapStore, 'searchOf' | 'saveSearch'> {
   return {
     searchOf: async (userId, proposalId) => {

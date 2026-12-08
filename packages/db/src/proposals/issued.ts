@@ -6,7 +6,7 @@ import { BaseUnits, parseInput, parseRow, PositiveBaseUnits, RowId, UserId } fro
 /** How many transactions one proposal may be issued. The database enforces it too. */
 export const ISSUED_PER_PROPOSAL_LIMIT = 20;
 
-/** Jupiter's request ID for an order: printable ASCII without spaces (migration 0013). */
+/** Jupiter's request ID for an order: printable ASCII without spaces (migration 0014). */
 const OrderRequestId = z.string().regex(/^[\x21-\x7e]{1,256}$/);
 
 /**
@@ -14,7 +14,7 @@ const OrderRequestId = z.string().regex(/^[\x21-\x7e]{1,256}$/);
  * of its message bytes in lowercase hex, the last block height it can land
  * at, and the fee and deposit its simulation showed. A swap's also names
  * the Jupiter order it came from (`orderRequestId`, required for a swap and
- * refused for a send: migration 0013). Amounts are base units as decimal
+ * refused for a send: migration 0014). Amounts are base units as decimal
  * strings.
  */
 export const NewIssuedTransaction = z.strictObject({

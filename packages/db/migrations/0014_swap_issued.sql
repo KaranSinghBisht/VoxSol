@@ -1,4 +1,4 @@
--- 0013: a swap's transactions are issued transactions too.
+-- 0014: a swap's transactions are issued transactions too.
 --
 -- A swap's transaction comes from Jupiter's /order and lives about a
 -- minute, like a send's blockhash, so one swap proposal can be issued

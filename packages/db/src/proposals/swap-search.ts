@@ -5,7 +5,7 @@ import { BaseUnits, parseInput, parseRow, RowId, UserId } from '../schemas.ts';
 
 /**
  * Where the server's search for a swap whose fee someone else paid has got
- * to (migration 0013, swap_searches): the slot the finalized chain was at
+ * to (migration 0014, swap_searches): the slot the finalized chain was at
  * when it first saw the swap's life bound passed, which fixes the list of
  * the wallet's transactions to read, and how many of them it has read,
  * oldest first. Only ever moves forward.
