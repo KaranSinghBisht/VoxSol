@@ -1,0 +1,220 @@
+import 'server-only';
+import {
+  actionInFlight,
+  cancelProposal,
+  claimProposal,
+  createProposal,
+  DbError,
+  getProposal,
+  listIssuedTransactions,
+  listOpenProposals,
+  lockProposal,
+  markProposalFailed,
+  markProposalFinalized,
+  recordIssuedTransaction,
+  recordLedgerEntry,
+  transaction,
+  type Db,
+  type IssuedTransaction as StoredIssued,
+  type Tx,
+} from '@voxsol/db';
+import type { AuditWriter } from '@/server/audit-trail';
+import type {
+  CancelOutcome,
+  ClaimOutcome,
+  ClaimRecord,
+  IssuedSwap,
+  PlanAnswer,
+  RequoteOutcome,
+  SaveOutcome,
+  StoredSwap,
+  SwapDraft,
+  SwapSettlement,
+  SwapStore,
+} from './deps';
+import { readStoredSwap } from './stored-swap';
+
+export type SaveRunner = (work: (tx: Tx) => Promise<SaveOutcome>) => Promise<SaveOutcome>;
+
+export interface StoreContext {
+  readonly db: Db;
+  readonly audit: AuditWriter;
+  readonly runSave?: SaveRunner;
+}
+
+function issuedOf(row: StoredIssued): IssuedSwap | null {
+  if (row.orderRequestId === null || row.minOutputAmount === null) return null;
+  return {
+    messageHash: row.messageHash,
+    lastValidBlockHeight: BigInt(row.lastValidBlockHeight),
+    networkFee: BigInt(row.networkFee),
+    accountDeposit: BigInt(row.accountDeposit),
+    orderRequestId: row.orderRequestId,
+    minOutput: BigInt(row.minOutputAmount),
+  };
+}
+
+function issuedRow(issued: IssuedSwap) {
+  return {
+    messageHash: issued.messageHash,
+    lastValidBlockHeight: issued.lastValidBlockHeight.toString(),
+    networkFee: issued.networkFee.toString(),
+    accountDeposit: issued.accountDeposit.toString(),
+    orderRequestId: issued.orderRequestId,
+    minOutputAmount: issued.minOutput.toString(),
+  };
+}
+
+/** A DbError's code when it is one of `codes`, else rethrows. */
+function expected<C extends string>(error: unknown, codes: Readonly<Record<string, C>>): C {
+  if (error instanceof DbError && Object.hasOwn(codes, error.code)) {
+    const mapped = codes[error.code];
+    if (mapped !== undefined) return mapped;
+  }
+  throw error;
+}
+
+const SAVE_REFUSALS = {
+  proposal_limit_pending: 'too_many_pending',
+  proposal_limit_hourly: 'too_many_this_hour',
+} as const;
+
+const REQUOTE_REFUSALS = {
+  conflict: 'reissue_limit',
+  invalid_transition: 'not_pending',
+  proposal_expired: 'expired',
+} as const satisfies Record<string, RequoteOutcome>;
+
+const CLAIM_REFUSALS = {
+  proposal_expired: 'expired',
+  invalid_transition: 'not_claimable',
+  action_in_flight: 'in_flight',
+} as const;
+
+/**
+ * The proposal, its entries and its first issued transaction inside `tx`,
+ * after actionInFlight under the user's proposals lock (one action in
+ * flight per user). createProposal's refusals leave `tx` usable.
+ */
+async function saveIn(
+  tx: Tx,
+  audit: AuditWriter,
+  userId: string,
+  draft: SwapDraft,
+  respond: PlanAnswer,
+): Promise<SaveOutcome> {
+  if (await actionInFlight(tx, userId)) return { ok: false, reason: 'action_in_flight' };
+  let created: Awaited<ReturnType<typeof createProposal>>;
+  try {
+    created = await createProposal(tx, userId, draft.proposal);
+  } catch (error) {
+    return { ok: false, reason: expected(error, SAVE_REFUSALS) };
+  }
+  const proposalId = created.id;
+  await audit(tx, { kind: 'intent', proposalId, data: draft.intent });
+  const data = { ...draft.simulation, changes: [...draft.simulation.changes] };
+  await audit(tx, { kind: 'simulation', proposalId, data });
+  await recordIssuedTransaction(tx, userId, proposalId, issuedRow(draft.issued));
+  return { ok: true, response: respond(proposalId, created.expiresAt) };
+}
+
+async function claimIn(
+  tx: Tx,
+  audit: AuditWriter,
+  ids: { userId: string; proposalId: string },
+  record: ClaimRecord,
+): Promise<ClaimOutcome> {
+  const { userId, proposalId } = ids;
+  const claimed = {
+    messageHash: record.claimed.messageHash,
+    lastValidBlockHeight: record.claimed.lastValidBlockHeight.toString(),
+  };
+  const claim = await claimProposal(tx, userId, proposalId, record.signature, claimed);
+  if (claim.outcome === 'already_claimed') {
+    const proposal = readStoredSwap(claim.proposal);
+    if (proposal === null) throw new DbError('invalid_input');
+    return { outcome: 'already_claimed', proposal };
+  }
+  await audit(tx, { kind: 'approval', proposalId, data: record.approval });
+  await audit(tx, { kind: 'signature', proposalId, data: { signature: record.signature } });
+  return { outcome: 'claimed' };
+}
+
+/** The outcome, the ledger entry (its only write) and the audit entry, only from submitted. */
+async function settleIn(
+  tx: Tx,
+  audit: AuditWriter,
+  ids: { userId: string; proposalId: string },
+  settlement: SwapSettlement,
+): Promise<void> {
+  const { userId, proposalId } = ids;
+  const locked = await lockProposal(tx, userId, proposalId);
+  if (locked?.status !== 'submitted') return;
+  const slot = settlement.slot === null ? null : settlement.slot.toString();
+  const { ledger } = settlement;
+  await recordLedgerEntry(tx, userId, { ...ledger, movements: [...ledger.movements] });
+  if (settlement.status === 'finalized') {
+    await markProposalFinalized(tx, userId, proposalId);
+    await audit(tx, {
+      kind: 'outcome',
+      proposalId,
+      data: { status: 'finalized', slot, code: null },
+    });
+    return;
+  }
+  const code = settlement.code;
+  await markProposalFailed(tx, userId, proposalId, code);
+  await audit(tx, { kind: 'outcome', proposalId, data: { status: 'failed', slot, code } });
+}
+
+async function cancelIn(tx: Tx, audit: AuditWriter, userId: string, proposalId: string) {
+  const locked = await lockProposal(tx, userId, proposalId);
+  if (locked === null) throw new DbError('proposal_not_found');
+  if (locked.status !== 'pending') {
+    return { outcome: 'not_pending', status: locked.status } as CancelOutcome;
+  }
+  await cancelProposal(tx, userId, proposalId);
+  const data = { status: 'cancelled', slot: null, code: null } as const;
+  await audit(tx, { kind: 'outcome', proposalId, data });
+  return { outcome: 'cancelled' } as CancelOutcome;
+}
+
+/**
+ * The swap steps' store over @voxsol/db (deps.ts, SwapStore). Every write
+ * runs in one transaction with its audit entry; claim, settle and cancel
+ * take the proposal's row lock, and every time is the database's own.
+ */
+export function dbSwapStore(context: StoreContext): SwapStore {
+  const { db, audit } = context;
+  const runSave: SaveRunner = context.runSave ?? ((work) => transaction(db, work));
+  const toSwaps = (rows: readonly Parameters<typeof readStoredSwap>[0][]): StoredSwap[] =>
+    rows.flatMap((row) => readStoredSwap(row) ?? []);
+  return {
+    saveProposal: (userId, draft, respond) =>
+      runSave((tx) => saveIn(tx, audit, userId, draft, respond)),
+    findProposal: async (userId, proposalId) => {
+      const row = await getProposal(db, userId, proposalId);
+      return row === null ? null : readStoredSwap(row);
+    },
+    openSwaps: async (userId) => toSwaps(await listOpenProposals(db, userId)),
+    actionInFlight: async (userId) =>
+      (await listOpenProposals(db, userId)).some((row) => row.status === 'submitted'),
+    issuedTransactions: async (userId, proposalId) =>
+      (await listIssuedTransactions(db, userId, proposalId)).flatMap((row) => issuedOf(row) ?? []),
+    recordRequote: (userId, proposalId, issued, simulation) =>
+      transaction(db, async (tx) => {
+        await recordIssuedTransaction(tx, userId, proposalId, issuedRow(issued));
+        const data = { ...simulation, changes: [...simulation.changes] };
+        await audit(tx, { kind: 'simulation', proposalId, data });
+        return 'recorded' as const;
+      }).catch((error: unknown) => expected(error, REQUOTE_REFUSALS)),
+    claim: (userId, proposalId, record) =>
+      transaction(db, (tx) => claimIn(tx, audit, { userId, proposalId }, record)).catch(
+        (error: unknown) => ({ outcome: expected(error, CLAIM_REFUSALS) }),
+      ),
+    settle: (userId, proposalId, settlement) =>
+      transaction(db, (tx) => settleIn(tx, audit, { userId, proposalId }, settlement)),
+    cancel: (userId, proposalId) =>
+      transaction(db, (tx) => cancelIn(tx, audit, userId, proposalId)),
+  };
+}

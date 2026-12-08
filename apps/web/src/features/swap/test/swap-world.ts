@@ -1,0 +1,231 @@
+import {
+  getBase64EncodedWireTransaction,
+  getBase64Encoder,
+  getCompiledTransactionMessageDecoder,
+  getTransactionDecoder,
+  partiallySignTransaction,
+  type Address,
+} from '@solana/kit';
+import { TOKENS } from '@voxsol/intents/tokens';
+import type { FinalizedTransaction, WalletSignature } from '@/features/chain/swap-reads';
+import type { ListLoad } from '@/features/screening/sanctions-list';
+import { screenAddresses } from '@/features/screening/screen';
+import {
+  BASE_FEE,
+  ONE_SOL,
+  scriptedRpc,
+  throwawayWallet,
+  TOKEN_ACCOUNT_RENT,
+  type Scenario,
+  type Wallet,
+} from '@/features/send/test/chain-fixtures';
+import { fakeChain, NOW, PRICES, type FakeChain } from '@/features/send/test/server-world';
+import type { PricedSnapshot } from '@/features/send/server/deps';
+import type { LogValue } from '@/observability/server-log';
+import type { SwapChain, SwapServerDeps, SwapUser } from '../server/deps';
+import { fakeJupiter, type FakeJupiter } from './fake-jupiter';
+import { MemorySwapStore } from './memory-swap-store';
+import {
+  AMOUNT,
+  GAS_SPONSOR,
+  HELD_USDC,
+  HELD_USDT,
+  QUOTED,
+  swapScenario,
+  swapWire,
+  walletAccounts,
+  type SwapShape,
+} from './swap-fixtures';
+
+export { NOW };
+
+export interface FakeSwapChain extends SwapChain {
+  readonly base: FakeChain;
+  /** The wallet's finalized transactions, newest first, as getSignaturesForAddress lists them. */
+  listing: WalletSignature[];
+  /** Finalized transactions by ID. */
+  readonly transactions: Map<string, FinalizedTransaction>;
+  listingFails: boolean;
+}
+
+function swapChain(scenario: Scenario): FakeSwapChain {
+  const base = fakeChain(scriptedRpc(scenario));
+  const chain: FakeSwapChain = {
+    ...base,
+    base,
+    listing: [],
+    transactions: new Map(),
+    listingFails: false,
+    // The send chain's own reads, which keep reading its own state.
+    signatureStatus: (signature) => base.signatureStatus(signature),
+    finalizedPoint: () => base.finalizedPoint(),
+    blockHeight: (commitment) => base.blockHeight(commitment),
+    latestBlockhash: () => base.latestBlockhash(),
+    loadLookupTables: () => Promise.resolve({}),
+    walletSignatures: () =>
+      chain.listingFails ? Promise.reject(new Error('rpc down')) : Promise.resolve(chain.listing),
+    finalizedTransaction: (signature) => Promise.resolve(chain.transactions.get(signature) ?? null),
+  };
+  return chain;
+}
+
+export interface SwapWorld {
+  readonly deps: SwapServerDeps;
+  readonly store: MemorySwapStore;
+  readonly chain: FakeSwapChain;
+  readonly jupiter: FakeJupiter;
+  readonly scenario: Scenario;
+  readonly logs: { readonly event: string; readonly fields: Readonly<Record<string, LogValue>> }[];
+  readonly wallet: Wallet;
+  readonly user: SwapUser;
+  readonly listed: Set<string>;
+  readonly shape: SwapShape;
+  sanctions: ListLoad | null;
+  prices: PricedSnapshot | 'throws';
+  now: number;
+}
+
+export interface SwapWorldOptions extends Omit<SwapShape, 'wallet'> {
+  readonly walletSol?: bigint;
+  readonly heldUsdc?: bigint;
+  readonly feeBps?: number;
+  readonly router?: 'metis' | 'jupiterz' | 'dflow' | 'okx';
+  readonly referral?: boolean;
+}
+
+export async function makeSwapWorld(options: SwapWorldOptions = {}): Promise<SwapWorld> {
+  const wallet = await throwawayWallet();
+  const shape: SwapShape = { ...options, wallet: wallet.address };
+  const scenario = await swapScenario({ ...options, wallet: wallet.address });
+  const wire = await swapWire(shape);
+  const order = { ...options, wallet: wallet.address, wire };
+  const world: SwapWorld = {
+    store: new MemorySwapStore(() => world.now),
+    chain: swapChain(scenario),
+    jupiter: fakeJupiter(order),
+    scenario,
+    logs: [],
+    wallet,
+    user: { id: 'a11ce000-0000-4000-8000-000000000002', wallet: wallet.address, onboarded: true },
+    listed: new Set<string>(),
+    shape,
+    sanctions: null,
+    prices: PRICES,
+    now: NOW,
+    get deps() {
+      return depsOf(world);
+    },
+  };
+  return world;
+}
+
+function sanctionsFor(world: SwapWorld): ListLoad {
+  return {
+    ok: true,
+    list: {
+      publishedOn: '2026-12-05',
+      fetchedAt: world.now - 60_000,
+      recordCount: 18_000,
+      digitalCurrencyAddressCount: 800,
+      solanaAddresses: [...world.listed].sort(),
+    },
+  };
+}
+
+function depsOf(world: SwapWorld): SwapServerDeps {
+  return {
+    store: world.store,
+    chain: world.chain,
+    jupiter: world.jupiter.client,
+    screen: (addresses) =>
+      Promise.resolve(
+        screenAddresses(world.sanctions ?? sanctionsFor(world), addresses, world.now),
+      ),
+    prices: () =>
+      world.prices === 'throws'
+        ? Promise.reject(new Error('jupiter down'))
+        : Promise.resolve(world.prices),
+    clock: () => world.now,
+    log: (event, fields = {}) => {
+      world.logs.push({ event, fields });
+    },
+  };
+}
+
+/** The plan request for 10 USDC to USDT, or `amount` of it. */
+export function swapRequest(world: SwapWorld, value = '10') {
+  return {
+    intent: {
+      type: 'swap' as const,
+      from: 'USDC' as const,
+      to: 'USDT' as const,
+      amount: { value, unit: 'token' as const },
+    },
+    wallet: world.wallet.address,
+    language: 'en' as const,
+  };
+}
+
+/** The wallet's signature over `wire`, as the wallet would add it; other slots stay as they are. */
+export async function signedBy(world: SwapWorld, wire: string): Promise<string> {
+  const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(wire));
+  const signed = await partiallySignTransaction([world.wallet.keys], transaction);
+  return getBase64EncodedWireTransaction(signed);
+}
+
+/** What a landed swap looks like on chain: the signed wire and its balances, by the message's keys. */
+export async function landedOf(
+  world: SwapWorld,
+  signedWire: string,
+  options: { readonly slot?: bigint; readonly failed?: boolean; readonly arrived?: bigint } = {},
+): Promise<FinalizedTransaction> {
+  const message = getCompiledTransactionMessageDecoder().decode(
+    getTransactionDecoder().decode(getBase64Encoder().encode(signedWire)).messageBytes,
+  );
+  const keys: readonly Address[] = message.staticAccounts;
+  const own = await walletAccounts(world.wallet.address, 'USDC', 'USDT');
+  const gasless = keys[0] === GAS_SPONSOR;
+  const failed = options.failed === true;
+  const fee = BASE_FEE;
+  const lamports = (key: Address, side: 'pre' | 'post'): bigint => {
+    if (key === world.wallet.address) return side === 'post' && !gasless ? ONE_SOL - fee : ONE_SOL;
+    if (key === GAS_SPONSOR) return side === 'post' && gasless ? ONE_SOL - fee : ONE_SOL;
+    return key === own.source || key === own.destination ? TOKEN_ACCOUNT_RENT : 0n;
+  };
+  const arrived = failed ? 0n : (options.arrived ?? QUOTED);
+  const tokens = (side: 'pre' | 'post') => [
+    balance(
+      keys.indexOf(own.source),
+      'USDC',
+      world,
+      side === 'pre' || failed ? HELD_USDC : HELD_USDC - AMOUNT,
+    ),
+    balance(
+      keys.indexOf(own.destination),
+      'USDT',
+      world,
+      HELD_USDT + (side === 'pre' ? 0n : arrived),
+    ),
+  ];
+  return {
+    slot: options.slot ?? 400_999_000n,
+    transaction: [signedWire, 'base64'],
+    meta: {
+      err: failed ? { InstructionError: [0, 'Custom'] } : null,
+      fee,
+      preBalances: keys.map((key) => lamports(key, 'pre')),
+      postBalances: keys.map((key) => lamports(key, 'post')),
+      preTokenBalances: tokens('pre'),
+      postTokenBalances: tokens('post'),
+    },
+  };
+}
+
+function balance(index: number, token: 'USDC' | 'USDT', world: SwapWorld, amount: bigint) {
+  return {
+    accountIndex: BigInt(index),
+    mint: TOKENS[token].mint as Address,
+    owner: world.wallet.address,
+    uiTokenAmount: { amount: amount.toString() },
+  };
+}

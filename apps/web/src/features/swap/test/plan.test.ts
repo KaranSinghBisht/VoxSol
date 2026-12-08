@@ -1,0 +1,191 @@
+import { TOKENS } from '@voxsol/intents/tokens';
+import { describe, expect, it } from 'vitest';
+import { planSwap } from '../server/plan';
+import { MINIMUM, QUOTED } from './swap-fixtures';
+import { makeSwapWorld, swapRequest } from './swap-world';
+
+describe('planSwap: a quote from Jupiter, checked and stored', () => {
+  it('stores the proposal, its intent and simulation, and the issued transaction with its order', async () => {
+    const world = await makeSwapWorld();
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    if (!result.ok) throw new Error(result.body.error);
+    expect(result.status).toBe(201);
+    const { value } = result;
+    expect(value.facts).toMatchObject({
+      from: 'USDC',
+      to: 'USDT',
+      amount: '10000000',
+      quoted: QUOTED.toString(),
+      minimum: MINIMUM.toString(),
+      routingFee: null,
+      payer: 'wallet',
+      networkFee: '5000',
+      accountDeposit: '0',
+      venues: ['Test Pool'],
+      quoteExpiresAt: null,
+    });
+    expect(value.valuation).toMatchObject({ currency: 'INR', value: '900.00', inrPerUsd: 90 });
+    const stored = world.store.proposals.get(value.proposalId);
+    expect([stored?.status, stored?.amount, stored?.minOutput]).toEqual([
+      'pending',
+      10_000_000n,
+      MINIMUM,
+    ]);
+    expect(world.store.audit.map((row) => row.kind)).toEqual(['intent', 'simulation']);
+    const [issued] = world.store.issued.get(value.proposalId) ?? [];
+    expect(issued?.orderRequestId).toBe('req-1');
+    expect(issued?.minOutput).toBe(MINIMUM);
+    // The server's own bound: its newest blockhash's life plus a margin, above Jupiter's word.
+    expect(issued?.lastValidBlockHeight).toBe(1_000_000n + 150n + 75n);
+    expect(value.lastValidBlockHeight).toBe('1000225');
+  });
+
+  it('says a gasless order is paid by Jupiter, and the wallet pays no network fee', async () => {
+    const world = await makeSwapWorld({ payer: 'jupiter' });
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    if (!result.ok) throw new Error(result.body.error);
+    expect([result.value.facts.payer, result.value.facts.networkFee]).toEqual(['jupiter', '0']);
+  });
+});
+
+describe('planSwap refuses', () => {
+  it('while a send or swap of the user’s is on its way', async () => {
+    const world = await makeSwapWorld();
+    world.store.otherActionInFlight = true;
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    expect(result).toEqual({ ok: false, body: { error: 'action_in_flight' } });
+    expect(world.jupiter.requestIds).toEqual([]);
+  });
+
+  it('a wallet that isn’t the user’s, or a user not onboarded', async () => {
+    const world = await makeSwapWorld();
+    const other = {
+      ...swapRequest(world),
+      wallet: TOKENS.USDC.mint as typeof world.wallet.address,
+    };
+    expect(await planSwap(world.user, other, world.deps)).toEqual({
+      ok: false,
+      body: { error: 'wrong_wallet' },
+    });
+    const fresh = { ...world.user, onboarded: false };
+    expect(await planSwap(fresh, swapRequest(world), world.deps)).toEqual({
+      ok: false,
+      body: { error: 'onboarding_required' },
+    });
+  });
+
+  it('a screened wallet, and screening that can’t say', async () => {
+    const world = await makeSwapWorld();
+    world.listed.add(world.wallet.address);
+    expect(await planSwap(world.user, swapRequest(world), world.deps)).toEqual({
+      ok: false,
+      body: { error: 'own_wallet_blocked' },
+    });
+    const blind = await makeSwapWorld();
+    blind.sanctions = { ok: false, reason: 'no_list' };
+    expect(await planSwap(blind.user, swapRequest(blind), blind.deps)).toEqual({
+      ok: false,
+      body: { error: 'screening_unavailable' },
+    });
+  });
+
+  it('over the ₹10,000 cap, with the value', async () => {
+    const world = await makeSwapWorld();
+    const result = await planSwap(world.user, swapRequest(world, '120'), world.deps);
+    expect(result).toEqual({ ok: false, body: { error: 'over_cap', valueInr: '10800.00' } });
+  });
+
+  it('a rupee amount of SOL, and no prices at all', async () => {
+    const world = await makeSwapWorld();
+    const sol = {
+      ...swapRequest(world),
+      intent: {
+        type: 'swap' as const,
+        from: 'SOL' as const,
+        to: 'USDC' as const,
+        amount: { value: '500', unit: 'inr' as const },
+      },
+    };
+    expect(await planSwap(world.user, sol, world.deps)).toEqual({
+      ok: false,
+      body: { error: 'token_amount_required' },
+    });
+    world.prices = 'throws';
+    expect(await planSwap(world.user, swapRequest(world), world.deps)).toEqual({
+      ok: false,
+      body: { error: 'value_unknown' },
+    });
+  });
+
+  it('a wallet without the input, or one that would spend into the SOL reserve', async () => {
+    const poor = await makeSwapWorld({ heldUsdc: 1_000_000n });
+    expect(await planSwap(poor.user, swapRequest(poor), poor.deps)).toEqual({
+      ok: false,
+      body: { error: 'insufficient_balance' },
+    });
+    const thin = await makeSwapWorld({ walletSol: 12_000_000n });
+    const sol = {
+      ...swapRequest(thin),
+      intent: {
+        type: 'swap' as const,
+        from: 'SOL' as const,
+        to: 'USDC' as const,
+        amount: { value: '0.01', unit: 'token' as const },
+      },
+    };
+    expect(await planSwap(thin.user, sol, thin.deps)).toEqual({
+      ok: false,
+      body: { error: 'sol_reserve', maxSol: '0.007' },
+    });
+    expect(thin.jupiter.requestIds).toEqual([]);
+  });
+
+  it('a total fee over the app’s bound, with the figure', async () => {
+    const world = await makeSwapWorld({ feeBps: 350, platformFeeBps: 350 });
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    expect(result).toEqual({ ok: false, body: { error: 'fee_too_high', feePercent: '3.50' } });
+    expect(world.store.proposals.size).toBe(0);
+  });
+
+  it('a router VoxSol can’t check, an integrator fee, and Jupiter being down', async () => {
+    const dflow = await makeSwapWorld({ router: 'dflow' });
+    expect(await planSwap(dflow.user, swapRequest(dflow), dflow.deps)).toEqual({
+      ok: false,
+      body: { error: 'order_unsupported' },
+    });
+    const referral = await makeSwapWorld({ referral: true });
+    expect(await planSwap(referral.user, swapRequest(referral), referral.deps)).toEqual({
+      ok: false,
+      body: { error: 'check_refused' },
+    });
+    const down = await makeSwapWorld();
+    down.jupiter.orderStatus = 503;
+    expect(await planSwap(down.user, swapRequest(down), down.deps)).toEqual({
+      ok: false,
+      body: { error: 'quote_unavailable' },
+    });
+    const limited = await makeSwapWorld();
+    limited.jupiter.orderStatus = 429;
+    expect(await planSwap(limited.user, swapRequest(limited), limited.deps)).toEqual({
+      ok: false,
+      body: { error: 'rate_limited' },
+    });
+  });
+
+  it('a transaction that pays another account, swaps other mints, or floors below the quote', async () => {
+    const elsewhere = await makeSwapWorld({ destination: TOKENS.USDT.mint as never });
+    const paid = await planSwap(elsewhere.user, swapRequest(elsewhere), elsewhere.deps);
+    expect(paid).toEqual({ ok: false, body: { error: 'check_refused' } });
+    const swapped = await makeSwapWorld({ swapMints: true });
+    expect(await planSwap(swapped.user, swapRequest(swapped), swapped.deps)).toEqual({
+      ok: false,
+      body: { error: 'check_refused' },
+    });
+    const floored = await makeSwapWorld({ slippageBps: 9_000 });
+    expect(await planSwap(floored.user, swapRequest(floored), floored.deps)).toEqual({
+      ok: false,
+      body: { error: 'check_refused' },
+    });
+    expect(floored.logs.map((line) => line.fields.reason)).toContain('output_too_low');
+  });
+});
