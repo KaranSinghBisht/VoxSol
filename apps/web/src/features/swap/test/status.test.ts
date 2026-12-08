@@ -218,12 +218,67 @@ describe('swapStatus settles a submitted swap only on the chain’s word', () =>
     world.chain.base.heights.finalized = 1_000_300n;
     const first = await status(world, id);
     expect(first.ok && first.value.status).toBe('submitted');
-    expect(world.store.searches.get(id)).toEqual({ upperSlot: 401_000_300n, examined: 20 });
+    // Past the five after the bound (the cursor kept at the oldest of them), 20 of the 21 read.
+    expect(world.store.searches.get(id)).toEqual({
+      upperSlot: 401_000_300n,
+      examined: 20,
+      before: world.chain.listing[4]?.signature,
+    });
     world.chain.base.heights.finalized = 1_000_900n;
     const second = await status(world, id);
     expect(second.ok && second.value).toMatchObject({ failure: 'expired_unlanded' });
     expect(read).toHaveLength(21);
     expect(new Set(read).size).toBe(21);
+  });
+
+  it('never passes a transaction in the window it couldn’t read: it waits there', async () => {
+    const { world, id } = await submitted({ payer: 'jupiter' });
+    await strangersInto(world, swapWireOf(world), 1, { slot: 401_000_100n, blockTime: null });
+    const [only] = world.chain.listing;
+    const kept = world.chain.transactions.get(only?.signature ?? '');
+    world.chain.transactions.clear();
+    world.chain.base.heights.finalized = 1_000_300n;
+    const first = await status(world, id);
+    expect(first.ok && first.value.status).toBe('submitted');
+    expect(world.store.searches.get(id)).toEqual({
+      upperSlot: 401_000_300n,
+      examined: 0,
+      before: null,
+    });
+    if (kept === undefined || only === undefined) throw new Error('setup');
+    world.chain.transactions.set(only.signature, kept);
+    const second = await status(world, id);
+    expect(second.ok && second.value).toMatchObject({ failure: 'expired_unlanded' });
+  });
+
+  it('lists past any number of later transactions across runs, never reading them', async () => {
+    const { world, id, signed } = await submitted({ payer: 'jupiter' });
+    // 10,500 after the bound passed: more than one run's ten pages of 1,000.
+    world.chain.listing = Array.from({ length: 10_500 }, (_, n) => ({
+      signature: `${'L'.repeat(80)}${String(n).padStart(8, '0')}`,
+      slot: 401_000_900n,
+      err: null,
+      blockTime: null,
+    }));
+    const landed = withSponsorSignature(signed);
+    const txId = signatureAt(landed, 0);
+    world.chain.transactions.set(txId, await landedOf(world, landed));
+    world.chain.listing.push({ signature: txId, slot: 401_000_050n, err: null, blockTime: null });
+    const read: string[] = [];
+    world.chain.finalizedTransaction = (signature) => {
+      read.push(signature);
+      return Promise.resolve(world.chain.transactions.get(signature) ?? null);
+    };
+    world.chain.base.heights.finalized = 1_000_300n;
+    const first = await status(world, id);
+    expect(first.ok && first.value.status).toBe('submitted');
+    expect(world.store.searches.get(id)).toMatchObject({
+      examined: 0,
+      before: world.chain.listing[9_999]?.signature,
+    });
+    const second = await status(world, id);
+    expect(second.ok && second.value).toMatchObject({ status: 'finalized', transactionId: txId });
+    expect(read).toEqual([txId]);
   });
 
   it('finds a sponsor-paid swap that landed amid strangers’ transfers', async () => {

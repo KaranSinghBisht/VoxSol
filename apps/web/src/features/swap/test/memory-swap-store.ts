@@ -23,6 +23,8 @@ export interface AuditRow {
 }
 
 const TEN_MINUTES = 10 * 60 * 1000;
+/** The database's MIN_LAPSED_CLAIM_AGE_S, in milliseconds. */
+const LAPSED_CLAIM_AGE_MS = 120_000;
 
 /**
  * The swap store in memory, with the database's rules the steps rely on
@@ -37,6 +39,8 @@ export class MemorySwapStore implements SwapStore {
   readonly audit: AuditRow[] = [];
   readonly ledger: SwapLedgerEntry[] = [];
   readonly searches = new Map<string, SwapSearchPlace>();
+  /** When each proposal was claimed, by this store's clock. */
+  readonly claimedAt = new Map<string, number>();
   /** A send of the user's submitted and unsettled, which this store of swaps can't list. */
   otherActionInFlight = false;
   broken = false;
@@ -48,8 +52,13 @@ export class MemorySwapStore implements SwapStore {
     if (this.broken) throw new Error('database down');
   }
 
-  /** As the database does: a submitted action counts until the finalized chain is past its bound. */
+  /** As the database does: a submitted action counts until the finalized chain is past its bound, two minutes after its claim. */
   private inFlight(userId: string, except: string | null, height: bigint | null = null): boolean {
+    const lapsed = (each: StoredSwap) =>
+      height !== null &&
+      each.claimed !== null &&
+      each.claimed.lastValidBlockHeight < height &&
+      this.now() - (this.claimedAt.get(each.id) ?? this.now()) >= LAPSED_CLAIM_AGE_MS;
     return (
       this.otherActionInFlight ||
       [...this.proposals.values()].some(
@@ -57,7 +66,7 @@ export class MemorySwapStore implements SwapStore {
           each.userId === userId &&
           each.status === 'submitted' &&
           each.id !== except &&
-          (height === null || each.claimed === null || each.claimed.lastValidBlockHeight >= height),
+          !lapsed(each),
       )
     );
   }
@@ -133,7 +142,9 @@ export class MemorySwapStore implements SwapStore {
     const before = this.searches.get(proposalId);
     if (
       before !== undefined &&
-      (before.upperSlot !== place.upperSlot || before.examined > place.examined)
+      (before.upperSlot !== place.upperSlot ||
+        before.examined > place.examined ||
+        (before.before !== null && place.before === null))
     ) {
       throw new Error('immutable');
     }
@@ -190,6 +201,7 @@ export class MemorySwapStore implements SwapStore {
       signature: record.signature,
       claimed: record.claimed,
     });
+    this.claimedAt.set(proposalId, this.now());
     this.audit.push({ kind: 'approval', proposalId, data: record.approval });
     this.audit.push({ kind: 'signature', proposalId, data: { signature: record.signature } });
     return Promise.resolve({ outcome: 'claimed' });

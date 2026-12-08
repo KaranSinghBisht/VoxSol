@@ -261,7 +261,11 @@ const CASES: Record<string, () => Promise<void>> = {
   getSwapSearch: () => sees(db.getSwapSearch(database.app, mallory.id, ids.pending), null),
   saveSwapSearch: () =>
     notFound(
-      db.saveSwapSearch(database.app, mallory.id, ids.pending, { upperSlot: '1', examined: 0 }),
+      db.saveSwapSearch(database.app, mallory.id, ids.pending, {
+        upperSlot: '1',
+        examined: 0,
+        before: null,
+      }),
     ),
   listIssuedTransactions: () =>
     sees(db.listIssuedTransactions(database.app, mallory.id, ids.issuedSend), []),

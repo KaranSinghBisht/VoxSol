@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { callsOf, planBody, routeWorld } from '@/features/send/test/route-world';
 import { testPrivy, type TestPrivy } from '@/server/test/support/route-requests';
 import {
+  ageProposal,
   DATABASE_START_TIMEOUT_MS,
   startTestDatabase,
   type TestDatabase,
@@ -30,7 +31,7 @@ afterAll(async () => {
   await database.stop();
 });
 
-/** A swap of the user's submitted with a claimed transaction that can land up to `lastValid`. */
+/** A swap of the user's submitted, three minutes ago, with a claimed transaction that can land up to `lastValid`. */
 async function swapClaimedUpTo(user: User, lastValid: string): Promise<void> {
   const swap = await createProposal(database.app, user.id, {
     source: 'app',
@@ -64,10 +65,11 @@ async function swapClaimedUpTo(user: User, lastValid: string): Promise<void> {
       lastValidBlockHeight: lastValid,
     }),
   );
+  await ageProposal(database, swap.id, 3);
 }
 
 describe('one action in flight, until the finalized chain is past its bound', () => {
-  it('a swap still inside its bound blocks a new swap; past it, it no longer does', async () => {
+  it('a swap still inside its bound blocks a new swap; past it and two minutes after its claim, it no longer does', async () => {
     const world = await swapRouteWorld(database, privy, { payer: 'jupiter' });
     world.jupiter.execute = 'network';
     const first = await plannedSwap(world);
@@ -83,6 +85,12 @@ describe('one action in flight, until the finalized chain is past its bound', ()
     world.chain.listing = [
       { signature: strangerId(1), slot: 400_999_000n, err: null, blockTime: null },
     ];
+    // Claimed moments ago: the height alone doesn't free it.
+    expect(await swapCallsOf(world).plan(swapBody(world))).toEqual([
+      409,
+      { error: 'action_in_flight' },
+    ]);
+    await ageProposal(database, first.proposalId, 3);
     const [status] = await swapCallsOf(world).plan(swapBody(world));
     expect(status).toBe(201);
     expect(await storedSwapStatus(world, first.proposalId)).toBe('submitted');

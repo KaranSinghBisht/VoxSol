@@ -128,6 +128,9 @@ create table voxsol.swap_searches (
   user_id uuid not null,
   upper_slot numeric(20, 0) not null check (upper_slot between 0 and 18446744073709551615),
   examined integer not null check (examined >= 0),
+  -- How far the listing past the window's upper end got (newest first): the
+  -- next run lists from just before it. Null until a run moved past one.
+  before_signature text check (before_signature ~ '^[1-9A-HJ-NP-Za-km-z]{64,88}$'),
   constraint swap_searches_proposal foreign key (proposal_id, user_id)
     references voxsol.proposals (id, user_id)
 );
@@ -138,7 +141,8 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  if new.upper_slot <> old.upper_slot or new.examined < old.examined then
+  if new.upper_slot <> old.upper_slot or new.examined < old.examined
+    or (old.before_signature is not null and new.before_signature is null) then
     raise exception using errcode = 'VX005', message = 'a swap search only moves forward';
   end if;
   return new;
@@ -153,9 +157,10 @@ create trigger swap_searches_forward
 alter table voxsol.swap_searches enable row level security;
 create policy app_access on voxsol.swap_searches to voxsol_app using (true) with check (true);
 revoke all on table voxsol.swap_searches from public;
-grant select, insert (proposal_id, user_id, upper_slot, examined) on table voxsol.swap_searches
-  to voxsol_app;
-grant update (examined) on table voxsol.swap_searches to voxsol_app;
+grant select, insert (proposal_id, user_id, upper_slot, examined, before_signature)
+  on table voxsol.swap_searches to voxsol_app;
+-- The upper slot is updatable only so a different one is refused (the trigger) rather than ignored.
+grant update (upper_slot, examined, before_signature) on table voxsol.swap_searches to voxsol_app;
 
 -- Erasure deletes a user's swap searches before their proposals.
 create or replace function voxsol.erase_user(target uuid)

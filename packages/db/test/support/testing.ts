@@ -6,3 +6,4 @@
  * development dependencies, which no deployment installs.
  */
 export { startTestDatabase, type TestDatabase, type TestDatabaseOptions } from './database.ts';
+export { ageProposal } from './ageing.ts';

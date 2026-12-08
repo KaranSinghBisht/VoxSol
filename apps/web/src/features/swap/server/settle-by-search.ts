@@ -1,7 +1,7 @@
 import 'server-only';
 import type { FinalizedTransaction } from '@/features/chain/swap-reads';
 import type { StoredSwap, SwapServerDeps } from './deps';
-import { listWindow, scanEntries, windowOf } from './find-landed';
+import { walkWindow, windowOf } from './find-landed';
 import { ChainFault, fromChain } from './result';
 
 export type SettleDeps = Pick<SwapServerDeps, 'store' | 'chain' | 'log'>;
@@ -31,17 +31,16 @@ const UNDECIDED: SearchOutcome = { kind: 'undecided' };
 async function searchEarly(deps: SettleDeps, context: SettleContext, minContextSlot: bigint) {
   const since = { createdAt: context.proposal.createdAt, minContextSlot };
   const window = windowOf(context.wallet, context.signature, since, null);
-  const entries = await listWindow(deps.chain, window);
-  if (entries === null) return UNDECIDED;
-  const scan = await scanEntries(deps.chain, window, entries, 0);
-  return scan.kind === 'found' ? scan : UNDECIDED;
+  const walk = await walkWindow(deps.chain, window, { before: null, examined: 0 });
+  return walk.kind === 'found' ? walk : UNDECIDED;
 }
 
 /**
  * Once the bound has passed: the window from the plan to the slot the
- * chain was at when that was first seen (kept, so the list never changes),
- * read oldest first from where the last run stopped. Every entry read and
- * none carrying the wallet's signature proves it never landed.
+ * chain was at when that was first seen (kept, so the window never moves),
+ * walked newest first from where the last run stopped (kept too). Every
+ * entry in it read and none carrying the wallet's signature proves it
+ * never landed.
  */
 async function searchToTheEnd(
   deps: SettleDeps,
@@ -52,17 +51,15 @@ async function searchToTheEnd(
   const place = (await deps.store.searchOf(userId, proposal.id)) ?? {
     upperSlot: point.slot,
     examined: 0,
+    before: null,
   };
   const since = { createdAt: proposal.createdAt, minContextSlot: point.slot };
   const window = windowOf(context.wallet, context.signature, since, place.upperSlot);
-  const newestFirst = await listWindow(deps.chain, window);
-  if (newestFirst === null) return UNDECIDED;
-  const entries = newestFirst.reverse();
-  const scan = await scanEntries(deps.chain, window, entries, place.examined);
-  if (scan.kind === 'found') return scan;
-  if (scan.next >= entries.length && !scan.stuck) return { kind: 'never' };
-  await deps.store.saveSearch(userId, proposal.id, { ...place, examined: scan.next });
-  deps.log('swap.search_continues', { left: entries.length - scan.next });
+  const walk = await walkWindow(deps.chain, window, place);
+  if (walk.kind === 'found') return walk;
+  if (walk.kind === 'end') return { kind: 'never' };
+  await deps.store.saveSearch(userId, proposal.id, { upperSlot: place.upperSlot, ...walk.place });
+  deps.log('swap.search_continues', { examined: walk.place.examined, stuck: walk.stuck });
   return UNDECIDED;
 }
 

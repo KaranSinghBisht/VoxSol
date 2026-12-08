@@ -59,10 +59,15 @@ export interface SwapRebuild {
   readonly prices: PriceSnapshot;
 }
 
-/** How far the search for a swap's transaction has got: its fixed upper slot and the entries read. */
+/**
+ * How far the search for a swap's transaction has got: its fixed upper
+ * slot, the entries inside the window read, and how far the listing past
+ * the window's upper end got (newest first; null before it moved past one).
+ */
 export interface SwapSearchPlace {
   readonly upperSlot: bigint;
   readonly examined: number;
+  readonly before: string | null;
 }
 
 /** A swap proposal as stored (stored-swap.ts reads one from @voxsol/db's Proposal). */

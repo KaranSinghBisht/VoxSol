@@ -190,12 +190,13 @@ function searchStore(db: Db): Pick<SwapStore, 'searchOf' | 'saveSearch'> {
       const found = await getSwapSearch(db, userId, proposalId);
       return found === null
         ? null
-        : { upperSlot: BigInt(found.upperSlot), examined: found.examined };
+        : { upperSlot: BigInt(found.upperSlot), examined: found.examined, before: found.before };
     },
     saveSearch: (userId, proposalId, place) =>
       saveSwapSearch(db, userId, proposalId, {
         upperSlot: place.upperSlot.toString(),
         examined: place.examined,
+        before: place.before,
       }),
   };
 }

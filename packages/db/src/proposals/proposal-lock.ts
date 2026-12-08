@@ -48,12 +48,21 @@ export async function lockUsersProposals(tx: Tx, userId: string): Promise<void> 
 const Height = BaseUnits.nullable();
 
 /**
+ * How old a claim must be by the database's clock before a finalized height
+ * can stop it counting: a transaction's blockhash lives about 150 blocks
+ * (a minute or so), so an RPC reporting too high a height can't free an
+ * action claimed moments ago.
+ */
+export const MIN_LAPSED_CLAIM_AGE_S = 120;
+
+/**
  * Whether another of the user's proposals than `except` is submitted and
  * can still land; the caller holds the lock. One whose claimed transaction's
  * last valid height is below `finalizedHeight` (the finalized chain is past
  * it) can never land, so it no longer counts, even while its outcome is
- * still being looked up. Without a height, or without a claimed height on
- * record, every submitted proposal counts.
+ * still being looked up, once its claim is MIN_LAPSED_CLAIM_AGE_S old.
+ * Without a height, or without a claimed height on record, every submitted
+ * proposal counts.
  */
 async function submittedOtherThan(
   tx: Tx,
@@ -68,7 +77,8 @@ async function submittedOtherThan(
         and (${except}::uuid is null or id <> ${except}::uuid)
         and (${finalizedHeight}::numeric is null
           or claimed_last_valid_block_height is null
-          or claimed_last_valid_block_height >= ${finalizedHeight}::numeric)
+          or claimed_last_valid_block_height >= ${finalizedHeight}::numeric
+          or status_changed_at > voxsol.clock() - make_interval(secs => ${MIN_LAPSED_CLAIM_AGE_S}))
     ) as in_flight
   `;
   return parseRow(z.object({ in_flight: z.boolean() }), rows[0]).in_flight;

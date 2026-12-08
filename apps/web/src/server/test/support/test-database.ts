@@ -4,7 +4,7 @@
  * test database, from its `@voxsol/db/testing` export. Each test file
  * starts one, which takes a second or two.
  */
-export { startTestDatabase, type TestDatabase } from '@voxsol/db/testing';
+export { ageProposal, startTestDatabase, type TestDatabase } from '@voxsol/db/testing';
 
 /** How long beforeAll may take to start and migrate the database. */
 export const DATABASE_START_TIMEOUT_MS = 60_000;

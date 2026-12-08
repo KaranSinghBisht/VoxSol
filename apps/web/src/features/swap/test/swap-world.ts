@@ -8,6 +8,7 @@ import {
   type Address,
 } from '@solana/kit';
 import { TOKENS } from '@voxsol/intents/tokens';
+import { SERVER_SIGNATURES_LIMIT } from '@/features/chain/server/swap-server-chain';
 import type { FinalizedTransaction, WalletSignature } from '@/features/chain/swap-reads';
 import type { ListLoad } from '@/features/screening/sanctions-list';
 import { screenAddresses } from '@/features/screening/screen';
@@ -64,8 +65,13 @@ export function fakeSwapChain(scenario: Scenario): FakeSwapChain {
     blockHeight: (commitment) => base.blockHeight(commitment),
     latestBlockhash: () => base.latestBlockhash(),
     loadLookupTables: () => Promise.resolve({}),
-    walletSignatures: () =>
-      chain.listingFails ? Promise.reject(new Error('rpc down')) : Promise.resolve(chain.listing),
+    // Pages of SERVER_SIGNATURES_LIMIT, newest first, after `before`, as getSignaturesForAddress pages.
+    walletSignatures: (_wallet, page) => {
+      if (chain.listingFails) return Promise.reject(new Error('rpc down'));
+      const after =
+        page.before === null ? -1 : chain.listing.findIndex((e) => e.signature === page.before);
+      return Promise.resolve(chain.listing.slice(after + 1, after + 1 + SERVER_SIGNATURES_LIMIT));
+    },
     finalizedTransaction: (signature) => Promise.resolve(chain.transactions.get(signature) ?? null),
   };
   return chain;
