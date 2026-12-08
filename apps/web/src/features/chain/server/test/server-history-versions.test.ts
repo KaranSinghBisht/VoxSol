@@ -197,4 +197,30 @@ describe('transactionForHistory: by version', () => {
     expect((await read(pastEnd)).kind).toBe('found');
     expect(await read({ ...pastEnd, postTokens: moved })).toEqual({ kind: 'unreadable' });
   });
+
+  it('refuses a token account listed twice before or after, which would count it twice', async () => {
+    for (const version of ['"legacy"', '0', '1']) {
+      const usdc = tokenTransfer({
+        version,
+        signature: SIGNATURE,
+        authority: PAYER,
+        source: { account: PAYER_USDC, owner: PAYER, before: 5_000_000n },
+        destination: { account: RECIPIENT_USDC, owner: RECIPIENT, before: 0n },
+        mint: USDC,
+        decimals: 6,
+        amount: 1_000_000n,
+      });
+      const twice = (list: AnswerParts['postTokens']) => [
+        ...(list ?? []),
+        ...(list ?? []).slice(1),
+      ];
+      expect((await read(usdc)).kind).toBe('found');
+      expect(await read({ ...usdc, postTokens: twice(usdc.postTokens) })).toEqual({
+        kind: 'unreadable',
+      });
+      expect(await read({ ...usdc, preTokens: twice(usdc.preTokens) })).toEqual({
+        kind: 'unreadable',
+      });
+    }
+  });
 });

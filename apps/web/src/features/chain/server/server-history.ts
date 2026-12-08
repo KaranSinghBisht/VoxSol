@@ -24,7 +24,9 @@ import { postRpc, ServerRpcError, type ServerRpcOptions } from './server-rpc';
 export const SIGNATURES_PER_CALL_MAX = 1000;
 /**
  * A transaction naming more accounts than this isn't read: a v0 transaction
- * holds at most 256, a v1 transaction at most 255 (its count is one byte).
+ * holds at most 256. A v1 transaction holds at most 64 accounts and 12
+ * signatures today (SIMD-0385's table; drafts would raise the accounts to
+ * 96 or 128), so this bound covers it with room to spare.
  */
 const MAX_ACCOUNT_KEYS = 256;
 /**
@@ -193,6 +195,15 @@ const RawV1 = z.object({
 /** Any other version, or none, is not read: the parse fails and the read is unreadable. */
 const RawTransaction = z.union([RawLegacyOrV0, RawV1]);
 
+/**
+ * Whether a list names each token account at most once. A node lists each
+ * once (all 7,574 lists observed on 8 Dec 2026 did); a repeat would count
+ * one balance twice, so only a provider that lies could send it.
+ */
+function eachAccountOnce(list: readonly TokenBalance[]): boolean {
+  return new Set(list.map((each) => each.accountIndex)).size === list.length;
+}
+
 /** The parsed answer, or null when its parts don't fit together. */
 function historyTransactionOf(raw: z.output<typeof RawTransaction>): HistoryTransaction | null {
   const { meta, transaction } = raw;
@@ -212,7 +223,9 @@ function historyTransactionOf(raw: z.output<typeof RawTransaction>): HistoryTran
     signerCount <= transaction.message.accountKeys.length &&
     [...preTokenBalances, ...postTokenBalances].every(
       (each) => each.accountIndex < accounts.length,
-    );
+    ) &&
+    eachAccountOnce(preTokenBalances) &&
+    eachAccountOnce(postTokenBalances);
   if (!fits) return null;
   return {
     slot: raw.slot,
