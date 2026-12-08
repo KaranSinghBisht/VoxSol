@@ -9,6 +9,7 @@ import { SpeakRequest, VOICE_ERRORS, type VoiceError } from '../contract';
 import { MAX_SPEECH_LENGTH } from '../limits';
 import { fromWirePreview } from '../wire-preview';
 import { guardedCall } from './spend-guard';
+import { isSpeakableName } from './spoken-name';
 import {
   voiceRoute,
   VOICE_ROUTE_TIMEOUT_MS,
@@ -18,41 +19,59 @@ import {
 
 type SpeakCall = UserCall<SpeakRequest, undefined, VoiceError>;
 
-/** Every contact the preview pays is one in the user's book, by its exact saved name and address. */
-async function contactsAreSaved(call: SpeakCall, diff: BalanceDiff): Promise<boolean> {
+type SentenceRefusal = Extract<VoiceError, 'preview_invalid' | 'name_unspoken'>;
+
+/**
+ * Every contact the preview pays is one in the user's book, by its exact
+ * saved name and address (preview_invalid otherwise), and a name the voice
+ * may read (name_unspoken otherwise: spoken-name.ts).
+ */
+async function contactsRefusal(
+  call: SpeakCall,
+  diff: BalanceDiff,
+): Promise<SentenceRefusal | null> {
   for (const movement of diff.movements) {
     if (movement.direction !== 'out' || movement.counterparty.kind !== 'contact') continue;
     const { name, address } = movement.counterparty;
-    if (!ContactName.safeParse(name).success) return false;
+    if (!ContactName.safeParse(name).success) return 'preview_invalid';
     const saved = await findContactByName(call.db, call.user.id, name);
-    if (saved?.name !== name || saved.address !== address) return false;
+    if (saved?.name !== name || saved.address !== address) return 'preview_invalid';
+    if (!isSpeakableName(name)) return 'name_unspoken';
   }
-  return true;
+  return null;
 }
 
 /**
  * The sentence to speak, rebuilt here by @voxsol/spoken-preview from the
- * preview's fields, as the screen builds its own: null when the library
- * refuses them (an unknown mint, a bad amount), a contact isn't the user's
- * saved one, or the sentence is longer than one call may speak.
+ * preview's fields, as the screen builds its own, or why there is none:
+ * the library refuses them (an unknown mint, a bad amount), a contact isn't
+ * the user's saved one or has a name the voice doesn't read, or the
+ * sentence is longer than one call may speak. That last cap is this route's
+ * own and the real one: the client (sarvam-client.ts) and the database's
+ * spend_cost refuse the same length again, as a second and third layer.
  */
-async function sentenceFor(call: SpeakCall): Promise<string | null> {
+async function sentenceFor(
+  call: SpeakCall,
+): Promise<{ readonly sentence: string } | { readonly refusal: SentenceRefusal }> {
   const diff = fromWirePreview(call.input.preview);
-  if (!(await contactsAreSaved(call, diff))) return null;
+  const refusal = await contactsRefusal(call, diff);
+  if (refusal !== null) return { refusal };
   let sentence: string;
   try {
     sentence = describeBalanceDiff(diff, call.input.language, 'speech');
   } catch {
     // The library refuses input it won't read out: nothing to speak.
-    return null;
+    return { refusal: 'preview_invalid' };
   }
-  return sentence.length > 0 && sentence.length <= MAX_SPEECH_LENGTH ? sentence : null;
+  const fits = sentence.length > 0 && sentence.length <= MAX_SPEECH_LENGTH;
+  return fits ? { sentence } : { refusal: 'preview_invalid' };
 }
 
 async function speak(call: SpeakCall, parts: VoiceParts): Promise<HandlerAnswer<VoiceError>> {
   if (!(await parts.budget(call.user.id)).ok) return refuse('rate_limited');
-  const sentence = await sentenceFor(call);
-  if (sentence === null) return refuse('preview_invalid');
+  const written = await sentenceFor(call);
+  if ('refusal' in written) return refuse(written.refusal);
+  const { sentence } = written;
   const guarded = await guardedCall(
     call.db,
     call.user.id,

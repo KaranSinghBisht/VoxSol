@@ -71,6 +71,8 @@ export type VoiceStatus = z.infer<typeof VoiceStatus>;
  * - audio_invalid: not a WAV the route takes, too short or too long;
  * - preview_invalid: a preview the server can't rebuild into a sentence
  *   (an unknown token, a contact not in the user's book, too long);
+ * - name_unspoken: a saved contact's name the voice doesn't read (sentence
+ *   punctuation, or more than four words: server/spoken-name.ts);
  * - transcription_failed, speech_failed: the provider gave no usable answer.
  */
 export const VOICE_ERRORS = {
@@ -79,6 +81,7 @@ export const VOICE_ERRORS = {
   voice_budget_spent: 429,
   audio_invalid: 422,
   preview_invalid: 422,
+  name_unspoken: 422,
   transcription_failed: 502,
   speech_failed: 502,
 } as const;

@@ -10,7 +10,8 @@ export interface AudioOut<B> {
 }
 
 /** Why a spoken preview did not play, as the screen says it. */
-export type PlaybackFailure = 'daily_limit' | 'budget_spent' | 'rate_limited' | 'unavailable';
+export type PlaybackFailure =
+  'daily_limit' | 'budget_spent' | 'rate_limited' | 'name_unspoken' | 'unavailable';
 
 export type PlaybackState =
   | { readonly phase: 'idle' }
@@ -36,6 +37,7 @@ function failureOf(outcome: VoiceOutcome<Uint8Array>): PlaybackFailure {
   if (outcome.kind !== 'refused') return 'unavailable';
   if (outcome.code === 'voice_daily_limit') return 'daily_limit';
   if (outcome.code === 'voice_budget_spent') return 'budget_spent';
+  if (outcome.code === 'name_unspoken') return 'name_unspoken';
   return outcome.code === 'rate_limited' ? 'rate_limited' : 'unavailable';
 }
 

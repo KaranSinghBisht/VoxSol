@@ -4,10 +4,13 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../../messages/en.json';
 import hi from '../../../../messages/hi.json';
 import { SECTIONS } from '@/features/auth/section-switch';
+import { describeBalanceDiff } from '@voxsol/spoken-preview';
 import { createCommandHandoff } from '../command-handoff';
 import { heardWords } from '../heard-words';
 import type { PlaybackFailure } from '../playback';
 import type { TalkFailure } from '../push-to-talk';
+import { SAMPLE_SWAP } from '../sample-swap';
+import { fromWirePreview } from '../wire-preview';
 
 const CATALOGS = { en, hi } as const;
 const EM_DASH = String.fromCodePoint(0x2014);
@@ -34,6 +37,7 @@ const PLAYBACK_FAILURES: readonly PlaybackFailure[] = [
   'daily_limit',
   'budget_spent',
   'rate_limited',
+  'name_unspoken',
   'unavailable',
 ];
 
@@ -112,6 +116,17 @@ describe('what the parser understood, in words', () => {
       reason: 'unknown_contact',
     });
   });
+});
+
+describe('the example preview', () => {
+  it.each(['en', 'hi'] as const)(
+    'has words and speech from the library, with no digits in speech (%s)',
+    (lang) => {
+      const diff = fromWirePreview(SAMPLE_SWAP);
+      expect(describeBalanceDiff(diff, lang, 'text')).toContain('0.01 SOL');
+      expect(describeBalanceDiff(diff, lang, 'speech')).not.toMatch(/[0-9]/);
+    },
+  );
 });
 
 describe('the hand-off to Send', () => {

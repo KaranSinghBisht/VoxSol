@@ -2,10 +2,9 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { CARD } from '@/ui/styles';
-import { AiVoicePlayer } from './ai-voice-player';
 import type { VoiceStatus } from './contract';
+import { ExamplePreview } from './example-preview';
 import { HeardCommand } from './heard-command';
-import { SAMPLE_SWAP } from './sample-swap';
 import { TalkButton } from './talk-button';
 import { usePushToTalk } from './use-voice';
 
@@ -35,8 +34,9 @@ function Talking({ onUseInSend }: Pick<VoiceSectionProps, 'onUseInSend'>) {
 /**
  * The voice section of the signed-in view, shown only when the server says
  * voice is on: push-to-talk, what was heard and understood, and an example
- * in VoxSol's AI voice. When the user's day or the app's month is spent it
- * says so, and everything still works by typing in Send.
+ * preview read by the browser's own voice (free: example-preview.tsx).
+ * When the user's day or the app's month is spent it says so, and
+ * everything still works by typing in Send.
  */
 export function VoiceSection({ state, onUseInSend }: VoiceSectionProps) {
   const t = useTranslations('Voice');
@@ -52,9 +52,7 @@ export function VoiceSection({ state, onUseInSend }: VoiceSectionProps) {
       ) : (
         <p role="status">{t(`paused.${state}`)}</p>
       )}
-      <h3 className="mt-2 font-semibold">{t('example.title')}</h3>
-      <p className={NOTE}>{t('example.note')}</p>
-      <AiVoicePlayer preview={SAMPLE_SWAP} />
+      <ExamplePreview />
     </section>
   );
 }

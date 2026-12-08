@@ -714,8 +714,8 @@
       "budget_spent": "Voice is paused for everyone this month to keep costs in check. Typing in Send works as usual."
     },
     "example": {
-      "title": "Hear VoxSol's AI voice",
-      "note": "An example preview with illustrative figures: a swap of 0.01 SOL. No money moves and no wallet is used."
+      "title": "Hear an example preview",
+      "note": "An example with illustrative figures: a swap of 0.01 SOL. No money moves and no wallet is used. It is read by your browser's own voice, so it costs nothing; VoxSol's AI voice reads real previews."
     },
     "player": {
       "play": "Hear it in VoxSol's AI voice",
@@ -726,7 +726,8 @@
         "daily_limit": "You've used today's voice limit. It starts again at midnight, India time. Typing in Send works now.",
         "budget_spent": "Voice is paused for everyone this month to keep costs in check. Typing in Send works as usual.",
         "rate_limited": "Too many tries in a row. Please wait a minute.",
-        "unavailable": "VoxSol's voice isn't available right now, but the words are shown."
+        "unavailable": "VoxSol's voice isn't available right now, but the words are shown.",
+        "name_unspoken": "VoxSol's voice doesn't read this contact's name, because it has punctuation or more than four words. The words are shown above."
       }
     }
   }

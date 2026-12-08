@@ -2,11 +2,12 @@ import { TOKENS } from '@voxsol/intents/tokens';
 import type { WirePreview } from './wire-preview';
 
 /**
- * The voice section's example, to hear VoxSol's AI voice before any real
- * preview: a swap of 0.01 SOL for at least 1.78 USDC on Jupiter, with
+ * The voice section's example, to hear what a spoken preview sounds like:
+ * a swap of 0.01 SOL for at least 1.78 USDC on Jupiter, with
  * illustrative values (about ₹166 and ₹164) and the 5,000-lamport base fee.
- * Nothing is built, simulated or sent; the server writes the sentence from
- * these fields with @voxsol/spoken-preview, as it does for a real preview.
+ * Nothing is built, simulated or sent. The browser writes its words with
+ * @voxsol/spoken-preview and reads them with its own voice
+ * (example-preview.tsx): the example is never a paid call.
  */
 export const SAMPLE_SWAP: WirePreview = {
   movements: [
