@@ -4,6 +4,7 @@ import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
+import { ActivitySection } from '@/features/activity/activity-section';
 import { ContactsSection } from '@/features/contacts/contacts-section';
 import { OnboardingGate } from '@/features/onboarding/onboarding-gate';
 import { PortfolioCard } from '@/features/portfolio/portfolio-card';
@@ -64,7 +65,7 @@ function useSendSlot(wallet: string | null): SendSlot<SendController> {
  * can't verify signatures; the first-use screen while the server says it is
  * required; otherwise a switch between the home cards (balances, the
  * wallet with sign-out, the safety checklist), sending (loaded when first
- * opened) and the address book, once the wallet exists. The send controller
+ * opened), activity and the address book, once the wallet exists. The send controller
  * is kept here, above the switch, one per wallet, so a send in progress
  * goes on while another section shows. A refused session always shows the home cards, where
  * the session panel offers "Sign in again". The home cards keep their place
@@ -99,6 +100,7 @@ export function SignedInView(props: SessionPanelProps) {
             <SendSection slot={sendSlot} />
           </Suspense>
         )}
+        {canSwitch && section === 'activity' && <ActivitySection />}
         {canSwitch && section === 'contacts' && <ContactsSection />}
         {(!canSwitch || section === 'home') && (
           <>

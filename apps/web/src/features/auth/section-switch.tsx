@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 
-export const SECTIONS = ['home', 'send', 'contacts'] as const;
+export const SECTIONS = ['home', 'send', 'activity', 'contacts'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 interface SectionSwitchProps {
@@ -11,9 +11,12 @@ interface SectionSwitchProps {
   readonly onChange: (section: Section) => void;
 }
 
-/** A plain way between the home cards, sending and the address book: toggle buttons, today's styles. */
+/** A plain way between the home cards, sending, activity and the address book: toggle buttons, today's styles. */
 export function SectionSwitch({ value, onChange }: SectionSwitchProps) {
   const t = useTranslations('Sections');
+  // Activity's button reads the section's own title, so the Sections
+  // catalog (whose keys the send lane's tests pin) needs no new key.
+  const tActivity = useTranslations('Activity');
   return (
     <nav aria-label={t('label')} className="mt-4 flex flex-wrap gap-3">
       {SECTIONS.map((section) => (
@@ -26,7 +29,7 @@ export function SectionSwitch({ value, onChange }: SectionSwitchProps) {
             onChange(section);
           }}
         >
-          {t(section)}
+          {section === 'activity' ? tActivity('title') : t(section)}
         </button>
       ))}
     </nav>

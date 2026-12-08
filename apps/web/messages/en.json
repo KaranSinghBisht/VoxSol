@@ -393,6 +393,61 @@
     "failedServer": "VoxSol's server reports that this send failed on the network. This device didn't sign it, so it can't confirm that itself: check your balance on Home and your wallet's recent activity.",
     "unconfirmedServer": "This send wasn't signed on this device, so this device can't check whether it went through. Check your balance on Home and your wallet's recent activity before you send again."
   },
+  "Activity": {
+    "title": "Activity",
+    "intro": "Your sends, swaps and what arrived in your wallet. These entries come from VoxSol's server: to check one, open it on Solana Explorer, a public record of the network.",
+    "loading": "Loading your activity…",
+    "notAvailable": "Activity isn't available yet.",
+    "failed": "Couldn't load your activity.",
+    "slowDown": "Too many refreshes. Please wait a moment and try again.",
+    "empty": "Nothing here yet. Your sends, swaps and the money you receive will show here.",
+    "more": "More",
+    "loadingMore": "Loading more…",
+    "moreFailed": "Couldn't load more. Please try again.",
+    "refresh": "Refresh",
+    "kind": {
+      "send": "Sent",
+      "swap": "Swapped",
+      "receive": "Received",
+      "between_wallets": "Between your wallets (not a sale)"
+    },
+    "toContact": "To {name}",
+    "fromContact": "From {name}",
+    "toUnknown": "To an address not in your contacts ({masked})",
+    "fromUnknown": "From an address not in your contacts ({masked})",
+    "fromNobody": "From an unknown sender",
+    "lookalike": "This address looks like {name}'s, but it isn't. It may be a scam: never copy an address from your history.",
+    "out": "Out: {amount}",
+    "in": "In: {amount}",
+    "valueThen": "{value} then",
+    "fee": "Network fee: {fee} SOL",
+    "status": {
+      "final": {
+        "send": "Sent, and final.",
+        "swap": "Swapped, and final.",
+        "receive": "Received, and final.",
+        "between_wallets": "Moved, and final."
+      },
+      "submitted": "Sent to the network. Waiting for it to be final…",
+      "failedLanded": "The transaction failed on the Solana network. Only the network fee was taken from your wallet.",
+      "failedNeverLanded": "The transaction didn't go through. Nothing left your wallet.",
+      "failedUnknown": "The transaction didn't go through. Check it on Solana Explorer."
+    },
+    "explorer": "Check on Solana Explorer",
+    "hidden": {
+      "count": "Small incoming transfers hidden: {count}",
+      "show": "Show them",
+      "hide": "Hide them",
+      "warning": "These came from addresses that aren't in your contacts, in tiny amounts or none. Scammers send them from addresses that look like ones you pay, hoping you copy one. Never copy an address from your history: add a new contact by pasting or scanning the address they give you."
+    },
+    "chain": {
+      "unavailable": "Couldn't read what arrived in your wallet from the Solana network just now, so only your sends and swaps are listed. Refresh to try again.",
+      "incomplete": "Some transactions couldn't be read just now. Tap More to try again.",
+      "cut": "Older money you received can't be listed here. Solana Explorer has your full history."
+    },
+    "otherTokens": "Transfers of tokens VoxSol doesn't support, not listed: {count}",
+    "unreadable": "Transactions VoxSol couldn't read, not listed: {count}. Solana Explorer has them."
+  },
   "Approval": {
     "title": "Check before you approve",
     "previewLabel": "What will change",
