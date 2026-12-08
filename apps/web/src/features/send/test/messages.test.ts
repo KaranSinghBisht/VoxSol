@@ -70,7 +70,7 @@ describe('the send messages', () => {
         (_key, value: unknown) => (typeof value === 'string' ? '' : value),
       );
     expect(keys(hi)).toBe(keys(en));
-    expect(Object.keys(en.Sections)).toEqual(['label', 'home', 'send', 'contacts']);
+    expect(Object.keys(en.Sections)).toEqual(['label', 'home', 'send', 'swap', 'contacts']);
   });
 
   it('word every refusal there is, in both languages', () => {

@@ -1,0 +1,76 @@
+import { REFUSAL_REASONS } from '@voxsol/solana/verify';
+import { describe, expect, it } from 'vitest';
+import en from '../../../../messages/en.json';
+import hi from '../../../../messages/hi.json';
+import { ORACLE_REFUSALS } from '@/features/chain/sol-usd-oracle';
+import { SIGNING_FAILURES } from '@/features/signing/signing-failure';
+import { SWAP_MISMATCHES } from '../approval';
+import { SWAP_ERROR_CODES } from '../contract';
+import type { SwapRefusal } from '../swap-state';
+import { SWAP_FAILURES_SEEN } from '../swap-state';
+import { swapWordsOf } from '../swap-words';
+
+const CATALOGS = { en, hi } as const;
+
+function lookup(catalog: Record<string, unknown>, namespace: string, key: string): unknown {
+  let node: unknown = catalog[namespace];
+  for (const part of key.split('.')) {
+    node =
+      typeof node === 'object' && node !== null
+        ? (node as Record<string, unknown>)[part]
+        : undefined;
+  }
+  return node;
+}
+
+/** Every refusal the controller can show, each kind with each of its reasons. */
+function everyRefusal(): SwapRefusal[] {
+  const server = SWAP_ERROR_CODES.flatMap((error): SwapRefusal[] => [
+    { kind: 'server', error: { error } },
+    { kind: 'server', error: { error, valueInr: '10800.00', maxSol: '0.007', feePercent: '3.50' } },
+  ]);
+  return [
+    ...server,
+    ...REFUSAL_REASONS.map((reason): SwapRefusal => ({ kind: 'check', reason })),
+    ...SWAP_MISMATCHES.map((mismatch): SwapRefusal => ({
+      kind: 'approval',
+      refusal: { kind: 'mismatch', mismatch },
+    })),
+    { kind: 'approval', refusal: { kind: 'valuation', reason: 'token_not_pegged' } },
+    { kind: 'approval', refusal: { kind: 'valuation', reason: 'rate_out_of_band' } },
+    { kind: 'approval', refusal: { kind: 'fee', feePercent: '3.50' } },
+    { kind: 'approval', refusal: { kind: 'rate', reason: 'out_of_bound' } },
+    { kind: 'approval', refusal: { kind: 'rate', reason: 'oracle_needed' } },
+    ...ORACLE_REFUSALS.map((reason): SwapRefusal => ({ kind: 'oracle', reason })),
+    ...SIGNING_FAILURES.map((failure): SwapRefusal => ({ kind: 'signing', failure })),
+    { kind: 'preview' },
+    { kind: 'signed_out' },
+    { kind: 'unreachable', rateLimited: true },
+    { kind: 'unreachable', rateLimited: false },
+  ];
+}
+
+describe('the swap messages', () => {
+  it('have the same keys in English and Hindi', () => {
+    const keys = (catalog: typeof en) =>
+      JSON.stringify(catalog.Swap, (_key, value: unknown) =>
+        typeof value === 'string' ? '' : value,
+      );
+    expect(keys(hi)).toBe(keys(en));
+  });
+
+  it('word every refusal there is, in both languages', () => {
+    for (const refusal of everyRefusal()) {
+      const words = swapWordsOf(refusal);
+      for (const catalog of Object.values(CATALOGS)) {
+        const text = lookup(catalog, words.namespace, words.key);
+        expect(typeof text, JSON.stringify(refusal)).toBe('string');
+      }
+    }
+  });
+
+  it('word every outcome, and no em dash anywhere', () => {
+    for (const failure of SWAP_FAILURES_SEEN) expect(typeof en.Swap.failed[failure]).toBe('string');
+    expect(JSON.stringify([en.Swap, hi.Swap])).not.toContain('—');
+  });
+});

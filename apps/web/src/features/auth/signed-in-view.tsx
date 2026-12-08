@@ -12,6 +12,7 @@ import { PortfolioCard } from '@/features/portfolio/portfolio-card';
 import type { SendController } from '@/features/send/send-controller';
 import { createSendSlot, type SendSlot } from '@/features/send/send-slot';
 import { SignatureSupportNotice } from '@/features/signing/signature-support-notice';
+import type { SwapController } from '@/features/swap/swap-controller';
 import { findEmbeddedSolanaWallet } from './embedded-wallet';
 import { SectionSwitch, type Section } from './section-switch';
 import { SessionPanel, type SessionPanelProps } from './session-panel';
@@ -48,9 +49,17 @@ const SendSection = lazy(() =>
   ),
 );
 
-/** One send slot per wallet: a new wallet, or signing out, disposes the old one's controller. */
-function useSendSlot(wallet: string | null): SendSlot<SendController> {
-  const slot = useMemo(() => createSendSlot<SendController>(wallet), [wallet]);
+/** Swapping, loaded only when the user opens it, like sending. */
+const SwapSection = lazy(() =>
+  import('@/features/swap/swap-section').then(
+    (module) => ({ default: module.SwapSection }),
+    () => ({ default: SendUnreachable }),
+  ),
+);
+
+/** One slot per wallet: a new wallet, or signing out, disposes the old one's controller. */
+function useSlot<T extends { dispose: () => void }>(wallet: string | null): SendSlot<T> {
+  const slot = useMemo(() => createSendSlot<T>(wallet), [wallet]);
   useEffect(
     () => () => {
       slot.empty();
@@ -66,9 +75,10 @@ function useSendSlot(wallet: string | null): SendSlot<SendController> {
  * can't verify signatures; the first-use screen while the server says it is
  * required; otherwise a switch between the home cards (balances, the
  * wallet with sign-out, the safety checklist), sending (loaded when first
- * opened), activity and the address book, once the wallet exists. The send controller
- * is kept here, above the switch, one per wallet, so a send in progress
- * goes on while another section shows. A refused session always shows the home cards, where
+ * opened), swapping (likewise), activity and the address book, once the
+ * wallet exists. The send and swap controllers are kept here, above the
+ * switch, one per wallet, so a send or swap in progress goes on while
+ * another section shows. A refused session always shows the home cards, where
  * the session panel offers "Sign in again". The home cards keep their place
  * in the tree across sign-in and sign-out, so the session panel isn't
  * remounted (it returns focus to "Sign in").
@@ -82,7 +92,8 @@ export function SignedInView(props: SessionPanelProps) {
   const section = signedIn && chosen?.userId === user.id ? chosen.section : 'home';
   const wallet = signedIn ? (findEmbeddedSolanaWallet(user)?.address ?? null) : null;
   const canSwitch = signedIn && wallet !== null && refusedUserId !== user.id;
-  const sendSlot = useSendSlot(wallet);
+  const sendSlot = useSlot<SendController>(wallet);
+  const swapSlot = useSlot<SwapController>(wallet);
 
   return (
     <>
@@ -99,6 +110,11 @@ export function SignedInView(props: SessionPanelProps) {
         {canSwitch && section === 'send' && (
           <Suspense fallback={<SendLoading />}>
             <SendSection slot={sendSlot} />
+          </Suspense>
+        )}
+        {canSwitch && section === 'swap' && (
+          <Suspense fallback={<SendLoading />}>
+            <SwapSection slot={swapSlot} />
           </Suspense>
         )}
         {canSwitch && section === 'activity' && <ActivitySection />}
