@@ -111,6 +111,53 @@ function signaturesAsked(params: Params): number | null {
   return Array.isArray(signatures) ? signatures.length : null;
 }
 
+/** One of an address's transactions, newest first, as getSignaturesForAddress lists them. */
+const addressSignature = z.object({
+  signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/),
+  slot,
+  err: z.unknown(),
+  blockTime: z.bigint().nullable().optional(),
+});
+
+/** How many signatures a getSignaturesForAddress call asked for at most. */
+function limitAsked(params: Params): number | null {
+  const config = z.object({ limit: z.union([z.bigint(), z.number()]) }).safeParse(params[1]);
+  return config.success ? Number(config.data.limit) : null;
+}
+
+/** A token balance in a transaction's meta: whose account, which mint, how much in base units. */
+const tokenBalance = z.looseObject({
+  accountIndex: u64,
+  mint: address,
+  owner: address.optional(),
+  uiTokenAmount: z.looseObject({ amount: z.string().regex(/^(0|[1-9][0-9]{0,19})$/) }),
+});
+
+/**
+ * A finalized transaction as getTransaction gives it in base64, or null when
+ * the node has none: the wire bytes (every signature with them), and from
+ * its meta whether it failed (the error itself is never kept), the fee, and
+ * the balances before and after, by account index over the static keys then
+ * the lookup tables' writable and readonly addresses.
+ */
+const transactionResult = z
+  .object({
+    slot,
+    transaction: z.tuple([z.string(), z.literal('base64')]),
+    meta: z.looseObject({
+      err: z.unknown(),
+      fee: u64,
+      preBalances: z.array(u64),
+      postBalances: z.array(u64),
+      preTokenBalances: z.array(tokenBalance).optional(),
+      postTokenBalances: z.array(tokenBalance).optional(),
+      loadedAddresses: z
+        .object({ writable: z.array(address), readonly: z.array(address) })
+        .optional(),
+    }),
+  })
+  .nullable();
+
 /**
  * Each method the browser calls, with the result it must return. A result
  * of the wrong shape, or with another number of accounts than asked for, is
@@ -156,6 +203,17 @@ export const METHODS = {
   },
   getEpochInfo: {
     parse: (result: unknown) => epochInfo.parse(result),
+  },
+  getSignaturesForAddress: {
+    parse: (result: unknown, params: Params) => {
+      const parsed = z.array(addressSignature).parse(result);
+      const limit = limitAsked(params);
+      if (limit === null || parsed.length > limit) throw new RangeError('signature count');
+      return parsed;
+    },
+  },
+  getTransaction: {
+    parse: (result: unknown) => transactionResult.parse(result),
   },
 } as const;
 

@@ -11,6 +11,7 @@ import {
   type JsonRpcDeps,
 } from './json-rpc';
 import type { RpcMethod } from './rpc-schemas';
+import { createSwapReads, type SwapReads } from './swap-reads';
 
 /** The newest blockhash at `confirmed`, and the block height after which it expires. */
 export interface LatestBlockhash {
@@ -48,7 +49,7 @@ export interface FinalizedPoint {
  * the browser reads where it stands itself, so a server's word alone never
  * says a send went through, or that nothing left the wallet.
  */
-export interface BrowserChain {
+export interface BrowserChain extends SwapReads {
   readonly check: CheckDependencies;
   /** The newest blockhash at `confirmed`, from a node at `minContextSlot` or later when given. */
   getLatestBlockhash(minContextSlot?: bigint): Promise<ChainResult<LatestBlockhash>>;
@@ -168,5 +169,7 @@ export function createBrowserChain(urls: readonly string[], deps: JsonRpcDeps = 
       return { ok: true, value: { value, contextSlot: result.absoluteSlot, source } };
     },
     historyWindow: historyWindowOf,
+    // A swap's reads (swap-reads.ts): the oracle, and finding a transaction by its signature.
+    ...createSwapReads(urls, deps),
   };
 }
