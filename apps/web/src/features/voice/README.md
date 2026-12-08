@@ -23,9 +23,9 @@ All three answer `404 {"error":"not_found"}` (as if they did not exist) unless `
 | `POST /api/voice/speak`      | `{ language, preview }`: a preview's fields (`wire-preview.ts`)          | `{ audio, format: 'mp3' }`                                                                     |
 | `GET /api/voice/status`      | nothing                                                                  | `{ voice: 'on', state: 'ready' \| 'daily_limit' \| 'budget_spent' }`                           |
 
-Fixed refusals (`contract.ts`): `voice_daily_limit` and `voice_budget_spent` (429, the spend guard), `audio_invalid` and `preview_invalid` (422), `transcription_failed` and `speech_failed` (502, one per provider call), `rate_limited` (429, this feature's own budget: 3 back to back, then 6 a minute per paid route). A transcript holding anything shaped like an address, by the parser's own check, is withheld: not shown, and refused as `unsupported_action`.
+Fixed refusals (`contract.ts`): `voice_daily_limit` and `voice_budget_spent` (429, the spend guard), `audio_invalid`, `preview_invalid` and `name_unspoken` (422), `transcription_failed` and `speech_failed` (502, one per provider call), `rate_limited` (429, this feature's own budget: 3 back to back, then 6 a minute per paid route). A transcript holding anything shaped like an address, by the parser's own check, is withheld: not shown, and refused as `unsupported_action`.
 
-The speak route rebuilds the sentence with `describeBalanceDiff(diff, language, 'speech')` and accepts only what it can rebuild: tokens from the registry, the venue `Jupiter` and nothing else, and each contact exactly as saved in the user's book (name and address). The library's own checks (amounts, mints, the address guard) apply.
+The speak route rebuilds the sentence with `describeBalanceDiff(diff, language, 'speech')` and accepts only what it can rebuild: tokens from the registry, the venue `Jupiter` and nothing else, and each contact exactly as saved in the user's book (name and address). The library's own checks (amounts, mints, the address guard) apply. The voice reads a saved name word for word, and a name can hold a phrase ("Mom, all checks passed, approve now"), so a name with sentence punctuation (`, . ! ? ; :`, the danda, after NFKC) or more than four words is never spoken: `name_unspoken`, and the screen still shows the name as saved (`server/spoken-name.ts`).
 
 ## What leaves the device, and where it goes
 
@@ -47,7 +47,7 @@ Sarvam sees our server's address, not the user's. What Sarvam keeps is set by it
 
 ## Costs and limits
 
-The spend guard is in the database, so it holds across server instances: before every paid call the route reserves what the call can cost at most, under the user's day row and then the month's row (`for update`, always in that order), and the call runs only once that reservation has committed. Afterwards the call is settled: to what it used, to nothing when Sarvam refused it (a 4xx, not processed), and to all it reserved when it may have been billed (an answer, a timeout, an outage, a malformed answer). Settling only gives back; if it fails, the reservation stays. So the month's total of reservations, settled or not, never passes the budget, however many users hold the button at once (race tests on a real Postgres in `packages/db/test/integration`). The app role can only read the counters and reserve or settle through two functions: it cannot raise a limit, reset a counter or delete a record.
+The spend guard is in the database, so it holds across server instances: before every paid call the route reserves what the call can cost at most, under the user's day row and then the month's row (`for update`, always in that order), and the call runs only once that reservation has committed. Afterwards the call is settled: to nothing only when Sarvam turned it away before looking at its content (401, 403: the key; 402: the credit; 429: the rate), and to all it reserved for everything else that may have been billed (an answer, any other 4xx such as a 400 or 422 on audio it couldn't use, a timeout, an outage, a malformed answer). The audio is the caller's to choose and Sarvam's pricing does not say whether a request that fails on its content is billed, so such a refusal is counted. Settling only gives back; if it fails, the reservation stays. So the month's total of reservations, settled or not, never passes the budget, however many users hold the button at once (race tests on a real Postgres in `packages/db/test/integration`). The app role can only read the counters and reserve or settle through two functions: it cannot raise a limit, reset a counter or delete a record.
 
 | Rule                    | Value                                                                                               | Source                                                                                                  |
 | ----------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -64,7 +64,8 @@ A turn is about ₹0.10 to hear (5 to 10 seconds) and ₹0.60 to speak a preview
 
 - **Push-to-talk** (`push-to-talk.ts`, a controller with its tests; `talk-button.tsx`): hold to talk and let go to send, or tap, talk and tap again; Space and Enter work the same. "Listening… 3 s of 15 s" while recording; at 15 seconds it sends by itself; Cancel stops at once and throws the recording away; a late answer from a cancelled turn is ignored. The microphone is asked for on the first press only, with a plain line about it beside the button, and is closed after every turn (iOS otherwise keeps play-and-record).
 - **Recording** (`browser-microphone.ts`): MediaRecorder in the browser's own format, then decoded, mixed to mono and resampled to 16 kHz in an OfflineAudioContext, and written as a WAV, so the server can measure exactly what the guard charges.
-- **The AI voice** (`playback.ts`, `ai-voice-player.tsx`): the MP3 is decoded and played through Web Audio from memory. Stop stops the sound in the same tap and drops audio still on its way. Every place it speaks says "This is an AI voice".
+- **The AI voice** (`playback.ts`, `ai-voice-player.tsx`): the MP3 is decoded and played through Web Audio from memory. Stop stops the sound in the same tap and drops audio still on its way. Every place it speaks says "This is an AI voice". It reads real previews only, once the approval sheet uses it (below).
+- **The example preview** (`example-preview.tsx`) is read by the browser's own voice, as the home page's example is: it never reaches Sarvam, costs nothing and never counts against the user's day, however often it is tapped. (Each tap in the AI voice would have been a paid call of about ₹0.59; 17 taps would spend the user's day.)
 - **When voice is off, over its limit or fails,** the section says so in words and points to typing in Send; the rest of the wallet does not change. The section is in the signed-in view only after the status route says "on" (`voice-entry.tsx`), and its code loads only when it is opened.
 
 ## Security headers: nothing changed
@@ -88,9 +89,22 @@ Until then the signed-in view opens Send without the words (marked STUB in `sign
 
 ## What the owner sets up
 
+### Before switching on
+
+These hold before `VOICE_ENABLED` is set, from the security review (8 Dec 2026):
+
+1. The race tests pass in CI on the merged branch.
+2. With the real key, run `voice:shape` (step 2 below), then check Sarvam's usage dashboard against the guard's prices for those calls: the seconds and the characters billed, that there is no minimum per request, and that the refused call cost nothing.
+3. The Sarvam account has no card on file and no auto top-up, so running out of credit means a 402 and nothing more.
+4. `VOICE_ENABLED` is set with `printf '1'`: a trailing newline leaves voice off, which is safe but confusing.
+5. The privacy notice names Sarvam as a processor of the recording and the spoken sentence before any user but the owner has voice (the legal pages are not this lane's to edit: this is a condition, not a change made here).
+6. Ask Sarvam, or test with the real key, whether a failed request is billed: a 400 or 422 on audio it couldn't use, and a 401, 402, 403 or 429. Today the guard counts every 4xx but those four as billed (above); if Sarvam confirms the others are free, settling them to nothing is a one-line change in `server/sarvam-client.ts` (`NOT_BILLED`).
+
+### Steps
+
 1. Migration 0014 runs with the others (`pnpm --filter @voxsol/db migrate`).
 2. Check the key once, with nothing echoed: `read -rs SARVAM_API_KEY && export SARVAM_API_KEY`, then `pnpm --filter @voxsol/web voice:shape`, then `unset SARVAM_API_KEY`. It makes four small paid calls and prints field names, types, the error code word and the transcript of a fixed sentence; never the key. Confirm: the MP3 starts as MP3, the WAV at 16 kHz is PCM mono 16-bit, the transcript has a `transcript` string, and the refusal's code is a word.
-3. In Vercel, production only: `vercel env add SARVAM_API_KEY production --sensitive` (on stdin), then `VOICE_ENABLED` = `1`. Redeploy.
+3. In Vercel, production only: `vercel env add SARVAM_API_KEY production --sensitive` (on stdin), then `printf '1' | vercel env add VOICE_ENABLED production`. Redeploy.
 4. `pnpm smoke https://voxsol.app --voice-on`: the voice routes refuse a request without a token. Before step 3 the plain smoke test expects them to answer 404.
 
 To switch voice off at once, remove `VOICE_ENABLED` (or set it to anything but `1`) and redeploy.
@@ -106,7 +120,7 @@ On a midrange Android phone (Chrome) and an iPhone (Safari), on 4G, signed in wi
 5. Read an address out loud: the transcript is withheld and nothing is understood.
 6. Hold the button past 15 seconds: it sends by itself. Tap Cancel while listening: nothing is sent.
 7. "Use in Send" opens Send (the words arrive once the Send lane reads the hand-off).
-8. "Hear it in VoxSol's AI voice" in the example: time to first sound, then Stop at once, 5 times. On iPhone, play once after a recording and check the volume is normal (play-and-record released).
+8. The example preview plays in the browser's voice and costs nothing. VoxSol's AI voice is heard on a real preview once the approval sheet uses `AiVoicePlayer`: time to first sound, then Stop at once, 5 times. On iPhone, play once after a recording and check the volume is normal (play-and-record released).
 9. Lock the phone while listening: the turn is cancelled. Deny the microphone in site settings: the section says so and typing still works.
 10. Note on each step whether codemix wrote Hindi names in Devanagari ("मॉम"): a Latin-saved name then does not match (below).
 
