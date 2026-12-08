@@ -43,7 +43,13 @@ const PACE_MS = 300;
 const RATE_LIMIT_WAITS_MS = [5_000, 15_000] as const;
 const RATE_LIMIT_CODES: readonly bigint[] = [429n, -32429n];
 
+/**
+ * One transaction of the block: only its signatures and fee payer are used,
+ * which every version carries alike ("legacy", 0 or 1; the JSON reader
+ * makes numbers bigints).
+ */
 const Entry = z.object({
+  version: z.union([z.literal('legacy'), z.bigint()]).optional(),
   transaction: z.object({
     signatures: z.array(z.string().refine((value) => isSignature(value))).min(1),
     accountKeys: z
@@ -125,7 +131,9 @@ async function blockAt(from: string, slot: bigint): Promise<Read<Pick[]>> {
     encoding: 'json',
     transactionDetails: 'accounts',
     rewards: false,
-    maxSupportedTransactionVersion: 0,
+    // Mainnet blocks hold version 1 transactions now; asking for at most 0
+    // fails the whole block (-32015).
+    maxSupportedTransactionVersion: 1,
   };
   const body = stringifyJsonWithBigInts({
     jsonrpc: '2.0',
