@@ -55,7 +55,7 @@ Attackers send dust, or transfers of nothing, from an address made to start and 
 | Method                                                                                                      | Credits    | Notes                                                                                                                                                    |
 | ----------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`getSignaturesForAddress`](https://www.helius.dev/docs/api-reference/rpc/http/getsignaturesforaddress)     | 1          | At most 1,000 a call, newest first, paged with `before`; `finalized` or `confirmed`. It does **not** include transactions that name only a token account |
-| [`getTransaction`](https://www.helius.dev/docs/api-reference/rpc/http/gettransaction)                       | 1          | `finalized`, encoding `json`, `maxSupportedTransactionVersion: 0`                                                                                        |
+| [`getTransaction`](https://www.helius.dev/docs/api-reference/rpc/http/gettransaction)                       | 1          | `finalized`, encoding `json`, `maxSupportedTransactionVersion: 1` (below)                                                                                |
 | [`getTransactionsForAddress`](https://www.helius.dev/blog/introducing-gettransactionsforaddress) (not used) | 10 per 100 | Covers token accounts in one call, but "on all paid plans" only                                                                                          |
 
 Credits: [helius.dev/docs/billing/credits](https://www.helius.dev/docs/billing/credits) (free plan: 1M a month). Rate limits: [helius.dev/docs/billing/rate-limits](https://www.helius.dev/docs/billing/rate-limits) (free plan: 10 RPC requests a second, for the whole app).
@@ -70,9 +70,25 @@ So each page makes, at most: one `getSignaturesForAddress` per list (the wallet 
 
 - Token accounts other than the wallet's associated ones are not read, nor its wrapped SOL account: wrapped SOL sent there appears only if the transaction also names the wallet.
 - A block holding more of the wallet's transactions than the largest read returns (1,000) ends the chain's part of the listing ("Older money you received can't be listed here"): the merge takes a block whole, so it can't page inside one. A block of more than 10 unread transactions takes a few pages to get through, 10 reads a page.
-- A version 1 transaction (which Helius now documents) can't be read at version 0: it is counted as unreadable.
+- A transaction of a version above 1, or an answer whose shape doesn't match its version (below), is counted unreadable.
 - Receives show no value: there is no price for the moment of a receive on this plan.
 - Receives appear once finalized, about 13 seconds after they land.
+
+## Transaction versions (checked 8 Dec 2026)
+
+Every transaction is read at `maxSupportedTransactionVersion: 1`, so versions legacy, 0 and 1 come back; a node refuses anything newer with -32015, and that read is counted unreadable. Version 1 matters: it is live on mainnet since slot 447,120,000, epoch 1035 (its feature account `txv1aq4pp281K9um3tnPgkfX8UqtFT6wcVW3hNezGLL`, read on the public RPC), and of 3,787 transactions in 10 finalized blocks read that day (slots 479,039,000 to 479,041,100), 2,057 were v1, 1,092 v0 and 638 legacy. A read at a limit of 0 fails for every v1 transaction.
+
+The reader (`../chain/server/server-history.ts`) checks the answer's shape against its `version`, and anything else (no version, another one, or a shape that doesn't match) is unreadable:
+
+| Version  | Message                                                  | Accounts, in the order balances follow                               | Signers                                                |
+| -------- | -------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------ |
+| `legacy` | `accountKeys`, `header`                                  | the keys                                                             | the first `numRequiredSignatures` keys; the first pays |
+| `0`      | `accountKeys`, `header`, `addressTableLookups`           | the keys, then `meta.loadedAddresses` writable, then read-only       | the same; a loaded address never signs                 |
+| `1`      | `accountKeys`, `header`, `transactionConfig`; no lookups | the keys: v1 has no lookup tables, so loaded addresses must be empty | the same                                               |
+
+What Activity reads means the same in all three: `meta.err`, the balances before and after, the token balances with their owner and mint, and `meta.fee`, the whole fee charged to the first key (in v1, 5,000 lamports a signature plus the `priorityFee` its `transactionConfig` names, in lamports in all, where v0 set it with compute budget instructions). A v1 answer that carries lookup tables or loaded addresses is refused rather than read, so nothing can be shifted onto another account through them. Every observed transaction of each version read as found, and every v1 one had its keys as its accounts.
+
+Sources: [SIMD-0385, Transaction V1 Format](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md) (status Activated: no lookup tables, the legacy header and key order, signatures matching the first keys); Agave's JSON for v1 (`UiRawMessage` in [transaction-status-client-types](https://github.com/anza-xyz/agave/blob/master/transaction-status-client-types/src/lib.rs): no `addressTableLookups`, always a `transactionConfig`) and its version check (`validate_version` in [transaction-status](https://github.com/anza-xyz/agave/blob/master/transaction-status/src/lib.rs)); [Helius on transaction v1](https://www.helius.dev/docs/rpc/transaction-v1) (`maxSupportedTransactionVersion: 1` on `getTransaction`, -32015 without it); [Chainstack on transaction v1](https://docs.chainstack.com/docs/solana-transaction-v1) (activation on 15 Sep 2026, the fee formula). [SIMD-0741](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0741-remove-transaction-v0.md), in review since 29 Nov 2026, would stop new v0 transactions; past ones stay readable here. The test answers (`../chain/server/test/history-answers.ts`) have the observed structure with made-up addresses.
 
 ## Paging
 
@@ -87,6 +103,7 @@ Nothing to wire: the ledger part is read from the database on every page, and th
 - **A budget shared across instances**, in the store the portfolio's shared budget will use (Upstash, `features/portfolio/server/shared-budget.ts`): the provider-call limiter (one app-wide rate for Activity), the page budgets including the daily cap, and the issued cursors, so a cursor from another instance is accepted and a forged one is still refused. Until then each instance keeps its own, so N instances allow N times the calls.
 - The allowance: `otherOwnWallets()` returns the user's Swig wallet, and the allowance's own history is read as a fourth list. Until then, an allowance transaction the main wallet signs without a ledger entry (its setup, say) lists as "Left your wallet outside VoxSol": give those ledger entries, or mark them, when the allowance lands.
 - Values for receives, from a historical price source.
-- Reading the wallet's other token accounts (`getTokenAccountsByOwner`), and version 1 transactions once their encoding is checked.
+- Reading the wallet's other token accounts (`getTokenAccountsByOwner`).
+- A version 2, should one come: until its format is checked and read here, the node refuses it at the limit of 1 and it is counted unreadable.
 - Receives into the ledger itself, so they need not be read from the chain again.
 - A tax export (P1) built on this list.
