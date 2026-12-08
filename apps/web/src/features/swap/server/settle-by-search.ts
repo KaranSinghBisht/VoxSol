@@ -1,5 +1,9 @@
 import 'server-only';
-import type { FinalizedTransaction } from '@/features/chain/swap-reads';
+import {
+  otherVersion,
+  type FinalizedTransaction,
+  type TransactionRead,
+} from '@/features/chain/swap-reads';
 import type { StoredSwap, SwapServerDeps } from './deps';
 import { walkWindow, windowOf } from './find-landed';
 import { ChainFault, fromChain } from './result';
@@ -77,6 +81,17 @@ export async function settleBySearch(
   return searchToTheEnd(deps, context, point);
 }
 
+/**
+ * The wallet's own transaction read back by its signature: issued as
+ * version 0, so another version can't be it, and the read is no answer.
+ */
+function ownTransaction(read: TransactionRead): FinalizedTransaction | null {
+  if (read !== null && otherVersion(read)) {
+    throw new ChainFault(new RangeError('The swap read back as another version than issued.'));
+  }
+  return read;
+}
+
 /** The archive's word is asked past this many blocks after the bound, as sends do (status.ts there). */
 export const STATUS_HISTORY_BLOCKS = 10_000n;
 
@@ -95,7 +110,9 @@ export async function settleByStatus(
 > {
   const { signature, bound } = context;
   const landed = async (slot: bigint, failed: boolean) => {
-    const transaction = await fromChain(() => deps.chain.finalizedTransaction(signature));
+    const transaction = ownTransaction(
+      await fromChain(() => deps.chain.finalizedTransaction(signature)),
+    );
     return transaction === null
       ? ({ kind: 'landed_unread', slot, failed } as const)
       : ({ kind: 'found', transaction } as const);
@@ -114,7 +131,9 @@ export async function settleByStatus(
     );
   }
   if (point.height - bound > STATUS_HISTORY_BLOCKS) {
-    const archived = await fromChain(() => deps.chain.finalizedTransaction(signature));
+    const archived = ownTransaction(
+      await fromChain(() => deps.chain.finalizedTransaction(signature)),
+    );
     if (archived !== null) return { kind: 'found', transaction: archived };
   }
   return { kind: 'never' };

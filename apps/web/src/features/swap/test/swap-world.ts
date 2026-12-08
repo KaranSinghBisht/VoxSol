@@ -9,7 +9,12 @@ import {
 } from '@solana/kit';
 import { TOKENS } from '@voxsol/intents/tokens';
 import { SERVER_SIGNATURES_LIMIT } from '@/features/chain/server/swap-server-chain';
-import type { FinalizedTransaction, WalletSignature } from '@/features/chain/swap-reads';
+import { METHODS } from '@/features/chain/rpc-schemas';
+import type {
+  FinalizedTransaction,
+  TransactionRead,
+  WalletSignature,
+} from '@/features/chain/swap-reads';
 import type { ListLoad } from '@/features/screening/sanctions-list';
 import { screenAddresses } from '@/features/screening/screen';
 import {
@@ -47,7 +52,23 @@ export interface FakeSwapChain extends SwapChain {
   listing: WalletSignature[];
   /** Finalized transactions by ID. */
   readonly transactions: Map<string, FinalizedTransaction>;
+  /** getTransaction answers by ID as a node sends them, read through the app's own schema. */
+  readonly answers: Map<string, unknown>;
   listingFails: boolean;
+}
+
+/**
+ * What the chain answers for `signature`: a raw answer through the app's
+ * own getTransaction schema (rpc-schemas.ts; it throws on a malformed one),
+ * else a transaction as stored, else none.
+ */
+export function transactionAnswer(
+  chain: Pick<FakeSwapChain, 'answers' | 'transactions'>,
+  signature: string,
+): TransactionRead {
+  const raw = chain.answers.get(signature);
+  if (raw !== undefined) return METHODS.getTransaction.parse(raw);
+  return chain.transactions.get(signature) ?? null;
 }
 
 /** A swap chain over the send fakes: their reads, plus a lookup table loader and the wallet history. */
@@ -58,6 +79,7 @@ export function fakeSwapChain(scenario: Scenario): FakeSwapChain {
     base,
     listing: [],
     transactions: new Map(),
+    answers: new Map(),
     listingFails: false,
     // The send chain's own reads, which keep reading its own state.
     signatureStatus: (signature) => base.signatureStatus(signature),
@@ -72,7 +94,8 @@ export function fakeSwapChain(scenario: Scenario): FakeSwapChain {
         page.before === null ? -1 : chain.listing.findIndex((e) => e.signature === page.before);
       return Promise.resolve(chain.listing.slice(after + 1, after + 1 + SERVER_SIGNATURES_LIMIT));
     },
-    finalizedTransaction: (signature) => Promise.resolve(chain.transactions.get(signature) ?? null),
+    finalizedTransaction: (signature) =>
+      Promise.resolve().then(() => transactionAnswer(chain, signature)),
   };
   return chain;
 }
@@ -247,11 +270,19 @@ export async function strangersInto(
   world: Pick<SwapWorld, 'wallet' | 'chain'>,
   wire: string,
   count: number,
-  at: { readonly slot: bigint; readonly blockTime: bigint | null; readonly from?: number },
+  at: {
+    readonly slot: bigint;
+    readonly blockTime: bigint | null;
+    readonly from?: number;
+    /** Stored as a node's raw answer with this `version` ("legacy", 0n, 1n, or an unknown one). */
+    readonly version?: unknown;
+  },
 ): Promise<void> {
   for (let n = 0; n < count; n += 1) {
     const id = strangerId((at.from ?? 0) + n);
-    world.chain.transactions.set(id, await landedOf(world, wire, { slot: at.slot }));
+    const landed = await landedOf(world, wire, { slot: at.slot });
+    if (at.version === undefined) world.chain.transactions.set(id, landed);
+    else world.chain.answers.set(id, { ...landed, version: at.version });
     world.chain.listing.push({ signature: id, slot: at.slot, err: null, blockTime: at.blockTime });
   }
 }

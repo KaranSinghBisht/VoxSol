@@ -14,7 +14,7 @@ import { planSwap } from '../server/plan';
 import { requoteSwap } from '../server/requote';
 import { swapStatus } from '../server/status';
 import { submitSwap } from '../server/submit';
-import { signedBy, type SwapWorld } from './swap-world';
+import { signedBy, transactionAnswer, type SwapWorld } from './swap-world';
 import { PlanRequest } from '../contract';
 
 /**
@@ -133,11 +133,15 @@ export function browserFor(world: SwapWorld, overrides: Partial<SwapControllerDe
         const page = chain.listing.slice(start, start + 50);
         return Promise.resolve({ ok: true, value: { value: page, source: 'test' } });
       },
-      finalizedTransaction: (signature) =>
-        Promise.resolve({
-          ok: true,
-          value: { value: chain.transactions.get(signature) ?? null, source: 'test' },
-        }),
+      finalizedTransaction: (signature) => {
+        try {
+          const value = transactionAnswer(chain, signature);
+          return Promise.resolve({ ok: true, value: { value, source: 'test' } });
+        } catch {
+          // As callRpcFrom answers a result its schema refuses.
+          return Promise.resolve({ ok: false, failure: 'malformed' });
+        }
+      },
     },
     schedule: (task, ms) => {
       const entry = { task, ms, cancelled: false };

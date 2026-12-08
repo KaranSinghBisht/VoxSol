@@ -1,5 +1,9 @@
 import type { BrowserChain } from '@/features/chain/browser-chain';
-import { WALLET_SIGNATURES_LIMIT, type WalletSignature } from '@/features/chain/swap-reads';
+import {
+  otherVersion,
+  WALLET_SIGNATURES_LIMIT,
+  type WalletSignature,
+} from '@/features/chain/swap-reads';
 import { chainVerdict, type ChainVerdict } from '@/features/send/send-follow-view';
 import { carriesSignature } from './landed';
 import type { FollowTarget } from './swap-state';
@@ -69,9 +73,14 @@ async function found(
   id: string,
 ): Promise<SwapReading | null> {
   const read = await chain.finalizedTransaction(id);
+  // Unread (a failed or malformed read, an unknown version, or none yet): it waits.
   if (!read.ok || read.value.value === null) return null;
   const transaction = read.value.value;
-  if (!carriesSignature(transaction, search.wallet, search.signature)) {
+  // Another version than the swap's own (version 0, as issued) is never it.
+  if (
+    otherVersion(transaction) ||
+    !carriesSignature(transaction, search.wallet, search.signature)
+  ) {
     search.examined.add(id);
     return null;
   }

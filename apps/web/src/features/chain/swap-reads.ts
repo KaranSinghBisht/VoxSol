@@ -1,6 +1,6 @@
 import { addressHistoryWindowOf } from './endpoints';
 import { callRpcFrom, type ChainResult, type JsonRpcDeps } from './json-rpc';
-import type { RpcResult } from './rpc-schemas';
+import type { OtherVersion, RpcResult } from './rpc-schemas';
 import { CLOCK_SYSVAR, PYTH_SOL_USD_ACCOUNT, type OracleRead } from './sol-usd-oracle';
 
 /**
@@ -14,8 +14,16 @@ import { CLOCK_SYSVAR, PYTH_SOL_USD_ACCOUNT, type OracleRead } from './sol-usd-o
 /** One of the wallet's transactions as the node lists it, newest first. */
 export type WalletSignature = RpcResult<'getSignaturesForAddress'>[number];
 
-/** A finalized transaction as the node gives it, or null when it has none. */
-export type FinalizedTransaction = NonNullable<RpcResult<'getTransaction'>>;
+/** What getTransaction answered: none, a transaction of another version (never ours), or one in full. */
+export type TransactionRead = RpcResult<'getTransaction'>;
+
+/** A finalized transaction of the version the app issues, in full. */
+export type FinalizedTransaction = Exclude<NonNullable<TransactionRead>, OtherVersion>;
+
+/** Whether a read transaction is of another version than the app issues, and so not one of ours. */
+export function otherVersion(read: NonNullable<TransactionRead>): read is OtherVersion {
+  return 'otherVersion' in read;
+}
 
 /** An answer, the slot the read was held to, and which endpoint gave it. */
 export interface SourcedRead<T> {
@@ -45,9 +53,7 @@ export interface SwapReads {
   /** How many blocks back the endpoint at `source` lists an address's history (endpoints.ts). */
   addressHistoryWindow(source: string): bigint | null;
   /** getTransaction at `finalized`, base64, version 0 allowed. */
-  finalizedTransaction(
-    signature: string,
-  ): Promise<ChainResult<SourcedRead<FinalizedTransaction | null>>>;
+  finalizedTransaction(signature: string): Promise<ChainResult<SourcedRead<TransactionRead>>>;
 }
 
 export function createSwapReads(urls: readonly string[], deps: JsonRpcDeps = {}): SwapReads {
@@ -90,7 +96,8 @@ export function createSwapReads(urls: readonly string[], deps: JsonRpcDeps = {})
       const config = {
         commitment: 'finalized',
         encoding: 'base64',
-        maxSupportedTransactionVersion: 0,
+        // Strangers' transactions in the wallet's history may be version 1.
+        maxSupportedTransactionVersion: 1,
       };
       const answer = await callRpcFrom(urls, 'getTransaction', [signature, config], deps);
       if (!answer.ok) return answer;

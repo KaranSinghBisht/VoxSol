@@ -1,6 +1,10 @@
 import 'server-only';
 import { SERVER_SIGNATURES_LIMIT } from '@/features/chain/server/swap-server-chain';
-import type { FinalizedTransaction, WalletSignature } from '@/features/chain/swap-reads';
+import {
+  otherVersion,
+  type FinalizedTransaction,
+  type WalletSignature,
+} from '@/features/chain/swap-reads';
 import { carriesSignature } from '../landed';
 import type { SwapChain } from './deps';
 import { fromChain } from './result';
@@ -126,6 +130,8 @@ async function scanEntries(
     if (entry === undefined) break;
     const transaction = await fromChain(() => chain.finalizedTransaction(entry.signature));
     if (transaction === null) return { kind: 'stuck', at: index };
+    // Another version than the swap's own (version 0, as issued) is never it: read on.
+    if (otherVersion(transaction)) continue;
     if (carriesSignature(transaction, window.wallet, window.signature)) {
       return { kind: 'found', transaction };
     }

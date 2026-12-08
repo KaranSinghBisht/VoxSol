@@ -1,7 +1,7 @@
 import 'server-only';
 import type { GetMultipleAccountsApi, Rpc } from '@solana/kit';
 import { createLookupTableLoader, type LookupTableLoader } from '@voxsol/solana/decode';
-import type { FinalizedTransaction, WalletSignature } from '../swap-reads';
+import type { TransactionRead, WalletSignature } from '../swap-reads';
 import { createServerChain, type ServerChainConnection } from './server-chain';
 import { callServerRpc, type ServerRpcOptions } from './server-rpc';
 
@@ -19,7 +19,8 @@ export interface SwapServerChainConnection extends ServerChainConnection {
     wallet: string,
     page: { readonly before: string | null; readonly minContextSlot: bigint },
   ): Promise<readonly WalletSignature[]>;
-  finalizedTransaction(signature: string): Promise<FinalizedTransaction | null>;
+  /** Asked for at most version 1: strangers' transactions in the wallet's history may be. */
+  finalizedTransaction(signature: string): Promise<TransactionRead>;
 }
 
 /** Signatures listed per page on the server's RPC (Helius serves them from its archive). */
@@ -52,7 +53,7 @@ export function createSwapServerChain(options: ServerRpcOptions): SwapServerChai
     finalizedTransaction: (signature) =>
       callServerRpc(options, 'getTransaction', [
         signature,
-        { commitment: 'finalized', encoding: 'base64', maxSupportedTransactionVersion: 0 },
+        { commitment: 'finalized', encoding: 'base64', maxSupportedTransactionVersion: 1 },
       ]),
   };
 }

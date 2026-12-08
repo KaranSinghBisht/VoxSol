@@ -12,6 +12,7 @@ import {
   landedOf,
   makeSwapWorld,
   signedBy,
+  strangerId,
   swapRequest,
   type SwapWorld,
   type SwapWorldOptions,
@@ -291,6 +292,53 @@ describe('swapStatus settles a submitted swap only on the chain’s word', () =>
     world.chain.base.heights.finalized = 1_000_300n;
     const result = await status(world, id);
     expect(result.ok && result.value).toMatchObject({ status: 'finalized', transactionId: txId });
+  });
+
+  it('reads past other versions around and between the window’s entries, never taking one for the swap', async () => {
+    const { world, id, signed } = await submitted({ payer: 'jupiter' });
+    const wire = swapWireOf(world);
+    const at = { slot: 401_000_100n, blockTime: null };
+    // Newest first: one after the bound, then inside the window version 1,
+    // version 0, a crafted one, version 0 and legacy.
+    await strangersInto(world, wire, 1, { slot: 401_000_900n, blockTime: null, version: 1n });
+    await strangersInto(world, wire, 1, { ...at, from: 1, version: 1n });
+    await strangersInto(world, wire, 1, { ...at, from: 2 });
+    // Labelled version 1, carrying the wallet's own signature exactly as the swap would.
+    const crafted = strangerId(3);
+    const lookAlike = await landedOf(world, withSponsorSignature(signed));
+    world.chain.answers.set(crafted, { ...lookAlike, version: 1n });
+    world.chain.listing.push({ signature: crafted, ...at, err: null });
+    await strangersInto(world, wire, 1, { ...at, from: 4 });
+    await strangersInto(world, wire, 1, { ...at, from: 5, version: 'legacy' });
+    world.chain.base.heights.finalized = 1_000_300n;
+    const result = await status(world, id);
+    expect(result.ok && result.value).toMatchObject({
+      status: 'failed',
+      failure: 'expired_unlanded',
+    });
+  });
+
+  it('finds the swap between version 1 transactions', async () => {
+    const { world, id, signed } = await submitted({ payer: 'jupiter' });
+    const at = { slot: 401_000_100n, blockTime: null };
+    await strangersInto(world, swapWireOf(world), 2, { ...at, version: 1n });
+    const landed = withSponsorSignature(signed);
+    const txId = signatureAt(landed, 0);
+    world.chain.answers.set(txId, { ...(await landedOf(world, landed)), version: 0n });
+    world.chain.listing.push({ signature: txId, ...at, err: null });
+    await strangersInto(world, swapWireOf(world), 2, { ...at, from: 2, version: 1n });
+    world.chain.base.heights.finalized = 1_000_300n;
+    const result = await status(world, id);
+    expect(result.ok && result.value).toMatchObject({ status: 'finalized', transactionId: txId });
+  });
+
+  it('an unknown version in the window stops a “never landed”', async () => {
+    const { world, id } = await submitted({ payer: 'jupiter' });
+    const at = { slot: 401_000_100n, blockTime: null };
+    await strangersInto(world, swapWireOf(world), 1, { ...at, version: 2n });
+    world.chain.base.heights.finalized = 1_000_300n;
+    expect(await status(world, id)).toEqual({ ok: false, body: { error: 'chain_unavailable' } });
+    expect(world.store.proposals.get(id)?.status).toBe('submitted');
   });
 
   it('the list settles a submitted swap too', async () => {

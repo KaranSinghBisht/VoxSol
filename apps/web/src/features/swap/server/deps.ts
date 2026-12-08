@@ -9,7 +9,7 @@ import type {
   Order,
   OrderRequest,
 } from '@voxsol/solana/jupiter';
-import type { FinalizedTransaction, WalletSignature } from '@/features/chain/swap-reads';
+import type { TransactionRead, WalletSignature } from '@/features/chain/swap-reads';
 import type { ScreeningVerdict } from '@/features/screening/screen';
 import type { PriceSnapshot } from '@/features/send/amount';
 import type { PricedSnapshot, ServerChain } from '@/features/send/server/deps';
@@ -191,7 +191,8 @@ export interface SwapChain extends ServerChain {
     page: { readonly before: string | null; readonly minContextSlot: bigint },
   ): Promise<readonly WalletSignature[]>;
   /** getTransaction at `finalized`, base64: the transaction and its meta, or null. */
-  finalizedTransaction(signature: string): Promise<FinalizedTransaction | null>;
+  /** At most version 1 (strangers' transactions may be); another version than issued is never ours. */
+  finalizedTransaction(signature: string): Promise<TransactionRead>;
 }
 
 /** Jupiter's Swap API (@voxsol/solana/jupiter), server side, with the key. */

@@ -108,6 +108,37 @@ describe('following a swap someone else paid for, on this browser’s own RPC', 
     expect(browser.controller.getState()).toMatchObject({ phase: 'confirming', slow: false });
   });
 
+  it('reads past other versions, never taking one for the swap, and decides', async () => {
+    const { world, browser } = await ready({ payer: 'jupiter' });
+    world.jupiter.execute = 'network';
+    browser.controller.approve(browser.sign);
+    await browser.controller.settled();
+    const [executed] = world.jupiter.executed;
+    const at = { slot: 400_999_500n, blockTime: null };
+    await strangersInto(world, orderWire(world), 1, { ...at, version: 1n });
+    // Labelled version 1, carrying the wallet's own signature exactly as the swap would.
+    const lookAlike = await landedOf(world, sponsorSigned(executed?.signedTransaction ?? ''));
+    world.chain.answers.set(strangerId(1), { ...lookAlike, version: 1n });
+    world.chain.listing.push({ signature: strangerId(1), ...at, err: null });
+    await strangersInto(world, orderWire(world), 1, { ...at, from: 2, version: 'legacy' });
+    world.chain.base.heights.finalized = 1_000_400n;
+    await read(browser);
+    await read(browser);
+    expect(browser.controller.getState().phase).toBe('unconfirmed');
+  });
+
+  it('decides nothing while the window holds a transaction of an unknown version', async () => {
+    const { world, browser } = await ready({ payer: 'jupiter' });
+    world.jupiter.execute = 'network';
+    browser.controller.approve(browser.sign);
+    await browser.controller.settled();
+    const at = { slot: 400_999_500n, blockTime: null, version: 2n };
+    await strangersInto(world, orderWire(world), 1, at);
+    world.chain.base.heights.finalized = 1_000_400n;
+    for (let tick = 0; tick < 3; tick += 1) await read(browser);
+    expect(browser.controller.getState().phase).toBe('confirming');
+  });
+
   it('pages back past 50 newer transactions to find a landed swap', async () => {
     const { world, browser } = await ready({ payer: 'jupiter' });
     world.jupiter.execute = 'network';

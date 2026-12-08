@@ -134,29 +134,56 @@ const tokenBalance = z.looseObject({
 });
 
 /**
- * A finalized transaction as getTransaction gives it in base64, or null when
- * the node has none: the wire bytes (every signature with them), and from
- * its meta whether it failed (the error itself is never kept), the fee, and
- * the balances before and after, by account index over the static keys then
- * the lookup tables' writable and readonly addresses.
+ * A finalized version 0 transaction as getTransaction gives it in base64:
+ * the wire bytes (every signature with them), and from its meta whether it
+ * failed (the error itself is never kept), the fee, and the balances before
+ * and after, by account index over the static keys then the lookup tables'
+ * writable and readonly addresses.
  */
-const transactionResult = z
-  .object({
-    slot,
-    transaction: z.tuple([z.string(), z.literal('base64')]),
-    meta: z.looseObject({
-      err: z.unknown(),
-      fee: u64,
-      preBalances: z.array(u64),
-      postBalances: z.array(u64),
-      preTokenBalances: z.array(tokenBalance).optional(),
-      postTokenBalances: z.array(tokenBalance).optional(),
-      loadedAddresses: z
-        .object({ writable: z.array(address), readonly: z.array(address) })
-        .optional(),
-    }),
-  })
-  .nullable();
+const transactionResult = z.object({
+  slot,
+  transaction: z.tuple([z.string(), z.literal('base64')]),
+  meta: z.looseObject({
+    err: z.unknown(),
+    fee: u64,
+    preBalances: z.array(u64),
+    postBalances: z.array(u64),
+    preTokenBalances: z.array(tokenBalance).optional(),
+    postTokenBalances: z.array(tokenBalance).optional(),
+    loadedAddresses: z
+      .object({ writable: z.array(address), readonly: z.array(address) })
+      .optional(),
+  }),
+});
+
+/**
+ * The version every transaction this app issues has: Jupiter's orders are
+ * refused unless version 0 (@voxsol/solana/jupiter, signers.ts), and sends
+ * are built as version 0.
+ */
+export const ISSUED_TRANSACTION_VERSION = 0n;
+
+/** The versions getTransaction answers with when asked for at most version 1. */
+const transactionVersion = z.object({
+  version: z.union([z.literal('legacy'), z.literal(0n), z.literal(1n)]),
+});
+
+/** A transaction of another version than the app issues: never one of ours, so not read further. */
+export interface OtherVersion {
+  readonly otherVersion: 'legacy' | 1n;
+}
+
+/**
+ * getTransaction's answer, asked with maxSupportedTransactionVersion 1:
+ * null when the node has none; another version than the issued one, read no
+ * further; or the issued version, in full. An unknown version is malformed.
+ */
+function transactionRead(result: unknown) {
+  if (result === null) return null;
+  const { version } = transactionVersion.parse(result);
+  if (version !== ISSUED_TRANSACTION_VERSION) return { otherVersion: version } as OtherVersion;
+  return transactionResult.parse(result);
+}
 
 /**
  * Each method the browser calls, with the result it must return. A result
@@ -213,7 +240,7 @@ export const METHODS = {
     },
   },
   getTransaction: {
-    parse: (result: unknown) => transactionResult.parse(result),
+    parse: (result: unknown) => transactionRead(result),
   },
 } as const;
 

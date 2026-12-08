@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createServerChain } from '../server/server-chain';
+import { createSwapServerChain } from '../server/swap-server-chain';
 import { ServerRpcError, SERVER_RPC_URL } from '../server/server-rpc';
 import { fakeFetch, type FakeReply } from './recorded';
 
@@ -153,6 +154,27 @@ describe('sendTransaction', () => {
     // A read is stopped with the request: fetch gets the request's aborted signal.
     await chain.finalizedPoint();
     expect(calls[1]?.init.signal?.aborted).toBe(true);
+  });
+});
+
+describe('the swap search’s transaction read', () => {
+  const swapChainWith = (replies: FakeReply[]) => {
+    const fake = fakeFetch(replies);
+    const chain = createSwapServerChain({ apiKey: KEY, fetch: fake.fetch, timeoutMs: 20 });
+    return { chain, calls: fake.calls };
+  };
+
+  it('asks for version 1 at most; another version than issued is never ours, an unknown one malformed', async () => {
+    const other = result('{"slot":42,"version":1,"transaction":["AQ","base64"],"meta":null}');
+    const { chain, calls } = swapChainWith([other]);
+    expect(await chain.finalizedTransaction(SIGNATURE)).toEqual({ otherVersion: 1n });
+    expect(calls[0]?.body.params).toEqual([
+      SIGNATURE,
+      { commitment: 'finalized', encoding: 'base64', maxSupportedTransactionVersion: 1 },
+    ]);
+    const unknown = result('{"slot":42,"version":2,"transaction":["AQ","base64"],"meta":null}');
+    const failure = failureOf(swapChainWith([unknown]).chain.finalizedTransaction(SIGNATURE));
+    expect(await failure).toBe('malformed');
   });
 });
 
