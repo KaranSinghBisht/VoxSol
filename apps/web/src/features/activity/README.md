@@ -1,31 +1,35 @@
 # Activity
 
-PLAN.md section 3, "Portfolio", the Activity row: sends, swaps and receives from VoxSol's ledger plus chain history; moves between the user's two wallets are not counted as sales; dust from unknown senders is hidden (address poisoning). The signed-in user sees what left, what arrived and what failed, with exact token amounts, the value stored at the time, and a link to a public explorer for each.
+PLAN.md section 3, "Portfolio", the Activity row: sends, swaps and receives from VoxSol's ledger plus chain history; moves between the user's two wallets are not counted as sales; dust from unknown senders is hidden (address poisoning). The signed-in user sees what they sent and swapped through VoxSol, what arrived, what left the wallet some other way, and what failed, with exact token amounts and the value stored at the time. The explorer is linked for the user's own transactions and for receives from a contact, never for a receive from anyone else (below).
 
 ## Where things are
 
-| Path                                             | What it is                                                                                                   |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `contract.ts`                                    | The route's query (a cursor, nothing else), its entries and its answer, shared by the browser and the server |
-| `server/activity-route.ts`, `app/api/activity/`  | `GET /api/activity` on the route kit (`src/server/README.md`)                                                |
-| `server/load-activity.ts`                        | One page: the ledger and the chain read side by side, then merged                                            |
-| `server/merge.ts`, `server/cursor.ts`            | The merge, newest first, and the cursor that says where each source stands                                   |
-| `server/chain-reads.ts`, `server/receives.ts`    | The chain's lists and transactions, bounded and cached, and what each transaction is to the wallet           |
-| `../chain/server/server-history.ts`              | `getSignaturesForAddress` and `getTransaction` on the server's own RPC (Helius, the key in a header)         |
-| `dust.ts`, `counterparty.ts`, `activity-view.ts` | In the browser: the thresholds, names from the verified book or masked addresses, and what is hidden         |
-| `between-wallets.ts`                             | Moves between the main wallet and the allowance: detected once the allowance exists                          |
-| `activity-section.tsx` and the `.tsx` beside it  | The section in the signed-in view                                                                            |
+| Path                                                | What it is                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `contract.ts`                                       | The route's query (a cursor, nothing else), its entries and its answer, shared by the browser and the server |
+| `server/activity-route.ts`, `app/api/activity/`     | `GET /api/activity` on the route kit (`src/server/README.md`)                                                |
+| `server/load-activity.ts`                           | One page: the ledger and the chain read side by side, then merged                                            |
+| `server/merge.ts`, `server/cursor.ts`               | The merge, newest first, and the cursor that says where each source stands                                   |
+| `server/chain-reads.ts`, `server/receives.ts`       | The chain's lists and transactions, bounded and cached, and what each transaction is to the wallet           |
+| `server/rpc-limiter.ts`, `server/issued-cursors.ts` | The instance's limit on provider calls, and the cursors it handed out                                        |
+| `../chain/server/server-history.ts`                 | `getSignaturesForAddress` and `getTransaction` on the server's own RPC (Helius, the key in a header)         |
+| `dust.ts`, `counterparty.ts`, `activity-view.ts`    | In the browser: the thresholds, names from the verified book or masked addresses, and what is hidden         |
+| `between-wallets.ts`                                | Moves between the main wallet and the allowance: detected once the allowance exists                          |
+| `activity-section.tsx` and the `.tsx` beside it     | The section in the signed-in view                                                                            |
 
 ## What is listed
 
 One list, newest first, 20 entries a page (a page finishes a block it has begun, so it can hold a few more), with a cursor for the next.
 
 - **From the ledger** (`@voxsol/db`, read afresh on every page, never cached): sends and swaps, each with its status (submitted, final, failed), how a failure went (`landed`: it landed and failed, and its network fee was paid; `never_landed`: nothing left the wallet), every leg, the fee, and the value stored when it was recorded, shown as "then". A send names its recipient, the address of the contact its proposal paid (`sendRecipients`). Receives the ledger holds are listed too.
-- **From the chain** (the server's RPC, at `finalized`): SOL, USDC and USDT that arrived in the wallet or its USDC and USDT token accounts in a transaction the wallet did not sign. Amounts come from the balances before and after, not from instruction data. A transaction the ledger already has is never read or listed again (`ledgerSignaturesAmong`); one the wallet signed is its own (a send or swap made elsewhere) and is not a receive; a failed one moved nothing. A receive carries no value: no price for that moment is known, and none is invented.
-- **Not listed:** transfers of tokens outside the beta's (counted, "not listed: N"), transactions the server could not read (counted, with the explorer for them), and anything else the wallet did without signing.
+- **From the chain** (the server's RPC, at `finalized`), every transaction naming the wallet or its USDC and USDT token accounts that the ledger doesn't have (`ledgerSignaturesAmong`: the ledger's are never read or listed again). Amounts come from the balances before and after, not from instruction data.
+  - **Receives:** SOL, USDC and USDT arrived and nothing of the wallet's left, in a transaction the wallet did not sign. A receive carries no value: no price for that moment is known, and none is invented.
+  - **"Left your wallet outside VoxSol":** anything the wallet signed that VoxSol's ledger doesn't have (a send or swap made with an exported key, or in another app), and any fall in its balance it didn't sign: a delegate can move a token account's balance without its owner, which is how a drain looks. Listed with every leg both ways, the fee when the wallet paid it, the address that received most, and the explorer link (it is the user's own outgoing transaction). Never hidden.
+  - A failed transaction moved nothing but a fee and is not listed.
+- **Not listed:** transfers of tokens outside the beta's (counted, "not listed: N"), and transactions the server could not read (counted). A transaction the provider says it lacks leaves the page stopped there, so the next page asks again; after 3 tries on one server instance it is counted unreadable, so one missing transaction can't stop the listing. A block with no time shows "Time unknown".
 - **Between your wallets:** an entry whose other side is one of the user's other wallets gets the kind `between_wallets`, worded "Between your wallets (not a sale)". `otherOwnWallets()` returns nothing until the allowance exists, so nothing is detected yet; the allowance lane makes it return the user's Swig wallet from the user's record.
 
-The section says the entries come from VoxSol's server and that Solana Explorer is the place to check each one. Status sentences are the send flow's own (a test holds them equal in both languages). Times are in the browser's own zone. Amounts are exact, to the token's last decimal.
+The section says the entries come from VoxSol's server and that Solana Explorer is the place to check them. Status sentences are the send flow's own (a test holds them equal in both languages). Times are in the browser's own zone. Amounts are exact, to the token's last decimal.
 
 ## Address poisoning
 
@@ -41,9 +45,10 @@ Attackers send dust, or transfers of nothing, from an address made to start and 
 
   Each is near ₹10 on 8 Dec 2026 (1 SOL about ₹12,000, 1 USD about ₹92.50): below what a person sends on purpose, and far above what poisoning costs (often a few thousand lamports, or 0.000001 USDC). A transfer of nothing is always below. Without a verified book (loading, failed, or unusable) no sender is known, so every small receive is hidden.
 
-- **Names come only from the verified book**, resolved in the browser against the session's wallet (`features/contacts/verify-book.ts`), never from the server. Any other address is shown masked (first and last four characters) and marked as not a contact. One that masks the same as a contact's ("looks like Mom's address, but it isn't") says so.
+- **Names come only from the verified book**, resolved in the browser against the session's wallet (`features/contacts/verify-book.ts`), never from the server. Any other address is shown masked (first and last four characters) and marked as not a contact. One that shares its first three or its last three characters with a contact's, case aside, says so ("looks like Mom's address, but it isn't"): matching three characters, in any case, is thousands of times cheaper to grind than four exactly.
 - **Nothing here can be copied, saved or paid.** Activity offers no button to send to, save or copy an address, and shows none in full. Where the hidden transfers are shown, it says new addresses are pasted or scanned, never taken from history.
-- The sender of a receive is the address whose balance of that token fell most. A system account's or a token account's balance can't fall without its owner, so a contact's name never appears unless the contact really paid. A transfer of nothing names no sender.
+- **No explorer link for a receive from outside the book**, shown or hidden: the explorer shows every address in full with a copy button, so its page would hand over the very address poisoning wants copied. Such a row says why it has no link, and shows no signature, nor any part of one, that leads there. Sends, swaps, moves between the user's wallets, what left outside VoxSol, and receives from a contact are linked.
+- The sender of a receive is the address whose balance of that token fell most. A system account's lamports can't fall without its signature, and a token account's balance falls only by its owner or a delegate the owner approved, so a contact is named only when the contact, or someone they let spend for them, paid. A transfer of nothing names no sender.
 
 ## Reading history on Helius's free plan (checked 8 Dec 2026)
 
@@ -55,13 +60,17 @@ Attackers send dust, or transfers of nothing, from an address made to start and 
 
 Credits: [helius.dev/docs/billing/credits](https://www.helius.dev/docs/billing/credits) (free plan: 1M a month). Rate limits: [helius.dev/docs/billing/rate-limits](https://www.helius.dev/docs/billing/rate-limits) (free plan: 10 RPC requests a second, for the whole app).
 
-So each page makes, at most: one `getSignaturesForAddress` per list (the wallet and its USDC and USDT associated token accounts, 25 signatures each), then up to 10 `getTransaction` calls, 2 at a time, newest first. That is 13 credits for a first page. Lists are kept 15 seconds per server instance and each transaction's verdict 10 minutes (finalized data doesn't change), so a reload costs little. The chain gets 5 seconds a page: past that, or on any failure of the lists, the page shows the ledger alone with a notice, and the rest of that listing does too ("Refresh" tries again). A transaction read that fails stops the page there; "More" picks it up. Each page also costs one read from the kit's budget (20, then 60 a minute, shared by all reads), and a page budget of its own, 10 then 20 a minute, because the caches don't help a user who pages on and on.
+So each page makes, at most: one `getSignaturesForAddress` per list (the wallet and its USDC and USDT associated token accounts, 25 signatures each), read again with the 1,000 limit when one block fills the first read, then up to 10 `getTransaction` calls, 2 at a time, newest first. That is 13 credits for a usual first page and 16 at most. Lists are kept 15 seconds per server instance and each transaction's verdict 10 minutes (finalized data doesn't change), so a reload costs little. The chain gets 5 seconds a page: past that, or on any failure of the lists, the page shows the ledger alone with a notice, and the rest of that listing does too ("Refresh" tries again). A transaction read that fails stops the page there; "More" picks it up. **Limits, all per server instance for now:**
+
+- Every provider call Activity makes waits its turn at one limiter (`server/rpc-limiter.ts`): one call every 250 ms, about 4 a second, against the free plan's 10 a second for the whole app, so sends, which never pass through it, keep the rest. A call that would wait past 5 seconds is refused at once, so a burst of pages can't build a backlog.
+- Each page costs one read from the kit's budget (20, then 60 a minute, shared by all reads), and pages have a budget of their own: 3 back to back, then 20 a minute, and 200 a day per user.
+- A cursor is taken only if this instance handed it to this user in the last 30 minutes (`server/issued-cursors.ts`); anything else is `410 cursor_expired` and the list starts again from the top. So a made-up cursor, even one built from real signatures, can't skip the caches. What this can't do: tell a cursor another instance handed out from a made-up one (both are refused; the user taps Refresh), or survive a cold start.
 
 **What the list can't show on this plan:**
 
 - Token accounts other than the wallet's associated ones are not read, nor its wrapped SOL account: wrapped SOL sent there appears only if the transaction also names the wallet.
-- A block holding more of the wallet's transactions than one read returns (25) ends the chain's part of the listing ("Older money you received can't be listed here"): the merge takes a block whole, so it can't page inside one.
-- A version 1 transaction (which Helius now documents) can't be read at version 0: it is counted as unreadable, with the explorer for it.
+- A block holding more of the wallet's transactions than the largest read returns (1,000) ends the chain's part of the listing ("Older money you received can't be listed here"): the merge takes a block whole, so it can't page inside one. A block of more than 10 unread transactions takes a few pages to get through, 10 reads a page.
+- A version 1 transaction (which Helius now documents) can't be read at version 0: it is counted as unreadable.
 - Receives show no value: there is no price for the moment of a receive on this plan.
 - Receives appear once finalized, about 13 seconds after they land.
 
@@ -75,8 +84,8 @@ Nothing to wire: the ledger part is read from the database on every page, and th
 
 ## Left for later
 
-- Shared budgets: the page budget and the caches are per server instance, like the kit's.
-- The allowance: `otherOwnWallets()` returns the user's Swig wallet, and the allowance's own history is read as a fourth list.
+- **A budget shared across instances**, in the store the portfolio's shared budget will use (Upstash, `features/portfolio/server/shared-budget.ts`): the provider-call limiter (one app-wide rate for Activity), the page budgets including the daily cap, and the issued cursors, so a cursor from another instance is accepted and a forged one is still refused. Until then each instance keeps its own, so N instances allow N times the calls.
+- The allowance: `otherOwnWallets()` returns the user's Swig wallet, and the allowance's own history is read as a fourth list. Until then, an allowance transaction the main wallet signs without a ledger entry (its setup, say) lists as "Left your wallet outside VoxSol": give those ledger entries, or mark them, when the allowance lands.
 - Values for receives, from a historical price source.
 - Reading the wallet's other token accounts (`getTokenAccountsByOwner`), and version 1 transactions once their encoding is checked.
 - Receives into the ledger itself, so they need not be read from the chain again.
