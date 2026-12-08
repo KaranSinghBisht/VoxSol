@@ -111,7 +111,14 @@ describe('Claude connects, works, refreshes, and the user disconnects it', () =>
       parts.tokenDeps,
     );
     expect([refused.status, await refused.json()]).toEqual([400, { error: 'invalid_grant' }]);
-    expect(await read(await calls.apps(user.token))).toEqual([200, { apps: [] }, 'no-store']);
+    const [, after] = await read(await calls.apps(user.token));
+    expect(after).toMatchObject({
+      apps: [],
+      events: [
+        { kind: 'revoked', by: 'user', name: 'Claude', connected: true },
+        { kind: 'connected', name: 'Claude', scopes: ['read', 'propose'] },
+      ],
+    });
   });
 });
 
@@ -146,6 +153,9 @@ describe('Claude Code, read only in the beta, never holds propose', () => {
     const listed = await rpcMessage(
       await parts.mcp(modernRequest(renewed.access_token, 'tools/list')),
     );
-    expect(listed).toMatchObject({ result: { tools: [{ name: 'get_limits' }] } });
+    const names = (listed as { result: { tools: { name: string }[] } }).result.tools.map(
+      (tool) => tool.name,
+    );
+    expect(names).toContain('get_limits');
   });
 });

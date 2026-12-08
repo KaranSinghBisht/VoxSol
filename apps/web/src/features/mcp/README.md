@@ -1,42 +1,120 @@
-# The Claude connection (MCP): sign-in spike
+# The Claude connection (MCP)
 
-A spike (7 Dec 2026): how should Claude sign users in to VoxSol's MCP server, and does the planned stack (`mcp-handler` plus Better Auth with its MCP and CIMD plugins, bridged to Privy) really work? This folder holds a working skeleton of the answer, as framework-free functions (a `Request` in, a `Response` out, every dependency passed in), and the Vitest tests that prove it end to end in process, with no network. Nothing here is reachable on the site: there is no file under `apps/web/src/app/`, and no migration. This README is the findings document. A security review (7 Dec) agreed with the recommendation, with conditions; its fixes are in, and its conditions for routing are listed under "Before this is routed".
+Claude and Claude Code can connect to a VoxSol account and read it: balances, contacts by name, limits, the supported tokens and (later) the status of what they proposed. Nothing they can do moves money. It is built and tested, and **switched off**: every route answers 404 until the server-only `MCP_ENABLED` is exactly `1` (`apps/web/.env.example`). The owner turns it on for himself and tests it with a real Claude (the last section of this file).
 
-## Recommendation
+It began as a spike (7 Dec 2026) that compared Better Auth and `mcp-handler` with writing the authorization server ourselves; the decision (PLAN.md section 10, decision 13) is ours: our own OAuth server with tokens stored only as hashes, the official MCP SDK `@modelcontextprotocol/server` 2.4.0 directly, only Claude's two exact clients from a compiled list, nothing fetched. The spike's sourced findings are kept below, after the parts that describe what runs now.
 
-**Do not use Better Auth or `mcp-handler`. Write the authorization server ourselves, as this folder does (about 900 lines of code, 1,350 with comments), store tokens as SHA-256 hashes in `@voxsol/db`, and serve the protocol with the official MCP TypeScript SDK, `@modelcontextprotocol/server` 2.4.0.** What Claude needs is small: a way to identify the client, PKCE with S256, the `resource` parameter, rotating refresh tokens, and a 401 that points at our metadata. In the beta the two clients are known in advance, so they are compiled into a registry (`server/clients.ts`) and no client document is ever fetched. The "bridge to Privy" needs no library: the consent page's calls are ordinary user routes built with the route kit, so the verified Privy access token is the sign-in, with no cookie session and no new secret. Better Auth is not clearly safer for this: its 2026 advisories are exactly the bugs that matter here (one authorization code redeemed twice by parallel requests, forked refresh tokens under concurrent refreshes, plain PKCE in its old OIDC plugin), two issues that bite this design are open on its current release (#11949, #12087), it adds a cookie session on a site that has none, and about 24 packages. `mcp-handler` 2.5.0 is a thin wrapper around the SDK's own `createMcpHandler`; what it adds (an auth wrapper that serves requests with no token unless told otherwise and builds the metadata URL from `X-Forwarded-Host`, a body that bypasses the SDK's size cap, `console.error` logging) is what VoxSol must not have.
+## What is real now (8 Dec)
 
-### The three findings most likely to change the plan
+| Piece                         | Where                                                                                         | What it does                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The store                     | `packages/db` migration `0013_oauth.sql`, `src/oauth/`                                        | Requests, grants, codes and tokens on Postgres, hashes only, every time by `voxsol.clock()`. Passes the spike's contract suite unchanged plus the new connection tests; three two-connection race tests on a real Postgres.                                                                                                                           |
+| Replacement at first exchange | `saveTokens` in `@voxsol/db`, `token-endpoint.ts`                                             | Approving a request replaces nothing. A grant connects at its first successful code exchange, and only then are the user's other live grants to that client revoked. An abandoned or phished approval can't disconnect a working connection; a failed exchange revokes only its own grant.                                                            |
+| Audit                         | `mcp_connect`, `mcp_revoke`, `mcp_reuse` in the user's hash chain                             | Written by the store in the same transaction as the change (a test drops the entry and sees the change roll back). Connected apps shows the latest ten.                                                                                                                                                                                               |
+| The routes                    | `app/.well-known/oauth-*`, `app/oauth/*`, `app/mcp`, `app/api/mcp/*`, `server/live-routes.ts` | 404 unless `MCP_ENABLED` is `1` and the site has exactly one origin (`server/switch.ts`). Out of the language redirect (`proxy.ts`); unknown paths under `/oauth` and `/mcp` answer the JSON 404.                                                                                                                                                     |
+| Limits                        | `server/client-budget.ts`, the migration, `mcp-endpoint.ts`                                   | Per network on `/oauth/*` (30 then 60 a minute, keyed by an HMAC of `x-vercel-forwarded-for`, per instance, shaped so a shared store can replace it); at most 1,000 waiting requests; the kit's read budget per user on `/mcp`; 64 KiB bodies; no `subscriptions/listen` stream (`maxSubscriptions: 0`).                                              |
+| Step-up                       | `tools/registry.ts`                                                                           | A tool the token lacks the scope for answers 403 with `WWW-Authenticate: Bearer error="insufficient_scope", error_description=..., scope="read propose", resource_metadata=...`, the MCP specification's form (2026-07-28), sent by the SDK before the tool runs. A tool beyond the client's ceiling isn't registered, so Claude Code never sees one. |
+| The read tools                | `tools/*.ts`                                                                                  | Below. Served scopes are derived from the tools: `read` only today, so the 401, both documents and the consent offer ask for nothing more.                                                                                                                                                                                                            |
+| The consent page              | `app/[locale]/connect`, `consent/`                                                            | English and Hindi, signed in with Privy, the handle from the fragment (kept in session storage through a sign-in, then removed from the address bar).                                                                                                                                                                                                 |
+| Connected apps and install    | `apps/`, in the signed-in home view                                                           | Each connection with name, when made, when last used (to the minute), Disconnect (effective at once); recent events; and, only while the switch is on, the connector address and the Claude Code command.                                                                                                                                             |
+| Pruning                       | `voxsol.prune_oauth()`, the housekeeping job                                                  | Daily: decided or expired requests, grants revoked or expired 30 days ago, approvals never connected after a day, codes a day past expiry, expired tokens.                                                                                                                                                                                            |
 
-1. **No Dynamic Client Registration, no fetching, two clients.** Claude "normally selects" a Client ID Metadata Document when the server advertises `client_id_metadata_document_supported: true` and `none` as a token endpoint auth method (after organisation, portal and Anthropic-held clients, and with an exception for `private_key_jwt`). Both Claude's and Claude Code's documents are on claude.ai. The draft lets a server know a client "by other means, such as by pre-registering", so the beta registers exactly those two client IDs, each with its exact redirect URIs and its highest scope, and fetches nothing: no `/register`, no server-side request to anyone. Whether Claude Code picks the metadata document or registration against this server is unproven (below).
-2. **The Privy bridge is the route kit, not Better Auth.** The consent page posts to `/api/mcp/consent/details` and `/api/mcp/consent` with the Privy access token, like every other user route. Tokens are opaque and looked up on every use, so Revoke in "Connected apps" takes effect on the next request, and no signing key exists to steal.
-3. **`mcp-handler` is dropped for the SDK it wraps, and both protocol generations work.** Claude Code speaks MCP 2026-07-28; which revision hosted Claude negotiates is documented nowhere (2025-era is a guess from its 2025 authorization specs). The SDK's `createMcpHandler` serves both statelessly from one per-request server; `get_limits` is called both ways in the tests.
+## Routes, with the switch off and on
 
-Decided in review: **Claude Code gets `read` only in the beta.** Its callback is a loopback port on the user's machine, where any local program can listen using Claude Code's public client ID, so the server cannot tell them apart. Hosted Claude, whose callback is claude.ai's own, may get `propose`. Revisit after the outside review.
+| Path                                            | Off                                     | On                                                                                                              |
+| ----------------------------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /.well-known/oauth-protected-resource/mcp` | 404 `{"error":"not_found"}`, `no-store` | RFC 9728 metadata: `resource` `<origin>/mcp`, our one issuer, `scopes_supported: ["read"]`, cached 5 minutes    |
+| `GET /.well-known/oauth-authorization-server`   | 404 as above                            | RFC 8414 metadata: CIMD with `none`, S256, `iss`, revocation; no registration endpoint, no `offline_access`     |
+| `GET /oauth/authorize`                          | 404 as above                            | 303 to `/connect#request=<handle>`; an unknown client or redirect to our own `/connect?error=...` only; 429     |
+| `POST /oauth/token`, `POST /oauth/revoke`       | 404 as above                            | As the spike; 429 past the network's budget; 503 `temporarily_unavailable` on a database outage                 |
+| `POST /mcp` (other methods 405 when on)         | 404 as above                            | 401 with the challenge (`scope="read"`) without a token, even with no database; the tools with one              |
+| `/oauth/*`, `/mcp/*` without a route            | 404 as above                            | 404 as above                                                                                                    |
+| `POST /api/mcp/consent/details`, `/consent`     | 404 as above                            | Kit write routes, Privy token, first use required                                                               |
+| `GET`/`POST /api/mcp/apps`                      | Works (list, Disconnect); no offer      | Works, with the offer (`connectorUrl`)                                                                          |
+| `/en/connect`, `/hi/connect`                    | The ordinary not-found page             | The consent page, under the site's CSP (`frame-ancestors 'none'`) and `X-Frame-Options: DENY`; nothing loosened |
+
+## The read tools and exactly what they return
+
+Each is registered per request for the token's own user, takes nothing that names an account or address, answers a structured result with the same JSON as text, and turns any failure into one fixed English sentence (`isError`) with only the error's class and fixed code logged. No full address ever leaves (a test checks every answer for a run of 32 to 44 base58 characters). Descriptions are short and factual.
+
+| Tool                  | Input            | Returns                                                                                                                                                                                                              |
+| --------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_limits`          | none             | `perTransactionCap {currency: INR, amount}`, `solReserve {symbol: SOL, amount}`, `networkFeeCap {symbol: SOL, amount}`: the beta's fixed limits.                                                                     |
+| `get_portfolio`       | none             | `wallet` (first and last four characters), `currency` (the user's, INR if unset), `asOf`, `pricesUnavailable`, `total` (to the cent or null), `tokens: [{symbol, amount, value}]`, from the portfolio's own sources. |
+| `list_contacts`       | none             | `contacts: [{name, address}]`, the address shortened. The description says the app verifies a contact before any payment uses it; this list is the server's copy.                                                    |
+| `find_token`          | `query`, 1 to 32 | `tokens: [{symbol, name, mint (shortened), decimals, issuer, warnings}]` for SOL, USDC and USDT matching by symbol or name, and `supported`. The query is never echoed.                                              |
+| `get_approval_status` | none             | `{proposals: [], summary: "No proposals yet."}` until propose tools exist.                                                                                                                                           |
+
+What a prompt-injected model gains: only what the same user could already read, in the same shapes, with nothing that could be pasted into a send (no full address) and no text it supplied coming back.
+
+## The store (migration 0013)
+
+- **`oauth_requests`**: the handle's hash, the client and its registered name, redirect, `state` (visible ASCII, at most 512), the S256 challenge, resource, what may be offered, the first user to open it, `taken`, and its times. App: insert, read, update `user_id` (once) and `taken` (once).
+- **`oauth_grants`**: user, client, name, redirect, scopes, resource, `created_at` and `expires_at` (a check holds it to 90 days), `connected` and `connected_at`, `last_used_at`, `revoked_by` (`user`, `client`, `replaced`, `mismatch`, `code_reused`, `refresh_reused`) and `revoked_at`. App: insert, read, update `connected` and `revoked_by`, each forward only (a trigger stamps the times and refuses a second move).
+- **`oauth_codes`** (one per grant, at most 10 minutes) and **`oauth_tokens`** (access at most an hour, refresh at most 30 days): hash, grant, times, `used` or `retired`, forward only.
+- Every table: row security on, one policy for `voxsol_app`, no `DELETE` or `TRUNCATE`, no time column writable by the app. `voxsol.oauth_find_access_token` (security definer) is the one way to note a use; `voxsol.prune_oauth` the one way to delete. `erase_user` is covered by the cascades (tested).
+- Locks: `redeemCode` and `rotateRefreshToken` lock the code or token and its grant (`for update`), so one used twice at once revokes the grant; `saveTokens` takes a per-user-and-client advisory lock first, so two machines completing at once take turns instead of deadlocking. Each has a race test that fails without its lock (`packages/db/test/integration/oauth-races.test.ts`).
+
+## Two Claude Code machines: one connection per client
+
+A user has at most one live connection per client. Connecting Claude Code on a second computer replaces the first when the second's code exchange completes: the first computer's next refresh answers `invalid_grant`, Claude Code asks to sign in again, and Connected apps says "A newer Claude Code connection replaced an earlier one". Why: Claude Code's callback is a loopback port any local program can listen on, so every extra live Claude Code grant is one more read key on some disk; one line per client in Connected apps is also exactly what the user can see and end. If the owner works from two machines daily, the alternative is a cap of a few Claude Code grants per user, each listed; it is a small store change, not taken without a reason.
 
 ## What the tests establish
 
-Run with `pnpm --filter @voxsol/web test src/features/mcp` (127 tests, a few seconds; two files start the in-process Postgres for the route kit). The OAuth store is a test double in memory (`server/test/memory-store.ts`) with a clock the tests move by hand; the users, the Privy tokens and the consent routes are the real ones from the route kit's test support.
+`pnpm --filter @voxsol/web test src/features/mcp` (about 200 tests), `pnpm --filter @voxsol/db test` (the store), and the race tests on a real Postgres (`pnpm --filter @voxsol/db test:integration`, CI's database job). The spike's files keep what they proved (`authorize`, `token`, `refresh`, `consent`, `discovery`, `mcp-endpoint`, `flow`, `scopes`); their tests run against the in-memory double, which passes the same contract as the Postgres store.
 
-| File                                        | What it proves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `discovery.test.ts`                         | `/mcp` without a token answers 401 with `WWW-Authenticate: Bearer resource_metadata="https://voxsol.app/.well-known/oauth-protected-resource/mcp", scope="read propose"`. The protected-resource metadata names exactly `https://voxsol.app/mcp` and our one issuer. The authorization-server metadata advertises CIMD with `none`, PKCE S256, RFC 9207 `iss` and revocation, and has no `registration_endpoint` and no `offline_access` (Claude appends it to every request when listed). The configuration accepts exactly one origin.                                                                                                                                                                                                                                                                                                                       |
-| `authorize.test.ts`                         | A good request is stored under the hash of a random handle, and the browser goes to `/connect#request=<handle>`: the handle is only in the fragment, which no server or log sees. Claude Code is offered `read` only, on any loopback port, marked as cut. Every failure before the client and its redirect are known goes to our own error page, never to the client: an unknown client, any other file on claude.ai, Claude's client ID with a port or trailing slash, an unlisted redirect, Claude's redirect on another port or with a query, another path on claude.ai, a look-alike, a loopback redirect for hosted Claude, Claude Code's loopback with another path, a query, another host, https or `[::1]`, a repeated parameter, a client removed from the registry. Later failures go back to the checked redirect with `state` and `iss`.          |
-| `consent.test.ts`                           | Both consent calls need a Privy token and a user who has completed first use. The screen shows the registered name, the client ID's host and the redirect host, and flags a loopback redirect. The first user to open a request owns it; a second can neither see nor decide it. A call from another origin is refused (403), and one without the token (401). Approval returns the exact redirect with `code`, `state` and `iss`; unticking `propose` grants `read`; Claude Code asking for and even ticking `propose` is refused and gets `read` (its token response says `read`); a new consent replaces the user's earlier grant to the same client and the old tokens stop; approval without `read` is refused and the request stays decidable; denial returns `access_denied` and stores no grant; a request is decided once, and not after ten minutes. |
-| `token.test.ts`                             | The exchange issues opaque `vxs_at_` and `vxs_rt_` tokens (`expires_in` 600, the granted scopes, `no-store`); only hashes are stored. A wrong verifier, another client, another redirect or another resource is refused, uses the code up and revokes its grant at once. A second use of a code revokes the tokens the first issued. Reuse and mismatches are logged as `mcp.code_reused` and `mcp.code_mismatch` with the grant ID and no token. A grant revoked between redeeming the code and saving tokens gets no tokens. Codes expire after a minute. JSON bodies, client secrets, Basic authentication, repeated names, bodies over 4 KiB, a declared length over the cap (refused before a byte is read), a body that stalls past the deadline, GETs and other grant types (Claude's `jwt-bearer` among them) are refused.                             |
-| `refresh.test.ts`                           | Each refresh returns a new pair and retires the old refresh token. A retired token coming back, whoever presents it first, revokes the whole grant and is logged as `mcp.refresh_reused`. Another client's refresh and another resource are refused without using the token up. Access tokens lapse after ten minutes, refresh tokens after thirty days.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `mcp-endpoint.test.ts`                      | `get_limits` through the protocol as a 2026-07-28 request (one JSON answer) and as a 2025-11-25 client (initialize, then calls with no session). Bodies over 64 KiB are refused with 413 in both generations. The per-user budget is charged after the token and answers 429. Refused with the challenge: no token, garbage, an unknown token, Basic, an expired token, a token its client revoked (RFC 7009), a token issued for another resource. A Privy access token is refused by its shape without any lookup, and an MCP access token is refused by the app's own API. Another site's `Origin` is refused before the token is read.                                                                                                                                                                                                                     |
-| `flow.test.ts`                              | The whole journey: the 401, the two documents, the authorize redirect, a Privy-signed-in user on the consent page, the code exchange, `initialize` and `get_limits`, expiry and refresh, Connected apps (another user cannot revoke), Revoke, then `/mcp` and refresh refused at once. Then Claude Code end to end over 2026-07-28: it asks for `propose`, the user ticks it, it is refused, `read` is granted and survives refresh.                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `memory-store.test.ts`, `store-contract.ts` | The store's contract as a reusable suite (`describeStoreContract(name, factory)`), run today against the in-memory double; the Postgres store must pass it unchanged. Requests: first-user claim, taken once, expiry. Codes: single use, a second use revokes the grant and its tokens, expiry without revoking, invalid once the grant is revoked. Refresh: single rotation, reuse revokes, another client cannot consume it, expiry. Grants: access-token expiry, a 90-day absolute lifetime however often refreshed, listing newest first per user, revocation only by the user or the client, and a new consent replacing the user's earlier grant to the same client only.                                                                                                                                                                                |
-| `scopes.test.ts`                            | Scopes are read generously and always include `read`; the offer never exceeds the client's ceiling; the registry knows a client only by its exact client ID; redirect matching is exact (trailing slash, query, port, case, `:443`) except a loopback port; a redirect over 512 characters is refused even when registered; secrets are 256 random bits behind a kind prefix; the PKCE check accepts only a verifier of RFC 7636's shape whose S256 is the challenge, never the challenge itself or a hash match of a malformed verifier.                                                                                                                                                                                                                                                                                                                      |
+| File                                                       | What it proves                                                                                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@voxsol/db/oauth-contract` (`packages/db/test/support/`)  | The spike's contract, moved unchanged, plus: an approval replaces nothing until its first exchange, which then ends every other grant to that client; a mismatched exchange revokes its own grant; Connected apps lists connected grants only, with when they connected and were last used; connect, replace, reuse and revoke are events, newest first, the user's own, each reuse once.                |
+| `packages/db/test/oauth-store.test.ts`                     | The contract on PGlite; the app can write no time column; lifetimes bounded (90-day grant, hour access, 30-day refresh); rows move forward only; an audit entry that can't be written rolls the change back; the 1,001st waiting request is refused; pruning keeps live grants; erasing a user removes their rows.                                                                                       |
+| `packages/db/test/integration/oauth-races.test.ts`         | On Postgres 16: one code redeemed by two sessions at once gives `ok` and `reused` and the grant dies; one refresh token rotated twice at once, the same; two approvals completing at once (two machines) connect exactly one, without a deadlock. Each fails with its lock removed.                                                                                                                      |
+| `flow-postgres.test.ts`                                    | The live wiring on PGlite: the 401 asks for `read`, consent, exchange (`scope` `read`), the five tools over the protocol (the wallet masked, never whole), Connected apps with last use, Disconnect at once, the audit chain verifies; no handle, code or token appears in any OAuth row, only hashes. A second approval left unexchanged keeps the connection working.                                  |
+| `tools.test.ts`                                            | What each tool returns; no full address in any answer; failures as fixed sentences with nothing upstream in the answer or the log; the query never echoed; Claude Code gets the same five.                                                                                                                                                                                                               |
+| `scope-challenge.test.ts`                                  | With a stand-in propose tool: 403 `insufficient_scope` in both protocol generations with the exact header; with the scope it runs; Claude Code (ceiling `read`) never sees it and gets no 403. Served scopes are `read` today.                                                                                                                                                                           |
+| `live-routes.test.ts`, `client-budget.test.ts`             | Every route 404 exactly like an unknown path unless `MCP_ENABLED` is exactly `1`; never in a preview (two origins) or with a `SITE_ORIGIN` that disagrees; the documents for one origin; the challenge without a database; an unknown client only to our page; 503 on an outage; the per-network budget keyed on Vercel's header (an IPv6 /64 as one); `/mcp` and `/oauth` out of the language redirect. |
+| `consent.test.ts` (server and `consent/test`), `apps/test` | The consent screen names a client from the compiled list as it is now; the page reads the handle from the fragment only in its shape, keeps it through a sign-in, approves `read` only, follows only an https or loopback redirect, and counts a tap once; Connected apps parsing, wording and the Claude Code command.                                                                                  |
 
-### Mutation check
+**Mutation check (8 Dec).** Each new check was removed or weakened once and its tests run; every one failed: the switch's exact `1`, the single origin, 404 while off, the client ceiling, the scope challenge, `read` as the base, served scopes on offer, the `state` shape, the client looked up again at consent, address masking, fixed failure sentences, Vercel's address header, the proxy exclusion, the page's redirect check and known names, the request cap, forward-only codes, no writable time column, the 90-day grant, the access-token hour, replacement at connection (and not at approval), connected-only listing, last use, reuse recorded once, pruning that keeps live grants, the `subscriptions/listen` refusal, and the three locks.
 
-Each check below was deleted or weakened once and the suite was run; it failed every time. Registry and scopes: exact client ID, Claude Code's `read` ceiling, the scope ceiling, approval within the offer. Redirects: the 512-character limit, credentials and fragment, canonical form, loopback-only port relaxation. Authorize: no redirect for an unknown client, registered redirect, S256 only, resource, repeated parameters, `iss` on errors, the handle in the fragment. Consent: the scope check, onboarding, `iss` on the code, the grant lifetime passed to the store. Token: client, redirect and PKCE binding, revoke on a bad exchange, refresh resource, `saveTokens` refusing a revoked grant, the three reuse and mismatch log lines. Secrets and forms: the verifier shape, no client secret, no Basic, no repeated names, the declared length, the stream deadline, the streamed size. Endpoint: the access-token shape, the audience, the Origin check, the budget, the 64 KiB body cap, tools only for a token with `read`. 48 mutations in all; the script is kept out of the repository.
+## Still open
 
-**The rest mutated the test double, not production code.** Single-use codes, revoke on reuse, the first-user claim, refresh client binding, the absolute grant lifetime, consent replacing a grant, and access-token expiry were proven by mutating `test/memory-store.ts`. Until the Postgres store is written and passes `store-contract.ts` (plus its own two-connection races on code redemption and refresh), those properties exist only in the double.
+- **The owner's test with a real Claude** (below): the switch stays unset in production until then.
+- **The shared budget (Upstash)** for `/mcp` and `/oauth/*`; both are per instance today, written so one can replace them (`RequestBudget`, `ClientBudget`).
+- **An outside review** of this code, and negative protocol tests against the deployed routes, before anyone but the owner connects.
+- **`propose`** for hosted Claude: no propose tool exists; when one does, `servedScopes` picks it up, the consent screen must say what proposing means (it shows reading only today), and the plan's caps (3 pending, 10 an hour) apply.
+- **Per-user row policies** in the database, as for every other table (`packages/db/README.md`).
+- **Portfolio reuse**: `tools/portfolio-source.ts` repeats the portfolio handler's private steps from its exported pieces; the portfolio lane could export one `loadHoldings`.
 
-## What Claude requires (question 1)
+## The owner's first test
+
+Before: `DATABASE_URL` and the database certificate set (`packages/db/README.md`), migration 0013 applied, then in Vercel, Production only, `MCP_ENABLED` = `1` (not sensitive), and a redeploy. `SITE_ORIGIN` stays `https://voxsol.app`. Then `pnpm smoke https://voxsol.app` should say "Claude connection: on" and pass. To switch off: delete the variable and redeploy; existing connections stop answering at once and stay listed for Disconnect.
+
+**claude.ai** (web, then the desktop app, then a phone):
+
+1. Sign in to https://voxsol.app with the main test account, check Connected apps on the home screen shows "Connect to Claude", copy the connector address.
+2. In Claude: Customize, Connectors, Add, Add custom connector; paste `https://voxsol.app/mcp`; Continue; Add; Connect. ([Claude's steps](https://claude.com/docs/connectors/custom/add-unlisted), read 8 Dec 2026.)
+3. A browser window opens on `voxsol.app/en/connect`. Sign in if asked; read the screen; Allow.
+4. In a chat: "What are my VoxSol balances?", "List my VoxSol contacts", "Can I buy USDT on VoxSol, and what can its issuer do?", "What are my limits?".
+5. Disconnect in VoxSol's Connected apps; ask Claude again; then reconnect from Claude.
+
+**Claude Code** (on the laptop):
+
+1. `claude mcp add --transport http voxsol https://voxsol.app/mcp` (add `--scope user` to use it in every project), then `/mcp` in Claude Code and choose to authenticate ([Claude Code MCP](https://code.claude.com/docs/en/mcp), read 8 Dec 2026).
+2. Sign in on the page that opens; it warns about a program on this computer; Allow.
+3. Ask for balances and contacts; then `/mcp` again and check it stays connected after ten minutes (a refresh).
+
+**Write down, for each client**, because only a real one can answer:
+
+- Whether it found the metadata and went straight to our page (Claude Code: whether it tried registration first; this server has none). Any error text Claude showed, word for word.
+- The name Claude shows for the connector, and whether it says it got fewer permissions than it asked for.
+- Whether sign-in with Privy (Google, email, passkey) works inside Claude's sign-in window on desktop, iOS and Android.
+- The time from Allow to "connected", and from a question to its answer (against Claude's 10-second limit per OAuth call; `bom1` to Supabase Mumbai).
+- After ten minutes of use, whether it is still connected (a refresh happened) and Connected apps shows "Last used" moving.
+- Whether two refreshes ever arrive at once: Connected apps would show "A key was used twice" and the connection would end. If so, the fix is a few seconds' grace for the token just rotated.
+- **The forwarded link** (the one test of the threat table that needs two people): start connecting in Claude, copy the `voxsol.app/connect` link before allowing, open it signed in as the second test account (kryptos.ksb@gmail.com), and Allow. Write down whether claude.ai accepted the code for the first account's Claude (then it doesn't tie `state` to the browser that started, and the consent page's warning is all that stands there) or refused it.
+- Vercel's logs for `mcp.*` lines (`mcp.request_not_saved`, `mcp.db_failed`, `mcp.code_reused`, `mcp.refresh_reused`), and which protocol revision hosted Claude used (2025-era or 2026-07-28: the `mcp-protocol-version` header in the function logs, if shown).
+
+## Spike findings: what Claude requires (question 1)
 
 All read 7 Dec 2026.
 
@@ -86,179 +164,28 @@ Read 7 Dec 2026 from the [npm package](https://www.npmjs.com/package/mcp-handler
 
 ## Threats
 
-| Threat                                            | Where it is handled                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A hostile or look-alike client                    | Only two compiled client IDs, compared as whole strings; nothing is fetched, so no server-side request forgery and no client-chosen name or logo; the screen shows our own name for the client and the client ID's host (`authorize.test.ts`, `scopes.test.ts`).                                                                                                                                                                                           |
-| Open redirects                                    | Exact redirect URIs per client; loopback matches any port and nothing else; every failure before the redirect is known goes to our own page (`authorize.test.ts`).                                                                                                                                                                                                                                                                                         |
-| Consent forgery (CSRF) and clickjacking           | Both consent calls are kit POSTs: a Privy bearer token a cross-site page cannot attach, plus the Origin check (`consent.test.ts`). The page must keep the site's `frame-ancestors 'none'` and `X-Frame-Options: DENY` and decide only on the user's own tap.                                                                                                                                                                                               |
-| Someone else deciding a request                   | Bound to the first signed-in user who opens it; the handle is 256 random bits, stored hashed, and travels in the URL fragment and POST bodies only, never in a logged URL.                                                                                                                                                                                                                                                                                 |
-| A forwarded consent link                          | An attacker starts a connection in their own Claude and sends the victim the link; the victim, signed in, opens and approves it. The code goes to claude.ai with the attacker's `state`; unless claude.ai ties `state` to the browser session that started it, the attacker's Claude is connected to the victim's account. Only a real Claude can show this (below); the consent page must say "only continue if you just started connecting from Claude". |
-| Authorization-code injection and mix-up           | PKCE S256 only; the code is bound to client, redirect, challenge and resource, used up on first try, and a failed or repeated use revokes the grant and is logged; `iss` on every authorization response (`token.test.ts`).                                                                                                                                                                                                                                |
-| Audience confusion between `/mcp` and the app API | MCP tokens are opaque and shape-checked; Privy tokens are ES256 JWTs for the Privy app ID; each side refuses the other's (`mcp-endpoint.test.ts`).                                                                                                                                                                                                                                                                                                         |
-| Refresh-token theft                               | Rotation with reuse detection revokes the grant and is logged; access tokens last ten minutes; a grant ends after 90 days whatever the refreshes; Revoke works at once (`refresh.test.ts`, `store-contract.ts`).                                                                                                                                                                                                                                           |
-| A stolen database copy                            | Only SHA-256 hashes of 256-bit secrets: no usable token, and no key to mint one.                                                                                                                                                                                                                                                                                                                                                                           |
-| A local program posing as Claude Code             | It can get Claude Code's grant if the user approves, but only `read` in the beta.                                                                                                                                                                                                                                                                                                                                                                          |
-| Denial of service                                 | Bodies capped (4 KiB token form, 64 KiB MCP); a per-user budget on `/mcp`. Still needed before routing: per-IP limits on `/oauth/*` and a cap on pending rows.                                                                                                                                                                                                                                                                                             |
-| A prompt-injected Claude with `propose`           | By design, not by this spike's code (no propose tool exists yet): a proposal is only a proposal the user approves in the app (a tap inside the allowance, the passkey above it); typed intents only; recipients are signed contacts; the browser check re-simulates. No scope can approve, sign, loosen a limit or add a contact. Propose tools must keep the plan's caps (3 pending, 10 an hour) and never echo attacker-controlled text back.            |
+| Threat                                            | Where it is handled                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A hostile or look-alike client                    | Only two compiled client IDs, compared as whole strings; nothing is fetched, so no server-side request forgery and no client-chosen name or logo; the screen shows our own name for the client and the client ID's host (`authorize.test.ts`, `scopes.test.ts`).                                                                                                                                                                                                                                                                                                                                        |
+| Open redirects                                    | Exact redirect URIs per client; loopback matches any port and nothing else; every failure before the redirect is known goes to our own page (`authorize.test.ts`).                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Consent forgery (CSRF) and clickjacking           | Both consent calls are kit POSTs: a Privy bearer token a cross-site page cannot attach, plus the Origin check (`consent.test.ts`). The page must keep the site's `frame-ancestors 'none'` and `X-Frame-Options: DENY` and decide only on the user's own tap.                                                                                                                                                                                                                                                                                                                                            |
+| Someone else deciding a request                   | Bound to the first signed-in user who opens it; the handle is 256 random bits, stored hashed, and travels in the URL fragment and POST bodies only, never in a logged URL.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| A forwarded consent link                          | An attacker starts a connection in their own Claude and sends the victim the link; the victim, signed in, opens and approves it. The code goes to claude.ai with the attacker's `state`; unless claude.ai ties `state` to the browser session that started it, the attacker's Claude is connected to the victim's account. Only a real Claude can show this (the owner's test, below). The consent page says to continue only if you just started connecting yourself, and refuse otherwise; an approval alone disconnects nothing (the old connection ends only when the new one's code is exchanged). |
+| Authorization-code injection and mix-up           | PKCE S256 only; the code is bound to client, redirect, challenge and resource, used up on first try, and a failed or repeated use revokes the grant and is logged; `iss` on every authorization response (`token.test.ts`).                                                                                                                                                                                                                                                                                                                                                                             |
+| Audience confusion between `/mcp` and the app API | MCP tokens are opaque and shape-checked; Privy tokens are ES256 JWTs for the Privy app ID; each side refuses the other's (`mcp-endpoint.test.ts`).                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Refresh-token theft                               | Rotation with reuse detection revokes the grant and is logged; access tokens last ten minutes; a grant ends after 90 days whatever the refreshes; Revoke works at once (`refresh.test.ts`, the contract suite, the race test).                                                                                                                                                                                                                                                                                                                                                                          |
+| A stolen database copy                            | Only SHA-256 hashes of 256-bit secrets: no usable token, and no key to mint one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| A local program posing as Claude Code             | It can get Claude Code's grant if the user approves, but only `read` in the beta.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Denial of service                                 | Bodies capped (4 KiB token form, 64 KiB MCP); the kit's per-user read budget on `/mcp`; a per-network budget on `/oauth/*`; at most 1,000 waiting requests (database trigger); no `subscriptions/listen` stream. The budgets are per instance until Upstash.                                                                                                                                                                                                                                                                                                                                            |
+| A prompt-injected Claude with `propose`           | By design, not by this spike's code (no propose tool exists yet): a proposal is only a proposal the user approves in the app (a tap inside the allowance, the passkey above it); typed intents only; recipients are signed contacts; the browser check re-simulates. No scope can approve, sign, loosen a limit or add a contact. Propose tools must keep the plan's caps (3 pending, 10 an hour) and never echo attacker-controlled text back.                                                                                                                                                         |
 
 ## If a fetched registry is ever needed
 
 This spike first fetched client documents and was reviewed; the review found that a host allowlist (any path on claude.ai) is not an identity, and the fetching code was deleted. A later, open registry must: compare whole client IDs against what it accepts (or show an unknown client as unknown, with `read` at most); check the URL by the draft's section 3 (https, a path, no credentials, fragment or dot segments, no normalizing); resolve the name and refuse any special-use address; connect to the checked address only (node:https with a `lookup` that returns it, so DNS cannot change between check and connection); follow no redirect; read at most 5 KB within a deadline; require the document's `client_id` to equal the URL; never let a document's name or logo stand in for its host; rate-limit fetches without letting refused URLs spend the real clients' budget (Better Auth #11949); and decide `propose` by exact client and redirect, never by host.
 
-## Draft SQL (for `@voxsol/db`, not migrated)
+## Answered since the spike
 
-Times come from `voxsol.clock()`, as everywhere in `@voxsol/db`. Each `OAuthStore` method is one statement or one transaction, and the store must pass `test/store-contract.ts` unchanged.
-
-```sql
-create table voxsol.oauth_requests (
-  handle_hash    text primary key check (handle_hash ~ '^[0-9a-f]{64}$'),
-  client_id      text not null check (length(client_id) <= 256),
-  client_name    text not null check (length(client_name) between 1 and 64),
-  redirect_uri   text not null check (length(redirect_uri) <= 512),
-  state          text check (length(state) <= 512),
-  code_challenge text not null check (code_challenge ~ '^[A-Za-z0-9_-]{43}$'),
-  resource       text not null,
-  offered        text[] not null check (offered <@ array['read','propose'] and 'read' = any(offered)),
-  downgraded     boolean not null,
-  user_id        uuid references voxsol.users(id) on delete cascade,
-  expires_at     timestamptz not null
-);
-
-create table voxsol.oauth_grants (
-  id           uuid primary key default gen_random_uuid(),
-  user_id      uuid not null references voxsol.users(id) on delete cascade,
-  client_id    text not null,
-  client_name  text not null,
-  redirect_uri text not null,
-  scopes       text[] not null check (scopes <@ array['read','propose'] and 'read' = any(scopes)),
-  resource     text not null,
-  created_at   timestamptz not null default voxsol.clock(),
-  expires_at   timestamptz not null,  -- created_at + 90 days, never extended
-  revoked_at   timestamptz
-);
-create index oauth_grants_live on voxsol.oauth_grants (user_id, client_id) where revoked_at is null;
-
-create table voxsol.oauth_codes (
-  code_hash      text primary key check (code_hash ~ '^[0-9a-f]{64}$'),
-  grant_id       uuid not null references voxsol.oauth_grants(id) on delete cascade,
-  redirect_uri   text not null,
-  code_challenge text not null,
-  expires_at     timestamptz not null,
-  used_at        timestamptz
-);
-
-create table voxsol.oauth_tokens (
-  token_hash text primary key check (token_hash ~ '^[0-9a-f]{64}$'),
-  grant_id   uuid not null references voxsol.oauth_grants(id) on delete cascade,
-  kind       text not null check (kind in ('access', 'refresh')),
-  expires_at timestamptz not null,
-  retired_at timestamptz check (retired_at is null or kind = 'refresh')
-);
-create index oauth_tokens_grant on voxsol.oauth_tokens (grant_id);
-
--- A grant is live: revoked_at is null and expires_at > voxsol.clock().
-
--- claimPendingRequest: the first signed-in user owns it.
-update voxsol.oauth_requests set user_id = coalesce(user_id, $2)
- where handle_hash = $1 and expires_at > voxsol.clock() and (user_id is null or user_id = $2)
- returning *;
-
--- takePendingRequest: once.
-delete from voxsol.oauth_requests
- where handle_hash = $1 and user_id = $2 and expires_at > voxsol.clock() returning *;
-
--- createGrant, in one transaction: revoke the user's live grants to this client, insert the
--- grant (expires_at = clock() + lifetime) and its code.
-update voxsol.oauth_grants set revoked_at = voxsol.clock()
- where user_id = $1 and client_id = $2 and revoked_at is null;
-
--- redeemCode, in one transaction. Lock the code and its grant first, so two redemptions queue.
-select c.used_at, c.expires_at > voxsol.clock() as code_live, c.redirect_uri, c.code_challenge,
-       g.*, (g.revoked_at is null and g.expires_at > voxsol.clock()) as grant_live
-  from voxsol.oauth_codes c join voxsol.oauth_grants g on g.id = c.grant_id
- where c.code_hash = $1
-   for update of c, g;
--- No row: 'invalid'.
--- used_at is not null: revoke the grant and answer 'reused' with its ID:
-update voxsol.oauth_grants set revoked_at = voxsol.clock() where id = $grant and revoked_at is null;
--- Otherwise mark it used whatever follows:
-update voxsol.oauth_codes set used_at = voxsol.clock() where code_hash = $1;
--- then 'ok' only if code_live and grant_live, else 'invalid' (nothing revoked).
-
--- saveTokens: insert only into a live grant (in one statement, or after locking the grant row).
-
--- rotateRefreshToken, in one transaction: lock the token and its grant; not found, not refresh,
--- grant not live or another client: 'invalid', nothing changed; retired: revoke the grant,
--- 'reused'; expired: 'invalid'; otherwise set retired_at and insert the next pair.
-select t.retired_at, t.expires_at > voxsol.clock() as live, g.*
-  from voxsol.oauth_tokens t join voxsol.oauth_grants g on g.id = t.grant_id
- where t.token_hash = $1 and t.kind = 'refresh'
-   and g.revoked_at is null and g.expires_at > voxsol.clock() and g.client_id = $2
-   for update of t, g;
-
--- findAccessToken: every request to /mcp.
-select g.*, floor(extract(epoch from t.expires_at - voxsol.clock()))::int as expires_in
-  from voxsol.oauth_tokens t join voxsol.oauth_grants g on g.id = t.grant_id
- where t.token_hash = $1 and t.kind = 'access' and t.expires_at > voxsol.clock()
-   and g.revoked_at is null and g.expires_at > voxsol.clock();
-```
-
-Also: the app role reaches these tables only through such statements; the daily housekeeping job deletes expired requests, used or expired codes, expired tokens, and grants revoked or expired more than 30 days ago; `erase_user` is covered by the cascades; and the lane that writes the store adds audit kinds for connect, revoke, code reuse and refresh reuse (with client and grant IDs), written beside the log lines the token endpoint already emits.
-
-## Environment variables
-
-None new. There is no signing key or token secret: tokens are random and stored hashed. The live routes need what the route kit already uses (`NEXT_PUBLIC_PRIVY_APP_ID`, `DATABASE_URL`, the site origin), plus the `MCP_ENABLED` switch below.
-
-## Before this is routed
-
-The security review's conditions, all still open:
-
-- The Postgres store, passing `store-contract.ts` unchanged, plus two-connection race tests on code redemption and on refresh (the PGlite tests cannot make transactions overlap).
-- Per-IP rate limits on `/oauth/*` (allowing for Anthropic's shared ranges) and a cap on pending request rows.
-- The shared budget (Upstash) on `/mcp`, instead of each instance's own.
-- A server-only `MCP_ENABLED` switch, off by default, that turns every route here off at once (the plan's AI pause switch).
-- Refusing to serve unless the site has exactly one origin (`siteOrigins`), so no preview mints tokens.
-- The consent page: `frame-ancestors 'none'`, an explicit tap, nothing reflected from the request, the loopback warning, the "only continue if you just started connecting" line, English and Hindi.
-- A 403 `insufficient_scope` answer before any propose tool exists.
-- An outside review of this code, and a run of negative protocol tests against the deployed routes.
-- A fresh look at a library if registration, JWTs or third-party clients are ever added.
-
-Wiring, when it comes: `app/mcp/route.ts` (POST; 405 otherwise), the two `.well-known` routes, `app/oauth/{authorize,token,revoke}/route.ts`, `app/api/mcp/consent/{details/,}route.ts`, `app/api/mcp/apps/route.ts`, all on the Node runtime in `bom1`, with `proxy.ts` leaving `/mcp`, `/oauth` and `/.well-known` alone; the `/[locale]/connect` page and Connected apps in settings.
-
-## What Karan does, and what only a real Claude can confirm
-
-In dashboards: nothing for sign-in. No Privy change, no Anthropic registration. To test once routed: Claude, Settings, Connectors, "Add custom connector", `https://voxsol.app/mcp` (a Free plan allows one custom connector); `claude mcp add --transport http voxsol https://voxsol.app/mcp`, then `/mcp`.
-
-Only a real client can confirm:
-
-- Whether claude.ai ties `state` to the browser session that started the connection. If not, a forwarded consent link connects a victim's VoxSol account to an attacker's Claude, because the first signed-in user to approve is bound.
-- Whether Claude Code uses its metadata document here or tries registration first (this server has no registration endpoint), and how it handles a read-only grant: the token response says `read`, and `tools/list` shows only read tools, so it should never meet a 403; our reading of its docs (it re-requests its pinned scopes on a 403) suggests that is the only case that would loop.
-- Which protocol revision hosted Claude negotiates, and whether it sends an `Origin` header to `/mcp` (allowed: `https://claude.ai`, `https://claude.com`).
-- Whether Claude ever refreshes twice at once with one refresh token; here that revokes the grant and the user reconnects (Better Auth #12087 is the same problem). The fix would be a few seconds' grace for the token just rotated.
-- Privy sign-in, and a passkey prompt, inside Claude's sign-in window on desktop, iOS and Android.
-- Token latency from `bom1` to Supabase in Mumbai against Claude's 10-second limit.
-- What Claude shows as the connector's name, and how it presents a narrower grant than it asked for.
-
-## Surprises
-
-- Claude and Claude Code both publish metadata documents on claude.ai, so registration is not needed for hosted Claude; the research's "DCR for today's Claude" is out of date.
-- A host allowlist is not a client identity: any file a user can place on claude.ai would have passed (the review's first finding).
-- Claude's document declares a `jwt-bearer` grant; the token endpoint refuses it.
-- `mcp-handler`'s auth wrapper serves a request with no token unless `required: true` is passed.
-- The SDK's legacy (2025) leg answers with a one-event SSE stream even when JSON is asked for; the 2026 leg answers JSON.
-- Better Auth issues refresh tokens only with `offline_access`, and Claude asks for it only if the server lists it.
-
-## What the plan must change
-
-- Section 3, "MCP server": "`/mcp` on our domain via the official MCP SDK; our own OAuth server with Claude and Claude Code pre-registered (no registration, nothing fetched), signing in through the route kit's Privy check; consent page in Hindi and English showing the client and where the code goes; `propose` for hosted Claude only in the beta, Claude Code read-only; Connected apps with Revoke, effective at once; a grant lasts at most 90 days".
-- Section 4, stack: "MCP: @modelcontextprotocol/server 2.4.0; OAuth server in `apps/web/src/features/mcp`". Drop `mcp-handler` and Better Auth. Keys: no OAuth signing key exists.
-- Section 5, "Someone steals a Claude connection token": ten-minute access tokens, rotating refresh tokens whose reuse revokes the connection, 90-day grants, Revoke at once.
-- Section 6: the week-2 side spike "Better Auth bridged to Privy" is done (this); the MCP lane starts from this folder and the conditions above.
-- Research F's architecture box: `/api/auth/*` becomes `/oauth/*` and `/api/mcp/*`; JWTs become opaque tokens.
-
-## What this spike could not determine
-
-- Anything a real Claude does (the list above).
-- The SQL: drafted, not run. The contract suite runs against the in-memory double only.
-- The SDK under Next.js 16's Turbopack build and on Vercel: nothing imports it from `app/` yet, so the build does not include it.
-- Whether hosted Claude caches our metadata longer than five minutes.
+- The SQL runs: migration 0013 passes the contract on PGlite and its races on Postgres 16.
+- The SDK builds under Next.js 16 with Turbopack and serves under `next start` (the smoke test's second run, with the switch on).
+- The SDK has the step-up answer built in (`scopeChallenge` per tool), so no request body is parsed before it.
+- Still unknown: anything only a real Claude shows (the owner's test, above), and whether hosted Claude caches our metadata longer than five minutes.

@@ -1,9 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mcpConfig, type McpConfig } from '../config';
+import { SCOPES } from '../scopes';
 
 /** The site as production names it; the consent routes' own requests come from the kit's test origin. */
 export const ISSUER = 'https://voxsol.app';
-export const CONFIG: McpConfig = mcpConfig(ISSUER) ?? fail();
+/**
+ * Served with both scopes, as it will be once a propose tool exists, so
+ * these tests keep proving the propose path (the ceilings, Claude Code's
+ * cut, unticking). LIVE_CONFIG is what the site serves today: `read` only.
+ */
+export const CONFIG: McpConfig = mcpConfig(ISSUER, SCOPES) ?? fail();
+export const LIVE_CONFIG: McpConfig = mcpConfig(ISSUER, ['read']) ?? fail();
 
 function fail(): never {
   throw new Error('test configuration');

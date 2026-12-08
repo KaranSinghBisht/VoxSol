@@ -4,6 +4,7 @@ import {
   listSubmittedSends,
   pruneAppLogs,
   pruneIdempotencyKeys,
+  pruneOAuth,
   type Db,
 } from '@voxsol/db';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,37 +16,49 @@ function setup(overrides: Partial<HousekeepingDeps> = {}) {
   const expire = vi.fn<HousekeepingDeps['expire']>(() => Promise.resolve(2));
   const prune = vi.fn<HousekeepingDeps['prune']>(() => Promise.resolve(40));
   const pruneKeys = vi.fn<HousekeepingDeps['pruneKeys']>(() => Promise.resolve(7));
+  const pruneOAuthRows = vi.fn<HousekeepingDeps['pruneOAuth']>(() => Promise.resolve(5));
   const settle = vi.fn<HousekeepingDeps['settle']>(() => Promise.resolve(1));
   const deps: HousekeepingDeps = {
     access: () => ({ ok: true, db: POOL }),
     expire,
     prune,
     pruneKeys,
+    pruneOAuth: pruneOAuthRows,
     settle,
     ...overrides,
   };
-  return { job: housekeepingJob(deps), expire, prune, pruneKeys, settle };
+  return { job: housekeepingJob(deps), expire, prune, pruneKeys, pruneOAuthRows, settle };
 }
 
 describe('the housekeeping job', () => {
-  it('expires overdue proposals, prunes old logs and keys, settles sends, reporting each count', async () => {
-    const { job, expire, prune, pruneKeys, settle } = setup();
+  it('expires overdue proposals, prunes old logs, keys and OAuth rows, settles sends, reporting each count', async () => {
+    const { job, expire, prune, pruneKeys, pruneOAuthRows, settle } = setup();
     const env = { HELIUS_API_KEY: 'x' };
     expect(await job.run(env)).toEqual({
       kind: 'done',
-      summary: { expiredProposals: 2, prunedLogs: 40, prunedIdempotencyKeys: 7, settledSends: 1 },
+      summary: {
+        expiredProposals: 2,
+        prunedLogs: 40,
+        prunedIdempotencyKeys: 7,
+        prunedOAuthRows: 5,
+        settledSends: 1,
+      },
       log: {
         expiredProposals: 2,
         prunedLogs: 40,
         prunedIdempotencyKeys: 7,
+        prunedOAuthRows: 5,
         settledSends: 1,
         expireFailure: null,
         pruneFailure: null,
         pruneKeysFailure: null,
+        pruneOAuthFailure: null,
         settleFailure: null,
       },
     });
-    for (const work of [expire, prune, pruneKeys]) expect(work).toHaveBeenCalledWith(POOL);
+    for (const work of [expire, prune, pruneKeys, pruneOAuthRows]) {
+      expect(work).toHaveBeenCalledWith(POOL);
+    }
     expect(settle).toHaveBeenCalledWith(POOL, env);
   });
 
@@ -74,11 +87,13 @@ describe('the housekeeping job', () => {
   });
 
   it('says what is missing when the database is not set up, and touches nothing', async () => {
-    const { job, expire, prune, pruneKeys, settle } = setup({
+    const { job, expire, prune, pruneKeys, pruneOAuthRows, settle } = setup({
       access: () => ({ ok: false, reason: 'certificate_missing' }),
     });
     expect(await job.run({})).toEqual({ kind: 'not_configured', reason: 'certificate_missing' });
-    for (const work of [expire, prune, pruneKeys, settle]) expect(work).not.toHaveBeenCalled();
+    for (const work of [expire, prune, pruneKeys, pruneOAuthRows, settle]) {
+      expect(work).not.toHaveBeenCalled();
+    }
   });
 
   it('still prunes when the expiry fails, and raises an alert naming the failed step', async () => {
@@ -96,7 +111,13 @@ describe('the housekeeping job', () => {
 
   it('answers 503 when every failure is a database outage', async () => {
     const out = () => Promise.reject(new DbError('unavailable'));
-    const { job } = setup({ expire: out, prune: out, pruneKeys: out, settle: out });
+    const { job } = setup({
+      expire: out,
+      prune: out,
+      pruneKeys: out,
+      pruneOAuth: out,
+      settle: out,
+    });
     expect(await job.run({})).toMatchObject({
       kind: 'alert',
       status: 503,
@@ -106,6 +127,8 @@ describe('the housekeeping job', () => {
         'prune_failed',
         'db_unavailable',
         'prune_keys_failed',
+        'db_unavailable',
+        'prune_oauth_failed',
         'db_unavailable',
         'settle_failed',
         'db_unavailable',
@@ -123,15 +146,25 @@ describe('the housekeeping job', () => {
       .fn<HousekeepingDeps['pruneKeys']>()
       .mockResolvedValueOnce(4)
       .mockResolvedValue(0);
+    const pruneOAuthRows = vi
+      .fn<HousekeepingDeps['pruneOAuth']>()
+      .mockResolvedValueOnce(6)
+      .mockResolvedValue(0);
     const settle = vi
       .fn<HousekeepingDeps['settle']>()
       .mockResolvedValueOnce(2)
       .mockResolvedValue(0);
-    const { job } = setup({ expire, prune, pruneKeys, settle });
+    const { job } = setup({ expire, prune, pruneKeys, pruneOAuth: pruneOAuthRows, settle });
     await job.run({});
     expect(await job.run({})).toMatchObject({
       kind: 'done',
-      summary: { expiredProposals: 0, prunedLogs: 0, prunedIdempotencyKeys: 0, settledSends: 0 },
+      summary: {
+        expiredProposals: 0,
+        prunedLogs: 0,
+        prunedIdempotencyKeys: 0,
+        prunedOAuthRows: 0,
+        settledSends: 0,
+      },
     });
   });
 });
@@ -151,6 +184,7 @@ describe('the housekeeping job with the real @voxsol/db functions', () => {
       expire: (pool) => expireAllOverdueProposals(pool),
       prune: (pool) => pruneAppLogs(pool),
       pruneKeys: (pool) => pruneIdempotencyKeys(pool),
+      pruneOAuth: (pool) => pruneOAuth(pool),
       settle: (pool) => listSubmittedSends(pool, 25).then((sends) => sends.length),
     });
     const outcome = await job.run({});
@@ -163,6 +197,8 @@ describe('the housekeeping job with the real @voxsol/db functions', () => {
         'prune_failed',
         'db_unavailable',
         'prune_keys_failed',
+        'db_unavailable',
+        'prune_oauth_failed',
         'db_unavailable',
         'settle_failed',
         'db_unavailable',

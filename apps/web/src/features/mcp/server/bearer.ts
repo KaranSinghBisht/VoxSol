@@ -1,7 +1,7 @@
 import 'server-only';
 import type { AuthInfo } from '@modelcontextprotocol/server';
 import type { McpConfig } from './config';
-import { scopeString, SCOPES } from './scopes';
+import { scopeString } from './scopes';
 import { hasSecretShape, secretHash } from './secrets';
 import type { OAuthStore } from './store';
 
@@ -23,14 +23,14 @@ export type McpAuth =
  * The 401 that starts Claude's sign-in (RFC 9728 section 5.1, RFC 6750
  * section 3): where our resource metadata is, and the scopes to ask for,
  * with `error="invalid_token"` only when a token came and failed. Claude
- * asks for the challenge's scopes; the consent screen still offers
- * `propose` only to the hosts on the allowlist.
+ * asks for the challenge's scopes: the ones this server serves today
+ * (config.scopes), so nobody is asked to approve what no tool does.
  */
 export function challenge(config: McpConfig, failed: boolean): Response {
   const parts = [
     ...(failed ? ['error="invalid_token"'] : []),
     `resource_metadata="${config.endpoints.resourceMetadata}"`,
-    `scope="${scopeString(SCOPES)}"`,
+    `scope="${scopeString(config.scopes)}"`,
   ];
   return Response.json(
     { error: failed ? 'invalid_token' : 'unauthorized' },
@@ -71,6 +71,8 @@ export async function authenticateMcp(request: Request, deps: BearerDeps): Promi
       scopes: [...grant.scopes],
       expiresAt: nowSeconds + expiresInSeconds,
       resource: new URL(grant.resource),
+      // Where a 403 insufficient_scope from the SDK points (tools/registry.ts).
+      resourceMetadataUrl: deps.config.endpoints.resourceMetadata,
       extra: { userId: grant.userId, grantId: grant.id },
     },
   };

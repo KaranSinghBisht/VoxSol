@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { DbError } from '@voxsol/db';
+import { describe, expect, it, vi } from 'vitest';
 import { authorize } from '../authorize';
 import { BETA_CLIENTS } from '../clients';
 import { secretHash } from '../secrets';
 import { authorizeRequest, oauthParts, type OAuthParts } from './harness';
-import { CLAUDE, CLAUDE_CODE, CONFIG, handleOf, locationOf, pkce } from './support';
+import { CLAUDE, CLAUDE_CODE, CONFIG, handleOf, LIVE_CONFIG, locationOf, pkce } from './support';
 
 const { challenge } = pkce();
 
@@ -174,5 +175,46 @@ describe('failures sent back to the checked redirect URI, with state and iss', (
     const request = authorizeRequest(CLAUDE, challenge, { state: 'x'.repeat(513) });
     const location = locationOf(await authorize(request, parts.authorizeDeps));
     expect(location.searchParams.get('error')).toBe('invalid_request');
+  });
+
+  it('a state with characters outside visible ASCII', async () => {
+    const parts = oauthParts();
+    for (const state of ['caf\u00e9', 'line\nbreak', 'nul\u0000']) {
+      const request = authorizeRequest(CLAUDE, challenge, { state });
+      const location = locationOf(await authorize(request, parts.authorizeDeps));
+      expect(location.searchParams.get('error')).toBe('invalid_request');
+    }
+  });
+});
+
+describe('the scopes on offer today', () => {
+  it('are read only, whatever hosted Claude asks for, and the screen says it asked for more', async () => {
+    const parts = oauthParts();
+    const deps = { ...parts.authorizeDeps, config: LIVE_CONFIG };
+    const response = await authorize(authorizeRequest(CLAUDE, challenge), deps);
+    expect(await pendingOf(parts, response)).toMatchObject({
+      offered: ['read'],
+      downgraded: true,
+    });
+  });
+});
+
+describe('a request the store cannot take', () => {
+  it('goes back to the client as temporarily_unavailable, logged by its code only', async () => {
+    const parts = oauthParts();
+    const log = vi.fn();
+    const store = {
+      ...parts.store,
+      savePendingRequest: () => Promise.reject(new DbError('conflict', 'VX012')),
+    };
+    const response = await authorize(authorizeRequest(CLAUDE, challenge), {
+      config: CONFIG,
+      store,
+      log,
+    });
+    const location = locationOf(response);
+    expect(location.origin + location.pathname).toBe(CLAUDE.redirectUri);
+    expect(location.searchParams.get('error')).toBe('temporarily_unavailable');
+    expect(log).toHaveBeenCalledWith('mcp.request_not_saved', { code: 'conflict' });
   });
 });

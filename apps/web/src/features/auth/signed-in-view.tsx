@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
 import { ActivitySection } from '@/features/activity/activity-section';
 import { ContactsSection } from '@/features/contacts/contacts-section';
+import { ConnectedAppsCard } from '@/features/mcp/apps/connected-apps-card';
 import { OnboardingGate } from '@/features/onboarding/onboarding-gate';
 import { PortfolioCard } from '@/features/portfolio/portfolio-card';
 import type { SendController } from '@/features/send/send-controller';
@@ -107,6 +108,7 @@ export function SignedInView(props: SessionPanelProps) {
             <PortfolioCard />
             <SessionPanel {...props} />
             <SafetyChecklist />
+            {signedIn && <ConnectedAppsCard />}
           </>
         )}
       </OnboardingGate>

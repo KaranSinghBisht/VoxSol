@@ -32,7 +32,7 @@ export async function signedInUser(db: Db, privy: TestPrivy) {
 
 /** Claude's authorization request, run: the handle on the consent page's URL. */
 export async function consentHandle(
-  parts: OAuthParts,
+  parts: Pick<OAuthParts, 'authorizeDeps'>,
   client: TestClient,
   challenge: string,
   extra: Readonly<Record<string, string | undefined>> = {},
@@ -42,12 +42,14 @@ export async function consentHandle(
 }
 
 /** The consent page and Connected apps, as the browser calls them with the user's Privy token. */
-export function appCalls(parts: OAuthParts, db: Db, privy: TestPrivy) {
+export function appCalls(parts: Pick<OAuthParts, 'store'>, db: Db, privy: TestPrivy) {
+  const storeFor = () => parts.store;
+  const offer = { connectorUrl: CONFIG.resource };
   const routes = {
-    details: consentDetailsRoute({ config: CONFIG, store: parts.store }),
-    decision: consentDecisionRoute({ config: CONFIG, store: parts.store }),
-    apps: connectedAppsRoute({ store: parts.store }),
-    revoke: revokeAppRoute({ store: parts.store }),
+    details: consentDetailsRoute({ config: CONFIG, storeFor }),
+    decision: consentDecisionRoute({ config: CONFIG, storeFor }),
+    apps: connectedAppsRoute({ storeFor, offer }),
+    revoke: revokeAppRoute({ storeFor }),
   };
   const { deps } = routeDeps(privy, db);
   return {

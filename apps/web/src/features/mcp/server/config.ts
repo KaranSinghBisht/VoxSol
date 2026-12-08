@@ -1,4 +1,5 @@
 import 'server-only';
+import type { Scope } from './scopes';
 
 /**
  * Where the Claude connection lives and how long each of its secrets lasts.
@@ -26,6 +27,12 @@ export interface McpConfig {
     /** RFC 9728 metadata, path-aware: /.well-known/oauth-protected-resource/mcp. */
     readonly resourceMetadata: string;
   };
+  /**
+   * The scopes this server serves: those some tool needs (tools/registry.ts,
+   * `servedScopes`), so `read` until a propose tool exists. The 401 asks for
+   * them, the metadata lists them, and authorization offers no more.
+   */
+  readonly scopes: readonly Scope[];
   readonly lifetimes: McpLifetimes;
 }
 
@@ -70,10 +77,15 @@ function issuerOf(origin: string): string | null {
 }
 
 /** The configuration for one site origin, or null when it is not exactly an origin. */
-export function mcpConfig(origin: string, lifetimes = DEFAULT_LIFETIMES): McpConfig | null {
+export function mcpConfig(
+  origin: string,
+  scopes: readonly Scope[],
+  lifetimes = DEFAULT_LIFETIMES,
+): McpConfig | null {
   const issuer = issuerOf(origin);
   if (issuer === null) return null;
   return {
+    scopes,
     issuer,
     resource: `${issuer}${MCP_PATH}`,
     endpoints: {

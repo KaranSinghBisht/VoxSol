@@ -1,8 +1,10 @@
 import 'server-only';
+import type { Db } from '@voxsol/db';
 import { z } from 'zod';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 import { answerOk, refuse } from '@/server/route-answers';
 import { writeRoute, type UserRoute } from '@/server/user-route';
+import { BETA_CLIENTS, registeredClient, type RegisteredClient } from './clients';
 import type { McpConfig } from './config';
 import { isLoopbackRedirect, redirectHost } from './redirect-uri';
 import { approvedScopes, SCOPES, type Scope } from './scopes';
@@ -30,7 +32,10 @@ type ConsentError = keyof typeof CONSENT_ERRORS;
 
 export interface ConsentDeps {
   readonly config: McpConfig;
-  readonly store: OAuthStore;
+  /** The store over the route's own database pool (call.db): oauthStore in production. */
+  readonly storeFor: (db: Db) => OAuthStore;
+  /** Who may connect; BETA_CLIENTS unless a test says otherwise. */
+  readonly clients?: readonly RegisteredClient[];
 }
 
 const RequestHandle = z.string().refine((value) => hasSecretShape(value, 'request'));
@@ -43,14 +48,16 @@ export const ConsentDecision = z.strictObject({
 });
 
 /**
- * What the screen shows: the registered client's name and the host of its
- * client ID, as the metadata draft (section 10.6) and Claude's own guidance
- * say, and where the code will be sent. No logo. A loopback redirect is
- * flagged: any program on the user's computer could be listening there.
+ * What the screen shows: the client's name as the compiled list has it
+ * today (looked up again by its exact ID, never read from the request) and
+ * the host of its client ID, as the metadata draft (section 10.6) and
+ * Claude's own guidance say, and where the code will be sent. No logo,
+ * and nothing the client wrote, not even its `state`. A loopback redirect
+ * is flagged: any program on the user's computer could be listening there.
  */
-function screenOf(request: PendingRequest) {
+function screenOf(request: PendingRequest, client: RegisteredClient) {
   return {
-    client: { host: new URL(request.clientId).hostname, name: request.clientName },
+    client: { host: new URL(client.clientId).hostname, name: client.name },
     redirectHost: redirectHost(request.redirectUri),
     loopback: isLoopbackRedirect(new URL(request.redirectUri)),
     offered: request.offered,
@@ -60,7 +67,8 @@ function screenOf(request: PendingRequest) {
 
 /**
  * POST /api/mcp/consent/details with `{ request }`: the request, claimed by
- * the first user who opens it (a write, since claiming is one).
+ * the first user who opens it (a write, since claiming is one). A request
+ * whose client has left the compiled list since is unknown.
  */
 export function consentDetailsRoute(deps: ConsentDeps): UserRoute {
   return writeRoute<z.infer<typeof ConsentRequest>, undefined, ConsentError>({
@@ -72,11 +80,13 @@ export function consentDetailsRoute(deps: ConsentDeps): UserRoute {
     screening: 'none',
     idempotency: 'none',
     handle: async (call) => {
-      const pending = await deps.store.claimPendingRequest(
-        secretHash(call.input.request),
-        call.user.id,
-      );
-      return pending === null ? refuse('request_unknown') : answerOk(screenOf(pending));
+      const pending = await deps
+        .storeFor(call.db)
+        .claimPendingRequest(secretHash(call.input.request), call.user.id);
+      const client =
+        pending === null ? null : registeredClient(pending.clientId, deps.clients ?? BETA_CLIENTS);
+      if (pending === null || client === null) return refuse('request_unknown');
+      return answerOk(screenOf(pending, client));
     },
   });
 }
@@ -97,13 +107,14 @@ function clientRedirect(
 
 /** Approves: one grant for the user, and one code bound to the request's PKCE and redirect. */
 async function approve(
-  deps: ConsentDeps,
+  store: OAuthStore,
+  config: McpConfig,
   userId: string,
   request: PendingRequest,
   scopes: readonly Scope[],
 ): Promise<string> {
   const code = newSecret('code');
-  await deps.store.createGrant(
+  await store.createGrant(
     {
       userId,
       clientId: request.clientId,
@@ -111,16 +122,16 @@ async function approve(
       redirectUri: request.redirectUri,
       scopes,
       resource: request.resource,
-      lifetimeSeconds: deps.config.lifetimes.grantSeconds,
+      lifetimeSeconds: config.lifetimes.grantSeconds,
     },
     {
       hash: secretHash(code),
       redirectUri: request.redirectUri,
       codeChallenge: request.codeChallenge,
-      lifetimeSeconds: deps.config.lifetimes.codeSeconds,
+      lifetimeSeconds: config.lifetimes.codeSeconds,
     },
   );
-  return clientRedirect(deps.config, request, { code });
+  return clientRedirect(config, request, { code });
 }
 
 /**
@@ -141,14 +152,15 @@ export function consentDecisionRoute(deps: ConsentDeps): UserRoute {
     idempotency: 'none',
     handle: async (call) => {
       const hash = secretHash(call.input.request);
-      const seen = await deps.store.claimPendingRequest(hash, call.user.id);
+      const store = deps.storeFor(call.db);
+      const seen = await store.claimPendingRequest(hash, call.user.id);
       if (seen === null) return refuse('request_unknown');
       const scopes = call.input.approve ? approvedScopes(seen.offered, call.input.scopes) : [];
       if (scopes === null) return refuse('scope_not_offered');
-      const pending = await deps.store.takePendingRequest(hash, call.user.id);
+      const pending = await store.takePendingRequest(hash, call.user.id);
       if (pending === null) return refuse('request_unknown');
       const redirect = call.input.approve
-        ? await approve(deps, call.user.id, pending, scopes)
+        ? await approve(store, deps.config, call.user.id, pending, scopes)
         : clientRedirect(deps.config, pending, { error: 'access_denied' });
       return answerOk({ redirect });
     },

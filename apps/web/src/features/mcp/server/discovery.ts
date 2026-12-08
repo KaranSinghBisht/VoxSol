@@ -1,6 +1,5 @@
 import 'server-only';
 import type { McpConfig } from './config';
-import { SCOPES } from './scopes';
 
 /** Public documents; Claude itself keeps them for about five minutes. */
 const CACHEABLE = { 'Cache-Control': 'public, max-age=300' };
@@ -16,7 +15,7 @@ export function protectedResourceMetadata(config: McpConfig) {
   return {
     resource: config.resource,
     authorization_servers: [config.issuer],
-    scopes_supported: [...SCOPES],
+    scopes_supported: [...config.scopes],
     bearer_methods_supported: ['header'],
     resource_name: 'VoxSol',
   };
@@ -48,7 +47,7 @@ export function authorizationServerMetadata(config: McpConfig) {
     token_endpoint_auth_methods_supported: ['none'],
     revocation_endpoint_auth_methods_supported: ['none'],
     client_id_metadata_document_supported: true,
-    scopes_supported: [...SCOPES],
+    scopes_supported: [...config.scopes],
     authorization_response_iss_parameter_supported: true,
   };
 }

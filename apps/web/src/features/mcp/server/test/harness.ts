@@ -10,6 +10,7 @@ import type { OAuthStore } from '../store';
 import { tokenEndpoint, type TokenDeps } from '../token-endpoint';
 import { memoryStore } from './memory-store';
 import { CLAUDE, CONFIG, formPost, pkce, testClock } from './support';
+import { testToolDeps } from './tool-deps';
 
 /** A client as the tests drive it: its ID and the redirect it uses. */
 export interface TestClient {
@@ -33,8 +34,9 @@ export function oauthParts(clients?: readonly RegisteredClient[]) {
   };
   const tokenDeps: TokenDeps = { config: CONFIG, store, log: tokenLog };
   const budget = vi.fn(() => ({ ok: true as const }));
-  const mcp = mcpEndpoint({ config: CONFIG, store, now: clock.now, budget, log });
-  return { clock, store, dump, authorizeDeps, tokenDeps, mcp, budget, log, tokenLog };
+  const toolDeps = testToolDeps();
+  const mcp = mcpEndpoint({ config: CONFIG, store, now: clock.now, budget, log, toolDeps });
+  return { clock, store, dump, authorizeDeps, tokenDeps, mcp, budget, log, tokenLog, toolDeps };
 }
 
 export type OAuthParts = ReturnType<typeof oauthParts>;

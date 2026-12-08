@@ -1,16 +1,20 @@
 import 'server-only';
+import { DbError } from '@voxsol/db';
+import { logServerWarning, type ServerLog } from '@/observability/server-log';
 import { BETA_CLIENTS, registeredClient, type RegisteredClient } from './clients';
 import type { McpConfig } from './config';
 import { matchesRegisteredRedirect } from './redirect-uri';
 import { grantableScopes, requestedScopes } from './scopes';
 import { CHALLENGE_SHAPE, newSecret, secretHash } from './secrets';
-import type { OAuthStore } from './store';
+import type { OAuthStore, PendingRequest } from './store';
 
 export interface AuthorizeDeps {
   readonly config: McpConfig;
   readonly store: OAuthStore;
   /** Who may connect; BETA_CLIENTS unless a test says otherwise. */
   readonly clients?: readonly RegisteredClient[];
+  /** A request the store couldn't take; the server's warning log by default. */
+  readonly log?: ServerLog;
 }
 
 /** What the consent page shows when there is no client to send the user back to. */
@@ -69,13 +73,17 @@ export function clientError(
   return redirect(url.href);
 }
 
+/** RFC 6749 appendix A.5: `state` is visible ASCII and spaces only. */
+const STATE_SHAPE = /^[\x20-\x7E]*$/;
+
 /** The PKCE, resource and state checks, once errors may go to the client: an error code or null. */
 function requestProblem(query: Query, config: McpConfig): string | null {
   if (query.response_type !== 'code') return 'unsupported_response_type';
   if (query.code_challenge_method !== 'S256') return 'invalid_request';
   if (query.code_challenge === undefined || !CHALLENGE_SHAPE.test(query.code_challenge))
     return 'invalid_request';
-  if ((query.state ?? '').length > MAX_STATE_LENGTH) return 'invalid_request';
+  const state = query.state ?? '';
+  if (state.length > MAX_STATE_LENGTH || !STATE_SHAPE.test(state)) return 'invalid_request';
   // RFC 8707: one resource only, this server's MCP endpoint. Absent means it.
   if (query.resource !== undefined && query.resource !== config.resource) return 'invalid_target';
   return null;
@@ -107,21 +115,42 @@ export async function authorize(request: Request, deps: AuthorizeDeps): Promise<
   const problem = requestProblem(query, config);
   if (problem !== null) return clientError(config, redirectUri, problem, state);
   const requested = requestedScopes(query.scope);
-  const offered = grantableScopes(requested, client.maxScope);
-  const handle = newSecret('request');
-  await deps.store.savePendingRequest(
-    secretHash(handle),
-    {
-      clientId: client.clientId,
-      clientName: client.name,
-      redirectUri,
-      state,
-      codeChallenge: query.code_challenge ?? '',
-      resource: config.resource,
-      offered,
-      downgraded: offered.length < requested.length,
-    },
-    config.lifetimes.requestSeconds,
+  // Up to the client's ceiling, and only what some tool serves today.
+  const offered = grantableScopes(requested, client.maxScope).filter((scope) =>
+    config.scopes.includes(scope),
   );
+  const handle = newSecret('request');
+  const saved = await saveRequest(deps, secretHash(handle), {
+    clientId: client.clientId,
+    clientName: client.name,
+    redirectUri,
+    state,
+    codeChallenge: query.code_challenge ?? '',
+    resource: config.resource,
+    offered,
+    downgraded: offered.length < requested.length,
+  });
+  if (!saved) return clientError(config, redirectUri, 'temporarily_unavailable', state);
   return redirect(`${config.endpoints.consent}#request=${handle}`);
+}
+
+/**
+ * Stores the request; false when the store can't take it now: 1,000
+ * requests already wait (a `conflict`), or the database is down.
+ * The client then hears `temporarily_unavailable` (RFC 6749 4.1.2.1), and
+ * the log gets the error's fixed code only.
+ */
+async function saveRequest(
+  deps: AuthorizeDeps,
+  hash: string,
+  request: PendingRequest,
+): Promise<boolean> {
+  try {
+    await deps.store.savePendingRequest(hash, request, deps.config.lifetimes.requestSeconds);
+    return true;
+  } catch (error) {
+    if (!(error instanceof DbError)) throw error;
+    (deps.log ?? logServerWarning)('mcp.request_not_saved', { code: error.code });
+    return false;
+  }
 }

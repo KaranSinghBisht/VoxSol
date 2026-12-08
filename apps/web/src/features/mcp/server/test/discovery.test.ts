@@ -55,9 +55,11 @@ describe('discovery, as Claude walks it', () => {
   });
 
   it('builds every URL from one origin and refuses anything that is not exactly one', () => {
-    expect(mcpConfig('https://voxsol.app/')).toBeNull();
-    expect(mcpConfig('https://voxsol.app/mcp')).toBeNull();
-    expect(mcpConfig('http://voxsol.app')).toBeNull();
-    expect(mcpConfig('http://localhost:3000')?.resource).toBe('http://localhost:3000/mcp');
+    expect(mcpConfig('https://voxsol.app/', ['read'])).toBeNull();
+    expect(mcpConfig('https://voxsol.app/mcp', ['read'])).toBeNull();
+    expect(mcpConfig('http://voxsol.app', ['read'])).toBeNull();
+    expect(mcpConfig('http://localhost:3000', ['read'])?.resource).toBe(
+      'http://localhost:3000/mcp',
+    );
   });
 });

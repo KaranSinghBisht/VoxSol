@@ -32,6 +32,11 @@
  * server exactly that, so a value in .env.local can't change what it checks.
  * Against a deployment with another list, set the same value here:
  *   NEXT_PUBLIC_SOLANA_RPC_URLS=<list> pnpm --filter @voxsol/web smoke <origin>
+ *
+ * The Claude connection (smoke-mcp.ts) is checked in the state the site is
+ * in: off for a local server, read from /.well-known/ for a deployment. A
+ * local run without --reporting then starts a second server with
+ * MCP_ENABLED=1 and checks the connection switched on.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -47,6 +52,7 @@ import {
   SOLANA_RPC_URLS_ENV,
 } from '../src/features/chain/endpoints.ts';
 import { buildContentSecurityPolicy, REPORTING_ENDPOINTS } from '../src/security/csp.ts';
+import { mcpChecks, mcpMode, type McpMode } from './smoke-mcp.ts';
 
 const APP_DIR = fileURLToPath(new URL('..', import.meta.url));
 const NEXT_BIN = fileURLToPath(import.meta.resolve('next/dist/bin/next'));
@@ -463,6 +469,8 @@ const CHECKS: readonly Check[] = [
   api('GET', '/api/sends', 401, 'unauthorized'),
   api('GET', `/api/sends/${SOME_PROPOSAL}`, 401, 'unauthorized'),
   api('GET', '/api/activity', 401, 'unauthorized'),
+  // Connected apps answers with the switch off too, so a user can always disconnect.
+  api('GET', '/api/mcp/apps', 401, 'unauthorized'),
   ...WRITE_ROUTES.flatMap((path) => [api('POST', path, 401, 'unauthorized'), foreignWrite(path)]),
   api('GET', '/api', 404, 'not_found'),
   api('GET', '/api/missing', 404, 'not_found'),
@@ -498,7 +506,17 @@ function reportingEnv(reporting: boolean): Record<string, string> {
   return { SENTRY_DSN: FAKE_SENTRY_DSN, NODE_OPTIONS: nodeOptions };
 }
 
-function startServer(port: number, reporting: boolean): ChildProcess {
+/**
+ * The Claude connection's switch, set either way here, so neither the
+ * shell nor .env.local can decide it; on, the site's one origin is this
+ * server's own.
+ */
+function mcpEnv(mode: McpMode, port: number): Record<string, string> {
+  if (mode === 'off') return { MCP_ENABLED: '' };
+  return { MCP_ENABLED: '1', SITE_ORIGIN: `http://127.0.0.1:${String(port)}` };
+}
+
+function startServer(port: number, reporting: boolean, mcp: McpMode = 'off'): ChildProcess {
   const args = [NEXT_BIN, 'start', '--port', String(port), '--hostname', '127.0.0.1'];
   return spawn(process.execPath, args, {
     cwd: APP_DIR,
@@ -508,6 +526,7 @@ function startServer(port: number, reporting: boolean): ChildProcess {
       [SOLANA_RPC_URLS_ENV]: RPC_URLS_SETTING,
       NEXT_TELEMETRY_DISABLED: '1',
       ...reportingEnv(reporting),
+      ...mcpEnv(mcp, port),
     },
     // The server's own errors still show; its startup banner does not.
     stdio: ['ignore', 'ignore', 'inherit'],
@@ -573,8 +592,19 @@ async function runChecks(origin: string, expected?: boolean): Promise<number> {
     );
     return 1;
   }
+  const mcp = expected === undefined ? await mcpMode(origin) : 'off';
+  process.stdout.write(`Claude connection: ${mcp}\n\n`);
+  return runList(origin, reporting, [...CHECKS, ...mcpChecks(mcp, page)]);
+}
+
+/** Runs checks in order, one line each, and says how many passed. */
+async function runList(
+  origin: string,
+  reporting: boolean,
+  checks: readonly Check[],
+): Promise<number> {
   let failed = 0;
-  for (const check of CHECKS) {
+  for (const check of checks) {
     const { detail, problems } = await check.run(origin, reporting);
     process.stdout.write(
       `${problems.length === 0 ? 'ok  ' : 'FAIL'}  ${check.name.padEnd(28)} ${detail}\n`,
@@ -583,9 +613,27 @@ async function runChecks(origin: string, expected?: boolean): Promise<number> {
     if (problems.length > 0) failed += 1;
   }
   process.stdout.write(
-    `\n${String(CHECKS.length - failed)} of ${String(CHECKS.length)} checks passed.\n`,
+    `\n${String(checks.length - failed)} of ${String(checks.length)} checks passed.\n`,
   );
   return failed === 0 ? 0 : 1;
+}
+
+/** A local server's run in one state: started, checked, stopped. */
+async function localRun(
+  reporting: boolean,
+  mcp: McpMode,
+  run: (origin: string) => Promise<number>,
+): Promise<number> {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${String(port)}`;
+  const server = startServer(port, reporting, mcp);
+  try {
+    await waitUntilReady(origin, server);
+    process.stdout.write(`Smoke test against next start at ${origin}, MCP_ENABLED ${mcp}\n\n`);
+    return await run(origin);
+  } finally {
+    await stopServer(server);
+  }
 }
 
 /** The deployment to test in place of a local server, when one is named. */
@@ -607,16 +655,11 @@ async function main(): Promise<number> {
     process.stdout.write(`Smoke test against the deployment at ${deployed}\n\n`);
     return await runChecks(deployed);
   }
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${String(port)}`;
-  const server = startServer(port, reporting);
-  try {
-    await waitUntilReady(origin, server);
-    process.stdout.write(`Smoke test against next start at ${origin}\n\n`);
-    return await runChecks(origin, reporting);
-  } finally {
-    await stopServer(server);
-  }
+  const off = await localRun(reporting, 'off', (origin) => runChecks(origin, reporting));
+  if (reporting) return off;
+  // The same build again with the connection switched on: its own checks only.
+  const on = await localRun(false, 'on', (origin) => runList(origin, false, mcpChecks('on', page)));
+  return off === 0 && on === 0 ? 0 : 1;
 }
 
 try {

@@ -14,7 +14,8 @@ export interface TokenDeps {
   /**
    * Signs that a code or refresh token is in two hands: a fixed event and
    * the grant's ID, never a token. Defaults to the server's warning log.
-   * The lane that writes the Postgres store adds an audit entry beside it.
+   * The store writes the audit entry (mcp_reuse, mcp_revoke) itself, in
+   * the transaction that revokes the grant.
    */
   readonly log?: ServerLog;
 }
@@ -64,6 +65,8 @@ function wrongResource(form: Form, config: McpConfig): boolean {
  * verifier and the resource. Any mismatch revokes the grant the code made,
  * so an intercepted code (or a mix-up between servers) leaves nothing
  * behind. A code seen twice revokes its grant and every token it issued.
+ * Only an exchange that passes every check completes the connection
+ * (saveTokens), and only then does it replace the user's earlier one.
  */
 async function exchangeCode(form: Form, deps: TokenDeps): Promise<Response> {
   const { code, client_id: clientId, redirect_uri: redirectUri, code_verifier: verifier } = form;
@@ -80,7 +83,7 @@ async function exchangeCode(form: Form, deps: TokenDeps): Promise<Response> {
     redeemed.redirectUri === redirectUri &&
     verifierMatches(verifier, redeemed.codeChallenge);
   if (!bound || wrongResource(form, deps.config)) {
-    await deps.store.revokeGrantForUser(grant.userId, grant.id);
+    await deps.store.revokeForMismatch(grant.id);
     logOf(deps)('mcp.code_mismatch', { grantId: grant.id });
     return oauthError(bound ? 'invalid_target' : 'invalid_grant');
   }

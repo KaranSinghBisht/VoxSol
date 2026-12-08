@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { describeStoreContract } from '@voxsol/db/oauth-contract';
 import { memoryStore } from './memory-store';
-import { describeStoreContract } from './store-contract';
 import { testClock } from './support';
 
 describeStoreContract('in memory (the test double)', () => {

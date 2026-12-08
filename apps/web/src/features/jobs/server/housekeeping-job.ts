@@ -1,5 +1,11 @@
 import 'server-only';
-import { expireAllOverdueProposals, pruneAppLogs, pruneIdempotencyKeys, type Db } from '@voxsol/db';
+import {
+  expireAllOverdueProposals,
+  pruneAppLogs,
+  pruneIdempotencyKeys,
+  pruneOAuth,
+  type Db,
+} from '@voxsol/db';
 import type { EnvSource } from '@/features/auth/public-env';
 import { getDb, type DbAccess } from '@/server/db';
 import { failureOf, type Job, type JobOutcome } from './job-handler';
@@ -12,6 +18,8 @@ export interface HousekeepingDeps {
   readonly prune: (db: Db) => Promise<number>;
   /** Deletes idempotency keys older than a day (the route kit keeps a write's answer that long). */
   readonly pruneKeys: (db: Db) => Promise<number>;
+  /** Deletes the Claude connection's dead rows (requests, grants, codes, tokens; migration 0013). */
+  readonly pruneOAuth: (db: Db) => Promise<number>;
   /** Settles submitted sends nobody is following (settle-sends.ts); how many it settled. */
   readonly settle: (db: Db, env: EnvSource) => Promise<number>;
 }
@@ -21,6 +29,7 @@ const DEFAULTS: HousekeepingDeps = {
   expire: expireAllOverdueProposals,
   prune: pruneAppLogs,
   pruneKeys: pruneIdempotencyKeys,
+  pruneOAuth,
   settle: (db, env) => settleSends(db, env),
 };
 
@@ -38,17 +47,19 @@ async function step(work: () => Promise<number>): Promise<Step> {
   }
 }
 
-/** The four steps' results. */
+/** The five steps' results. */
 export interface HousekeepingSteps {
   readonly expired: Step;
   readonly pruned: Step;
   readonly prunedKeys: Step;
+  readonly prunedOAuth: Step;
   readonly settled: Step;
 }
 
 /**
- * Expires overdue proposals, deletes app logs past 180 days and idempotency
- * keys past a day, and settles submitted sends the chain has decided. Each
+ * Expires overdue proposals, deletes app logs past 180 days, idempotency
+ * keys past a day and the Claude connection's dead rows, and settles
+ * submitted sends the chain has decided. Each
  * step runs even if another failed, and all are safe to repeat: a second
  * run finds nothing left to do.
  */
@@ -62,8 +73,9 @@ export function housekeepingJob(deps: HousekeepingDeps = DEFAULTS): Job {
       const expired = await step(() => deps.expire(access.db));
       const pruned = await step(() => deps.prune(access.db));
       const prunedKeys = await step(() => deps.pruneKeys(access.db));
+      const prunedOAuth = await step(() => deps.pruneOAuth(access.db));
       const settled = await step(() => deps.settle(access.db, env));
-      return housekeepingOutcome({ expired, pruned, prunedKeys, settled });
+      return housekeepingOutcome({ expired, pruned, prunedKeys, prunedOAuth, settled });
     },
   };
 }
@@ -77,6 +89,12 @@ const STEPS = [
     count: 'prunedIdempotencyKeys',
     failure: 'pruneKeysFailure',
     reason: 'prune_keys_failed',
+  },
+  {
+    step: 'prunedOAuth',
+    count: 'prunedOAuthRows',
+    failure: 'pruneOAuthFailure',
+    reason: 'prune_oauth_failed',
   },
   { step: 'settled', count: 'settledSends', failure: 'settleFailure', reason: 'settle_failed' },
 ] as const;

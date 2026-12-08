@@ -7,6 +7,7 @@ import { connected, oauthParts } from './harness';
 import { memoryStore } from './memory-store';
 import { legacyInitialize, legacyRequest, modernRequest, rpcMessage } from './mcp-client';
 import { CLAUDE, CLAUDE_CODE, CONFIG, formPost, testClock } from './support';
+import { testToolDeps } from './tool-deps';
 
 const CHALLENGE =
   'Bearer error="invalid_token", resource_metadata="https://voxsol.app/.well-known/oauth-protected-resource/mcp", scope="read propose"';
@@ -45,8 +46,10 @@ describe('/mcp with a valid token: get_limits through the protocol', () => {
     const list = await rpcMessage(
       await parts.mcp(legacyRequest(tokens.access_token, 'tools/list')),
     );
-    expect(list).toMatchObject({
-      result: { tools: [{ name: 'get_limits', annotations: { readOnlyHint: true } }] },
+    const tools = (list as { result: { tools: { name: string; annotations: object }[] } }).result
+      .tools;
+    expect(tools.find((tool) => tool.name === 'get_limits')).toMatchObject({
+      annotations: { readOnlyHint: true },
     });
     const call = legacyRequest(tokens.access_token, 'tools/call', {
       name: 'get_limits',
@@ -57,6 +60,17 @@ describe('/mcp with a valid token: get_limits through the protocol', () => {
     expect(
       JSON.parse((result as { result: { content: [{ text: string }] } }).result.content[0].text),
     ).toEqual(LIMITS);
+  });
+
+  it('opens no stream for subscriptions/listen: nothing here notifies, and a function never waits', async () => {
+    const parts = oauthParts();
+    const { tokens } = await connected(parts, CLAUDE_CODE);
+    const listen = modernRequest(tokens.access_token, 'subscriptions/listen', {
+      notifications: { toolsListChanged: true },
+    });
+    const response = await parts.mcp(listen);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(await rpcMessage(response)).toMatchObject({ error: { code: -32603 } });
   });
 
   it('refuses a body over 64 KiB with 413 before parsing it, in both protocol generations', async () => {
@@ -169,6 +183,7 @@ describe('/mcp refuses, with the challenge Claude reconnects on', () => {
       store: parts.store,
       budget: () => ({ ok: true }),
       log: vi.fn(),
+      toolDeps: testToolDeps(),
     });
     expect((await elsewhere(modernRequest(tokens.access_token, 'tools/list'))).status).toBe(401);
   });

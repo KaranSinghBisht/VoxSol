@@ -57,11 +57,15 @@ export default function proxy(request: NextRequest): NextResponse {
 export const config = {
   matcher: [
     {
-      // Every path except API routes, Next.js's build assets and image
-      // optimizer, and Vercel's own paths. Each must be a whole segment, so
-      // /apiary still comes here. app/api/[[...rest]] answers unknown API
-      // paths in JSON, so app/[locale] never renders HTML for them.
-      source: '/((?!(?:api|_next/static|_next/image|_vercel)(?:/|$)).*)',
+      // Every path except API routes, the Claude connection's /mcp and
+      // /oauth (machine endpoints answering JSON and redirects, never a
+      // language redirect), Next.js's build assets and image optimizer, and
+      // Vercel's own paths. Each must be a whole segment, so /apiary and
+      // /mcpx still come here. app/api/[[...rest]], app/oauth/[[...rest]]
+      // and app/mcp/[...rest] answer unknown paths under them in JSON, so
+      // app/[locale] never renders HTML for them. /.well-known/ comes here
+      // and skips locale routing like any file path.
+      source: '/((?!(?:api|mcp|oauth|_next/static|_next/image|_vercel)(?:/|$)).*)',
       // Prefetches return no HTML, so they need no nonce.
       missing: [
         { type: 'header', key: 'next-router-prefetch' },

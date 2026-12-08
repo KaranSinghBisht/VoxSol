@@ -2,7 +2,9 @@ import { upsertUser } from '@voxsol/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   newPrivyUserId,
+  post,
   read,
+  routeDeps,
   testPrivy,
   type TestPrivy,
 } from '@/server/test/support/route-requests';
@@ -11,6 +13,7 @@ import {
   startTestDatabase,
   type TestDatabase,
 } from '@/server/test/support/test-database';
+import { consentDetailsRoute } from '../consent-routes';
 import { tokenEndpoint } from '../token-endpoint';
 import { appCalls, consentHandle, redirectOf, signedInUser } from './consent-support';
 import { modernRequest } from './mcp-client';
@@ -116,6 +119,17 @@ describe('the consent page: who may see and decide a request', () => {
     const { calls, user } = await setup();
     expect((await calls.details(user.token, 'vxs_rq_short')).status).toBe(400);
   });
+
+  it('names the client from the compiled list as it is now: one removed since is unknown', async () => {
+    const { parts, handle, user } = await setup();
+    const route = consentDetailsRoute({ config: CONFIG, storeFor: () => parts.store, clients: [] });
+    const { deps } = routeDeps(privy, database.app);
+    const response = await route(
+      post('/api/mcp/consent/details', { request: handle }, { token: user.token }),
+      deps,
+    );
+    expect(await read(response)).toEqual([404, { error: 'request_unknown' }, 'no-store']);
+  });
 });
 
 describe('the decision', () => {
@@ -171,7 +185,7 @@ describe('the decision', () => {
     expect(tokens.scope).toBe('read');
   });
 
-  it("replaces the user's earlier grant to the same client: one entry, and the old tokens stop", async () => {
+  it("replaces the user's earlier grant only when the new one connects: an approval alone stops nothing", async () => {
     const first = await setup();
     const back = await redirectOf(
       await first.calls.decide(first.user.token, first.handle, true, ['read']),
@@ -180,11 +194,44 @@ describe('the decision', () => {
     const old = await issued(
       await tokenEndpoint(exchangeRequest(CLAUDE, code, first.verifier), first.parts.tokenDeps),
     );
-    const again = await consentHandle(first.parts, CLAUDE, pkce().challenge);
-    expect((await first.calls.decide(first.user.token, again, true, ['read'])).status).toBe(200);
+    const newer = pkce();
+    const again = await consentHandle(first.parts, CLAUDE, newer.challenge);
+    const approved = await redirectOf(
+      await first.calls.decide(first.user.token, again, true, ['read']),
+    );
+    // Approved (perhaps on a forwarded link) but not exchanged: the working connection stays.
+    expect(await first.parts.store.listGrants(first.user.user.id)).toHaveLength(1);
+    const stillWorks = await first.parts.mcp(modernRequest(old.access_token, 'tools/list'));
+    expect(stillWorks.status).toBe(200);
+    const newCode = approved.searchParams.get('code') ?? '';
+    await issued(
+      await tokenEndpoint(exchangeRequest(CLAUDE, newCode, newer.verifier), first.parts.tokenDeps),
+    );
     expect(await first.parts.store.listGrants(first.user.user.id)).toHaveLength(1);
     const call = await first.parts.mcp(modernRequest(old.access_token, 'tools/list'));
     expect(call.status).toBe(401);
+  });
+
+  it('a failed exchange of a new approval leaves the working connection alone', async () => {
+    const first = await setup();
+    const back = await redirectOf(
+      await first.calls.decide(first.user.token, first.handle, true, ['read']),
+    );
+    const old = await issued(
+      await tokenEndpoint(
+        exchangeRequest(CLAUDE, back.searchParams.get('code') ?? '', first.verifier),
+        first.parts.tokenDeps,
+      ),
+    );
+    const again = await consentHandle(first.parts, CLAUDE, pkce().challenge);
+    const approved = await redirectOf(
+      await first.calls.decide(first.user.token, again, true, ['read']),
+    );
+    // Someone holding the code but not the verifier: refused, and the new grant dies instead.
+    const wrong = exchangeRequest(CLAUDE, approved.searchParams.get('code') ?? '', pkce().verifier);
+    expect((await tokenEndpoint(wrong, first.parts.tokenDeps)).status).toBe(400);
+    const call = await first.parts.mcp(modernRequest(old.access_token, 'tools/list'));
+    expect(call.status).toBe(200);
   });
 
   it('refuses an approval without read, and leaves the request to decide again', async () => {
@@ -215,6 +262,8 @@ describe('the decision', () => {
     const late = await setup();
     late.parts.clock.advance(CONFIG.lifetimes.requestSeconds);
     expect((await late.calls.details(late.user.token, late.handle)).status).toBe(404);
-    expect(await parts.store.listGrants(user.user.id)).toHaveLength(1);
+    // Approved once, and not yet exchanged: no connected app, and no event either.
+    expect(await parts.store.listGrants(user.user.id)).toHaveLength(0);
+    expect(await parts.store.listConnectionEvents(user.user.id, 10)).toEqual([]);
   });
 });
