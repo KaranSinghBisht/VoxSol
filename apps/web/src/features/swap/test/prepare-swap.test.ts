@@ -30,8 +30,8 @@ const FACTS: SwapFacts = {
   quoteExpiresAt: null,
 };
 
-/** A Pyth SOL/USD account at $60.00, conf 0.02%, posted 10 slots before the read. */
-function oracleAccount() {
+/** A Pyth SOL/USD account at $60.00, conf 0.02%, posted 10 slots and 10 seconds before the read. */
+function oracleRead() {
   const bytes = new Uint8Array(134);
   const view = new DataView(bytes.buffer);
   bytes.set([0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd], 0);
@@ -44,10 +44,23 @@ function oracleAccount() {
   view.setBigInt64(73, 6_000_000_000n, true);
   view.setBigUint64(81, 1_200_000n, true);
   view.setInt32(89, -8, true);
+  view.setBigInt64(93, 1_796_735_435n, true);
   view.setBigUint64(125, 990n, true);
   const data = Buffer.from(bytes).toString('base64');
-  return { owner: PYTH_RECEIVER_PROGRAM, data, contextSlot: 1_000n };
+  const clock = new Uint8Array(40);
+  new DataView(clock.buffer).setBigInt64(32, 1_796_735_445n, true);
+  return {
+    feed: { owner: PYTH_RECEIVER_PROGRAM, data },
+    clock: {
+      owner: 'Sysvar1111111111111111111111111111111111111',
+      data: Buffer.from(clock).toString('base64'),
+    },
+    contextSlot: 1_000n,
+  };
 }
+
+/** The minContextSlot each oracle read asked for. */
+const oracleReads: (bigint | null)[] = [];
 
 function depsOf(world: SwapWorld, oracle = true): PrepareSwapDeps {
   return {
@@ -58,10 +71,13 @@ function depsOf(world: SwapWorld, oracle = true): PrepareSwapDeps {
         loadLookupTables: () => Promise.resolve({}),
       }),
     lifeBound: () => Promise.resolve(1_000_225n),
-    readAccount: () =>
-      Promise.resolve(
-        oracle ? { ok: true, value: oracleAccount() } : { ok: false, failure: 'unreachable' },
-      ),
+    simulationSlot: () => 990n,
+    readOracle: (minContextSlot) => {
+      oracleReads.push(minContextSlot);
+      return Promise.resolve(
+        oracle ? { ok: true, value: oracleRead() } : { ok: false, failure: 'unreachable' },
+      );
+    },
     now: () => NOW,
   };
 }
@@ -197,18 +213,45 @@ describe('prepareSwap refuses a hostile or wrong server', () => {
     });
   });
 
-  it('a rate outside the oracle’s bound for SOL, and no oracle reading at all', async () => {
+  it('a rate outside the oracle’s bound for SOL, a stale reading, and no reading at all', async () => {
+    const world = await makeSwapWorld();
+    // The check passes (its result taken from an honest USDC quote): only the rate is in question.
+    let passing: Awaited<ReturnType<PrepareSwapDeps['check']>> | null = null;
+    const honest = depsOf(world);
+    await prepareSwap(CHOICE, await offerOf(world), {
+      ...honest,
+      check: async (wire, approval) => (passing = await honest.check(wire, approval)),
+    });
+    const check: PrepareSwapDeps['check'] = () =>
+      passing === null ? Promise.reject(new Error('setup')) : Promise.resolve(passing);
     const sol: SwapChoice = { from: 'SOL', to: 'USDC', amount: { value: '0.1', unit: 'token' } };
-    const solFacts = { from: 'SOL', to: 'USDC', amount: '100000000', quoted: '5000000' } as const;
-    expect(await refusalOf({ ...solFacts, minimum: '5000000' }, {}, sol)).toEqual({
+    const solFacts = { from: 'SOL', to: 'USDC', amount: '100000000' } as const;
+    const refusalWith = async (facts: Partial<SwapFacts>, oracle = true) => {
+      const prepared = await prepareSwap(sol, await offerOf(world, { ...solFacts, ...facts }), {
+        ...depsOf(world, oracle),
+        check,
+      });
+      return prepared.ok ? 'passed' : prepared.refusal;
+    };
+    // $6.00 of SOL: 5.94 is 100 bps below and passes; 5.00 is far below.
+    oracleReads.length = 0;
+    expect(await refusalWith({ quoted: '6000000', minimum: '5940000' })).toBe('passed');
+    // Read after the check, from a node at least as far along as its simulation.
+    expect(oracleReads).toEqual([990n]);
+    expect(await refusalWith({ quoted: '5000000', minimum: '5000000' })).toEqual({
       kind: 'approval',
       refusal: { kind: 'rate', reason: 'out_of_bound' },
     });
-    const world = await makeSwapWorld();
-    const blind = await prepareSwap(sol, await offerOf(world, solFacts), depsOf(world, false));
-    expect(blind.ok ? 'passed' : blind.refusal).toEqual({
+    expect(await refusalWith({ quoted: '6000000', minimum: '5940000' }, false)).toEqual({
       kind: 'oracle',
       reason: 'oracle_unavailable',
+    });
+  });
+
+  it('a minimum above its own quote', async () => {
+    expect(await refusalOf({ minimum: '9990001' })).toEqual({
+      kind: 'approval',
+      refusal: { kind: 'mismatch', mismatch: 'quote' },
     });
   });
 

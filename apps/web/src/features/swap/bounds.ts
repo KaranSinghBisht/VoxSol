@@ -1,4 +1,3 @@
-import type { TokenSymbol } from '@voxsol/intents/tokens';
 import { FEE_CAP_LAMPORTS } from '@/features/limits/sol-reserve';
 
 /**
@@ -30,19 +29,20 @@ export const SWAP_DEPOSIT_CEILING = 4_078_560n;
 
 /**
  * How far below the oracle's rate a swap's guaranteed minimum may sit, in
- * basis points of the input's value (rate-bound.ts). It covers Jupiter's
- * slippage (at most 300 bps by the client's own cap, usually under 50),
- * its fee and a gasless recovery inside MAX_ROUTING_FEE_BPS, and a stable
- * coin inside its compiled band of 2%. Between USDC and USDT, where no
- * volatile price is involved, it is tighter.
+ * basis points of the input's value, on top of Jupiter's stated routing fee
+ * (already capped by MAX_ROUTING_FEE_BPS and shown on the sheet) and, for a
+ * pair with SOL, the oracle's own confidence (rate-bound.ts). A hostile
+ * server that receives the signed transaction can deliver exactly the
+ * floor, so this margin is the most it could take unseen: anything beyond
+ * has to show as a fee. 100 bps with SOL, 30 between USDC and USDT. The
+ * cost: in a volatile minute, or when Jupiter's own slippage on a pair is
+ * wider than this, honest quotes are refused (README).
  */
-export const RATE_TOLERANCE_BPS = 500n;
-export const STABLE_RATE_TOLERANCE_BPS = 300n;
+export const SOL_RATE_MARGIN_BPS = 100n;
+export const STABLE_RATE_MARGIN_BPS = 30n;
 
-/** The tolerance for a pair: tighter when SOL is on neither side. */
-export function rateToleranceFor(from: TokenSymbol, to: TokenSymbol): bigint {
-  return from === 'SOL' || to === 'SOL' ? RATE_TOLERANCE_BPS : STABLE_RATE_TOLERANCE_BPS;
-}
+/** The sheet shows the minimum's gap to the oracle's rate when it is over this. */
+export const ORACLE_GAP_SHOWN_BPS = 100n;
 
 const BPS_PATTERN = /^(0|[1-9][0-9]{0,4})(?:\.([0-9]{1,6}))?$/;
 

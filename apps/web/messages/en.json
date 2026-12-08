@@ -456,6 +456,7 @@
     "engine": "Swap through",
     "rateChecked": "VoxSol checked this rate against SOL's price on the Solana network (Pyth), from this device.",
     "rateCheckedStable": "VoxSol checked this rate against one dollar for each of USDC and USDT.",
+    "oracleGap": "The least you get is {percent}% below the rate VoxSol checked. Read it before you approve.",
     "estimateNote": "Rupee values are estimates from the prices VoxSol's server gave. The token amounts are exact.",
     "typed": "You typed",
     "done": "Done",

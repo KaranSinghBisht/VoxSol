@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { ApprovalSheet } from '@/features/approval/approval-sheet';
 import { tokenWarnings } from '@/features/token-policy/warnings';
-import { feePercentOf } from './bounds';
+import { feePercentOf, ORACLE_GAP_SHOWN_BPS } from './bounds';
 import type { PreparedSwap, SwapState } from './swap-state';
 import { SWAP_ENGINE } from './swap-preview';
 
@@ -39,6 +39,14 @@ function FeeRow({ swap }: { readonly swap: PreparedSwap }) {
         : `${formatTokenAmount({ mint: fee.mint, baseUnits: BigInt(fee.amount) })} (${rate})`;
   }
   return <Row label={t('routingFee')}>{text}</Row>;
+}
+
+/** The minimum's gap to the rate this browser checked, said aloud on the sheet once it is over 1%. */
+function GapNote({ gapBps }: { readonly gapBps: bigint | null }) {
+  const t = useTranslations('Swap');
+  if (gapBps === null || gapBps <= ORACLE_GAP_SHOWN_BPS) return null;
+  const percent = `${(gapBps / 100n).toString()}.${(gapBps % 100n).toString().padStart(2, '0')}`;
+  return <p role="note">{t('oracleGap', { percent })}</p>;
 }
 
 /**
@@ -76,6 +84,7 @@ function SwapDetails({ swap }: { readonly swap: PreparedSwap }) {
         </Row>
       )}
       <Row label={t('engine')}>{SWAP_ENGINE}</Row>
+      <GapNote gapBps={swap.oracleGapBps} />
       <p className="text-sm text-muted-foreground">
         {t(solInvolved ? 'rateChecked' : 'rateCheckedStable')}
       </p>

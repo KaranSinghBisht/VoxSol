@@ -2,7 +2,7 @@ import type { Address } from '@solana/kit';
 import type { Amount } from '@voxsol/intents';
 import { TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
 import type { SwapApproval } from '@voxsol/solana/verify';
-import type { SolUsdRange } from '@/features/chain/sol-usd-oracle';
+import type { SolUsdPrice } from '@/features/chain/sol-usd-oracle';
 import { NO_PRICES, resolveSendAmount, type PriceSnapshot } from '@/features/send/amount';
 import {
   inBand,
@@ -72,17 +72,15 @@ function feeOf(choice: SwapChoice, facts: SwapFacts): number | ApprovalRefusal {
  * one the user approves (PLAN.md section 2, "What you approve is what gets
  * signed"). Built from the user's input (the pair and the amount as
  * typed), the registry and the session's wallet, and the app's compiled
- * ceilings. Two figures come from the quote, and each is bounded here
- * before it is used: the minimum must sit within the compiled tolerance of
- * the oracle's rate (rate-bound.ts), and the routing fee within the app's
- * fee bound. The server's pair and amount are only compared; a rupee or
+ * ceilings. Two figures come from the quote, and each is bounded before it
+ * is signed: the routing fee here, within the app's fee bound, and the
+ * minimum after the check, against the oracle's rate (rateOf). The server's pair and amount are only compared; a rupee or
  * dollar amount converts only for USDC or USDT under the compiled bands.
  */
 export function swapApprovalFor(
   choice: SwapChoice,
   wallet: Address,
   quote: { readonly facts: SwapFacts; readonly prices: PriceSnapshot },
-  sol: SolUsdRange | null,
 ): SwapApprovalOutcome {
   const { facts } = quote;
   if (facts.from !== choice.from || facts.to !== choice.to) {
@@ -99,11 +97,6 @@ export function swapApprovalFor(
   if (minimum > BigInt(facts.quoted)) return refuse({ kind: 'mismatch', mismatch: 'quote' });
   const fee = feeOf(choice, facts);
   if (typeof fee !== 'number') return refuse(fee);
-  const rate = checkRate(
-    { from: choice.from, to: choice.to, amount: amount.baseUnits, minimum },
-    sol,
-  );
-  if (rate !== 'within') return refuse({ kind: 'rate', reason: rate });
   return {
     ok: true,
     approval: {
@@ -116,6 +109,29 @@ export function swapApprovalFor(
       maxRoutingFeeBps: fee,
     },
   };
+}
+
+/**
+ * The approval's minimum against the oracle's rate (rate-bound.ts): the
+ * refusal when it sits too far below, and the gap either way, for the
+ * sheet. Read after the check, from a node at least as far along.
+ */
+export function rateOf(
+  approval: SwapApproval,
+  sol: SolUsdPrice | null,
+): { readonly refusal: ApprovalRefusal | null; readonly gapBps: bigint | null } {
+  const reading = checkRate(
+    {
+      from: approval.input.token,
+      to: approval.output.token,
+      amount: approval.input.maxAmount,
+      minimum: approval.output.minAmount,
+      feeBps: approval.maxRoutingFeeBps,
+    },
+    sol,
+  );
+  if (reading.verdict === 'within') return { refusal: null, gapBps: reading.gapBps };
+  return { refusal: { kind: 'rate', reason: reading.verdict }, gapBps: reading.gapBps };
 }
 
 /**

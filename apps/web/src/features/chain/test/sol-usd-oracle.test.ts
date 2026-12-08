@@ -7,6 +7,7 @@ import {
   readSolUsd,
   SOL_USD_FEED_ID,
   type OracleAccount,
+  type OracleRead,
 } from '../sol-usd-oracle';
 
 /** The values read from the account on 8 Dec 2026 (PublicNode, confirmed). */
@@ -28,6 +29,7 @@ interface Fields {
   readonly conf?: bigint;
   readonly exponent?: number;
   readonly postedSlot?: bigint;
+  readonly publishTime?: bigint;
   readonly length?: number;
 }
 
@@ -46,25 +48,61 @@ function accountData(fields: Fields = {}): string {
   view.setBigInt64(73, fields.price ?? READ.price, true);
   view.setBigUint64(81, fields.conf ?? READ.conf, true);
   view.setInt32(89, fields.exponent ?? READ.exponent, true);
-  view.setBigInt64(93, READ.publishTime, true);
+  view.setBigInt64(93, fields.publishTime ?? READ.publishTime, true);
   view.setBigUint64(125, fields.postedSlot ?? READ.postedSlot, true);
   return Buffer.from(bytes).toString('base64');
 }
 
-function account(fields: Fields = {}, overrides: Partial<OracleAccount> = {}): OracleAccount {
+/** The Clock sysvar at `unixTime`: slot, epoch start, epoch, leader epoch, then the Unix time. */
+function clockAccount(unixTime: bigint): OracleAccount {
+  const bytes = new Uint8Array(40);
+  new DataView(bytes.buffer).setBigInt64(32, unixTime, true);
   return {
-    owner: PYTH_RECEIVER_PROGRAM,
-    data: accountData(fields),
-    contextSlot: READ.contextSlot,
-    ...overrides,
+    owner: 'Sysvar1111111111111111111111111111111111111',
+    data: Buffer.from(bytes).toString('base64'),
   };
 }
 
+interface Overrides {
+  readonly owner?: string;
+  readonly data?: string;
+  /** The chain's Unix time the Clock says; 10 seconds after the publish time unless given. */
+  readonly clock?: bigint;
+}
+
+/** The feed and the Clock as one read returns them. */
+function account(fields: Fields = {}, overrides: Overrides = {}): OracleRead {
+  const feed = {
+    owner: overrides.owner ?? PYTH_RECEIVER_PROGRAM,
+    data: overrides.data ?? accountData(fields),
+  };
+  const clock = clockAccount(overrides.clock ?? READ.publishTime + 10n);
+  return { feed, clock, contextSlot: READ.contextSlot };
+}
+
 describe('readSolUsd: SOL’s dollar price from Pyth’s feed account', () => {
-  it('reads the account as it stood on 8 Dec, widened by its confidence', () => {
+  it('reads the account as it stood on 8 Dec: its price and its confidence', () => {
     expect(readSolUsd(account())).toEqual({
       ok: true,
-      range: { low: READ.price - READ.conf, high: READ.price + READ.conf },
+      price: { price: READ.price, conf: READ.conf },
+    });
+  });
+
+  it('refuses a price published more than 90 seconds before the chain’s clock, or ahead of it', () => {
+    const stale = { ok: false, reason: 'oracle_stale' };
+    expect(readSolUsd(account({}, { clock: READ.publishTime + 91n }))).toEqual(stale);
+    expect(readSolUsd(account({}, { clock: READ.publishTime + 90n })).ok).toBe(true);
+    expect(readSolUsd(account({}, { clock: READ.publishTime - 31n }))).toEqual(stale);
+  });
+
+  it('refuses without the Clock sysvar, or with another account in its place', () => {
+    const read = account();
+    expect(readSolUsd({ ...read, clock: null })).toEqual({ ok: false, reason: 'oracle_invalid' });
+    const fake = { ...read, clock: { owner: PYTH_RECEIVER_PROGRAM, data: read.clock?.data ?? '' } };
+    expect(readSolUsd(fake)).toEqual({ ok: false, reason: 'oracle_invalid' });
+    expect(readSolUsd({ ...read, feed: null })).toEqual({
+      ok: false,
+      reason: 'oracle_unavailable',
     });
   });
 

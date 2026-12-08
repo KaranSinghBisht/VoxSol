@@ -25,8 +25,10 @@ import { getBase58Encoder, getBase64Encoder } from '@solana/kit';
  *   the read (the feed updates every 60 seconds or on a 0.5% move).
  *
  * Every rule fails closed: any other owner, length, discriminator, level,
- * feed, authority or exponent; a price older than MAX_PRICE_AGE_SLOTS by
- * the chain's own slots; a confidence wider than MAX_CONFIDENCE_BPS of
+ * feed, authority or exponent; a price posted more than MAX_PRICE_AGE_SLOTS
+ * ago by the chain's own slots, or published more than MAX_PRICE_AGE_S
+ * before the chain's own clock (the Clock sysvar, read in the same call);
+ * a confidence wider than MAX_CONFIDENCE_BPS of
  * the price (Pyth's best practices: pause when conf/price passes a
  * threshold; it names none); or a price outside SOL's compiled band.
  */
@@ -65,22 +67,47 @@ export const ORACLE_REFUSALS = [
 ] as const;
 export type OracleRefusal = (typeof ORACLE_REFUSALS)[number];
 
-/** SOL's dollar price as the feed states it, widened by its confidence: mantissas of 10^-8 dollars. */
-export interface SolUsdRange {
-  readonly low: bigint;
-  readonly high: bigint;
+/** SOL's dollar price as the feed states it, and its confidence: mantissas of 10^-8 dollars. */
+export interface SolUsdPrice {
+  readonly price: bigint;
+  readonly conf: bigint;
 }
 
-/** An account as the browser's RPC read it: base64 data, owner and the slot the read answered at. */
+/** An account as the browser's RPC read it: its owner and base64 data. */
 export interface OracleAccount {
   readonly owner: string;
   readonly data: string;
+}
+
+/**
+ * The feed account and the Clock sysvar, read in one getMultipleAccounts
+ * call from a node at least as far along as the check's simulation, and
+ * the slot that call answered at.
+ */
+export interface OracleRead {
+  readonly feed: OracleAccount | null;
+  readonly clock: OracleAccount | null;
   readonly contextSlot: bigint;
 }
 
 export type OracleReading =
-  | { readonly ok: true; readonly range: SolUsdRange }
+  | { readonly ok: true; readonly price: SolUsdPrice }
   | { readonly ok: false; readonly reason: OracleRefusal };
+
+/** The Clock sysvar: the chain's own Unix time, read with the feed so the two agree. */
+export const CLOCK_SYSVAR = 'SysvarC1ock11111111111111111111111111111111';
+const SYSVAR_OWNER = 'Sysvar1111111111111111111111111111111111111';
+
+/**
+ * The oldest publish time used, against the chain's own clock: the feed's
+ * 60-second heartbeat and room for posting. The posted slot alone isn't
+ * enough: anyone may post an update carrying a newer timestamp than the
+ * stored one, so a stalled sponsor could let someone post a real but old
+ * price in a fresh slot.
+ */
+export const MAX_PRICE_AGE_S = 90n;
+/** A publish time this far ahead of the chain's clock can't be right. */
+const MAX_AHEAD_S = 30n;
 
 const refuse = (reason: OracleRefusal): OracleReading => ({ ok: false, reason });
 
@@ -106,24 +133,40 @@ function wellFormed(account: OracleAccount, bytes: Uint8Array): boolean {
   return hex(bytes.subarray(41, 73)) === SOL_USD_FEED_ID;
 }
 
+/** The chain's Unix time from the Clock sysvar (unix_timestamp, i64 at byte 32), or null. */
+function clockTime(clock: OracleAccount | null): bigint | null {
+  if (clock?.owner !== SYSVAR_OWNER) return null;
+  const bytes = bytesOf(clock.data);
+  if (bytes?.length !== 40) return null;
+  return new DataView(bytes.buffer, bytes.byteOffset, 40).getBigInt64(32, true);
+}
+
+/** Too old by the chain's slots or its clock, or dated ahead of the clock. */
+function stale(posted: bigint, published: bigint, read: OracleRead, now: bigint): boolean {
+  if (posted > read.contextSlot || read.contextSlot - posted > MAX_PRICE_AGE_SLOTS) return true;
+  return published < now - MAX_PRICE_AGE_S || published > now + MAX_AHEAD_S;
+}
+
 /**
- * The SOL/USD range from the feed account, or why it can't be used. With a
- * Full level the price message starts at byte 41: feed id [41, 73), price
- * at 73, conf at 81, exponent at 89, posted slot at 125.
+ * SOL's price and confidence from the feed account, or why they can't be
+ * used. With a Full level the price message starts at byte 41: feed id
+ * [41, 73), price at 73, conf at 81, exponent at 89, publish time at 93,
+ * posted slot at 125.
  */
-export function readSolUsd(account: OracleAccount | null): OracleReading {
-  if (account === null) return refuse('oracle_unavailable');
-  const bytes = bytesOf(account.data);
-  if (bytes === null || !wellFormed(account, bytes)) return refuse('oracle_invalid');
+export function readSolUsd(read: OracleRead | null): OracleReading {
+  if (read?.feed === null || read === null) return refuse('oracle_unavailable');
+  const now = clockTime(read.clock);
+  const bytes = bytesOf(read.feed.data);
+  if (now === null || bytes === null || !wellFormed(read.feed, bytes)) {
+    return refuse('oracle_invalid');
+  }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const price = view.getBigInt64(73, true);
   const conf = view.getBigUint64(81, true);
   if (view.getInt32(89, true) !== PRICE_EXPONENT) return refuse('oracle_invalid');
-  const posted = view.getBigUint64(125, true);
-  if (posted > account.contextSlot || account.contextSlot - posted > MAX_PRICE_AGE_SLOTS) {
-    return refuse('oracle_stale');
-  }
+  const published = view.getBigInt64(93, true);
+  if (stale(view.getBigUint64(125, true), published, read, now)) return refuse('oracle_stale');
   if (price < MIN_PRICE || price > MAX_PRICE) return refuse('oracle_invalid');
   if (conf * 10_000n > price * MAX_CONFIDENCE_BPS) return refuse('oracle_uncertain');
-  return { ok: true, range: { low: price - conf, high: price + conf } };
+  return { ok: true, price: { price, conf } };
 }

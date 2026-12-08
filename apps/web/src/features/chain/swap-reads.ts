@@ -1,6 +1,7 @@
+import { addressHistoryWindowOf } from './endpoints';
 import { callRpcFrom, type ChainResult, type JsonRpcDeps } from './json-rpc';
 import type { RpcResult } from './rpc-schemas';
-import type { OracleAccount } from './sol-usd-oracle';
+import { CLOCK_SYSVAR, PYTH_SOL_USD_ACCOUNT, type OracleRead } from './sol-usd-oracle';
 
 /**
  * Reads a swap needs from the browser's own RPC, beyond the check's: one
@@ -26,8 +27,12 @@ export interface SourcedRead<T> {
 export const WALLET_SIGNATURES_LIMIT = 50;
 
 export interface SwapReads {
-  /** getMultipleAccounts for one account at `confirmed`, with the slot the node answered at. */
-  readAccount(address: string): Promise<ChainResult<OracleAccount | null>>;
+  /**
+   * The SOL/USD feed and the Clock sysvar in one getMultipleAccounts at
+   * `confirmed`, from a node at least at `minContextSlot` (the check's
+   * simulation slot), so a lagging node can't serve an older state.
+   */
+  readOracle(minContextSlot: bigint | null): Promise<ChainResult<OracleRead>>;
   /**
    * getSignaturesForAddress(wallet) at `finalized`, from a node at least at
    * `minContextSlot`: the newest WALLET_SIGNATURES_LIMIT, newest first.
@@ -35,7 +40,10 @@ export interface SwapReads {
   walletSignatures(
     wallet: string,
     minContextSlot: bigint,
+    before?: string | null,
   ): Promise<ChainResult<SourcedRead<readonly WalletSignature[]>>>;
+  /** How many blocks back the endpoint at `source` lists an address's history (endpoints.ts). */
+  addressHistoryWindow(source: string): bigint | null;
   /** getTransaction at `finalized`, base64, version 0 allowed. */
   finalizedTransaction(
     signature: string,
@@ -44,20 +52,36 @@ export interface SwapReads {
 
 export function createSwapReads(urls: readonly string[], deps: JsonRpcDeps = {}): SwapReads {
   return {
-    async readAccount(address) {
-      const params = [[address], { encoding: 'base64', commitment: 'confirmed' }];
+    async readOracle(minContextSlot) {
+      const config = {
+        encoding: 'base64',
+        commitment: 'confirmed',
+        ...(minContextSlot === null ? {} : { minContextSlot }),
+      };
+      const params = [[PYTH_SOL_USD_ACCOUNT, CLOCK_SYSVAR], config];
       const answer = await callRpcFrom(urls, 'getMultipleAccounts', params, deps);
       if (!answer.ok) return answer;
       const { context, value } = answer.value.result;
-      const account = value[0] ?? null;
-      if (account === null) return { ok: true, value: null };
+      // A node behind the slot it was asked to be at broke its promise.
+      if (minContextSlot !== null && context.slot < minContextSlot) {
+        return { ok: false, failure: 'malformed' };
+      }
+      const [feed, clock] = value.map((account) =>
+        account === null ? null : { owner: account.owner, data: account.data[0] },
+      );
       return {
         ok: true,
-        value: { owner: account.owner, data: account.data[0], contextSlot: context.slot },
+        value: { feed: feed ?? null, clock: clock ?? null, contextSlot: context.slot },
       };
     },
-    async walletSignatures(wallet, minContextSlot) {
-      const config = { commitment: 'finalized', limit: WALLET_SIGNATURES_LIMIT, minContextSlot };
+    addressHistoryWindow: addressHistoryWindowOf,
+    async walletSignatures(wallet, minContextSlot, before = null) {
+      const config = {
+        commitment: 'finalized',
+        limit: WALLET_SIGNATURES_LIMIT,
+        minContextSlot,
+        ...(before === null ? {} : { before }),
+      };
       const answer = await callRpcFrom(urls, 'getSignaturesForAddress', [wallet, config], deps);
       if (!answer.ok) return answer;
       return { ok: true, value: { value: answer.value.result, source: answer.value.source } };

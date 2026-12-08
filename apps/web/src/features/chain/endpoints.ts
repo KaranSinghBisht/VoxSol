@@ -44,6 +44,27 @@ export const RPC_HISTORY_BLOCKS: Readonly<Record<string, bigint>> = Object.freez
   'https://solana-rpc.publicnode.com': 10_000n,
 });
 
+/**
+ * How far back each allowed endpoint lists an address's transactions
+ * (getSignaturesForAddress) at `finalized`, in blocks past a transaction's
+ * last valid height: the window in which a swap whose fee someone else paid
+ * (its ID unknown to the browser) can be proven never to have landed, by
+ * finding none of the wallet's transactions carrying its signature.
+ * Unmeasured for every endpoint today, so such a swap ends in "couldn't
+ * confirm" rather than "nothing left your wallet". Measure it with
+ * scripts/rpc-address-history.ts and add the origin here.
+ */
+export const RPC_ADDRESS_HISTORY_BLOCKS: Readonly<Record<string, bigint>> = Object.freeze({});
+
+/** The address history window of the endpoint at `url`, or null when it states none. */
+export function addressHistoryWindowOf(url: string): bigint | null {
+  if (!URL.canParse(url)) return null;
+  const { origin } = new URL(url);
+  return Object.hasOwn(RPC_ADDRESS_HISTORY_BLOCKS, origin)
+    ? (RPC_ADDRESS_HISTORY_BLOCKS[origin] ?? null)
+    : null;
+}
+
 /** The history window of the endpoint at `url`, or null when it states none. */
 export function historyWindowOf(url: string): bigint | null {
   if (!URL.canParse(url)) return null;

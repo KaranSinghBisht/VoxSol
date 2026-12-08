@@ -38,6 +38,10 @@ export interface PreparedSwap {
   readonly facts: SwapFacts;
   /** Read from the transaction itself: the wallet pays its network fee, so its signature is its ID. */
   readonly walletPays: boolean;
+  /** How far the minimum sits below the oracle's rate, in bps: shown when over 1%; null with no reading. */
+  readonly oracleGapBps: bigint | null;
+  /** The slot the check simulated at: the swap can only land after it (the search's lower end). */
+  readonly checkedSlot: bigint;
   readonly preview: SwapPreview;
   readonly language: Language;
   readonly prices: PriceSnapshot;
@@ -69,6 +73,8 @@ export interface FollowTarget {
   readonly swap: PreparedSwap | null;
   /** This browser made the signature: only then can anything prove it never landed. */
   readonly ownSignature: boolean;
+  /** The slot the swap was checked at: nothing it signed can have landed before (0 when unknown). */
+  readonly fromSlot: bigint;
   /**
    * The wallet pays the fee, so its signature is the transaction's ID and
    * sends' rules apply. Otherwise "never landed" is never concluded: only
