@@ -56,6 +56,8 @@ export interface SwapShape {
   readonly swapMints?: boolean;
   readonly extra?: Instruction;
   readonly blockhash?: Blockhash;
+  /** The message's version: 0 unless a test says otherwise. */
+  readonly version?: 'legacy' | 0;
 }
 
 const u64 = (value: bigint) =>
@@ -109,12 +111,12 @@ async function routeInstruction(shape: SwapShape): Promise<Instruction> {
   return { programAddress: JUPITER, accounts, data: routeData(shape) };
 }
 
-/** The unsigned order transaction, base64, v0. */
+/** The unsigned order transaction, base64, version 0 unless the shape says legacy. */
 export async function swapWire(shape: SwapShape): Promise<string> {
   const payer = shape.payer === 'jupiter' ? GAS_SPONSOR : shape.wallet;
   const instructions = [await routeInstruction(shape), ...(shape.extra ? [shape.extra] : [])];
   const message = pipe(
-    createTransactionMessage({ version: 0 }),
+    createTransactionMessage({ version: shape.version ?? 0 }),
     (draft) => setTransactionMessageFeePayer(payer, draft),
     (draft) =>
       setTransactionMessageLifetimeUsingBlockhash(

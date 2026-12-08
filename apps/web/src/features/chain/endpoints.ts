@@ -50,9 +50,11 @@ export const RPC_HISTORY_BLOCKS: Readonly<Record<string, bigint>> = Object.freez
  * last valid height: the window in which a swap whose fee someone else paid
  * (its ID unknown to the browser) can be proven never to have landed, by
  * finding none of the wallet's transactions carrying its signature.
- * Unmeasured for every endpoint today, so such a swap ends in "couldn't
- * confirm" rather than "nothing left your wallet". Measure it with
- * scripts/rpc-address-history.ts and add the origin here.
+ * Empty today, so such a swap ends in "couldn't confirm" rather than
+ * "nothing left your wallet". PublicNode, measured 8 Dec 2026 with
+ * scripts/rpc-address-history.ts: found at 500, 5,000, 20,000, 100,000 and
+ * 400,000 slots; not found at 2,000,000. Adding an origin turns that
+ * verdict on, so it needs its own review (features/swap/README.md).
  */
 export const RPC_ADDRESS_HISTORY_BLOCKS: Readonly<Record<string, bigint>> = Object.freeze({});
 

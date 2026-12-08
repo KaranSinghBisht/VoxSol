@@ -2,6 +2,7 @@ import type { Address } from '@solana/kit';
 import type { Language } from '@voxsol/spoken-preview';
 import type { Checked, CheckedTransaction, SwapApproval } from '@voxsol/solana/verify';
 import type { ChainResult } from '@/features/chain/json-rpc';
+import { ISSUED_TRANSACTION_VERSION } from '@/features/chain/rpc-schemas';
 import { readSolUsd, type OracleRead, type SolUsdPrice } from '@/features/chain/sol-usd-oracle';
 import type { PriceSnapshot } from '@/features/send/amount';
 import { rateOf, swapApprovalFor, type SwapChoice } from './approval';
@@ -77,6 +78,12 @@ async function checked(
 > {
   const result = await deps.check(offer.transaction, approval);
   if (!result.ok) return { ok: false, refusal: { kind: 'check', reason: result.reason } };
+  // Both searches pass every other version as not the swap (rpc-schemas.ts):
+  // only a version 0 transaction, read from the bytes checked here, is signed.
+  const { version } = result.value.transaction;
+  if (version === 'legacy' || BigInt(version) !== ISSUED_TRANSACTION_VERSION) {
+    return { ok: false, refusal: { kind: 'check', reason: 'unsupported_version' } };
+  }
   const walletPays = result.value.transaction.feePayer === deps.wallet;
   if (walletPays !== (offer.facts.payer === 'wallet')) {
     return {

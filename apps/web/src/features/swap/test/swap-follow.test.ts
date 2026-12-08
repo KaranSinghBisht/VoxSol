@@ -4,7 +4,7 @@ import type { SendLock } from '@/features/send/send-lock';
 import { bytesAddress } from '@/features/send/test/chain-fixtures';
 import type { SwapChoice } from '../approval';
 import { worseThan } from '../approval';
-import { pageSwapMemory } from '../swap-memory';
+import { pageSwapMemory, type SwapMemory } from '../swap-memory';
 import { browserFor, type Browser } from './browser-harness';
 import { MINIMUM, swapWire } from './swap-fixtures';
 import {
@@ -262,6 +262,89 @@ describe('two tabs, one fresh signature and one stale', () => {
     await read(b);
     expect(b.controller.getState().phase).toBe('confirming');
     expect(world.jupiter.executed).toHaveLength(1);
+  });
+});
+
+/** A moment of real time: the next turn of the event loop. */
+const aMoment = () =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+/**
+ * Local storage as another tab sees it: a write lands a moment later, as a
+ * browser syncs storage between tabs, but well within a post's round trip.
+ */
+function laggingView(shared: SwapMemory): SwapMemory {
+  return {
+    ...shared,
+    remember: (proposalId, record) => {
+      setTimeout(() => {
+        shared.remember(proposalId, record);
+      }, 0);
+    },
+  };
+}
+
+/** The post takes a round trip: a moment before the server answers. */
+function postsAfterAMoment(browser: Browser): void {
+  const { api } = browser;
+  const submit = api.submit.bind(api);
+  Object.assign(api, {
+    submit: async (...args: Parameters<typeof submit>) => {
+      await aMoment();
+      await aMoment();
+      return submit(...args);
+    },
+  });
+}
+
+/** Tab B's quote from NOW, tab A's from 30 seconds later: at NOW + 45 s, B's is stale and A's fresh. */
+async function racingTabs() {
+  const world = await makeSwapWorld();
+  const memory = pageSwapMemory();
+  const lock = memoryLock();
+  const a = browserFor(world, { memory: laggingView(memory), lock });
+  a.controller.start(CHOICE, 'en');
+  await a.controller.settled();
+  await freshOrder(world, 16);
+  const b = browserFor(world, { memory: laggingView(memory), lock });
+  b.controller.resume();
+  await b.controller.settled();
+  b.controller.review('en');
+  await b.controller.settled();
+  world.now += 30_000;
+  world.chain.base.heights.confirmed += 50n;
+  await freshOrder(world, 17);
+  await read(a);
+  return { world, memory, a, b };
+}
+
+describe('two tabs whose passkeys answer in the same moment, one quote fresh and one stale', () => {
+  it('take turns on the proposal’s lock: the stale one follows the posted one', async () => {
+    const { world, memory, a, b } = await racingTabs();
+    world.jupiter.execute = 'network';
+    postsAfterAMoment(a);
+    let letGo = (): void => undefined;
+    const passkeys = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    a.controller.approve(async (checked) => {
+      await passkeys;
+      return a.sign(checked);
+    });
+    b.controller.approve(async (checked) => {
+      await passkeys;
+      return b.sign(checked);
+    });
+    world.now += 15_000;
+    letGo();
+    await Promise.all([a.controller.settled(), b.controller.settled()]);
+    await aMoment();
+    const posted = followed(a);
+    expect([a.api.submits, b.api.submits, b.signs]).toEqual([1, 0, 1]);
+    expect(followed(b).signature).toBe(posted.signature);
+    expect(memory.recall(swapIdOf(a))?.signature).toBe(posted.signature);
   });
 });
 

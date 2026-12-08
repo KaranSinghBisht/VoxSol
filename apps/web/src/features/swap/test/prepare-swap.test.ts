@@ -121,6 +121,19 @@ describe('prepareSwap: what the user approves is what gets signed', () => {
     expect(prepared.swap.freshUntil).toBe(NOW + 40_000);
   });
 
+  it('refuses a legacy transaction the check passes: the searches find only version 0', async () => {
+    const world = await makeSwapWorld();
+    const offer = await offerOf(world, {}, { version: 'legacy' });
+    const approved = await prepareSwap(CHOICE, await offerOf(world), depsOf(world));
+    if (!approved.ok) throw new Error('setup');
+    const checked = await depsOf(world).check(offer.transaction, approved.swap.approval);
+    expect(checked.ok && checked.value.transaction.version).toBe('legacy');
+    expect(await prepareSwap(CHOICE, offer, depsOf(world))).toEqual({
+      ok: false,
+      refusal: { kind: 'check', reason: 'unsupported_version' },
+    });
+  });
+
   it('signs an RFQ quote only with 15 seconds left on it', async () => {
     const world = await makeSwapWorld();
     const soon = new Date(NOW + 20_000).toISOString();

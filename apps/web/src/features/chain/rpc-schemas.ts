@@ -157,9 +157,10 @@ const transactionResult = z.object({
 });
 
 /**
- * The version every transaction this app issues has: Jupiter's orders are
- * refused unless version 0 (@voxsol/solana/jupiter, signers.ts), and sends
- * are built as version 0.
+ * The version every swap this app signs has, true by construction: the
+ * browser refuses any other, read from the bytes it checked
+ * (features/swap/prepare-swap.ts), whatever the server says. The searches
+ * pass every other version as not the swap.
  */
 export const ISSUED_TRANSACTION_VERSION = 0n;
 
