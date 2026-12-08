@@ -182,8 +182,9 @@ function afterSigning(
 ): void {
   if (!flow.isCurrent(token)) return;
   if (signed.ok) {
-    // The 15-second rule again after the passkey: a quote gone stale meanwhile is never posted.
-    if (flow.deps.now() >= swap.freshUntil) holdStale(flow, token, swap, signed.value, refresh);
+    // The 15-second rule again after the passkey: a signature whose quote went
+    // stale meanwhile is dropped here, unposted and unremembered.
+    if (flow.deps.now() >= swap.freshUntil) holdStale(flow, token, swap, refresh);
     else submitSigned(flow, token, swap, signed.value, refresh);
     return;
   }

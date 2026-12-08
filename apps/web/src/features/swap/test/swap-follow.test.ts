@@ -4,7 +4,7 @@ import type { SendLock } from '@/features/send/send-lock';
 import { bytesAddress } from '@/features/send/test/chain-fixtures';
 import type { SwapChoice } from '../approval';
 import { worseThan } from '../approval';
-import { pageSwapMemory, type SwapMemory } from '../swap-memory';
+import { pageSwapMemory } from '../swap-memory';
 import { browserFor, type Browser } from './browser-harness';
 import { MINIMUM, swapWire } from './swap-fixtures';
 import {
@@ -162,24 +162,24 @@ describe('following a swap someone else paid for, on this browser’s own RPC', 
 });
 
 describe('the 15-second rule, after the passkey too', () => {
-  it('never posts a signature that came back after its quote went stale: it follows it, then asks again', async () => {
+  it('drops a signature whose quote went stale meanwhile: nothing posted or kept, a fresh quote, a new tap, one post', async () => {
     const { world, browser } = await ready();
     const sign = browser.sign;
     browser.controller.approve(async (checked) => {
       world.now += 41_000;
+      await freshOrder(world, 15);
       return sign(checked);
     });
     await browser.controller.settled();
-    expect(world.jupiter.executed).toEqual([]);
-    expect(browser.controller.getState()).toMatchObject({ phase: 'confirming' });
-    const [first] = world.jupiter.orders;
-    if (first === undefined) throw new Error('setup');
-    const fresh = await swapWire({ ...world.shape, blockhash: bytesAddress(15) as never });
-    world.jupiter.orders = [{ ...first, wire: fresh }];
-    world.chain.base.heights.finalized = 1_000_400n;
-    await read(browser);
-    expect(browser.controller.getState()).toMatchObject({ phase: 'ready' });
-    expect(world.jupiter.executed).toEqual([]);
+    const state = browser.controller.getState();
+    if (state.phase !== 'ready') throw new Error(`not ready: ${state.phase}`);
+    const { proposalId } = state.swap;
+    expect([browser.signs, browser.api.submits, world.jupiter.executed.length]).toEqual([1, 0, 0]);
+    expect(browser.memory.recall(proposalId)).toBeNull();
+    browser.controller.approve(browser.sign);
+    await browser.controller.settled();
+    expect([browser.signs, browser.api.submits, world.jupiter.executed.length]).toEqual([2, 1, 1]);
+    expect(browser.memory.recall(proposalId)).not.toBeNull();
   });
 });
 
@@ -210,10 +210,15 @@ function followed(browser: Browser): { signature: string; lifeBound: bigint } {
   return { signature: state.follow.signature, lifeBound: state.target.lifeBound };
 }
 
-/** Tab B holds the older quote, tab A a fresher one (a later bound); both on one proposal's sheet. */
+/**
+ * Two tabs on one proposal's sheet sharing this browser's memory and lock:
+ * B's quote from NOW, A's from 30 seconds later, so at NOW + 45 s B's is
+ * stale and A's fresh. /execute never answers, so a post stays unproven.
+ */
 async function twoTabs() {
   const world = await makeSwapWorld();
-  const shared = { memory: pageSwapMemory(), lock: memoryLock() };
+  const memory = pageSwapMemory();
+  const shared = { memory, lock: memoryLock() };
   const a = browserFor(world, shared);
   a.controller.start(CHOICE, 'en');
   await a.controller.settled();
@@ -223,128 +228,71 @@ async function twoTabs() {
   await b.controller.settled();
   b.controller.review('en');
   await b.controller.settled();
-  world.chain.base.heights.confirmed += 50n;
-  await freshOrder(world, 17);
-  await read(a);
-  return { world, shared, a, b };
-}
-
-describe('two tabs, one fresh signature and one stale', () => {
-  it('the stale one never replaces the posted one: it is dropped and the posted one followed', async () => {
-    const { world, shared, a, b } = await twoTabs();
-    expect([a.controller.getState().phase, b.controller.getState().phase]).toEqual([
-      'ready',
-      'ready',
-    ]);
-    world.jupiter.execute = 'network';
-    // Both tap Approve; B's passkey comes back last, after its quote went stale.
-    let letGo = (): void => undefined;
-    const passkey = new Promise<void>((resolve) => {
-      letGo = resolve;
-    });
-    b.controller.approve(async (checked) => {
-      await passkey;
-      world.now += 41_000;
-      return b.sign(checked);
-    });
-    a.controller.approve(a.sign);
-    await a.controller.settled();
-    const posted = followed(a);
-    letGo();
-    await b.controller.settled();
-    expect(b.signs).toBe(1);
-    expect(b.api.submits).toBe(0);
-    expect(followed(b).signature).toBe(posted.signature);
-    expect(shared.memory.recall(swapIdOf(a))?.signature).toBe(posted.signature);
-    // Past where B's stale signature could land, before A's bound: A can
-    // still land, so no tab asks for a new tap.
-    world.chain.base.heights.finalized = posted.lifeBound - 10n;
-    await read(b);
-    expect(b.controller.getState().phase).toBe('confirming');
-    expect(world.jupiter.executed).toHaveLength(1);
-  });
-});
-
-/** A moment of real time: the next turn of the event loop. */
-const aMoment = () =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
-  });
-
-/**
- * Local storage as another tab sees it: a write lands a moment later, as a
- * browser syncs storage between tabs, but well within a post's round trip.
- */
-function laggingView(shared: SwapMemory): SwapMemory {
-  return {
-    ...shared,
-    remember: (proposalId, record) => {
-      setTimeout(() => {
-        shared.remember(proposalId, record);
-      }, 0);
-    },
-  };
-}
-
-/** The post takes a round trip: a moment before the server answers. */
-function postsAfterAMoment(browser: Browser): void {
-  const { api } = browser;
-  const submit = api.submit.bind(api);
-  Object.assign(api, {
-    submit: async (...args: Parameters<typeof submit>) => {
-      await aMoment();
-      await aMoment();
-      return submit(...args);
-    },
-  });
-}
-
-/** Tab B's quote from NOW, tab A's from 30 seconds later: at NOW + 45 s, B's is stale and A's fresh. */
-async function racingTabs() {
-  const world = await makeSwapWorld();
-  const memory = pageSwapMemory();
-  const lock = memoryLock();
-  const a = browserFor(world, { memory: laggingView(memory), lock });
-  a.controller.start(CHOICE, 'en');
-  await a.controller.settled();
-  await freshOrder(world, 16);
-  const b = browserFor(world, { memory: laggingView(memory), lock });
-  b.controller.resume();
-  await b.controller.settled();
-  b.controller.review('en');
-  await b.controller.settled();
   world.now += 30_000;
   world.chain.base.heights.confirmed += 50n;
   await freshOrder(world, 17);
   await read(a);
+  world.jupiter.execute = 'network';
   return { world, memory, a, b };
 }
 
-describe('two tabs whose passkeys answer in the same moment, one quote fresh and one stale', () => {
-  it('take turns on the proposal’s lock: the stale one follows the posted one', async () => {
-    const { world, memory, a, b } = await racingTabs();
-    world.jupiter.execute = 'network';
-    postsAfterAMoment(a);
-    let letGo = (): void => undefined;
-    const passkeys = new Promise<void>((resolve) => {
-      letGo = resolve;
-    });
-    a.controller.approve(async (checked) => {
-      await passkeys;
-      return a.sign(checked);
-    });
-    b.controller.approve(async (checked) => {
-      await passkeys;
-      return b.sign(checked);
-    });
+/** Taps Approve on `browser`; its passkey signs only once the returned `answer` is called. */
+function tapWithHeldPasskey(
+  browser: Browser,
+  before: () => Promise<void> = () => Promise.resolve(),
+) {
+  let answer = (): void => undefined;
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  browser.controller.approve(async (checked) => {
+    await answered;
+    await before();
+    return browser.sign(checked);
+  });
+  return answer;
+}
+
+describe('two tabs tap Approve on one proposal; B’s passkey answers after its quote went stale', () => {
+  it('B first: B’s signature is dropped for a fresh quote, A posts, and B’s new tap follows A’s', async () => {
+    const { world, memory, a, b } = await twoTabs();
+    const answerA = tapWithHeldPasskey(a);
+    const answerB = tapWithHeldPasskey(b, () => freshOrder(world, 18));
     world.now += 15_000;
-    letGo();
-    await Promise.all([a.controller.settled(), b.controller.settled()]);
-    await aMoment();
+    answerB();
+    await b.controller.settled();
+    const sheet = b.controller.getState();
+    if (sheet.phase !== 'ready') throw new Error(`not ready: ${sheet.phase}`);
+    expect(memory.recall(sheet.swap.proposalId)).toBeNull();
+    answerA();
+    await a.controller.settled();
     const posted = followed(a);
-    expect([a.api.submits, b.api.submits, b.signs]).toEqual([1, 0, 1]);
+    b.controller.approve(b.sign);
+    await b.controller.settled();
     expect(followed(b).signature).toBe(posted.signature);
+    expect([a.signs, b.signs, a.api.submits, b.api.submits]).toEqual([1, 1, 1, 0]);
+    expect(memory.recall(sheet.swap.proposalId)?.signature).toBe(posted.signature);
+    expect(world.jupiter.executed).toHaveLength(1);
+  });
+
+  it('A first: A posts, and B’s stale signature is dropped while B follows A’s until A can’t land', async () => {
+    const { world, memory, a, b } = await twoTabs();
+    const answerA = tapWithHeldPasskey(a);
+    const answerB = tapWithHeldPasskey(b);
+    world.now += 15_000;
+    answerA();
+    await a.controller.settled();
+    const posted = followed(a);
+    answerB();
+    await b.controller.settled();
+    expect(followed(b).signature).toBe(posted.signature);
+    expect([a.signs, b.signs, a.api.submits, b.api.submits]).toEqual([1, 1, 1, 0]);
     expect(memory.recall(swapIdOf(a))?.signature).toBe(posted.signature);
+    // Past B's quote's bound, before A's: A can still land, so B asks for no new tap.
+    world.chain.base.heights.finalized = posted.lifeBound - 10n;
+    await read(b);
+    expect(b.controller.getState().phase).toBe('confirming');
+    expect(world.jupiter.executed).toHaveLength(1);
   });
 });
 
