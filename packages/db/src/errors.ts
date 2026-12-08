@@ -103,6 +103,8 @@ const CONSTRAINTS: Readonly<Record<string, DbErrorCode>> = {
   audit_log_user_id_fkey: 'user_not_found',
   oauth_requests_user_id_fkey: 'user_not_found',
   oauth_grants_user_id_fkey: 'user_not_found',
+  spend_daily_user_id_fkey: 'user_not_found',
+  spend_calls_user_id_fkey: 'user_not_found',
 };
 
 /** Errors postgres.js raises itself, before or instead of a server answer. */

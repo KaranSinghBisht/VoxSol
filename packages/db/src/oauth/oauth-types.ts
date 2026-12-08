@@ -2,7 +2,7 @@
  * What the Claude connection's authorization server keeps (apps/web
  * src/features/mcp), behind the smallest interface its handlers need. Two
  * implementations pass one contract suite (test/support/oauth-contract.ts):
- * `oauthStore` here, on Postgres (migration 0013), and the app's in-memory
+ * `oauthStore` here, on Postgres (migration 0014), and the app's in-memory
  * test double. Every method is one atomic step: in SQL, one statement or
  * one transaction, with its audit entry inside it.
  *

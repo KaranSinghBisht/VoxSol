@@ -25,7 +25,15 @@ let database: TestDatabase;
 let alice: User;
 let mallory: User;
 let eve: User;
-const ids = { contact: '', pending: '', approved: '', claimed: '', invite: '', issuedSend: '' };
+const ids = {
+  contact: '',
+  pending: '',
+  approved: '',
+  claimed: '',
+  invite: '',
+  issuedSend: '',
+  spendCall: '',
+};
 const ALICE_TX = signature('alice-tx');
 const ALICE_STATEMENT = signature('alice-first-use');
 const ALICE_KEY = {
@@ -58,7 +66,9 @@ async function aliceRows(): Promise<string> {
         'audit', (select jsonb_agg(a order by a.seq) from voxsol.audit_log a where a.user_id = ${alice.id}),
         'keys', (select jsonb_agg(k) from voxsol.transcript_keys k where k.user_id = ${alice.id}),
         'statements', (select jsonb_agg(f) from voxsol.first_use_statements f where f.user_id = ${alice.id}),
-        'idempotency', (select jsonb_agg(i) from voxsol.idempotency_keys i where i.user_id = ${alice.id})
+        'idempotency', (select jsonb_agg(i) from voxsol.idempotency_keys i where i.user_id = ${alice.id}),
+        'spend_calls', (select jsonb_agg(c order by c.id) from voxsol.spend_calls c where c.user_id = ${alice.id}),
+        'spend_days', (select jsonb_agg(d order by d.day) from voxsol.spend_daily d where d.user_id = ${alice.id})
       ) as snapshot
     `,
   );
@@ -105,6 +115,9 @@ async function buildAlicesWorld(): Promise<void> {
   });
   await db.recordFirstUse(database.app, alice.id, firstUseOf(alice, ALICE_STATEMENT));
   await db.saveIdempotentAnswer(database.app, alice.id, ALICE_KEY, { status: 201, body: { a: 1 } });
+  const spend = await db.reserveSpend(database.app, alice.id, { kind: 'text_to_speech', units: 9 });
+  if (spend.outcome !== 'reserved') throw new Error('fixture missing');
+  ids.spendCall = spend.callId;
 }
 
 function firstUseOf(user: User, statementSignature: string): db.FirstUseInput {
@@ -320,6 +333,19 @@ const CASES: Record<string, () => Promise<void>> = {
     expect(
       db.saveIdempotentAnswer(database.app, mallory.id, ALICE_KEY, { status: 200, body: {} }),
     ).resolves.toBeUndefined(),
+  // Before reserveSpend below: Mallory has spent nothing today, whatever Alice has.
+  readSpendStanding: async () => {
+    expect((await db.readSpendStanding(database.app, mallory.id)).daySpent).toBe(0);
+  },
+  reserveSpend: async () => {
+    const own = await db.reserveSpend(database.app, mallory.id, {
+      kind: 'text_to_speech',
+      units: 1,
+    });
+    expect(own.outcome).toBe('reserved');
+  },
+  settleSpend: () =>
+    refused(db.settleSpend(database.app, mallory.id, ids.spendCall, 0), 'invalid_input'),
 };
 
 async function notFound(call: Promise<unknown>): Promise<void> {

@@ -167,6 +167,22 @@ export {
 } from './oauth/oauth-types.ts';
 
 export {
+  readSpendStanding,
+  reserveSpend,
+  settleSpend,
+  type SpendRequest,
+  type SpendReservation,
+  type SpendStanding,
+} from './spend/spend.ts';
+export {
+  maxUnits,
+  SPEND_KINDS,
+  SPEND_RULES,
+  spendCost,
+  type SpendKind,
+} from './spend/spend-rules.ts';
+
+export {
   APP_LOG_RETENTION_DAYS,
   MAX_APP_LOG_BATCH,
   pruneAppLogs,

@@ -73,7 +73,7 @@ const FoundAccess = z.object({ expires_in: z.number().int() });
 
 /**
  * Every request to /mcp: one statement, through the security definer
- * function that also notes the grant's last use (migration 0013).
+ * function that also notes the grant's last use (migration 0014).
  */
 async function findAccessToken(db: Queryable, hash: string): Promise<AccessLookup | null> {
   const key = parseInput(SecretHash, hash);

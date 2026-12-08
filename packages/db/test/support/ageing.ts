@@ -65,7 +65,7 @@ export async function ageAppLogs(
 }
 
 /**
- * Makes `seconds` pass for every OAuth row (migration 0013): each time
+ * Makes `seconds` pass for every OAuth row (migration 0014): each time
  * column moves that far into the past, so whatever expires does, by the
  * database's own clock. The move triggers don't look at times.
  */

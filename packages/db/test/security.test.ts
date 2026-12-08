@@ -47,7 +47,7 @@ describe("the tables are out of reach of Supabase's public API", () => {
         order by c.relname
       `,
     );
-    expect(rows).toHaveLength(22);
+    expect(rows).toHaveLength(25);
     for (const row of rows) expect([row.relname, row.relrowsecurity]).toEqual([row.relname, true]);
     const policies = await database.asOwner(
       (sql) => sql<
@@ -156,6 +156,9 @@ describe('the app role', () => {
       ['first_use_statements', true, true],
       ['issued_transactions', true, true],
       ['ledger_movements', true, true],
+      // Settled once through settle_spend, so only deletes and truncates meet
+      // refuse_change; its own trigger (spend_calls_check) guards updates.
+      ['spend_calls', false, true],
     ]);
     const movements = (): Promise<unknown> =>
       database.asOwner((sql) => sql`truncate voxsol.ledger_movements`);

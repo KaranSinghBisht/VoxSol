@@ -9,6 +9,8 @@ import { recordIssuedTransaction } from '../../src/proposals/issued.ts';
 import { claimProposal } from '../../src/proposals/proposal-lock.ts';
 import { approveProposal, markProposalSubmitted } from '../../src/proposals/proposal-status.ts';
 import { createProposal } from '../../src/proposals/proposals.ts';
+import { readSpendStanding, reserveSpend, settleSpend } from '../../src/spend/spend.ts';
+import { SPEND_RULES, spendCost } from '../../src/spend/spend-rules.ts';
 import {
   changeFields,
   newContact,
@@ -78,6 +80,45 @@ async function issuedCount(proposalId: string): Promise<number> {
     select count(*)::int as n from voxsol.issued_transactions where proposal_id = ${proposalId}
   `;
   return Number(rows[0]?.n);
+}
+
+/** The most one text-to-speech call may reserve: 600 characters. */
+const LONGEST_TTS = spendCost('text_to_speech', SPEND_RULES.ttsMaxCharacters);
+const TTS = { kind: 'text_to_speech', units: SPEND_RULES.ttsMaxCharacters } as const;
+
+/** Sets a counter as the owner, so a race starts this close to a limit. */
+async function setSpent(table: 'day' | 'month', spent: number, userId?: string): Promise<void> {
+  if (table === 'day') {
+    await database.owner`
+      insert into voxsol.spend_daily (user_id, day, spent)
+      select ${userId ?? null}, p.day, ${spent} from voxsol.spend_period(voxsol.clock()) p
+      on conflict (user_id, day) do update set spent = excluded.spent
+    `;
+    return;
+  }
+  await database.owner`
+    insert into voxsol.spend_monthly (month, spent)
+    select p.month, ${spent} from voxsol.spend_period(voxsol.clock()) p
+    on conflict (month) do update set spent = excluded.spent
+  `;
+}
+
+/** The month's counter, read as the owner. */
+async function monthSpent(): Promise<number> {
+  const rows = await database.owner`
+    select coalesce((select m.spent from voxsol.spend_monthly m where m.month = p.month), 0)::text
+      as spent
+    from voxsol.spend_period(voxsol.clock()) p
+  `;
+  return Number(rows[0]?.spent);
+}
+
+/** How each reservation ended: its outcome, or its DbError code when it failed. */
+async function reservations(calls: Promise<{ outcome: string }>[]): Promise<string[]> {
+  const results = await Promise.allSettled(calls);
+  return results.map((result) =>
+    result.status === 'fulfilled' ? result.value.outcome : toDbError(result.reason).code,
+  );
 }
 
 describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () => {
@@ -328,5 +369,90 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('races on a real Postgres', () 
     expect(outcomes.sort()).toEqual(['contact_change_out_of_order', 'ok']);
     const book = await getAddressBook(client(0), user.id);
     expect([book.contacts.length, book.latest?.changeNumber]).toEqual([1, 1]);
+  });
+
+  it('lets no more calls through the daily limit than fit, when many arrive at once', async () => {
+    const user = await newUser(client(0));
+    await setSpent('day', SPEND_RULES.dailyLimit - 2 * LONGEST_TTS, user.id);
+    const gate = await database.hold(
+      (tx) => tx`select 1 from voxsol.spend_daily where user_id = ${user.id} for update`,
+    );
+    const calls = clients.map((c) => reserveSpend(c, user.id, TTS));
+    expect(
+      await waitForBlocked(database.owner, CONTENDERS),
+      'reservations never all blocked on the day',
+    ).toBe(true);
+    await gate.release();
+    const outcomes = await reservations(calls);
+    expect(count(outcomes, 'reserved')).toBe(2);
+    expect(count(outcomes, 'daily_limit')).toBe(CONTENDERS - 2);
+    expect((await readSpendStanding(client(0), user.id)).daySpent).toBe(SPEND_RULES.dailyLimit);
+  });
+
+  it('lets no more calls through the monthly budget than fit, from many users at once', async () => {
+    const was = await monthSpent();
+    try {
+      await setSpent('month', SPEND_RULES.monthlyBudget - 3 * LONGEST_TTS);
+      const users = await Promise.all(clients.map((c) => newUser(c)));
+      const gate = await database.hold(
+        (tx) => tx`
+          select 1 from voxsol.spend_monthly m, voxsol.spend_period(voxsol.clock()) p
+          where m.month = p.month for update of m
+        `,
+      );
+      const calls = clients.map((c, i) => reserveSpend(c, users[i]?.id ?? '', TTS));
+      expect(
+        await waitForBlocked(database.owner, CONTENDERS),
+        'reservations never all blocked on the month',
+      ).toBe(true);
+      await gate.release();
+      const outcomes = await reservations(calls);
+      expect(count(outcomes, 'reserved')).toBe(3);
+      expect(count(outcomes, 'monthly_budget')).toBe(CONTENDERS - 3);
+      expect(await monthSpent()).toBe(SPEND_RULES.monthlyBudget);
+    } finally {
+      await setSpent('month', was);
+    }
+  });
+
+  it.each(['repeatable read', 'serializable'])(
+    'never passes the daily limit when the reservations run at %s',
+    async (level) => {
+      const user = await newUser(client(0));
+      await setSpent('day', SPEND_RULES.dailyLimit - 2 * LONGEST_TTS, user.id);
+      const gate = await database.hold(
+        (tx) => tx`select 1 from voxsol.spend_daily where user_id = ${user.id} for update`,
+      );
+      const calls = clients.map((c) =>
+        c.begin(`isolation level ${level}`, (tx) => reserveSpend(tx, user.id, TTS)),
+      );
+      expect(
+        await waitForBlocked(database.owner, CONTENDERS),
+        'reservations never all blocked on the day',
+      ).toBe(true);
+      await gate.release();
+      const outcomes = await reservations(calls);
+      expect(count(outcomes, 'reserved')).toBeGreaterThanOrEqual(1);
+      expect(count(outcomes, 'reserved')).toBeLessThanOrEqual(2);
+      const standing = await readSpendStanding(client(0), user.id);
+      expect(standing.daySpent).toBeLessThanOrEqual(SPEND_RULES.dailyLimit);
+    },
+  );
+
+  it('settles a call exactly once when two settles arrive together', async () => {
+    const user = await newUser(client(0));
+    const reservation = await reserveSpend(client(0), user.id, TTS);
+    if (reservation.outcome !== 'reserved') throw new Error('not reserved');
+    const gate = await database.hold(
+      (tx) => tx`select 1 from voxsol.spend_daily where user_id = ${user.id} for update`,
+    );
+    const calls = [1, 2].map((n) => settleSpend(client(n), user.id, reservation.callId, 0));
+    expect(await waitForBlocked(database.owner, 2), 'settles never both blocked on the day').toBe(
+      true,
+    );
+    await gate.release();
+    const outcomes = await settle(calls);
+    expect(outcomes.sort()).toEqual(['invalid_input', 'ok']);
+    expect((await readSpendStanding(client(0), user.id)).daySpent).toBe(0);
   });
 });

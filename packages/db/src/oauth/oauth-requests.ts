@@ -12,7 +12,7 @@ function requestOf(row: unknown): PendingRequest | null {
   return row === undefined ? null : parseRow(RequestRow, row);
 }
 
-/** The insert trigger's refusal when the user already has 5 waiting (VX012, migration 0013). */
+/** The insert trigger's refusal when the user already has 5 waiting (VX012, migration 0014). */
 function isTooMany(error: unknown): boolean {
   return error instanceof DbError && error.sqlState === 'VX012';
 }

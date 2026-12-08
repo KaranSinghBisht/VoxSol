@@ -113,7 +113,7 @@ export function appsPart(
 }
 
 /**
- * Ends every live connection, each audited (migration 0013,
+ * Ends every live connection, each audited (migration 0014,
  * voxsol.revoke_all_oauth_grants). Owner only: for an operator's script
  * with the owner's connection, when switching the connection off for good;
  * the app's role gets permission_denied. Returns how many it ended.
@@ -126,7 +126,7 @@ export async function revokeAllOAuthGrants(db: Queryable): Promise<number> {
 }
 
 /**
- * Deletes the OAuth rows nobody can use any more (migration 0013,
+ * Deletes the OAuth rows nobody can use any more (migration 0014,
  * voxsol.prune_oauth); returns how many. For the daily housekeeping job.
  */
 export async function pruneOAuth(db: Queryable): Promise<number> {
