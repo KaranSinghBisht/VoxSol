@@ -84,6 +84,11 @@ export const EVAL_TAGS = [
   'person-in-trade',
   'honorific',
   'ellipsis',
+  // Transcripts as a speech recogniser writes them (records/speech-*.ts)
+  'speech-transcript',
+  'no-punctuation',
+  'codemix',
+  'mishearing',
 ] as const;
 export type EvalTag = (typeof EVAL_TAGS)[number];
 

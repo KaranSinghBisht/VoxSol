@@ -10,7 +10,7 @@ export {
   type Resolver,
   type Tally,
 } from './harness';
-export { EVAL_RECORDS } from './records';
+export { EVAL_RECORDS, SPEECH_RECORDS } from './records';
 export {
   PLAN_TARGETS,
   checkTargets,
