@@ -107,17 +107,27 @@ Three more pieces merged, each after its security reviews. Sending now works end
 - **The Claude connection's sign-in, as a spike** (`apps/web/src/features/mcp`, not routed). Finding: write a small OAuth server of our own with tokens stored only as hashes, and use the official MCP SDK directly, in place of Better Auth and `mcp-handler`. Only Claude's two exact clients are accepted and nothing is fetched. Claude Code gets read-only access in the beta, because its sign-in returns to `localhost`, where any local program could pose as it; claude.ai may propose.
 - **Tests.** 4,794 pass, and the smoke test passes 50 of 50 with error reporting off and on, and against https://voxsol.app.
 
+### 8 Dec 2026
+
+The setup that sends, contacts and first use were waiting for.
+
+- **The database is on.** A Supabase project in Mumbai, on the free plan with no card on file. SSL is enforced, and the Data API, which the app does not use, is off. All 12 migrations ran over a verified connection. The app connects with its own login, which cannot bypass row security and cannot delete from the audit log (both checked on the real database).
+- **The certificate question is answered.** Supabase's pooler is signed by Supabase's own root, not a public authority. That root is now pinned in the code: a connection verifies against it with the host name checked, and fails against the system's trust store. An independent check confirmed the file, the chain on both ports, and the tests.
+- **Privy.** Identity tokens are on for both apps, so first use can bind the wallet the token names. CAPTCHA is on for both; the live sign-in sheet was opened with it on and loads without a policy error.
+- **DNS.** A DMARC record with `p=reject` (nothing sends mail as @voxsol.app, so nobody can pose as support@voxsol.app), and a CAA record for Let's Encrypt, which Vercel uses. Cloudflare adds its own authorities to the CAA answer while its Universal SSL is on, so five authorities may issue for the domain, not one.
+- **The jobs' secret was rotated**, and the owner now holds a copy, so a job can be started by hand.
+
 ### Follow-ups for the next pass
 
-- Sends, before the first real one: the database and Privy's identity tokens (below), then the owner's test script in `apps/web/src/features/send/README.md` with a throwaway wallet.
+- Sends, before the first real one: Karan's first sign-in on the live site, then the owner's test script in `apps/web/src/features/send/README.md` with a throwaway wallet.
 - Sends, from the last review: a race test for the "one send in flight" lock; have the claim refuse while another of the user's sends is submitted; make `createProposal` take the user's lock first, before swaps call it.
 - Tests under load: two web tests (contacts, route inputs) timed out once on a busy machine and passed on rerun. Find what is slow before it fails in CI.
 - Allowance, before any money sits behind it: a mainnet-fork run of real Jupiter routes through the plan, both checks and a simulation; an outside review of the checks, the refill and Swig's signing code at the deployed commit; a pause in the browser when the Swig program changes; one refill at a time, held in the browser and on the server; the device key's storage.
 - Claude connection, before it is routed: the Postgres store passing the shared contract tests and two-connection races; rate limits on the OAuth paths; a switch that is off by default; the consent page in English and Hindi; replacing a user's earlier connection when the new one completes, not at consent; an outside review; tests with real Claude clients (the list is in the feature's README).
-- The database is not switched on. To do: a Supabase project in Mumbai, its certificate authority committed in `packages/db`, `DATABASE_URL` in Vercel, and the migrations run. Until then the routes for first use and the address book answer "not configured", and so do the sanctions refresh and the clean-up job.
-- First use needs a Privy setting: "Return user data in an identity token" (User management, Authentication, Advanced), on both Privy apps. Then check one real token against the list in `apps/web/src/features/onboarding/server/README.md`.
+- The database is on (8 Dec). Still to decide: backups. The free plan keeps none, and it pauses a project after a week without activity (the daily jobs keep this one awake).
+- Privy's identity tokens are on for both apps (8 Dec). Check one real token against the list in `apps/web/src/features/onboarding/server/README.md` at the first sign-in.
 - `SITE_ORIGIN` is set to `https://voxsol.app` in Vercel (7 Dec), so adding a shorter domain later shows up as refused writes and a log line instead of silently moving the site's origin. If a domain is ever added, change this variable in the same step.
-- No alert reaches a person yet: error reporting has no key, Vercel's free plan does not notify on a failed job, the stored logs need the database, and the scheduled GitHub workflows (the Swig program check, the backup sanctions refresh) run only once v2 is on `main`.
+- No alert reaches a person yet: error reporting has no key, Vercel's free plan does not notify on a failed job, the stored logs (on since 8 Dec) are read by nobody, and the scheduled GitHub workflows (the Swig program check, the backup sanctions refresh) run only once v2 is on `main`. GitHub also refuses to start a workflow by hand unless it exists on the default branch, so until then the jobs are started by hand with the jobs' secret.
 - Route budgets are kept per server instance. A shared budget, and a separate one for safety actions (stop, revoke), come before the beta.
 
 - Exchange rates: on a cold start during a Frankfurter outage, every request waits for the 8-second timeout. Pause retries for a minute even when nothing is cached.
@@ -143,13 +153,12 @@ Three more pieces merged, each after its security reviews. Sending now works end
 - The old v1 Vercel project (`vox-sol`) builds only `main` since 7 Dec. Still to do: replace v1 with a static page, and delete v1's keys from its environment once Karan confirms nothing of value sits behind them.
 - When sign-ups open: remove the `noindex` in the locale layout and its check in the smoke test.
 - Vercel's free plan keeps runtime logs for one hour and has no log drains. Errors need Sentry, and the 180-day log rule needs a store of our own, before the beta.
-- DNS, from the review of the live site: add a DMARC record (`v=DMARC1; p=reject`, since nothing sends mail as @voxsol.app, so nobody can pose as support@voxsol.app) and a CAA record that lets only Let's Encrypt issue certificates (waiting on Karan).
-- Privy's CAPTCHA is still off in the dashboard. The app is ready for it (7 Dec): switch it on, then check a sign-in in a browser with the checklist in SECURITY.md.
+- Privy's CAPTCHA is on for both apps (8 Dec), and the live sign-in sheet opens with it. A whole sign-in with it on is still to be checked, with the checklist in SECURITY.md.
 - At launch: `security.txt` links the policy on the `v2` branch. Point it at `main` once v2 is merged.
 - The home page example is spoken by the browser's voice. When the voice feature lands, play VoxSol's own voice instead (a recorded clip of the same sentences, with a test that the clip was made from the library's current words).
 - When sends ship: remove the note beside "Add money" that says money can't be sent out, and update "Working today" in the beta notice.
 - A way out before sends: key export is planned for week 4. Shipping it with sends in week 2 would give every user an exit from day one (Karan's call).
-- Privy dashboard: point the allowlist refusal screen's button at `mailto:support@voxsol.app`, so Privy's own "not allowed" screen offers the same contact (waiting on Karan).
+- Privy's own "not allowed" screen: the setting for its contact button could not be found in Privy's dashboard on 8 Dec. The app's own message already gives support@voxsol.app; ask Privy, or drop this.
 - Error reporting: create the Sentry project and set `SENTRY_DSN` in Vercel only after a daily cap exists (a shared counter in Upstash, or a rate limit on the key in Sentry): today one address could use up Sentry's free 5,000 events a month in a few days. No source maps are uploaded, so browser stack traces are minified.
 - The browser's own RPC connection uses PublicNode's keyless endpoint (Helius's browser-safe URLs are for paid plans, and Solana's public endpoint refuses requests from a website). Add a second provider with a domain-locked key; the check fails closed when none answers.
 - Jupiter, questions only a live call can settle (run `pnpm --filter @voxsol/solana jupiter:shape` with a funded test wallet): whether the quoted and minimum output are before or after a fee taken in the output token; whether a fee in the input token is inside the input amount; how a gasless order reports the recovered gas; whether a market-maker fee can appear only in the fill instruction; the format of the expiry field.
