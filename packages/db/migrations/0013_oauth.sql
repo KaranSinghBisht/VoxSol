@@ -18,12 +18,19 @@
 -- same client, so an approval that is abandoned, or made on a link someone
 -- forwarded, can't disconnect a connection that works.
 --
+-- Nothing is written before sign-in: /oauth/authorize only checks the
+-- request and hands it to the consent page, and a request row is made by
+-- the signed-in user's first consent call, already theirs. Each user has at
+-- most 5 waiting, counted under a per-user lock by the insert trigger, so
+-- nobody can fill the table for everyone else.
+--
 -- The app may insert and read these tables, and update only the columns
--- that move a row forward (a request's first user and taken, a code's used,
--- a token's retired, a grant's connected and revoked_by), never back. It
--- deletes nothing: voxsol.prune_oauth() removes dead rows for the daily
--- housekeeping job. At most 1,000 requests wait at once, counted under a
--- lock by the insert trigger, so the cap holds when inserts race.
+-- that move a row forward (a request's taken, a code's used, a token's
+-- retired, a grant's connected and revoked_by), never back. It deletes
+-- nothing: voxsol.prune_oauth() removes dead rows for the daily
+-- housekeeping job. voxsol.revoke_all_oauth_grants() ends every connection
+-- at once, for the owner switching the connection off for good; the app
+-- role can't call it.
 --
 -- The audit log takes three new kinds, mcp_connect, mcp_revoke and
 -- mcp_reuse, written by @voxsol/db in the same transaction as the change.
@@ -43,8 +50,8 @@ create table voxsol.oauth_requests (
     and cardinality(offered) <= 2
   ),
   downgraded boolean not null,
-  -- The first signed-in user to open the consent link: nobody else can see or decide it.
-  user_id uuid references voxsol.users (id) on delete cascade,
+  -- The signed-in user who opened it: nobody else can see or decide it.
+  user_id uuid not null references voxsol.users (id) on delete cascade,
   -- Decided: a request is decided once.
   taken boolean not null default false,
   lifetime_seconds integer not null check (lifetime_seconds between 1 and 600),
@@ -52,7 +59,7 @@ create table voxsol.oauth_requests (
   expires_at timestamptz not null
 );
 
-create index oauth_requests_waiting on voxsol.oauth_requests (expires_at) where not taken;
+create index oauth_requests_waiting on voxsol.oauth_requests (user_id, expires_at) where not taken;
 
 create table voxsol.oauth_grants (
   id uuid primary key default gen_random_uuid(),
@@ -76,7 +83,9 @@ create table voxsol.oauth_grants (
   -- Moved forward at most once a minute by voxsol.oauth_find_access_token.
   last_used_at timestamptz,
   revoked_by text check (
-    revoked_by in ('user', 'client', 'replaced', 'mismatch', 'code_reused', 'refresh_reused')
+    revoked_by in (
+      'user', 'client', 'replaced', 'mismatch', 'code_reused', 'refresh_reused', 'operator'
+    )
   ),
   revoked_at timestamptz,
   constraint oauth_grants_absolute_lifetime
@@ -142,8 +151,8 @@ create trigger oauth_codes_stamp before insert on voxsol.oauth_codes
 create trigger oauth_tokens_stamp before insert on voxsol.oauth_tokens
   for each row execute function voxsol.oauth_stamp_times();
 
--- At most 1,000 requests waiting (neither decided nor expired), counted
--- after taking a lock every insert takes, so two inserts for the last place
+-- At most 5 requests waiting (neither decided nor expired) per user,
+-- counted after taking that user's lock, so two inserts for the last place
 -- queue and the second counts the first. Read committed (the app's level):
 -- each statement after the lock sees what the last holder committed.
 create function voxsol.oauth_requests_cap()
@@ -154,10 +163,12 @@ as $$
 declare
   waiting integer;
 begin
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('voxsol.oauth_requests', 0));
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('voxsol.oauth_requests:' || new.user_id::text, 0)
+  );
   select count(*) into waiting from voxsol.oauth_requests r
-  where not r.taken and r.expires_at > voxsol.clock();
-  if waiting >= 1000 then
+  where r.user_id = new.user_id and not r.taken and r.expires_at > voxsol.clock();
+  if waiting >= 5 then
     raise exception using errcode = 'VX012', message = 'too many authorization requests waiting';
   end if;
   return new;
@@ -168,16 +179,13 @@ revoke all on function voxsol.oauth_requests_cap() from public;
 create trigger oauth_requests_cap before insert on voxsol.oauth_requests
   for each row execute function voxsol.oauth_requests_cap();
 
--- A request keeps its first user, and is decided once.
+-- A request is decided once.
 create function voxsol.oauth_requests_move()
 returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
-  if old.user_id is not null and new.user_id is distinct from old.user_id then
-    raise exception using errcode = 'VX005', message = 'a request keeps its first user';
-  end if;
   if old.taken and not new.taken then
     raise exception using errcode = 'VX005', message = 'a request is decided once';
   end if;
@@ -320,6 +328,42 @@ $$;
 revoke all on function voxsol.prune_oauth() from public;
 grant execute on function voxsol.prune_oauth() to voxsol_app;
 
+-- Ends every live connection at once, each with its mcp_revoke entry (by
+-- 'operator') in its user's chain: for the owner switching the connection
+-- off for good, since unsetting MCP_ENABLED only stops answering, and
+-- switching it back on would revive every refresh token under 30 days old.
+-- Owner only: no grant to the app role. Returns how many it ended.
+create function voxsol.revoke_all_oauth_grants()
+returns bigint
+language plpgsql
+set search_path = ''
+as $$
+declare
+  live record;
+  ended bigint := 0;
+begin
+  for live in
+    select g.id, g.user_id, g.client_id, g.connected from voxsol.oauth_grants g
+    where g.revoked_by is null and g.expires_at > voxsol.clock()
+    order by g.number
+    for update
+  loop
+    update voxsol.oauth_grants set revoked_by = 'operator' where id = live.id;
+    insert into voxsol.audit_log (user_id, kind, proposal_id, data)
+    values (
+      live.user_id, 'mcp_revoke', null,
+      pg_catalog.jsonb_build_object(
+        'grantId', live.id::text, 'clientId', live.client_id, 'by', 'operator',
+        'connected', live.connected
+      )
+    );
+    ended := ended + 1;
+  end loop;
+  return ended;
+end
+$$;
+revoke all on function voxsol.revoke_all_oauth_grants() from public;
+
 -- REPLACED WHOLE, as 0010 warns: every kind the audit log takes, the three
 -- new ones last. The list must match AUDIT_KINDS in src/audit/audit-entry.ts
 -- (test/account-audit.test.ts reads this check back and compares).
@@ -337,9 +381,9 @@ revoke all on table voxsol.oauth_requests from public;
 grant select on table voxsol.oauth_requests to voxsol_app;
 grant insert (
   handle_hash, client_id, client_name, redirect_uri, state, code_challenge, resource, offered,
-  downgraded, lifetime_seconds
+  downgraded, user_id, lifetime_seconds
 ) on table voxsol.oauth_requests to voxsol_app;
-grant update (user_id, taken) on table voxsol.oauth_requests to voxsol_app;
+grant update (taken) on table voxsol.oauth_requests to voxsol_app;
 
 alter table voxsol.oauth_grants enable row level security;
 create policy app_access on voxsol.oauth_grants to voxsol_app using (true) with check (true);

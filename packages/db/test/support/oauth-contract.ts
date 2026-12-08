@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_WAITING_REQUESTS } from '../../src/oauth/oauth-types.ts';
 import { connectionContract } from './oauth-contract-connect.ts';
 import {
   CHALLENGE,
@@ -30,20 +31,38 @@ export type { StoreUnderTest } from './oauth-contract-support.ts';
 
 function pendingRequests(make: () => Promise<StoreUnderTest>) {
   describe('pending requests', () => {
-    it('belong to the first user who claims them, are taken once, and expire', async () => {
+    it('belong to the user who opened them, are taken once, and expire', async () => {
       const subject = await make();
       const [owner, other] = [await subject.newUser(), await subject.newUser()];
       const hash = randomHash();
-      await subject.store.savePendingRequest(hash, REQUEST, 600);
-      expect(await subject.store.claimPendingRequest(hash, owner)).toEqual(REQUEST);
-      expect(await subject.store.claimPendingRequest(hash, other)).toBeNull();
+      expect(await subject.store.savePendingRequest(hash, REQUEST, owner, 600)).toBe('saved');
+      expect(await subject.store.readPendingRequest(hash, owner)).toEqual(REQUEST);
+      expect(await subject.store.readPendingRequest(hash, other)).toBeNull();
       expect(await subject.store.takePendingRequest(hash, other)).toBeNull();
       expect(await subject.store.takePendingRequest(hash, owner)).toEqual(REQUEST);
       expect(await subject.store.takePendingRequest(hash, owner)).toBeNull();
+      expect(await subject.store.readPendingRequest(hash, owner)).toBeNull();
       const late = randomHash();
-      await subject.store.savePendingRequest(late, REQUEST, 600);
+      await subject.store.savePendingRequest(late, REQUEST, owner, 600);
       await subject.advance(600);
-      expect(await subject.store.claimPendingRequest(late, owner)).toBeNull();
+      expect(await subject.store.readPendingRequest(late, owner)).toBeNull();
+    });
+
+    it('keep at most 5 waiting per user, so nobody can fill anyone else’s places', async () => {
+      const subject = await make();
+      const [busy, other] = [await subject.newUser(), await subject.newUser()];
+      const hashes = Array.from({ length: MAX_WAITING_REQUESTS }, () => randomHash());
+      for (const hash of hashes) {
+        expect(await subject.store.savePendingRequest(hash, REQUEST, busy, 600)).toBe('saved');
+      }
+      const save = (userId: string) =>
+        subject.store.savePendingRequest(randomHash(), REQUEST, userId, 600);
+      expect(await save(busy)).toBe('too_many');
+      expect(await save(other)).toBe('saved');
+      await subject.store.takePendingRequest(hashes[0] ?? '', busy);
+      expect(await save(busy)).toBe('saved');
+      await subject.advance(600);
+      expect(await save(busy)).toBe('saved');
     });
   });
 }

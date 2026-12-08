@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { MAX_WAITING_REQUESTS } from '@voxsol/db';
 import type {
   AccessLookup,
   CodeRecord,
@@ -16,7 +17,7 @@ import type {
 interface StoredRequest {
   readonly request: PendingRequest;
   readonly expiresAt: number;
-  userId: string | null;
+  readonly userId: string;
 }
 
 interface StoredCode {
@@ -104,24 +105,32 @@ export function memoryStore(clock: () => number) {
     book.note(grant, { ...book.base(grant), kind: 'connected', scopes: grant.scopes });
   };
 
+  const waiting = (userId: string) =>
+    [...requests.values()].filter(
+      (stored) => stored.userId === userId && stored.expiresAt > clock(),
+    ).length;
+  const ownLive = (hash: string, userId: string) => {
+    const stored = requests.get(hash);
+    return stored !== undefined && stored.expiresAt > clock() && stored.userId === userId
+      ? stored
+      : null;
+  };
+
   const requestsPart: Pick<
     OAuthStore,
-    'savePendingRequest' | 'claimPendingRequest' | 'takePendingRequest'
+    'savePendingRequest' | 'readPendingRequest' | 'takePendingRequest'
   > = {
-    savePendingRequest(hash, request, lifetimeSeconds) {
-      requests.set(hash, { request, expiresAt: clock() + lifetimeSeconds * 1000, userId: null });
-      return Promise.resolve();
+    savePendingRequest(hash, request, userId, lifetimeSeconds) {
+      if (waiting(userId) >= MAX_WAITING_REQUESTS) return Promise.resolve('too_many');
+      requests.set(hash, { request, expiresAt: clock() + lifetimeSeconds * 1000, userId });
+      return Promise.resolve('saved');
     },
-    claimPendingRequest(hash, userId) {
-      const stored = requests.get(hash);
-      if (stored === undefined || stored.expiresAt <= clock()) return Promise.resolve(null);
-      stored.userId ??= userId;
-      return Promise.resolve(stored.userId === userId ? stored.request : null);
+    readPendingRequest(hash, userId) {
+      return Promise.resolve(ownLive(hash, userId)?.request ?? null);
     },
     takePendingRequest(hash, userId) {
-      const stored = requests.get(hash);
-      if (stored === undefined || stored.expiresAt <= clock() || stored.userId !== userId)
-        return Promise.resolve(null);
+      const stored = ownLive(hash, userId);
+      if (stored === null) return Promise.resolve(null);
       requests.delete(hash);
       return Promise.resolve(stored.request);
     },

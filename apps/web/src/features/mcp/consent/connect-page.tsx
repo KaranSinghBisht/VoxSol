@@ -3,7 +3,12 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { ConsentAccountProps } from './consent-account';
-import { sessionHandleMemory, takeHandle, type HandleMemory } from './request-handle';
+import {
+  sessionRequestMemory,
+  takeRequest,
+  type FragmentRequest,
+  type RequestMemory,
+} from './request-fragment';
 
 /** Why /oauth/authorize sent the browser here without a request, as fixed message keys. */
 export const PAGE_ERRORS = ['unknown_client', 'invalid_redirect', 'invalid_request'] as const;
@@ -19,7 +24,11 @@ interface ConnectPageProps {
 type Found =
   | { readonly kind: 'pending' }
   | { readonly kind: 'none' }
-  | { readonly kind: 'request'; readonly handle: string; readonly memory: HandleMemory };
+  | {
+      readonly kind: 'request';
+      readonly request: FragmentRequest;
+      readonly memory: RequestMemory;
+    };
 
 let found: Found | null = null;
 
@@ -45,18 +54,18 @@ function pendingOnServer(): Found {
 }
 
 function findRequest(): Found {
-  let memory: HandleMemory;
+  let memory: RequestMemory;
   try {
-    memory = sessionHandleMemory(window.sessionStorage);
+    memory = sessionRequestMemory(window.sessionStorage);
   } catch {
     // Storage blocked: the fragment alone, for this page only.
     memory = { read: () => null, write: () => undefined, clear: () => undefined };
   }
-  const handle = takeHandle(window.location.hash, memory);
+  const request = takeRequest(window.location.hash, memory);
   if (window.location.hash !== '') {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
   }
-  return handle === null ? { kind: 'none' } : { kind: 'request', handle, memory };
+  return request === null ? { kind: 'none' } : { kind: 'request', request, memory };
 }
 
 /**
@@ -69,12 +78,12 @@ export function ConnectPage({ appId, clientId, error }: ConnectPageProps) {
   const t = useTranslations('Connect');
   const auth = useTranslations('Auth');
   // Pending on the server and while hydrating: the fragment exists only in the browser.
-  const request = useSyncExternalStore(subscribeToNothing, readRequestOnce, pendingOnServer);
+  const page = useSyncExternalStore(subscribeToNothing, readRequestOnce, pendingOnServer);
   const [Account, setAccount] = useState<ComponentType<ConsentAccountProps> | null | 'failed'>(
     null,
   );
 
-  const wanted = request.kind === 'request';
+  const wanted = page.kind === 'request';
   useEffect(() => {
     if (!wanted) return;
     let current = true;
@@ -92,12 +101,10 @@ export function ConnectPage({ appId, clientId, error }: ConnectPageProps) {
   }, [wanted]);
 
   if (error !== null) return <p role="alert">{t(`pageError.${error}`)}</p>;
-  if (request.kind === 'none') return <p role="alert">{t('noRequest')}</p>;
-  if (request.kind === 'pending' || Account === null) {
+  if (page.kind === 'none') return <p role="alert">{t('noRequest')}</p>;
+  if (page.kind === 'pending' || Account === null) {
     return <p role="status">{auth('loading')}</p>;
   }
   if (Account === 'failed') return <p role="alert">{auth('serverError')}</p>;
-  return (
-    <Account appId={appId} clientId={clientId} handle={request.handle} memory={request.memory} />
-  );
+  return <Account appId={appId} clientId={clientId} request={page.request} memory={page.memory} />;
 }

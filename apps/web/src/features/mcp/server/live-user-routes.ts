@@ -2,7 +2,8 @@ import 'server-only';
 import { oauthStore } from '@voxsol/db';
 import type { EnvSource } from '@/features/auth/public-env';
 import { connectedAppsRoute, revokeAppRoute, type ConnectOffer } from './connected-apps';
-import { consentDecisionRoute, consentDetailsRoute } from './consent-routes';
+import { consentOpenRoute } from './consent-open';
+import { consentDecisionRoute } from './consent-routes';
 import { mcpSite, notFound } from './switch';
 
 /**
@@ -14,10 +15,10 @@ import { mcpSite, notFound } from './switch';
  */
 type Live = (request: Request, env: EnvSource) => Promise<Response>;
 
-export const consentDetailsLive: Live = (request, env) => {
+export const consentOpenLive: Live = (request, env) => {
   const site = mcpSite(env, request.url);
   if (!site.on) return Promise.resolve(notFound());
-  return consentDetailsRoute({ config: site.config, storeFor: oauthStore })(request, { env });
+  return consentOpenRoute({ config: site.config, storeFor: oauthStore })(request, { env });
 };
 
 export const consentDecisionLive: Live = (request, env) => {

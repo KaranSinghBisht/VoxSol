@@ -5,6 +5,7 @@ export type EventKey =
   | 'connected'
   | 'revokedUser'
   | 'revokedClient'
+  | 'revokedOperator'
   | 'replaced'
   | 'unfinishedCancelled'
   | 'mismatch'
@@ -22,6 +23,8 @@ export function eventKey(event: AppEvent): EventKey {
       return 'revokedClient';
     case 'mismatch':
       return 'mismatch';
+    case 'operator':
+      return 'revokedOperator';
     case 'replaced':
       return event.connected ? 'replaced' : 'unfinishedCancelled';
   }

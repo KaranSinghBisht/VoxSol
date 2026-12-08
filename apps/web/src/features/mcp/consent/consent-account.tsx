@@ -8,31 +8,31 @@ import { SignInPrompt } from '@/features/auth/sign-in-prompt';
 import { Link } from '@/i18n/navigation';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import { ConsentScreenView } from './consent-screen';
-import type { HandleMemory } from './request-handle';
+import type { FragmentRequest, RequestMemory } from './request-fragment';
 import { useConsent } from './use-consent';
 
 export interface ConsentAccountProps {
   readonly appId: string;
   readonly clientId?: string;
-  readonly handle: string;
-  readonly memory: HandleMemory;
+  readonly request: FragmentRequest;
+  readonly memory: RequestMemory;
 }
 
 /**
  * Privy and the consent flow, loaded together only on this page (by
  * connect-page.tsx, with a dynamic import). Signed out, the page asks the
  * user to sign in first; Privy's sign-in stays on this page, and the
- * handle waits in session storage, so the same request comes back.
+ * request waits in session storage, so the same one comes back.
  */
-export function ConsentAccount({ appId, clientId, handle, memory }: ConsentAccountProps) {
+export function ConsentAccount({ appId, clientId, request, memory }: ConsentAccountProps) {
   return (
     <AuthProvider appId={appId} clientId={clientId}>
-      <ConsentGate handle={handle} memory={memory} />
+      <ConsentGate request={request} memory={memory} />
     </AuthProvider>
   );
 }
 
-function ConsentGate({ handle, memory }: Pick<ConsentAccountProps, 'handle' | 'memory'>) {
+function ConsentGate({ request, memory }: Pick<ConsentAccountProps, 'request' | 'memory'>) {
   const t = useTranslations('Connect');
   const auth = useTranslations('Auth');
   const { ready, authenticated, login } = usePrivy();
@@ -55,13 +55,13 @@ function ConsentGate({ handle, memory }: Pick<ConsentAccountProps, 'handle' | 'm
       </section>
     );
   }
-  return <SignedInConsent handle={handle} memory={memory} />;
+  return <SignedInConsent request={request} memory={memory} />;
 }
 
-function SignedInConsent({ handle, memory }: Pick<ConsentAccountProps, 'handle' | 'memory'>) {
+function SignedInConsent({ request, memory }: Pick<ConsentAccountProps, 'request' | 'memory'>) {
   const t = useTranslations('Connect');
   const auth = useTranslations('Auth');
-  const { state, decide, retry } = useConsent(handle, memory);
+  const { state, decide, retry } = useConsent(request, memory);
   switch (state.phase) {
     case 'loading':
       return <p role="status">{auth('loading')}</p>;
@@ -78,6 +78,10 @@ function SignedInConsent({ handle, memory }: Pick<ConsentAccountProps, 'handle' 
       );
     case 'unknown':
       return <Notice text={t('unknown')} />;
+    case 'invalid':
+      return <Notice text={t('pageError.invalid_request')} />;
+    case 'too_many':
+      return <Notice text={t('tooMany')} />;
     case 'onboarding':
       return <Notice text={t('onboarding')} home />;
     default:

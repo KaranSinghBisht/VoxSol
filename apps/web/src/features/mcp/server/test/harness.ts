@@ -29,7 +29,6 @@ export function oauthParts(clients?: readonly RegisteredClient[]) {
   const tokenLog = vi.fn<ServerLog>();
   const authorizeDeps: AuthorizeDeps = {
     config: CONFIG,
-    store,
     ...(clients === undefined ? {} : { clients }),
   };
   const tokenDeps: TokenDeps = { config: CONFIG, store, log: tokenLog };

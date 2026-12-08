@@ -1,21 +1,25 @@
-import { DbError } from '@voxsol/db';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { authorize } from '../authorize';
+import { checkAuthorization, pendingRequestOf } from '../authorization-request';
 import { BETA_CLIENTS } from '../clients';
-import { secretHash } from '../secrets';
-import { authorizeRequest, oauthParts, type OAuthParts } from './harness';
-import { CLAUDE, CLAUDE_CODE, CONFIG, handleOf, LIVE_CONFIG, locationOf, pkce } from './support';
+import { authorizeRequest, oauthParts } from './harness';
+import { CLAUDE, CLAUDE_CODE, CONFIG, fragmentOf, LIVE_CONFIG, locationOf, pkce } from './support';
 
 const { challenge } = pkce();
 
-/** The pending request a consent link points at, read as its first viewer would claim it. */
-async function pendingOf(parts: OAuthParts, response: Response) {
-  return parts.store.claimPendingRequest(secretHash(handleOf(response)), 'viewer');
+/** The request the consent page would store from this fragment, after checking it again. */
+function pendingOf(response: Response, config = CONFIG) {
+  const fragment = fragmentOf(response);
+  const params = { ...fragment, response_type: 'code', code_challenge_method: 'S256' };
+  const check = checkAuthorization(params, config);
+  if (!check.ok) throw new Error('the fragment did not check out');
+  return pendingRequestOf(check.checked, config);
 }
 
 describe('GET /oauth/authorize: a request that checks out', () => {
-  it('stores it and sends the browser to the consent page with the handle in the fragment only', async () => {
+  it('stores nothing, and sends the browser to the consent page with the checked request in the fragment only', async () => {
     const parts = oauthParts();
+    const before = parts.dump();
     const response = await authorize(authorizeRequest(CLAUDE, challenge), parts.authorizeDeps);
     expect(response.status).toBe(303);
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -23,8 +27,15 @@ describe('GET /oauth/authorize: a request that checks out', () => {
     expect(location.origin + location.pathname + location.search).toBe(
       'https://voxsol.app/connect',
     );
-    expect(location.hash).toMatch(/^#request=vxs_rq_[A-Za-z0-9_-]{43}$/);
-    expect(await pendingOf(parts, response)).toEqual({
+    expect(fragmentOf(response)).toEqual({
+      client_id: CLAUDE.clientId,
+      redirect_uri: CLAUDE.redirectUri,
+      code_challenge: challenge,
+      scope: 'read propose',
+      state: 'claude-state-1',
+    });
+    expect(parts.dump()).toBe(before);
+    expect(pendingOf(response)).toEqual({
       clientId: CLAUDE.clientId,
       clientName: 'Claude',
       redirectUri: CLAUDE.redirectUri,
@@ -34,14 +45,12 @@ describe('GET /oauth/authorize: a request that checks out', () => {
       offered: ['read', 'propose'],
       downgraded: false,
     });
-    // Only the handle's hash is kept.
-    expect(parts.dump()).not.toContain(handleOf(response));
   });
 
   it('offers Claude Code read only, on whatever loopback port it picked, and says it was cut', async () => {
     const parts = oauthParts();
     const response = await authorize(authorizeRequest(CLAUDE_CODE, challenge), parts.authorizeDeps);
-    expect(await pendingOf(parts, response)).toMatchObject({
+    expect(pendingOf(response)).toMatchObject({
       clientName: 'Claude Code',
       redirectUri: 'http://localhost:3118/callback',
       offered: ['read'],
@@ -52,7 +61,7 @@ describe('GET /oauth/authorize: a request that checks out', () => {
   it('treats a missing resource as this server, and no scope as read', async () => {
     const parts = oauthParts();
     const request = authorizeRequest(CLAUDE, challenge, { resource: undefined, scope: undefined });
-    const pending = await pendingOf(parts, await authorize(request, parts.authorizeDeps));
+    const pending = pendingOf(await authorize(request, parts.authorizeDeps));
     expect(pending).toMatchObject({ resource: CONFIG.resource, offered: ['read'] });
   });
 });
@@ -192,29 +201,6 @@ describe('the scopes on offer today', () => {
     const parts = oauthParts();
     const deps = { ...parts.authorizeDeps, config: LIVE_CONFIG };
     const response = await authorize(authorizeRequest(CLAUDE, challenge), deps);
-    expect(await pendingOf(parts, response)).toMatchObject({
-      offered: ['read'],
-      downgraded: true,
-    });
-  });
-});
-
-describe('a request the store cannot take', () => {
-  it('goes back to the client as temporarily_unavailable, logged by its code only', async () => {
-    const parts = oauthParts();
-    const log = vi.fn();
-    const store = {
-      ...parts.store,
-      savePendingRequest: () => Promise.reject(new DbError('conflict', 'VX012')),
-    };
-    const response = await authorize(authorizeRequest(CLAUDE, challenge), {
-      config: CONFIG,
-      store,
-      log,
-    });
-    const location = locationOf(response);
-    expect(location.origin + location.pathname).toBe(CLAUDE.redirectUri);
-    expect(location.searchParams.get('error')).toBe('temporarily_unavailable');
-    expect(log).toHaveBeenCalledWith('mcp.request_not_saved', { code: 'conflict' });
+    expect(pendingOf(response, LIVE_CONFIG)).toMatchObject({ offered: ['read'], downgraded: true });
   });
 });

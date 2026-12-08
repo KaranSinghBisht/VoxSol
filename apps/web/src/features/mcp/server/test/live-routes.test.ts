@@ -9,7 +9,7 @@ import {
   revokeRoute,
   tokenRoute,
 } from '../live-routes';
-import { connectOffer, consentDecisionLive, consentDetailsLive } from '../live-user-routes';
+import { connectOffer, consentDecisionLive, consentOpenLive } from '../live-user-routes';
 import { mcpSite } from '../switch';
 import { authorizeRequest } from './harness';
 import { modernRequest } from './mcp-client';
@@ -31,7 +31,7 @@ const ROUTES = [
   ['POST /oauth/revoke', revokeRoute, () => formPost(`${LOCAL}/oauth/revoke`, {})],
   ['POST /mcp', mcpRoute, () => at('/mcp', { method: 'POST' })],
   ['GET /mcp', otherMethod('POST'), () => at('/mcp')],
-  ['POST /api/mcp/consent/details', consentDetailsLive, () => at('/api/mcp/consent/details')],
+  ['POST /api/mcp/consent/open', consentOpenLive, () => at('/api/mcp/consent/open')],
   ['POST /api/mcp/consent', consentDecisionLive, () => at('/api/mcp/consent')],
 ] as const;
 
@@ -100,7 +100,7 @@ describe('the switch on, and the site', () => {
     expect([other.status, other.headers.get('allow')]).toEqual([405, 'POST']);
   });
 
-  it('sends an unknown client to our own page only, and a known one back with temporarily_unavailable when no database is set', async () => {
+  it('sends an unknown client to our own page only, and a known one to the consent page, writing nothing', async () => {
     const unknown = await authorizeRoute(
       at('/oauth/authorize?client_id=https://evil.example/c&redirect_uri=https://evil.example/cb'),
       ON,
@@ -113,11 +113,10 @@ describe('the switch on, and the site', () => {
       authorizeRequest(CLAUDE, pkce().challenge, { resource: `${LOCAL}/mcp` }).url,
     ).search;
     const known = at(`/oauth/authorize${query}`);
-    const back = new URL((await authorizeRoute(known, ON)).headers.get('location') ?? '');
-    expect([back.origin + back.pathname, back.searchParams.get('error')]).toEqual([
-      CLAUDE.redirectUri,
-      'temporarily_unavailable',
-    ]);
+    // No database is configured here: the request still reaches the consent page, since nothing is stored.
+    const page = new URL((await authorizeRoute(known, ON)).headers.get('location') ?? '');
+    expect([page.origin + page.pathname, page.search]).toEqual([`${LOCAL}/connect`, '']);
+    expect(new URLSearchParams(page.hash.slice(1)).get('client_id')).toBe(CLAUDE.clientId);
   });
 
   it('answers a token request 503 with a fixed code when there is no database', async () => {

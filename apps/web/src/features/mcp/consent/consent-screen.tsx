@@ -23,11 +23,12 @@ interface ConsentScreenProps {
 }
 
 /**
- * The decision, in the order a person should read it: who is asking and
- * that they should only go on if they started this themselves; what it
- * will read; what it can never do; where the browser goes next (with the
- * loopback warning for Claude Code); how to undo it; then two explicit
- * buttons. Every word comes from the message files, and the only values
+ * The decision, in the order a person should read it: who is asking;
+ * what it will read; what it can never do; where the browser goes next
+ * (with the loopback warning for Claude Code); how to undo it; then, right
+ * above two explicit buttons, that they should only go on if they started
+ * this themselves on this device a moment ago, and refuse if a link or a
+ * message brought them here (the forwarded-link risk in the README). Every word comes from the message files, and the only values
  * are the client's name from the compiled list and two host names the
  * server derived from it. Nothing the client sent appears here.
  */
@@ -57,7 +58,6 @@ function WhoAsks({
       <h1 id={titleId} className="text-2xl font-bold tracking-tight">
         {t('title', { client })}
       </h1>
-      <p className="font-medium">{t('startedHere', { client })}</p>
       <p className="text-muted-foreground">
         {t('clientFrom', { client, host: screen.client.host })}
       </p>
@@ -110,6 +110,9 @@ function Decision({ state, decide }: ConsentScreenProps) {
   };
   return (
     <>
+      <p className="rounded-lg border-2 border-border p-3 font-semibold">
+        {t('onlyIfYouStarted', { client })}
+      </p>
       <div className="flex flex-wrap gap-3">
         <button
           type="button"

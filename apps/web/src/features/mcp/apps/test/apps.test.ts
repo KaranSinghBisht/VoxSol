@@ -69,6 +69,9 @@ describe('Connected apps, as the browser reads them', () => {
       'mismatch',
     );
     expect(eventKey({ ...base, kind: 'reused', token: 'refresh' })).toBe('reusedRefresh');
+    expect(eventKey({ ...base, kind: 'revoked', by: 'operator', connected: true })).toBe(
+      'revokedOperator',
+    );
   });
 
   it('gives Claude Code the documented one-line command', () => {

@@ -11,7 +11,7 @@ import { tokenEndpoint } from '../token-endpoint';
 import { appCalls, redirectOf, signedInUser } from './consent-support';
 import { exchangeRequest, issued, oauthParts, refreshRequest, type TestClient } from './harness';
 import { legacyInitialize, legacyRequest, modernRequest, rpcMessage } from './mcp-client';
-import { CLAUDE, CLAUDE_CODE, CONFIG, handleOf, pkce } from './support';
+import { CLAUDE, CLAUDE_CODE, CONFIG, fragmentOf, pkce } from './support';
 
 let database: TestDatabase;
 let privy: TestPrivy;
@@ -54,7 +54,7 @@ async function browserLeg(
     scope: found.scope ?? '',
     state: 'opaque-to-us',
   }).toString();
-  return handleOf(await authorize(new Request(url), parts.authorizeDeps));
+  return fragmentOf(await authorize(new Request(url), parts.authorizeDeps));
 }
 
 describe('Claude connects, works, refreshes, and the user disconnects it', () => {
@@ -64,8 +64,9 @@ describe('Claude connects, works, refreshes, and the user disconnects it', () =>
     const user = await signedInUser(database.app, privy);
     const found = await discover(parts);
     const { verifier, challenge } = pkce();
-    const handle = await browserLeg(parts, CLAUDE, found, challenge);
-    const [, screen] = await read(await calls.details(user.token, handle));
+    const fragment = await browserLeg(parts, CLAUDE, found, challenge);
+    const [, screen] = await read(await calls.open(user.token, fragment));
+    const handle = (screen as { request: string }).request;
     expect(screen).toMatchObject({ client: { host: 'claude.ai' }, offered: ['read', 'propose'] });
     const back = await redirectOf(
       await calls.decide(user.token, handle, true, ['read', 'propose']),
@@ -128,9 +129,9 @@ describe('Claude Code, read only in the beta, never holds propose', () => {
     const calls = appCalls(parts, database.app, privy);
     const user = await signedInUser(database.app, privy);
     const { verifier, challenge } = pkce();
-    const handle = await browserLeg(parts, CLAUDE_CODE, await discover(parts), challenge);
-
-    const [, screen] = await read(await calls.details(user.token, handle));
+    const fragment = await browserLeg(parts, CLAUDE_CODE, await discover(parts), challenge);
+    const [, screen] = await read(await calls.open(user.token, fragment));
+    const handle = (screen as { request: string }).request;
     expect(screen).toMatchObject({
       client: { host: 'claude.ai', name: 'Claude Code' },
       loopback: true,

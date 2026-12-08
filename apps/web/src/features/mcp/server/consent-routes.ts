@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 import { answerOk, refuse } from '@/server/route-answers';
 import { writeRoute, type UserRoute } from '@/server/user-route';
-import { BETA_CLIENTS, registeredClient, type RegisteredClient } from './clients';
+import type { RegisteredClient } from './clients';
 import type { McpConfig } from './config';
 import { isLoopbackRedirect, redirectHost } from './redirect-uri';
 import { approvedScopes, SCOPES, type Scope } from './scopes';
@@ -12,23 +12,28 @@ import { hasSecretShape, newSecret, secretHash } from './secrets';
 import type { OAuthStore, PendingRequest } from './store';
 
 /**
- * The consent page's two calls. Both are user routes (server/README.md):
- * the Privy access token in the Authorization header is the sign-in, so the
- * "bridge" is the route kit itself. Both are POSTs carrying the request's
- * handle in the body, so it never appears in a URL the server logs. No cookie session exists to forge: a
- * cross-site page can't attach the header, and the kit also refuses a write
- * from any Origin but our own. The page itself must refuse to be framed,
- * which the site's CSP (`frame-ancestors 'none'`) and X-Frame-Options
- * already do for every page.
+ * The consent page's two calls (the first is consent-open.ts). Both are
+ * user routes (server/README.md): the Privy access token in the
+ * Authorization header is the sign-in, so the "bridge" is the route kit
+ * itself, with its per-user write budget. Both are POSTs, so nothing about
+ * the request appears in a URL the server logs. No cookie session exists
+ * to forge: a cross-site page can't attach the header, and the kit also
+ * refuses a write from any Origin but our own. The page itself must refuse
+ * to be framed, which the site's CSP (`frame-ancestors 'none'`) and
+ * X-Frame-Options already do for every page.
  */
 export const CONSENT_ERRORS = {
   ...KIT_ERRORS,
-  /** No such request, it expired (10 minutes), was decided, or another user opened it first. */
+  /** No such request of this user's: it expired (10 minutes), was decided, or never existed. */
   request_unknown: 404,
+  /** The parameters the page sent back don't pass /oauth/authorize's checks. */
+  request_invalid: 400,
+  /** The user already has 5 requests waiting (MAX_WAITING_REQUESTS). */
+  too_many_waiting: 409,
   /** The decision approves a scope the screen didn't offer, or leaves out `read`. */
   scope_not_offered: 422,
 } as const;
-type ConsentError = keyof typeof CONSENT_ERRORS;
+export type ConsentError = keyof typeof CONSENT_ERRORS;
 
 export interface ConsentDeps {
   readonly config: McpConfig;
@@ -40,7 +45,6 @@ export interface ConsentDeps {
 
 const RequestHandle = z.string().refine((value) => hasSecretShape(value, 'request'));
 
-export const ConsentRequest = z.strictObject({ request: RequestHandle });
 export const ConsentDecision = z.strictObject({
   request: RequestHandle,
   approve: z.boolean(),
@@ -55,7 +59,7 @@ export const ConsentDecision = z.strictObject({
  * and nothing the client wrote, not even its `state`. A loopback redirect
  * is flagged: any program on the user's computer could be listening there.
  */
-function screenOf(request: PendingRequest, client: RegisteredClient) {
+export function screenOf(request: PendingRequest, client: RegisteredClient) {
   return {
     client: { host: new URL(client.clientId).hostname, name: client.name },
     redirectHost: redirectHost(request.redirectUri),
@@ -63,32 +67,6 @@ function screenOf(request: PendingRequest, client: RegisteredClient) {
     offered: request.offered,
     downgraded: request.downgraded,
   };
-}
-
-/**
- * POST /api/mcp/consent/details with `{ request }`: the request, claimed by
- * the first user who opens it (a write, since claiming is one). A request
- * whose client has left the compiled list since is unknown.
- */
-export function consentDetailsRoute(deps: ConsentDeps): UserRoute {
-  return writeRoute<z.infer<typeof ConsentRequest>, undefined, ConsentError>({
-    name: 'mcp.consent_details',
-    routePath: '/api/mcp/consent/details/route',
-    errors: CONSENT_ERRORS,
-    onboarding: 'required',
-    input: ConsentRequest,
-    screening: 'none',
-    idempotency: 'none',
-    handle: async (call) => {
-      const pending = await deps
-        .storeFor(call.db)
-        .claimPendingRequest(secretHash(call.input.request), call.user.id);
-      const client =
-        pending === null ? null : registeredClient(pending.clientId, deps.clients ?? BETA_CLIENTS);
-      if (pending === null || client === null) return refuse('request_unknown');
-      return answerOk(screenOf(pending, client));
-    },
-  });
 }
 
 /** Where the browser goes next: the client's redirect URI with a code or an error, and `iss`. */
@@ -153,7 +131,7 @@ export function consentDecisionRoute(deps: ConsentDeps): UserRoute {
     handle: async (call) => {
       const hash = secretHash(call.input.request);
       const store = deps.storeFor(call.db);
-      const seen = await store.claimPendingRequest(hash, call.user.id);
+      const seen = await store.readPendingRequest(hash, call.user.id);
       if (seen === null) return refuse('request_unknown');
       const scopes = call.input.approve ? approvedScopes(seen.offered, call.input.scopes) : [];
       if (scopes === null) return refuse('scope_not_offered');

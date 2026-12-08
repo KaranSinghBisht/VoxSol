@@ -173,15 +173,16 @@ const McpConnectEntry = accountEntry(
 
 /**
  * A live connection ended: by the user (Connected apps), by the client
- * itself (RFC 7009), by a newer connection to the same client, or by a
- * code exchange that failed its checks. `connected` says whether it had
+ * itself (RFC 7009), by a newer connection to the same client, by a code
+ * exchange that failed its checks, or by the owner ending every connection
+ * at once (`operator`, written by voxsol.revoke_all_oauth_grants). `connected` says whether it had
  * ever completed, so an approval that never did reads as one.
  */
 const McpRevokeEntry = accountEntry(
   'mcp_revoke',
   z.strictObject({
     ...Connection,
-    by: z.enum(['user', 'client', 'replaced', 'mismatch']),
+    by: z.enum(['user', 'client', 'replaced', 'mismatch', 'operator']),
     connected: z.boolean(),
   }),
 );

@@ -1,41 +1,54 @@
 import type { ApiOutcome } from '@/features/auth/api-outcome';
-import type { ConsentScreen, DecisionAnswer, DetailsAnswer } from './consent-api';
+import type { ConsentScreen, DecisionAnswer, OpenAnswer } from './consent-api';
 
 /**
  * The consent page once the user is signed in, as a state machine the
  * tests drive without React:
- * - loading: reading the request;
+ * - loading: the server is checking the request again and storing it;
  * - screen: the details, waiting for an explicit tap (nothing is decided
  *   by default, on a timer or on load);
  * - deciding: the tap was sent;
  * - leaving: the browser is going back to the client, with `url`;
- * - unknown: expired, decided, someone else's, or never existed;
+ * - unknown: the stored request expired or was decided meanwhile;
+ * - invalid: the request didn't pass the server's checks (a damaged or
+ *   forged link);
+ * - too_many: the user already has 5 requests waiting;
  * - onboarding: the user has to finish setting up VoxSol first;
- * - failed: no usable answer; a retry reads the request again.
+ * - failed: no usable answer; a retry opens the request again.
  */
 export type ConsentState =
-  | { readonly phase: 'loading' | 'unknown' | 'onboarding' | 'failed' }
-  | { readonly phase: 'screen'; readonly screen: ConsentScreen }
-  | { readonly phase: 'deciding'; readonly screen: ConsentScreen; readonly approve: boolean }
+  | {
+      readonly phase: 'loading' | 'unknown' | 'invalid' | 'too_many' | 'onboarding' | 'failed';
+    }
+  | { readonly phase: 'screen'; readonly screen: ConsentScreen; readonly handle: string }
+  | {
+      readonly phase: 'deciding';
+      readonly screen: ConsentScreen;
+      readonly handle: string;
+      readonly approve: boolean;
+    }
   | {
       readonly phase: 'leaving';
       readonly screen: ConsentScreen;
+      readonly handle: string;
       readonly approve: boolean;
       readonly url: string;
     };
 
 export type ConsentEvent =
-  | { readonly type: 'details'; readonly outcome: ApiOutcome<DetailsAnswer> }
+  | { readonly type: 'opened'; readonly outcome: ApiOutcome<OpenAnswer> }
   | { readonly type: 'decide'; readonly approve: boolean }
   | { readonly type: 'decided'; readonly outcome: ApiOutcome<DecisionAnswer> }
   | { readonly type: 'retry' };
 
 export const START: ConsentState = { phase: 'loading' };
 
-function afterDetails(outcome: ApiOutcome<DetailsAnswer>): ConsentState {
+function afterOpening(outcome: ApiOutcome<OpenAnswer>): ConsentState {
   if (outcome.kind !== 'ok') return { phase: 'failed' };
   const answer = outcome.value;
-  if (answer.kind === 'screen') return { phase: 'screen', screen: answer.screen };
+  if (answer.kind === 'screen') {
+    return { phase: 'screen', screen: answer.screen, handle: answer.handle };
+  }
   return { phase: answer.kind };
 }
 
@@ -49,11 +62,11 @@ function afterDecision(state: ConsentState, outcome: ApiOutcome<DecisionAnswer>)
 /** The next state. A tap counts only on the screen, and only once. */
 export function consentStep(state: ConsentState, event: ConsentEvent): ConsentState {
   switch (event.type) {
-    case 'details':
-      return state.phase === 'loading' ? afterDetails(event.outcome) : state;
+    case 'opened':
+      return state.phase === 'loading' ? afterOpening(event.outcome) : state;
     case 'decide':
       return state.phase === 'screen'
-        ? { phase: 'deciding', screen: state.screen, approve: event.approve }
+        ? { ...state, phase: 'deciding', approve: event.approve }
         : state;
     case 'decided':
       return afterDecision(state, event.outcome);

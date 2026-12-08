@@ -56,7 +56,7 @@ const EventRow = z
         kind: z.literal('mcp_revoke'),
         data: z.object({
           ...Base,
-          by: z.enum(['user', 'client', 'replaced', 'mismatch']),
+          by: z.enum(['user', 'client', 'replaced', 'mismatch', 'operator']),
           connected: z.boolean(),
         }),
       }),
@@ -110,6 +110,19 @@ export function appsPart(
     revokeGrantForUser: (userId, grantId) => revokeGrantForUser(db, userId, grantId),
     listConnectionEvents: (userId, limit) => listConnectionEvents(db, userId, limit),
   };
+}
+
+/**
+ * Ends every live connection, each audited (migration 0013,
+ * voxsol.revoke_all_oauth_grants). Owner only: for an operator's script
+ * with the owner's connection, when switching the connection off for good;
+ * the app's role gets permission_denied. Returns how many it ended.
+ */
+export async function revokeAllOAuthGrants(db: Queryable): Promise<number> {
+  return guard(async () => {
+    const rows = await db`select voxsol.revoke_all_oauth_grants() as ended`;
+    return Number(parseRow(z.object({ ended: z.string() }), rows[0]).ended);
+  });
 }
 
 /**

@@ -15,7 +15,7 @@ import { liveToolDeps } from '../tools/live-deps';
 import { appCalls, redirectOf, signedInUser } from './consent-support';
 import { authorizeRequest, exchangeRequest, issued, refreshRequest } from './harness';
 import { legacyInitialize, legacyRequest, rpcMessage } from './mcp-client';
-import { CLAUDE, handleOf, LIVE_CONFIG, pkce } from './support';
+import { CLAUDE, fragmentOf, LIVE_CONFIG, pkce } from './support';
 import { HOLDINGS } from './tool-deps';
 
 let database: TestDatabase;
@@ -37,7 +37,7 @@ function postgresParts() {
   const budget = () => ({ ok: true as const });
   const mcp = mcpEndpoint({ config, store, budget, log: vi.fn<ServerLog>(), toolDeps });
   const tokenDeps = { config, store, log: vi.fn<ServerLog>() };
-  return { store, config, mcp, tokenDeps, authorizeDeps: { config, store } };
+  return { store, config, mcp, tokenDeps, authorizeDeps: { config } };
 }
 
 /** Every OAuth row, as the owner sees it, as text. */
@@ -62,9 +62,9 @@ async function connectClaude(parts: ReturnType<typeof postgresParts>, token: str
     authorizeRequest(CLAUDE, challenge, { scope: 'read' }),
     parts.authorizeDeps,
   );
-  const handle = handleOf(authorized);
-  const [status, screen] = await read(await calls.details(token, handle));
+  const [status, screen] = await read(await calls.open(token, fragmentOf(authorized)));
   expect([status, screen]).toMatchObject([200, { client: { name: 'Claude' }, offered: ['read'] }]);
+  const handle = (screen as { request: string }).request;
   const back = await redirectOf(await calls.decide(token, handle, true, ['read']));
   const code = back.searchParams.get('code') ?? '';
   const tokens = await issued(
@@ -141,9 +141,11 @@ describe('the live wiring on Postgres (PGlite), end to end', () => {
     const user = await signedInUser(database.app, privy);
     const first = await connectClaude(parts, user.token);
     const { challenge } = pkce();
-    const again = handleOf(
+    const fragment = fragmentOf(
       await authorize(authorizeRequest(CLAUDE, challenge, { scope: 'read' }), parts.authorizeDeps),
     );
+    const [, opened] = await read(await first.calls.open(user.token, fragment));
+    const again = (opened as { request: string }).request;
     expect((await first.calls.decide(user.token, again, true, ['read'])).status).toBe(200);
     const call = await parts.mcp(legacyRequest(first.tokens.access_token, 'tools/list'));
     expect(call.status).toBe(200);

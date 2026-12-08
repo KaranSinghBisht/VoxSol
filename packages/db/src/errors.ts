@@ -71,9 +71,9 @@ const OWN_STATES: Readonly<Record<string, DbErrorCode>> = {
   // the same message issued twice: apps/web maps every code to a status, and
   // the send route answers both by refusing another fresh transaction.
   VX011: 'conflict',
-  // 1,000 authorization requests already wait for a decision (0013). A
-  // conflict, like VX011: apps/web maps every code to a status, and the
-  // authorize route answers any refusal to store with temporarily_unavailable.
+  // The user already has 5 authorization requests waiting (0013). A
+  // conflict, like VX011; the OAuth store reads the SQLSTATE and answers
+  // `too_many` instead of throwing.
   VX012: 'conflict',
 };
 

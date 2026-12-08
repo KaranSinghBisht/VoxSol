@@ -144,8 +144,9 @@ export { canonicalJson } from './audit/canonical-json.ts';
 export type { AuditBreak, AuditChainReport } from './audit/audit-verify.ts';
 
 export { oauthStore } from './oauth/oauth-store.ts';
-export { pruneOAuth } from './oauth/oauth-apps.ts';
+export { pruneOAuth, revokeAllOAuthGrants } from './oauth/oauth-apps.ts';
 export {
+  MAX_WAITING_REQUESTS,
   OAUTH_SCOPES,
   type AccessLookup,
   type CodeRecord,

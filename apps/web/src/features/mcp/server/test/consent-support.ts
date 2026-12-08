@@ -9,10 +9,11 @@ import {
 import { onboardedUser, throwawayWallet } from '@/server/test/support/test-wallet';
 import { authorize } from '../authorize';
 import { connectedAppsRoute, revokeAppRoute } from '../connected-apps';
-import { consentDecisionRoute, consentDetailsRoute } from '../consent-routes';
+import { consentOpenRoute } from '../consent-open';
+import { consentDecisionRoute } from '../consent-routes';
 import type { Scope } from '../scopes';
 import { authorizeRequest, type OAuthParts, type TestClient } from './harness';
-import { CONFIG, handleOf } from './support';
+import { CONFIG, fragmentOf } from './support';
 
 /** The user's token and the page's origin when given; the kit's own origin otherwise. */
 function postOptions(token: string | undefined, origin: string | undefined) {
@@ -30,34 +31,47 @@ export async function signedInUser(db: Db, privy: TestPrivy) {
   return { user, token: await privy.tokenFor(privyUserId) };
 }
 
-/** Claude's authorization request, run: the handle on the consent page's URL. */
-export async function consentHandle(
+/** Claude's authorization request, run: the checked parameters in the consent page's fragment. */
+export async function consentFragment(
   parts: Pick<OAuthParts, 'authorizeDeps'>,
   client: TestClient,
   challenge: string,
   extra: Readonly<Record<string, string | undefined>> = {},
-): Promise<string> {
+): Promise<Record<string, string>> {
   const response = await authorize(authorizeRequest(client, challenge, extra), parts.authorizeDeps);
-  return handleOf(response);
+  return fragmentOf(response);
 }
+
+/** The consent page's first call for a signed-in user: the handle of the request it stored. */
+export async function openedHandle(
+  calls: AppCalls,
+  token: string,
+  fragment: Readonly<Record<string, string>>,
+): Promise<string> {
+  const response = await calls.open(token, fragment);
+  const body = (await response.json()) as { request?: string };
+  if (response.status !== 200 || body.request === undefined) {
+    throw new Error(`open answered ${String(response.status)}`);
+  }
+  return body.request;
+}
+
+export type AppCalls = ReturnType<typeof appCalls>;
 
 /** The consent page and Connected apps, as the browser calls them with the user's Privy token. */
 export function appCalls(parts: Pick<OAuthParts, 'store'>, db: Db, privy: TestPrivy) {
   const storeFor = () => parts.store;
   const offer = { connectorUrl: CONFIG.resource };
   const routes = {
-    details: consentDetailsRoute({ config: CONFIG, storeFor }),
+    open: consentOpenRoute({ config: CONFIG, storeFor }),
     decision: consentDecisionRoute({ config: CONFIG, storeFor }),
     apps: connectedAppsRoute({ storeFor, offer }),
     revoke: revokeAppRoute({ storeFor }),
   };
   const { deps } = routeDeps(privy, db);
   return {
-    details: (token: string | undefined, handle: string, origin?: string) =>
-      routes.details(
-        post('/api/mcp/consent/details', { request: handle }, postOptions(token, origin)),
-        deps,
-      ),
+    open: (token: string | undefined, fragment: unknown, origin?: string) =>
+      routes.open(post('/api/mcp/consent/open', fragment, postOptions(token, origin)), deps),
     decide: (
       token: string | undefined,
       handle: string,

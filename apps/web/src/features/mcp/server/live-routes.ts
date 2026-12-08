@@ -71,9 +71,7 @@ export const protectedResourceRoute: Live = (request, env) =>
 export const authorizationServerRoute: Live = (request, env) =>
   served(request, env, (config) => Promise.resolve(authorizationServerMetadataResponse(config)));
 
-export const authorizeRoute: Live = oauth((request, config, store) =>
-  authorize(request, { config, store }),
-);
+export const authorizeRoute: Live = oauth((request, config) => authorize(request, { config }));
 
 export const tokenRoute: Live = oauth((request, config, store) =>
   tokenEndpoint(request, { config, store }),

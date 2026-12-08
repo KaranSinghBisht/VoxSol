@@ -8,9 +8,10 @@
  *
  * On (a second local `next start` with MCP_ENABLED=1): both discovery
  * documents for this one origin asking for `read` only, the 401 challenge
- * on /mcp without a token, and an authorization request from an unknown
- * client that is never redirected to the address it named: only to our
- * own error page. Every request here is read-only or refused, so it is
+ * on /mcp without a token, Claude's authorization request reaching our
+ * consent page with nothing stored (this run has no database), and one
+ * from an unknown client that is never redirected to the address it
+ * named: only to our own error page. Every request here is read-only or refused, so it is
  * safe against a deployment.
  */
 
@@ -109,6 +110,42 @@ function challenge(): McpCheck {
 }
 
 /** An unknown client: sent to our own error page only, never to the redirect it named. */
+/**
+ * Claude's own request: sent to our consent page with the checked request
+ * in the fragment only, and nothing stored (this run has no database, so a
+ * write would have failed).
+ */
+function knownClient(): McpCheck {
+  return {
+    name: 'GET /oauth/authorize (Claude, on)',
+    run: async (origin) => {
+      const query = new URLSearchParams({
+        response_type: 'code',
+        client_id: 'https://claude.ai/oauth/mcp-oauth-client-metadata',
+        redirect_uri: 'https://claude.ai/api/mcp/auth_callback',
+        code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+        code_challenge_method: 'S256',
+        resource: `${origin}/mcp`,
+        scope: 'read',
+        state: 'smoke',
+      });
+      const response = await fetch(`${origin}/oauth/authorize?${query.toString()}`, {
+        redirect: 'manual',
+      });
+      await response.arrayBuffer();
+      const location = response.headers.get('location') ?? '';
+      const [page = '', fragment = ''] = location.split('#');
+      const carried = new URLSearchParams(fragment).get('client_id');
+      const problems = [
+        ...statusIs(response, 303),
+        ...(page === `${origin}/connect` ? [] : [`goes to ${page}, expected our consent page`]),
+        ...(carried === query.get('client_id') ? [] : ['the fragment does not carry the request']),
+      ];
+      return { detail: `${String(response.status)} to ${page}#...`, problems };
+    },
+  };
+}
+
 function unknownClient(): McpCheck {
   const elsewhere = 'https://attacker.example/callback';
   return {
@@ -145,7 +182,7 @@ const OFF_PATHS: readonly (readonly [string, string])[] = [
   ['POST', '/oauth/revoke'],
   ['POST', '/mcp'],
   ['GET', '/mcp'],
-  ['POST', '/api/mcp/consent/details'],
+  ['POST', '/api/mcp/consent/open'],
   ['POST', '/api/mcp/consent'],
 ];
 
@@ -174,6 +211,7 @@ export function mcpChecks(mode: McpMode, page: PageCheck): readonly McpCheck[] {
       scopes_supported: ['read'],
     })),
     challenge(),
+    knownClient(),
     unknownClient(),
     ...always,
     page('/en/connect', 200),

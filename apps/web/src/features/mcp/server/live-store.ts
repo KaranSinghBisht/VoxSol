@@ -15,7 +15,7 @@ function unconfiguredStore(): OAuthStore {
   const fail = () => Promise.reject(new DbError('unavailable'));
   return {
     savePendingRequest: fail,
-    claimPendingRequest: fail,
+    readPendingRequest: fail,
     takePendingRequest: fail,
     createGrant: fail,
     redeemCode: fail,

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { verifyAuditChain } from '../src/audit/audit-log.ts';
 import { toDbError } from '../src/errors.ts';
-import { pruneOAuth } from '../src/oauth/oauth-apps.ts';
+import { pruneOAuth, revokeAllOAuthGrants } from '../src/oauth/oauth-apps.ts';
 import { oauthStore } from '../src/oauth/oauth-store.ts';
 import { eraseUser } from '../src/users/erase.ts';
 import { ageOAuth } from './support/ageing.ts';
@@ -152,26 +152,45 @@ describe('the OAuth tables, as the app role', () => {
 });
 
 describe('waiting requests', () => {
-  it('refuses the 1,001st waiting request, and takes one again once some expire', async () => {
+  it('are written only with their user, who can never be changed, and decided once', async () => {
     const store = oauthStore(database.app);
-    await database.asOwner(
-      (sql) => sql`
-        insert into voxsol.oauth_requests (
-          handle_hash, client_id, client_name, redirect_uri, code_challenge, resource, offered,
-          downgraded, lifetime_seconds
-        )
-        select encode(sha256(convert_to('cap' || n::text, 'UTF8')), 'hex'), ${REQUEST.clientId},
-          'Claude', ${REQUEST.redirectUri}, ${REQUEST.codeChallenge}, ${REQUEST.resource},
-          array['read'], false, 600
-        from generate_series(1, 1000 - (
-          select count(*) from voxsol.oauth_requests where not taken and expires_at > voxsol.clock()
-        )::int) n
-      `,
-    );
-    await expectDbError(store.savePendingRequest(randomHash(), REQUEST, 600), 'conflict');
-    await ageOAuth(database, 600);
-    await store.savePendingRequest(randomHash(), REQUEST, 600);
-    expect(await pruneOAuth(database.app)).toBeGreaterThanOrEqual(1000);
+    const [owner, other] = [await newUser(database.app), await newUser(database.app)];
+    const hash = randomHash();
+    await store.savePendingRequest(hash, REQUEST, owner.id, 600);
+    const app = database.app;
+    const moveTo = () =>
+      app`update voxsol.oauth_requests set user_id = ${other.id} where handle_hash = ${hash}`;
+    expect(await failure(moveTo)).toBe('permission_denied');
+    const ownerless = () => app`
+      insert into voxsol.oauth_requests (
+        handle_hash, client_id, client_name, redirect_uri, code_challenge, resource, offered,
+        downgraded, lifetime_seconds
+      ) values (
+        ${randomHash()}, ${REQUEST.clientId}, 'Claude', ${REQUEST.redirectUri},
+        ${REQUEST.codeChallenge}, ${REQUEST.resource}, array['read'], false, 600
+      )
+    `;
+    expect(await failure(ownerless)).toBe('invalid_input');
+    await store.takePendingRequest(hash, owner.id);
+    const undecide = () =>
+      app`update voxsol.oauth_requests set taken = false where handle_hash = ${hash}`;
+    expect(await failure(undecide)).toBe('immutable');
+  });
+});
+
+describe('ending every connection at once', () => {
+  it('is the owner’s alone, and audits each connection it ends', async () => {
+    const run = subject();
+    const userId = (await newUser(database.app)).id;
+    const { grant, tokens } = await connectedGrant(run, userId);
+    await expectDbError(revokeAllOAuthGrants(database.app), 'permission_denied');
+    expect(await run.store.findAccessToken(tokens.access)).not.toBeNull();
+    expect(await database.asOwner((sql) => revokeAllOAuthGrants(sql))).toBeGreaterThanOrEqual(1);
+    expect(await run.store.findAccessToken(tokens.access)).toBeNull();
+    const [latest] = await run.store.listConnectionEvents(userId, 1);
+    expect(latest).toMatchObject({ kind: 'revoked', by: 'operator', grantId: grant.id });
+    expect(await verifyAuditChain(database.app, userId)).toMatchObject({ ok: true, length: 2 });
+    expect(await database.asOwner((sql) => revokeAllOAuthGrants(sql))).toBe(0);
   });
 });
 
@@ -204,8 +223,7 @@ describe('erasing a user', () => {
     const run = subject();
     const userId = (await newUser(database.app)).id;
     const hash = randomHash();
-    await run.store.savePendingRequest(hash, REQUEST, 600);
-    await run.store.claimPendingRequest(hash, userId);
+    await run.store.savePendingRequest(hash, REQUEST, userId, 600);
     const { grant } = await connectedGrant(run, userId);
     await database.asOwner((sql) => eraseUser(sql, userId));
     const rows = await database.asOwner(

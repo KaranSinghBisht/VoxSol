@@ -64,7 +64,7 @@ export function locationOf(response: Response): URL {
   return new URL(location);
 }
 
-/** The consent page's request handle, from the fragment of the authorize redirect. */
-export function handleOf(response: Response): string {
-  return new URLSearchParams(locationOf(response).hash.slice(1)).get('request') ?? '';
+/** The checked parameters /oauth/authorize put in the consent page's fragment. */
+export function fragmentOf(response: Response): Record<string, string> {
+  return Object.fromEntries(new URLSearchParams(locationOf(response).hash.slice(1)));
 }

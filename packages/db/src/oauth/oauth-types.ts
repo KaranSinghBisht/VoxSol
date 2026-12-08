@@ -13,6 +13,9 @@
  */
 
 export const OAUTH_SCOPES = ['read', 'propose'] as const;
+
+/** How many requests one user may have waiting at once (the insert trigger in 0013). */
+export const MAX_WAITING_REQUESTS = 5;
 export type OAuthScope = (typeof OAUTH_SCOPES)[number];
 
 /** An authorization request waiting for the user's decision. */
@@ -103,8 +106,12 @@ export interface NewGrant {
   readonly lifetimeSeconds: number;
 }
 
-/** Who or what ended a connection, as the audit log and Connected apps say it. */
-export type RevokedBy = 'user' | 'client' | 'replaced' | 'mismatch';
+/**
+ * Who or what ended a connection, as the audit log and Connected apps say
+ * it. `operator`: the owner ended every connection at once
+ * (voxsol.revoke_all_oauth_grants).
+ */
+export type RevokedBy = 'user' | 'client' | 'replaced' | 'mismatch' | 'operator';
 
 /** One of the user's connection events, from their audit chain, newest first. */
 export type ConnectionEvent = {
@@ -119,14 +126,19 @@ export type ConnectionEvent = {
 );
 
 export interface OAuthStore {
-  /** Keeps a request under the hash of its handle, for `lifetimeSeconds`. */
-  savePendingRequest(hash: string, request: PendingRequest, lifetimeSeconds: number): Promise<void>;
   /**
-   * The request, if unexpired, undecided, and either unclaimed (it becomes
-   * this user's) or already this user's: the first signed-in user to open
-   * the consent link owns it, and nobody else can see or decide it.
+   * Keeps a request the signed-in user opened, under the hash of its handle,
+   * for `lifetimeSeconds`; `too_many` when the user already has
+   * MAX_WAITING_REQUESTS waiting. Nothing is stored before sign-in.
    */
-  claimPendingRequest(hash: string, userId: string): Promise<PendingRequest | null>;
+  savePendingRequest(
+    hash: string,
+    request: PendingRequest,
+    userId: string,
+    lifetimeSeconds: number,
+  ): Promise<'saved' | 'too_many'>;
+  /** The user's own request, if unexpired and undecided; nobody else's. */
+  readPendingRequest(hash: string, userId: string): Promise<PendingRequest | null>;
   /** Marks the user's claimed request decided and returns it: at most one decision per request. */
   takePendingRequest(hash: string, userId: string): Promise<PendingRequest | null>;
   /**

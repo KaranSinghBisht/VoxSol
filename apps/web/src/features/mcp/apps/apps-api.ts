@@ -23,7 +23,7 @@ const AppEvent = z.discriminatedUnion('kind', [
   z.object({
     ...EventBase,
     kind: z.literal('revoked'),
-    by: z.enum(['user', 'client', 'replaced', 'mismatch']),
+    by: z.enum(['user', 'client', 'replaced', 'mismatch', 'operator']),
     connected: z.boolean(),
   }),
   z.object({ ...EventBase, kind: z.literal('reused'), token: z.enum(['code', 'refresh']) }),
