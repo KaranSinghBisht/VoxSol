@@ -61,6 +61,9 @@ describe('with the switch off', () => {
     ['unset', ENV],
     ['"0"', { ...ENV, VOICE_ENABLED: '0', SARVAM_API_KEY: TEST_KEY }],
     ['"true"', { ...ENV, VOICE_ENABLED: 'true', SARVAM_API_KEY: TEST_KEY }],
+    ['empty', { ...ENV, VOICE_ENABLED: '', SARVAM_API_KEY: TEST_KEY }],
+    ['" 1"', { ...ENV, VOICE_ENABLED: ' 1', SARVAM_API_KEY: TEST_KEY }],
+    ['"1" and a newline', { ...ENV, VOICE_ENABLED: '1\n', SARVAM_API_KEY: TEST_KEY }],
     ['on without a key', { ...ENV, VOICE_ENABLED: '1' }],
     [
       'on with a key holding a space',

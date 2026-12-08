@@ -99,6 +99,49 @@ describe('the rules', () => {
   });
 });
 
+describe('days and months, in India', () => {
+  it.each([
+    ['2026-12-08T18:29:59.999Z', '2026-12-08', '2026-12-01'],
+    ['2026-12-08T18:30:00.000Z', '2026-12-09', '2026-12-01'],
+    ['2026-11-30T18:29:59.999Z', '2026-11-30', '2026-11-01'],
+    ['2026-11-30T18:30:00.000Z', '2026-12-01', '2026-12-01'],
+  ])('puts %s on day %s of month %s (UTC+05:30)', async (moment, day, month) => {
+    const [row] = await database.app`
+      select day::text as day, month::text as month
+      from voxsol.spend_period(${moment}::timestamptz)
+    `;
+    expect(row).toEqual({ day, month });
+  });
+});
+
+/** The SQLSTATE a raw call fails with: which layer refused it. */
+async function stateOf(run: () => Promise<unknown>): Promise<string | undefined> {
+  try {
+    await run();
+  } catch (error) {
+    return toDbError(error).sqlState;
+  }
+  return 'succeeded';
+}
+
+describe('settle_spend’s own checks', () => {
+  // The table's checks (settled_units between 0 and units) would refuse the
+  // same values as a second layer, with 23514; these pin the function's own
+  // check, which refuses first, with VX008.
+  it('refuses more units than reserved, fewer than none, and a second settle, itself', async () => {
+    const user = await newUser(database.app);
+    const id = callIdOf(
+      await reserveSpend(database.app, user.id, { kind: 'text_to_speech', units: 10 }),
+    );
+    const settle = (units: number) => () =>
+      database.app`select voxsol.settle_spend(${user.id}, ${id}, ${units})`;
+    expect(await stateOf(settle(11))).toBe('VX008');
+    expect(await stateOf(settle(-1))).toBe('VX008');
+    expect(await stateOf(settle(10))).toBe('succeeded');
+    expect(await stateOf(settle(0))).toBe('VX008');
+  });
+});
+
 describe('reserving and settling', () => {
   it('adds the price to the day and the month, and settling gives back the difference', async () => {
     const user = await newUser(database.app);

@@ -27,26 +27,38 @@ export function recording(seconds: number): string {
   return bytesToBase64(encodeWav(new Int16Array(Math.round(seconds * 16_000))));
 }
 
-/** An onboarded user with Mom saved in the address book. */
-export async function userWithMom(db: Db): Promise<{ privyUserId: string; user: User }> {
+/** An onboarded user with these contacts saved in the address book, in order: Mom by default. */
+export async function userWithContacts(
+  db: Db,
+  contacts: readonly { readonly name: string; readonly address: string }[] = [
+    { name: 'Mom', address: MOM },
+  ],
+): Promise<{ privyUserId: string; user: User }> {
   const wallet = await throwawayWallet();
   const privyUserId = newPrivyUserId();
   const user = await onboardedUser(db, privyUserId, wallet.address);
-  await applyContactChange(
-    db,
-    user.id,
-    verifiedContactChange({
-      changeNumber: 1,
-      action: 'add',
-      name: 'Mom',
-      address: MOM,
-      bookHash: 'ab'.repeat(32),
-      signer: wallet.address,
-      signature: signatureOf(`book:${user.id}`),
-      signedAt: new Date(),
-    }),
-  );
+  for (const [index, contact] of contacts.entries()) {
+    await applyContactChange(
+      db,
+      user.id,
+      verifiedContactChange({
+        changeNumber: index + 1,
+        action: 'add',
+        name: contact.name,
+        address: contact.address,
+        bookHash: 'ab'.repeat(32),
+        signer: wallet.address,
+        signature: signatureOf(`book:${user.id}:${String(index)}`),
+        signedAt: new Date(),
+      }),
+    );
+  }
   return { privyUserId, user };
+}
+
+/** An onboarded user with Mom saved in the address book. */
+export function userWithMom(db: Db): Promise<{ privyUserId: string; user: User }> {
+  return userWithContacts(db);
 }
 
 /** A send of 1.5 USDC to Mom, as the screen's preview holds it. */
