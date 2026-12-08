@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { SignatureInfo, TransactionRead } from '@/features/chain/server/server-history';
+import {
+  SIGNATURES_PER_CALL_MAX,
+  type SignatureInfo,
+  type TransactionRead,
+} from '@/features/chain/server/server-history';
 import { addressOf } from '@/server/test/support/test-wallet';
 import {
+  ABSENT_TRIES,
   createChainCaches,
   readBuffers,
   readVerdicts,
@@ -59,6 +64,23 @@ describe('reading the chain for a page', () => {
     expect(buffers.USDT).toEqual({ items: [], exhausted: true });
   });
 
+  it('reads a list again whole when one block fills the first read, and only then', async () => {
+    const accounts = await sourceAccounts(WALLET);
+    const busy = Array.from({ length: 30 }, (_, i) => info(`b${String(i)}`, 700, 700));
+    const chain = fakeChain({ [WALLET]: [...busy, info('older', 600, 600)] });
+    const buffers = await readBuffers(chain, createChainCaches(), accounts, POSITIONS);
+    expect(chain.calls.filter((call) => call.target === WALLET).map((call) => call.page)).toEqual([
+      { before: null, limit: SIGNATURES_PER_SOURCE },
+      { before: null, limit: SIGNATURES_PER_CALL_MAX },
+    ]);
+    expect(buffers.wallet.items).toHaveLength(31);
+    expect(buffers.wallet.exhausted).toBe(true);
+    // A full read that spans more than one block is enough as it is.
+    const mixed = fakeChain({ [WALLET]: many('m', 30, 900) });
+    await readBuffers(mixed, createChainCaches(), accounts, POSITIONS);
+    expect(mixed.calls.filter((call) => call.target === WALLET)).toHaveLength(1);
+  });
+
   it('keeps a list for a few seconds, so a reload asks again only once it is stale', async () => {
     let now = 0;
     const caches = createChainCaches(() => now);
@@ -91,10 +113,11 @@ describe('reading the chain for a page', () => {
     expect(verdicts.get(sigOf('ledger'))).toEqual({ kind: 'skip', reason: 'ledger' });
     expect(verdicts.get(sigOf('failed'))).toEqual({ kind: 'skip', reason: 'failed' });
     expect(verdicts.get(sigOf('t0'))).toEqual({
-      kind: 'receive',
+      kind: 'list',
       entryKind: 'receive',
-      legs: [{ token: 'SOL', amount: 2_000_000n }],
-      sender: SENDER,
+      legs: [{ direction: 'in', token: 'SOL', amount: 2_000_000n }],
+      counterparty: SENDER,
+      fee: null,
     });
     expect(verdicts.has(sigOf('t10'))).toBe(false);
   });
@@ -142,19 +165,28 @@ describe('reading the chain for a page', () => {
     expect(most).toBe(READ_CONCURRENCY);
   });
 
-  it('keeps a verdict for the next page without reading again, but not an absent transaction', async () => {
+  it('keeps a verdict for the next page without reading again', async () => {
     const caches = createChainCaches();
-    const infos = [info('a', 2, 2), info('gone', 1, 1)];
     const chain = fakeChain({}, new Map([[sigOf('a'), solReceive(1n)]]));
     const request = { wallet: WALLET, others: [], inLedger: new Set<string>() };
-    const first = await readVerdicts(chain, caches, infos, request);
-    expect(first.get(sigOf('gone'))).toEqual({ kind: 'skip', reason: 'absent' });
-    await readVerdicts(chain, caches, infos, request);
-    expect(chain.calls.map((call) => call.target)).toEqual([
-      sigOf('a'),
-      sigOf('gone'),
-      sigOf('gone'),
-    ]);
+    await readVerdicts(chain, caches, [info('a', 2, 2)], request);
+    await readVerdicts(chain, caches, [info('a', 2, 2)], request);
+    expect(chain.calls.map((call) => call.target)).toEqual([sigOf('a')]);
+  });
+
+  it(`asks again for a transaction the node says it lacks, and counts it unreadable after ${String(ABSENT_TRIES)} tries`, async () => {
+    const caches = createChainCaches();
+    const chain = fakeChain({});
+    const request = { wallet: WALLET, others: [], inLedger: new Set<string>() };
+    const pages = [];
+    for (let i = 0; i < ABSENT_TRIES; i += 1) {
+      pages.push(await readVerdicts(chain, caches, [info('gone', 1, 1)], request));
+    }
+    // No verdict, so the merge stops before it and the next page asks again ...
+    for (const verdicts of pages.slice(0, -1)) expect(verdicts.has(sigOf('gone'))).toBe(false);
+    // ... until it has been asked for ABSENT_TRIES times.
+    expect(pages.at(-1)?.get(sigOf('gone'))).toEqual({ kind: 'skip', reason: 'unreadable' });
+    expect(chain.calls).toHaveLength(ABSENT_TRIES);
   });
 
   it('leaves no verdict for a read that failed, so the merge stops there', async () => {
@@ -178,7 +210,7 @@ describe('reading the chain for a page', () => {
       inLedger: new Set(),
     });
     expect(verdicts.get(sigOf('home'))).toMatchObject({
-      kind: 'receive',
+      kind: 'list',
       entryKind: 'between_wallets',
     });
   });

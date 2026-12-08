@@ -49,7 +49,8 @@ export function receiveVerdict(
   token: TokenSymbol = 'USDC',
   sender: string | null = null,
 ): Verdict {
-  return { kind: 'receive', entryKind: 'receive', legs: [{ token, amount }], sender };
+  const legs = [{ direction: 'in' as const, token, amount }];
+  return { kind: 'list', entryKind: 'receive', legs, counterparty: sender, fee: null };
 }
 
 /** A transaction with only the parts the classifier reads; balances default to unchanged. */
@@ -58,6 +59,7 @@ export function transaction(fields: Partial<HistoryTransaction> & { accounts: st
   return {
     slot: 1n,
     failed: false,
+    fee: 5_000n,
     signerCount: 1,
     preBalances: zeros,
     postBalances: zeros,

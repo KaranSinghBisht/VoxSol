@@ -1,100 +1,40 @@
 import 'server-only';
 import { TOKEN_SYMBOLS, tokenForMint, type TokenSymbol } from '@voxsol/intents/tokens';
-import type { HistoryTransaction, TokenBalance } from '@/features/chain/server/server-history';
+import type { HistoryTransaction } from '@/features/chain/server/server-history';
+import { deltasFor, largestOf, type Deltas } from './balance-changes';
 
-/** A beta token that arrived, in base units: 0 for a transfer of nothing. */
-export interface IncomingLeg {
+/** A beta token that moved for the wallet, in base units: 0 for a transfer of nothing. */
+export interface ChainLeg {
+  readonly direction: 'in' | 'out';
   readonly token: TokenSymbol;
   readonly amount: bigint;
 }
 
 /**
  * What a chain transaction is to the wallet:
- * - receive: beta tokens arrived and the wallet didn't sign. `sender` is the
- *   address whose balance of the first token fell most, or null when none
- *   fell (a transfer of nothing, or tokens minted to the wallet);
- * - own: the wallet signed it, so it is the user's own (a send or swap
- *   VoxSol's ledger lists, or one made elsewhere): never a receive;
- * - failed: it failed on chain and moved nothing;
- * - other_token: it moved only tokens outside the beta's;
- * - other: anything else, such as the wallet's balance falling without its
- *   signature. Not listed; the explorer has it.
+ * - receive: beta tokens arrived and nothing of the wallet's left, and the
+ *   wallet didn't sign. `counterparty` is the address whose balance of the
+ *   first token fell most, or null when none fell (a transfer of nothing, or
+ *   tokens minted to the wallet);
+ * - outside: something left the wallet in a transaction VoxSol's ledger
+ *   doesn't have: one the wallet signed elsewhere (an exported key, another
+ *   app), or a fall it didn't sign, such as a delegate draining it. Never
+ *   hidden. `counterparty` is the address whose balance of the first token
+ *   that left rose most; `fee` is the network fee when the wallet paid it;
+ * - failed: it failed on chain and moved nothing but a fee;
+ * - other_token: it moved only tokens outside the beta's.
  */
 export type Classified =
   | {
-      readonly kind: 'receive';
-      readonly legs: readonly IncomingLeg[];
-      readonly sender: string | null;
+      readonly kind: 'receive' | 'outside';
+      readonly legs: readonly ChainLeg[];
+      readonly counterparty: string | null;
+      readonly fee: bigint | null;
     }
-  | { readonly kind: 'own' | 'failed' | 'other_token' | 'other' };
+  | { readonly kind: 'failed' }
+  | { readonly kind: 'other_token' };
 
-/** A change in a balance, by address: the wallet's own and everyone else's. */
-interface Deltas {
-  readonly wallet: bigint;
-  readonly touched: boolean;
-  /** Other addresses whose balance fell, by how much. */
-  readonly fell: ReadonlyMap<string, bigint>;
-}
-
-function addTo(map: Map<string, bigint>, key: string, amount: bigint): void {
-  map.set(key, (map.get(key) ?? 0n) + amount);
-}
-
-/** Each owner's change in `mint` across the transaction's token accounts. */
-function tokenDeltas(tx: HistoryTransaction, mint: string, wallet: string): Deltas {
-  const byOwner = new Map<string, bigint>();
-  let touched = false;
-  const apply = (balances: readonly TokenBalance[], sign: bigint) => {
-    for (const balance of balances) {
-      if (balance.mint !== mint || balance.owner === null) continue;
-      if (balance.owner === wallet) touched = true;
-      addTo(byOwner, balance.owner, sign * balance.amount);
-    }
-  };
-  apply(tx.preTokenBalances, -1n);
-  apply(tx.postTokenBalances, 1n);
-  return deltasOf(byOwner, wallet, touched);
-}
-
-/** Lamport changes, by account. */
-function lamportDeltas(tx: HistoryTransaction, wallet: string): Deltas {
-  const byAccount = new Map<string, bigint>();
-  tx.accounts.forEach((account, index) => {
-    addTo(byAccount, account, (tx.postBalances[index] ?? 0n) - (tx.preBalances[index] ?? 0n));
-  });
-  return deltasOf(byAccount, wallet, tx.accounts.includes(wallet));
-}
-
-function deltasOf(changes: Map<string, bigint>, wallet: string, touched: boolean): Deltas {
-  const fell = new Map<string, bigint>();
-  for (const [owner, change] of changes)
-    if (owner !== wallet && change < 0n) fell.set(owner, -change);
-  return { wallet: changes.get(wallet) ?? 0n, touched, fell };
-}
-
-/** SOL counts native lamports and wrapped SOL together, as the portfolio does. */
-function deltasFor(tx: HistoryTransaction, token: TokenSymbol, wallet: string, mint: string) {
-  if (token !== 'SOL') return tokenDeltas(tx, mint, wallet);
-  const native = lamportDeltas(tx, wallet);
-  const wrapped = tokenDeltas(tx, mint, wallet);
-  const fell = new Map(native.fell);
-  for (const [owner, amount] of wrapped.fell) addTo(fell, owner, amount);
-  return {
-    wallet: native.wallet + wrapped.wallet,
-    touched: native.touched || wrapped.touched,
-    fell,
-  };
-}
-
-/** Whoever's balance fell most, ties going to the address that sorts first. */
-function largestFall(fell: ReadonlyMap<string, bigint>): string | null {
-  let best: [string, bigint] | null = null;
-  for (const [owner, amount] of fell) {
-    const better = best === null || amount > best[1] || (amount === best[1] && owner < best[0]);
-    if (better) best = [owner, amount];
-  }
-  return best?.[0] ?? null;
-}
+type Change = Deltas & { readonly token: TokenSymbol };
 
 /** Whether the wallet holds an account of a token outside the beta's in this transaction. */
 function touchesOtherTokens(tx: HistoryTransaction, wallet: string): boolean {
@@ -103,32 +43,81 @@ function touchesOtherTokens(tx: HistoryTransaction, wallet: string): boolean {
   );
 }
 
+/** One address for every leg, or null when they name different ones. */
+function sameFor(changes: readonly Change[], pick: (change: Change) => string | null) {
+  const named = new Set(changes.map(pick));
+  const [only] = named;
+  return named.size === 1 ? (only ?? null) : null;
+}
+
+/**
+ * Everything that moved for the wallet, the fee it paid put back into SOL
+ * so the legs show only what was moved, and the fee apart.
+ */
+function outside(tx: HistoryTransaction, changes: readonly Change[], wallet: string): Classified {
+  const fee = tx.accounts[0] === wallet ? tx.fee : null;
+  const legs = changes.flatMap((change): ChainLeg[] => {
+    const amount = change.token === 'SOL' ? change.wallet + (fee ?? 0n) : change.wallet;
+    if (amount === 0n) return [];
+    return [
+      {
+        direction: amount < 0n ? 'out' : 'in',
+        token: change.token,
+        amount: amount < 0n ? -amount : amount,
+      },
+    ];
+  });
+  const left = changes.filter((change) =>
+    legs.some((leg) => leg.direction === 'out' && leg.token === change.token),
+  );
+  return {
+    kind: 'outside',
+    legs,
+    counterparty: sameFor(left, (change) => largestOf(change.rose)),
+    fee,
+  };
+}
+
+function received(changes: readonly Change[], tx: HistoryTransaction, wallet: string): Classified {
+  const arrived = changes.filter((change) => change.wallet > 0n);
+  if (arrived.length > 0) {
+    const legs = arrived.map(({ token, wallet: amount }) => ({
+      direction: 'in' as const,
+      token,
+      amount,
+    }));
+    const counterparty = sameFor(arrived, (change) => largestOf(change.fell));
+    return { kind: 'receive', legs, counterparty, fee: null };
+  }
+  if (touchesOtherTokens(tx, wallet)) return { kind: 'other_token' };
+  // Nothing arrived: a transfer of nothing. Named by a beta token account it touched, else SOL.
+  const token = changes.find((change) => change.token !== 'SOL' && change.touched)?.token ?? 'SOL';
+  return {
+    kind: 'receive',
+    legs: [{ direction: 'in', token, amount: 0n }],
+    counterparty: null,
+    fee: null,
+  };
+}
+
 /**
  * Reads one finalized transaction for `wallet`. Amounts come from the
  * balances before and after, never from instruction data, so a transfer
  * made through another program counts the same. `mints` is the registry's.
+ * A transaction the ledger has never gets here (chain-reads.ts).
  */
 export function classifyTransaction(
   tx: HistoryTransaction,
   wallet: string,
   mints: Readonly<Record<TokenSymbol, string>>,
 ): Classified {
-  if (tx.accounts.slice(0, tx.signerCount).includes(wallet)) return { kind: 'own' };
   if (tx.failed) return { kind: 'failed' };
   const changes = TOKEN_SYMBOLS.map((token) => ({
     token,
     ...deltasFor(tx, token, wallet, mints[token]),
   }));
-  if (changes.some((change) => change.wallet < 0n)) return { kind: 'other' };
-  const arrived = changes.filter((change) => change.wallet > 0n);
-  if (arrived.length > 0) {
-    const legs = arrived.map(({ token, wallet: amount }) => ({ token, amount }));
-    const senders = new Set(arrived.map((change) => largestFall(change.fell)));
-    const [sender] = senders;
-    return { kind: 'receive', legs, sender: senders.size === 1 ? (sender ?? null) : null };
-  }
-  if (touchesOtherTokens(tx, wallet)) return { kind: 'other_token' };
-  // Nothing arrived: a transfer of nothing. Named by a beta token account it touched, else SOL.
-  const token = changes.find((change) => change.token !== 'SOL' && change.touched)?.token ?? 'SOL';
-  return { kind: 'receive', legs: [{ token, amount: 0n }], sender: null };
+  const signed = tx.accounts.slice(0, tx.signerCount).includes(wallet);
+  // The wallet's balance can fall without its signature: a delegate it approved can move it.
+  if (signed || changes.some((change) => change.wallet < 0n)) return outside(tx, changes, wallet);
+  return received(changes, tx, wallet);
 }

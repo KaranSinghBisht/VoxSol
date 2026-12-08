@@ -1,14 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import {
-  exactAmount,
-  explorerUrl,
-  feeInSol,
-  statusKey,
-  storedValue,
-  whenText,
-} from './activity-format';
+import { exactAmount, feeInSol, statusKey, storedValue, whenText } from './activity-format';
 import type { ActivityRow } from './activity-view';
 import type { ActivityEntry } from './contract';
 import type { CounterpartyLabel } from './counterparty';
@@ -64,13 +57,27 @@ function Legs({ entry }: { readonly entry: ActivityEntry }) {
   );
 }
 
+/**
+ * The explorer link, or, for a receive from outside the book, a plain
+ * sentence saying why there is none: no signature, no fragment of one,
+ * nothing that leads to the sender's address.
+ */
+function Explorer({ link }: { readonly link: string | null }) {
+  const t = useTranslations('Activity');
+  if (link === null) return <p className="text-sm text-muted-foreground">{t('noExplorer')}</p>;
+  return (
+    <a href={link} target="_blank" rel="noopener noreferrer" className="text-sm underline">
+      {t('explorer')}
+    </a>
+  );
+}
+
 /** One entry: what it was, with whom, how much exactly, how it ended, when, and where to check it. */
 export function ActivityItem({ row }: { readonly row: ActivityRow }) {
   const t = useTranslations('Activity');
   const locale = useLocale();
   const { entry } = row;
   const fee = feeInSol(entry, locale);
-  const link = explorerUrl(entry.signature);
   return (
     <li className="flex flex-col gap-1 border-t border-border pt-3 first:border-t-0 first:pt-0">
       <p className="font-medium">{t(`kind.${entry.kind}`)}</p>
@@ -79,13 +86,13 @@ export function ActivityItem({ row }: { readonly row: ActivityRow }) {
       {fee !== null && <p className="text-sm text-muted-foreground">{t('fee', { fee })}</p>}
       <p>{t(`status.${statusKey(entry)}`)}</p>
       <p className="text-sm text-muted-foreground">
-        <time dateTime={entry.at}>{whenText(entry.at, locale)}</time>
+        {entry.at === null ? (
+          t('timeUnknown')
+        ) : (
+          <time dateTime={entry.at}>{whenText(entry.at, locale)}</time>
+        )}
       </p>
-      {link !== null && (
-        <a href={link} target="_blank" rel="noopener noreferrer" className="text-sm underline">
-          {t('explorer')}
-        </a>
-      )}
+      <Explorer link={row.link} />
     </li>
   );
 }

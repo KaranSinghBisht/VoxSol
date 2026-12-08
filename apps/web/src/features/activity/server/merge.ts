@@ -9,7 +9,7 @@ import {
   type LedgerPosition,
   type ListingCursor,
 } from './cursor';
-import type { IncomingLeg } from './receives';
+import type { ChainLeg } from './receives';
 
 /**
  * One page of the listing: VoxSol's ledger and the chain's signature lists
@@ -39,19 +39,16 @@ export interface SourceBuffer<T> {
 
 export type ChainBuffers = Readonly<Record<ChainSource, SourceBuffer<SignatureInfo>>>;
 
-/** What a chain transaction is to the listing: a receive to list, or a reason it isn't one. */
+/** What a chain transaction is to the listing: an entry to list, or a reason it isn't one. */
 export type Verdict =
   | {
-      readonly kind: 'receive';
-      readonly entryKind: 'receive' | 'between_wallets';
-      readonly legs: readonly IncomingLeg[];
-      readonly sender: string | null;
+      readonly kind: 'list';
+      readonly entryKind: 'receive' | 'outside' | 'between_wallets';
+      readonly legs: readonly ChainLeg[];
+      readonly counterparty: string | null;
+      readonly fee: bigint | null;
     }
-  | {
-      readonly kind: 'skip';
-      readonly reason:
-        'ledger' | 'own' | 'failed' | 'other_token' | 'other' | 'absent' | 'unreadable';
-    };
+  | { readonly kind: 'skip'; readonly reason: 'ledger' | 'failed' | 'other_token' | 'unreadable' };
 
 export interface MergeInput {
   readonly cursor: ListingCursor;
@@ -77,7 +74,10 @@ export interface MergeResult {
 
 /** A slot of the chain's lists: how many of each list's next items are in it. */
 interface Group {
+  /** The block's time, to order by: 0 when the node has none. */
   readonly atMs: number;
+  /** Whether the node gave the block a time at all. */
+  readonly timed: boolean;
   readonly runs: Readonly<Record<ChainSource, number>>;
   readonly signatures: readonly string[];
 }
@@ -136,29 +136,29 @@ function groupOf(
   const members = CHAIN_SOURCES.flatMap((source) =>
     chain[source].items.slice(taken[source], taken[source] + runs[source]),
   );
-  const time = members.find((member) => member.blockTime !== null)?.blockTime ?? 0n;
+  const time = members.find((member) => member.blockTime !== null)?.blockTime ?? null;
   const signatures = [...new Set(members.map((member) => member.signature))];
-  return { atMs: Number(time) * 1000, runs, signatures };
+  return { atMs: Number(time ?? 0n) * 1000, timed: time !== null, runs, signatures };
 }
 
-function receiveEntry(signature: string, atMs: number, verdict: Verdict): ActivityEntry | null {
-  if (verdict.kind !== 'receive') return null;
+function chainEntry(signature: string, group: Group, verdict: Verdict): ActivityEntry | null {
+  if (verdict.kind !== 'list') return null;
   return {
     source: 'chain',
     signature,
     kind: verdict.entryKind,
     status: 'finalized',
     failure: null,
-    at: new Date(atMs).toISOString(),
+    at: group.timed ? new Date(group.atMs).toISOString() : null,
     legs: verdict.legs.map((leg) => ({
-      direction: 'in',
+      direction: leg.direction,
       token: leg.token,
       amount: leg.amount.toString(),
       valueThen: null,
     })),
     currency: null,
-    feeLamports: null,
-    counterparty: verdict.sender,
+    feeLamports: verdict.fee === null ? null : verdict.fee.toString(),
+    counterparty: verdict.counterparty,
   };
 }
 
@@ -174,9 +174,8 @@ function takeGroup(input: MergeInput, state: State, group: Group): boolean {
     const verdict = verdicts[index];
     if (verdict === undefined) return;
     if (verdict.kind === 'skip' && verdict.reason === 'other_token') state.otherTokensSkipped += 1;
-    if (verdict.kind === 'skip' && (verdict.reason === 'unreadable' || verdict.reason === 'absent'))
-      state.unreadableSkipped += 1;
-    const entry = receiveEntry(signature, group.atMs, verdict);
+    if (verdict.kind === 'skip' && verdict.reason === 'unreadable') state.unreadableSkipped += 1;
+    const entry = chainEntry(signature, group, verdict);
     if (entry !== null) state.entries.push(entry);
   });
   return true;

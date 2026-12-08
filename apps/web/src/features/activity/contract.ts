@@ -23,18 +23,24 @@ export const ActivityQuery = z.strictObject({
 });
 export type ActivityQuery = z.infer<typeof ActivityQuery>;
 
-/** The route answers only with the kit's own codes. */
-export const ACTIVITY_ERRORS = { ...KIT_ERRORS } as const;
+/**
+ * The kit's codes, and `cursor_expired`: a cursor this server instance did
+ * not hand this user in the last half hour (server/issued-cursors.ts). The
+ * list starts again from the top.
+ */
+export const ACTIVITY_ERRORS = { ...KIT_ERRORS, cursor_expired: 410 } as const;
 export type ActivityError = keyof typeof ACTIVITY_ERRORS;
 
 /**
  * What an entry is:
  * - send, swap: from VoxSol's ledger;
  * - receive: read from the chain (or a receive the ledger holds);
+ * - outside: something left the wallet in a transaction VoxSol didn't make
+ *   (signed elsewhere, or moved by a delegate), read from the chain;
  * - between_wallets: a move between the user's main wallet and their
  *   allowance wallet, never counted as a sale (between-wallets.ts).
  */
-export const ENTRY_KINDS = ['send', 'swap', 'receive', 'between_wallets'] as const;
+export const ENTRY_KINDS = ['send', 'swap', 'receive', 'outside', 'between_wallets'] as const;
 export type EntryKind = (typeof ENTRY_KINDS)[number];
 
 export const ENTRY_STATUSES = ['submitted', 'finalized', 'failed'] as const;
@@ -69,8 +75,8 @@ export const ActivityEntry = z.strictObject({
   kind: z.enum(ENTRY_KINDS),
   status: z.enum(ENTRY_STATUSES),
   failure: z.enum(FAILURE_KINDS).nullable(),
-  /** ISO 8601: when the ledger recorded it, or the block's time on chain. */
-  at: z.iso.datetime({ offset: false }),
+  /** ISO 8601: when the ledger recorded it, or the block's time on chain; null when the node has none. */
+  at: z.iso.datetime({ offset: false }).nullable(),
   legs: z.array(ActivityLeg).max(8),
   /** The currency `valueThen` is in, or null when no value was stored. */
   currency: z

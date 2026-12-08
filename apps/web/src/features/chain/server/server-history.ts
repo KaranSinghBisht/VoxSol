@@ -91,6 +91,8 @@ export interface TokenBalance {
 export interface HistoryTransaction {
   readonly slot: bigint;
   readonly failed: boolean;
+  /** The network fee, in lamports, paid by the first account. */
+  readonly fee: bigint;
   /** Every account, in the order balances refer to: static keys, then loaded writable, then loaded read-only. */
   readonly accounts: readonly string[];
   /** The first this many accounts signed it. */
@@ -124,6 +126,7 @@ const RawTransaction = z.object({
   slot: u64,
   meta: z.object({
     err: z.unknown(),
+    fee: u64,
     preBalances: balances,
     postBalances: balances,
     preTokenBalances: tokenBalances,
@@ -162,6 +165,7 @@ function historyTransactionOf(raw: z.output<typeof RawTransaction>): HistoryTran
   return {
     slot: raw.slot,
     failed: meta.err !== null && meta.err !== undefined,
+    fee: meta.fee,
     accounts,
     signerCount,
     preBalances: meta.preBalances,

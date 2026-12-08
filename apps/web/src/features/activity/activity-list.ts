@@ -29,7 +29,8 @@ export type ActivityList =
       readonly entries: readonly ActivityEntry[];
       readonly cursor: string | null;
       readonly notices: ChainNotices;
-      readonly more: 'idle' | 'loading' | 'failed';
+      /** `expired`: the server no longer knows the cursor; only a refresh goes on. */
+      readonly more: 'idle' | 'loading' | 'failed' | 'expired';
     };
 
 export const LOADING: ActivityList = { phase: 'loading' };
@@ -64,7 +65,7 @@ function failure(outcome: ApiOutcome<never>): ActivityList {
 /** The list once the first page's answer came back. */
 export function firstPage(outcome: ApiOutcome<ActivityAnswer>): ActivityList {
   if (outcome.kind !== 'ok') return failure(outcome);
-  if (outcome.value.kind === 'not_available') return { phase: 'not_available' };
+  if (outcome.value.kind !== 'page') return { phase: 'not_available' };
   const { page } = outcome.value;
   return {
     phase: 'ready',
@@ -88,6 +89,8 @@ export function askingMore(list: ActivityList): ActivityList {
 export function nextPage(list: ActivityList, outcome: ApiOutcome<ActivityAnswer>): ActivityList {
   if (list.phase !== 'ready') return list;
   if (outcome.kind === 'signed-out') return { phase: 'signed_out' };
+  if (outcome.kind === 'ok' && outcome.value.kind === 'expired')
+    return { ...list, more: 'expired' };
   if (outcome.kind !== 'ok' || outcome.value.kind !== 'page') return { ...list, more: 'failed' };
   const { page } = outcome.value;
   const listed = new Set(list.entries.map((entry) => entry.signature));

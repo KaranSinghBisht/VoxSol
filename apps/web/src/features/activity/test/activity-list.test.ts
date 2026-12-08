@@ -51,6 +51,13 @@ describe('the list on screen', () => {
     expect(nextPage(list, SIGNED_OUT)).toEqual({ phase: 'signed_out' });
   });
 
+  it('stops "More" when the server no longer knows the cursor, keeping what is listed', () => {
+    const list = askingMore(firstPage(answer(pageOf())));
+    const expired = ready(nextPage(list, ok({ kind: 'expired' })));
+    expect(expired.more).toBe('expired');
+    expect(expired.entries).toEqual([send()]);
+  });
+
   it('keeps a chain notice once any page raised it, and adds up what was skipped', () => {
     const first = firstPage(answer(pageOf({ chain: 'unavailable', otherTokensSkipped: 2 })));
     const second = ready(
@@ -103,6 +110,10 @@ describe('fetchActivityPage', () => {
     const notConfigured = fetchAnswering(503, { error: 'not_configured' });
     expect(await fetchActivityPage(null, new AbortController().signal, notConfigured.deps)).toEqual(
       ok({ kind: 'not_available' }),
+    );
+    const expired = fetchAnswering(410, { error: 'cursor_expired' });
+    expect(await fetchActivityPage('abc', new AbortController().signal, expired.deps)).toEqual(
+      ok({ kind: 'expired' }),
     );
     const outage = fetchAnswering(503, { error: 'unavailable' });
     expect((await fetchActivityPage(null, new AbortController().signal, outage.deps)).kind).toBe(

@@ -100,7 +100,7 @@ describe('mergeActivity: merge and ordering', () => {
       ['c120', 'l100', 'c60', 'l50', 'l10', 'c5'].map(sigOf),
     );
     expect(result.cursor).toBeNull();
-    const times = result.entries.map((entry) => Date.parse(entry.at));
+    const times = result.entries.map((entry) => Date.parse(entry.at ?? ''));
     expect([...times].sort((a, b) => b - a)).toEqual(times);
   });
 
@@ -114,7 +114,7 @@ describe('mergeActivity: merge and ordering', () => {
       },
       verdicts: new Map<string, Verdict>([
         [sigOf('r'), receiveVerdict(1_500_000n, 'USDC', sender)],
-        [sigOf('own'), { kind: 'skip', reason: 'own' }],
+        [sigOf('own'), { kind: 'skip', reason: 'ledger' }],
       ]),
     };
     const [entry, ...rest] = page(world, FIRST_PAGE, { limit: 20, list: 25 }).entries;
@@ -130,6 +130,36 @@ describe('mergeActivity: merge and ordering', () => {
       currency: null,
       feeLamports: null,
       counterparty: sender,
+    });
+  });
+
+  it('lists what left the wallet outside VoxSol with its fee, and a block with no time as no time', () => {
+    const thief = 'So11111111111111111111111111111111111111112';
+    const untimed = { ...info('drain', 7, 0), blockTime: null };
+    const world: World = {
+      ledger: [ledgerItem('old', 1)],
+      chain: { ...EMPTY_CHAIN, wallet: [untimed] },
+      verdicts: new Map<string, Verdict>([
+        [
+          sigOf('drain'),
+          {
+            kind: 'list',
+            entryKind: 'outside',
+            legs: [{ direction: 'out', token: 'USDC', amount: 9_000_000n }],
+            counterparty: thief,
+            fee: 5_000n,
+          },
+        ],
+      ]),
+    };
+    const entries = page(world, FIRST_PAGE, { limit: 20, list: 25 }).entries;
+    expect(entries.map((entry) => entry.signature)).toEqual([sigOf('old'), sigOf('drain')]);
+    expect(entries[1]).toMatchObject({
+      kind: 'outside',
+      at: null,
+      legs: [{ direction: 'out', token: 'USDC', amount: '9000000', valueThen: null }],
+      feeLamports: '5000',
+      counterparty: thief,
     });
   });
 
@@ -165,7 +195,10 @@ function busyWorld(): World {
     lists[source].push(info(label, slot, 1000 - i * 15));
     // Every fifth one is also in the wallet's own list, as when a sender opens the token account.
     if (source !== 'wallet' && i % 5 === 0) lists.wallet.push(info(label, slot, 1000 - i * 15));
-    verdicts.set(sigOf(label), i % 4 === 0 ? { kind: 'skip', reason: 'own' } : receiveVerdict(1n));
+    verdicts.set(
+      sigOf(label),
+      i % 4 === 0 ? { kind: 'skip', reason: 'ledger' } : receiveVerdict(1n),
+    );
   }
   for (const source of CHAIN_SOURCES) lists[source].sort((a, b) => Number(b.slot - a.slot));
   return { ledger, chain: lists, verdicts };
@@ -175,7 +208,7 @@ function expectedOrder(world: World): string[] {
   const receives = new Map<string, number>();
   for (const source of CHAIN_SOURCES) {
     for (const item of world.chain[source]) {
-      if (world.verdicts.get(item.signature)?.kind === 'receive') {
+      if (world.verdicts.get(item.signature)?.kind === 'list') {
         receives.set(item.signature, Number(item.blockTime) * 1000);
       }
     }
@@ -330,12 +363,12 @@ describe('mergeActivity: the cursor', () => {
       verdicts: new Map<string, Verdict>([
         [sigOf('x'), { kind: 'skip', reason: 'other_token' }],
         [sigOf('y'), { kind: 'skip', reason: 'unreadable' }],
-        [sigOf('z'), { kind: 'skip', reason: 'absent' }],
+        [sigOf('z'), { kind: 'skip', reason: 'failed' }],
       ]),
     };
     const result = page(world, FIRST_PAGE, { limit: 20, list: 25 });
     expect(result.entries).toEqual([]);
     expect(result.otherTokensSkipped).toBe(1);
-    expect(result.unreadableSkipped).toBe(2);
+    expect(result.unreadableSkipped).toBe(1);
   });
 });

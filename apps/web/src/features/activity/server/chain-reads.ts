@@ -2,10 +2,11 @@ import 'server-only';
 import type { Address } from '@solana/kit';
 import { TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
 import { associatedTokenAddress, mintOf } from '@voxsol/solana/observe';
-import type {
-  SignatureInfo,
-  SignaturePage,
-  TransactionRead,
+import {
+  SIGNATURES_PER_CALL_MAX,
+  type SignatureInfo,
+  type SignaturePage,
+  type TransactionRead,
 } from '@/features/chain/server/server-history';
 import { createTtlCache, type TtlCache } from '@/features/portfolio/server/ttl-cache';
 import { isMoveBetweenOwnWallets } from '../between-wallets';
@@ -20,7 +21,9 @@ import { classifyTransaction } from './receives';
  * time, newest first. Helius's free plan allows 10 RPC requests a second
  * for the whole app and 1M credits a month (checked 8 Dec 2026,
  * https://www.helius.dev/docs/billing/rate-limits): a first page costs at
- * most 3 + 10 credits, and the caches below make a reload cost far less.
+ * most 3 + 10 credits (one more per list whose first block fills a read,
+ * read again whole), and the caches below make a reload cost far less.
+ * Every call also waits its turn at the instance's limiter (rpc-limiter.ts).
  */
 export const SIGNATURES_PER_SOURCE = 25;
 export const TRANSACTION_READS_PER_PAGE = 10;
@@ -32,10 +35,17 @@ export interface ActivityChain {
   transaction(signature: string): Promise<TransactionRead>;
 }
 
-/** Per server instance: signature lists for a few seconds, verdicts for longer (finalized data). */
+/** A transaction the node says it doesn't have is asked for again this many times, then counted unreadable. */
+export const ABSENT_TRIES = 3;
+
+/**
+ * Per server instance: signature lists for a few seconds, verdicts for
+ * longer (finalized data), and how often each transaction came back absent.
+ */
 export interface ChainCaches {
   readonly lists: TtlCache<SignatureInfo[]>;
   readonly verdicts: TtlCache<Verdict>;
+  readonly absences: Map<string, number>;
 }
 
 export function createChainCaches(now?: () => number): ChainCaches {
@@ -43,6 +53,7 @@ export function createChainCaches(now?: () => number): ChainCaches {
   return {
     lists: createTtlCache<SignatureInfo[]>({ freshForMs: 15_000, maxEntries: 500, ...clock }),
     verdicts: createTtlCache<Verdict>({ freshForMs: 10 * 60_000, maxEntries: 5_000, ...clock }),
+    absences: new Map(),
   };
 }
 
@@ -61,7 +72,28 @@ export async function sourceAccounts(wallet: Address): Promise<Record<ChainSourc
   return { wallet, USDC: usdc, USDT: usdt };
 }
 
-/** Each list from its position: nothing is asked of a finished one. */
+/** Whether one block fills a whole read: the merge could take nothing from it. */
+function oneBlock(items: readonly SignatureInfo[], limit: number): boolean {
+  return items.length === limit && items[0]?.slot === items[limit - 1]?.slot;
+}
+
+async function readList(
+  chain: ActivityChain,
+  caches: ChainCaches,
+  account: string,
+  before: string | null,
+  limit: number,
+): Promise<SourceBuffer<SignatureInfo>> {
+  const key = `${account}|${before ?? 'newest'}|${String(limit)}`;
+  const items = await caches.lists(key, () => chain.signatures(account, { before, limit }));
+  return { items, exhausted: items.length < limit };
+}
+
+/**
+ * Each list from its position: nothing is asked of a finished one. A list
+ * whose first block fills the read is read again with the largest limit
+ * (one more credit), so one busy block doesn't end the listing.
+ */
 export async function readBuffers(
   chain: ActivityChain,
   caches: ChainCaches,
@@ -71,13 +103,10 @@ export async function readBuffers(
   const read = async (source: ChainSource): Promise<SourceBuffer<SignatureInfo>> => {
     const position = positions[source];
     if (position === 'end') return { items: [], exhausted: true };
-    const page = {
-      before: position === 'start' ? null : position.after,
-      limit: SIGNATURES_PER_SOURCE,
-    };
-    const key = `${accounts[source]}|${page.before ?? 'newest'}`;
-    const items = await caches.lists(key, () => chain.signatures(accounts[source], page));
-    return { items, exhausted: items.length < SIGNATURES_PER_SOURCE };
+    const before = position === 'start' ? null : position.after;
+    const first = await readList(chain, caches, accounts[source], before, SIGNATURES_PER_SOURCE);
+    if (!oneBlock(first.items, SIGNATURES_PER_SOURCE)) return first;
+    return readList(chain, caches, accounts[source], before, SIGNATURES_PER_CALL_MAX);
   };
   const [wallet, usdc, usdt] = await Promise.all([read('wallet'), read('USDC'), read('USDT')]);
   return { wallet, USDC: usdc, USDT: usdt };
@@ -94,7 +123,7 @@ export function signaturesByAge(buffers: ChainBuffers): SignatureInfo[] {
   return [...unique.values()].sort((a, b) => (a.slot === b.slot ? 0 : a.slot > b.slot ? -1 : 1));
 }
 
-/** A transaction the node didn't have: not kept, since the next read may find it. */
+/** A transaction the node didn't have: never kept, so the next page asks again. */
 class Absent extends Error {
   override readonly name = 'Absent';
 }
@@ -103,10 +132,29 @@ function verdictOf(read: TransactionRead, wallet: string, others: readonly strin
   if (read.kind === 'absent') throw new Absent();
   if (read.kind === 'unreadable') return { kind: 'skip', reason: 'unreadable' };
   const classified = classifyTransaction(read.transaction, wallet, MINTS);
-  if (classified.kind !== 'receive') return { kind: 'skip', reason: classified.kind };
-  const between = isMoveBetweenOwnWallets(classified.sender, others);
-  const entryKind = between ? 'between_wallets' : 'receive';
-  return { kind: 'receive', entryKind, legs: classified.legs, sender: classified.sender };
+  if (classified.kind === 'failed' || classified.kind === 'other_token') {
+    return { kind: 'skip', reason: classified.kind };
+  }
+  const between = isMoveBetweenOwnWallets(classified.counterparty, others);
+  const entryKind = between ? 'between_wallets' : classified.kind;
+  const { legs, counterparty, fee } = classified;
+  return { kind: 'list', entryKind, legs, counterparty, fee };
+}
+
+/**
+ * An absent transaction leaves no verdict, so the merge stops before it and
+ * the next page asks again; after ABSENT_TRIES on this instance it is
+ * counted unreadable, so one missing transaction can't stop the listing.
+ */
+function afterAbsence(caches: ChainCaches, key: string): Verdict | null {
+  const tries = (caches.absences.get(key) ?? 0) + 1;
+  caches.absences.delete(key);
+  if (tries >= ABSENT_TRIES) return { kind: 'skip', reason: 'unreadable' };
+  caches.absences.set(key, tries);
+  // A Map keeps insertion order: past 5,000 the oldest is forgotten.
+  if (caches.absences.size > 5_000)
+    caches.absences.delete(caches.absences.keys().next().value ?? '');
+  return null;
 }
 
 /** Raised by a read past the page's budget: never cached, and the merge stops there. */
@@ -152,9 +200,7 @@ export async function readVerdicts(
     const key = `${request.wallet}|${signature}`;
     const verdict = await caches
       .verdicts(key, () => load(signature))
-      .catch((error: unknown): Verdict | null =>
-        error instanceof Absent ? { kind: 'skip', reason: 'absent' } : null,
-      );
+      .catch((error: unknown) => (error instanceof Absent ? afterAbsence(caches, key) : null));
     if (verdict !== null) verdicts.set(signature, verdict);
   };
   await inTurns(toRead, READ_CONCURRENCY, one);

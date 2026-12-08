@@ -137,6 +137,7 @@ describe('transactionForHistory', () => {
       transaction: {
         slot: 312_000_001n,
         failed: false,
+        fee: 5_000n,
         accounts: [SENDER, SENDER, ACCOUNT, 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'],
         signerCount: 1,
         preBalances: [100_000_000n, 2_039_280n, 2_039_280n, 1n],

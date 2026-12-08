@@ -25,7 +25,14 @@ import {
 import { addressOf, onboardedUser, throwawayWallet } from '@/server/test/support/test-wallet';
 import type { SignatureInfo, TransactionRead } from '@/features/chain/server/server-history';
 import { ActivityResponse } from '../../contract';
-import { activityRoute, type ActivityRouteDeps } from '../activity-route';
+import {
+  activityRoute,
+  ACTIVITY_LIMITS,
+  DAILY_PAGES,
+  type ActivityRouteDeps,
+} from '../activity-route';
+import { encodeCursor } from '../cursor';
+import type { CallLimiter } from '../rpc-limiter';
 import { createChainCaches, sourceAccounts, type ActivityChain } from '../chain-reads';
 import { liveActivityChain } from '../live-deps';
 import { fakeChain, info, sigOf, transaction } from './fixtures';
@@ -49,10 +56,13 @@ const SOL = TOKENS.SOL.mint;
 const FUTURE = 4_102_444_800;
 const PAST = 978_307_200;
 
-async function setLedgerTime(signature: string, iso: string): Promise<void> {
+/** Sets when each entry was recorded, in one owner transaction. */
+async function setLedgerTimes(times: Readonly<Record<string, string>>): Promise<void> {
   await database.asOwner(async (sql) => {
     await sql`alter table voxsol.ledger_entries disable trigger ledger_check_transition`;
-    await sql`update voxsol.ledger_entries set created_at = ${iso} where signature = ${signature}`;
+    for (const [signature, iso] of Object.entries(times)) {
+      await sql`update voxsol.ledger_entries set created_at = ${iso} where signature = ${signature}`;
+    }
     await sql`alter table voxsol.ledger_entries enable trigger ledger_check_transition`;
   });
 }
@@ -142,17 +152,27 @@ function usdcReceive(wallet: string, sender: string, amount: bigint): Transactio
   };
 }
 
-function routeWith(chain: ActivityChain, extra: Partial<ActivityRouteDeps> = {}) {
-  const signals: AbortSignal[] = [];
-  const route = activityRoute({
-    chainFor: (_env, signal) => {
-      signals.push(signal);
-      return chain;
+/** A limiter that lets every call through at once, counting them: no timers in tests. */
+function countingLimiter() {
+  const counted = { calls: 0 };
+  const limiter: CallLimiter = {
+    run: (work) => {
+      counted.calls += 1;
+      return work();
     },
+  };
+  return { limiter, counted };
+}
+
+function routeWith(chain: ActivityChain, extra: Partial<ActivityRouteDeps> = {}) {
+  const { limiter, counted } = countingLimiter();
+  const route = activityRoute({
+    chainFor: () => chain,
     caches: createChainCaches(),
+    limiter,
     ...extra,
   });
-  return { route, signals };
+  return { route, counted };
 }
 
 async function page(route: ReturnType<typeof activityRoute>, token: string, cursor?: string) {
@@ -185,9 +205,11 @@ describe('GET /api/activity', () => {
     await recordLedgerEntry(database.app, user.id, sendEntry('never-landed', null, submitted));
     await markLedgerFailed(database.app, user.id, sigOf('landed-failed'), '9');
     await markLedgerFailed(database.app, user.id, sigOf('never-landed'), null);
-    await setLedgerTime(sigOf('to-mom'), '2026-12-08T10:00:03.000Z');
-    await setLedgerTime(sigOf('landed-failed'), '2026-12-08T10:00:02.000Z');
-    await setLedgerTime(sigOf('never-landed'), '2026-12-08T10:00:01.000Z');
+    await setLedgerTimes({
+      [sigOf('to-mom')]: '2026-12-08T10:00:03.000Z',
+      [sigOf('landed-failed')]: '2026-12-08T10:00:02.000Z',
+      [sigOf('never-landed')]: '2026-12-08T10:00:01.000Z',
+    });
     const chain = fakeChain(
       { [wallet]: [info('new-in', 900, FUTURE), info('old-in', 1, PAST)] },
       new Map([
@@ -293,6 +315,7 @@ describe('GET /api/activity', () => {
       },
       chainDeadline: () => deadline.signal,
       caches: createChainCaches(),
+      limiter: countingLimiter().limiter,
     });
     const answer = page(route, token);
     await chainAsked;
@@ -310,6 +333,7 @@ describe('GET /api/activity', () => {
     const route = activityRoute({
       chainFor: (_env, signal) => liveActivityChain({}, signal, log),
       caches: createChainCaches(),
+      limiter: countingLimiter().limiter,
     });
     const { page: listed } = await page(route, token);
     expect(listed?.chain).toBe('unavailable');
@@ -319,20 +343,23 @@ describe('GET /api/activity', () => {
   it('pages with the cursor through the ledger and the chain, each entry once', async () => {
     const { wallet, user, token } = await userWithSend(database.app);
     const labels = Array.from({ length: 25 }, (_, i) => `p${String(i)}`);
+    const times: Record<string, string> = {};
     for (const [i, label] of labels.entries()) {
       await recordLedgerEntry(database.app, user.id, sendEntry(label, null));
-      await setLedgerTime(
-        sigOf(label),
-        new Date(Date.UTC(2026, 11, 8, 10, 0, 59 - i)).toISOString(),
-      );
+      times[sigOf(label)] = new Date(Date.UTC(2026, 11, 8, 10, 0, 59 - i)).toISOString();
     }
+    await setLedgerTimes(times);
     const receives: SignatureInfo[] = Array.from({ length: 30 }, (_, i) =>
       info(`r${String(i)}`, 1000 - i, FUTURE - i),
     );
     const reads = new Map(
       receives.map((each) => [each.signature, usdcReceive(wallet, STRANGER, 5_000_000n)]),
     );
-    const { route } = routeWith(fakeChain({ [wallet]: receives }, reads));
+    const allow = () => ({ ok: true as const });
+    const { route } = routeWith(fakeChain({ [wallet]: receives }, reads), {
+      budget: allow,
+      dailyBudget: allow,
+    });
     const listed: string[] = [];
     let cursor: string | undefined;
     for (let pages = 0; pages < 20; pages += 1) {
@@ -344,13 +371,48 @@ describe('GET /api/activity', () => {
     expect(listed).toEqual([...receives.map((each) => each.signature), ...labels.map(sigOf)]);
   });
 
-  it('refuses with rate_limited past the page budget, before reading anything', async () => {
+  it('refuses with rate_limited past either page budget, before reading anything', async () => {
     const { token } = await userWithSend(database.app);
-    const chain = fakeChain({});
-    const { route } = routeWith(chain, { budget: () => ({ ok: false, retryAfterSeconds: 5 }) });
-    const { status, body } = await page(route, token);
-    expect([status, body]).toEqual([429, { error: 'rate_limited' }]);
-    expect(chain.calls).toEqual([]);
+    const spent = () => ({ ok: false as const, retryAfterSeconds: 5 });
+    for (const budgets of [{ budget: spent }, { dailyBudget: spent }]) {
+      const chain = fakeChain({});
+      const { status, body } = await page(routeWith(chain, budgets).route, token);
+      expect([status, body]).toEqual([429, { error: 'rate_limited' }]);
+      expect(chain.calls).toEqual([]);
+    }
+    expect(ACTIVITY_LIMITS.burst).toBe(3);
+    expect(DAILY_PAGES).toBe(200);
+  });
+
+  it('takes only a cursor this server handed this user, and calls each provider read through the limiter', async () => {
+    const alice = await userWithSend(database.app);
+    const bob = await userWithSend(database.app);
+    const receives = Array.from({ length: 30 }, (_, i) =>
+      info(`q${String(i)}`, 900 - i, FUTURE - i),
+    );
+    const reads = new Map(
+      receives.map((each) => [each.signature, usdcReceive(alice.wallet, STRANGER, 5_000_000n)]),
+    );
+    const chain = fakeChain({ [alice.wallet]: receives }, reads);
+    const { route, counted } = routeWith(chain);
+    const first = await page(route, alice.token);
+    const handed = first.page?.cursor;
+    if (handed === null || handed === undefined) throw new Error('expected a cursor');
+    expect(counted.calls).toBe(chain.calls.length);
+    expect((await page(route, alice.token, handed)).status).toBe(200);
+    // Bob can't use Alice's cursor, and a well-formed one nobody was handed is refused too.
+    expect(await page(route, bob.token, handed)).toMatchObject({
+      status: 410,
+      body: { error: 'cursor_expired' },
+    });
+    const madeUp = encodeCursor({
+      ledger: 'end',
+      chain: { wallet: { after: sigOf('q3') }, USDC: 'end', USDT: 'end' },
+    });
+    expect(await page(route, alice.token, madeUp)).toMatchObject({
+      status: 410,
+      body: { error: 'cursor_expired' },
+    });
   });
 
   it('refuses a user who has not completed first use', async () => {

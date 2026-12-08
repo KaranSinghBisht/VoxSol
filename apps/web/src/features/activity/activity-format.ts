@@ -61,6 +61,7 @@ export type StatusKey =
   | 'final.send'
   | 'final.swap'
   | 'final.receive'
+  | 'final.outside'
   | 'final.between_wallets'
   | 'submitted'
   | 'failedLanded'

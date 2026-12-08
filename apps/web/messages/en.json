@@ -404,11 +404,13 @@
     "more": "More",
     "loadingMore": "Loading more…",
     "moreFailed": "Couldn't load more. Please try again.",
+    "moreExpired": "This list is out of date. Refresh to see it again from the top.",
     "refresh": "Refresh",
     "kind": {
       "send": "Sent",
       "swap": "Swapped",
       "receive": "Received",
+      "outside": "Left your wallet outside VoxSol",
       "between_wallets": "Between your wallets (not a sale)"
     },
     "toContact": "To {name}",
@@ -420,12 +422,14 @@
     "out": "Out: {amount}",
     "in": "In: {amount}",
     "valueThen": "{value} then",
+    "timeUnknown": "Time unknown",
     "fee": "Network fee: {fee} SOL",
     "status": {
       "final": {
         "send": "Sent, and final.",
         "swap": "Swapped, and final.",
         "receive": "Received, and final.",
+        "outside": "Final on the Solana network.",
         "between_wallets": "Moved, and final."
       },
       "submitted": "Sent to the network. Waiting for it to be final…",
@@ -434,6 +438,7 @@
       "failedUnknown": "The transaction didn't go through. Check it on Solana Explorer."
     },
     "explorer": "Check on Solana Explorer",
+    "noExplorer": "No explorer link: it came from an address that isn't in your contacts.",
     "hidden": {
       "count": "Small incoming transfers hidden: {count}",
       "show": "Show them",
@@ -443,10 +448,10 @@
     "chain": {
       "unavailable": "Couldn't read what arrived in your wallet from the Solana network just now, so only your sends and swaps are listed. Refresh to try again.",
       "incomplete": "Some transactions couldn't be read just now. Tap More to try again.",
-      "cut": "Older money you received can't be listed here. Solana Explorer has your full history."
+      "cut": "Older money you received can't be listed here."
     },
     "otherTokens": "Transfers of tokens VoxSol doesn't support, not listed: {count}",
-    "unreadable": "Transactions VoxSol couldn't read, not listed: {count}. Solana Explorer has them."
+    "unreadable": "Transactions VoxSol couldn't read, not listed: {count}."
   },
   "Approval": {
     "title": "Check before you approve",

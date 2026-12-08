@@ -118,7 +118,7 @@ function Ready({
       )}
       <HiddenTransfers rows={hidden} />
       <div className="flex flex-wrap items-center gap-3">
-        {list.cursor !== null && (
+        {list.cursor !== null && list.more !== 'expired' && (
           <button
             type="button"
             className={`${SECONDARY_BUTTON} aria-disabled:opacity-60`}
@@ -135,6 +135,7 @@ function Ready({
         </button>
       </div>
       {list.more === 'failed' && <p role="alert">{t('moreFailed')}</p>}
+      {list.more === 'expired' && <p role="status">{t('moreExpired')}</p>}
     </>
   );
 }

@@ -48,35 +48,26 @@ function usdcTransfer(amount: bigint, opensAccount = false) {
   });
 }
 
-describe('classifyTransaction', () => {
+const received = (token: 'SOL' | 'USDC' | 'USDT', amount: bigint, counterparty: string | null) => ({
+  kind: 'receive',
+  legs: [{ direction: 'in', token, amount }],
+  counterparty,
+  fee: null,
+});
+
+describe('classifyTransaction: receives', () => {
   it('reads a SOL receive from the balances, with the sender whose balance fell most', () => {
-    expect(classifyTransaction(solTransfer(2_000_000n), WALLET, MINTS)).toEqual({
-      kind: 'receive',
-      legs: [{ token: 'SOL', amount: 2_000_000n }],
-      sender: SENDER,
-    });
+    expect(classifyTransaction(solTransfer(2_000_000n), WALLET, MINTS)).toEqual(
+      received('SOL', 2_000_000n, SENDER),
+    );
   });
 
   it('reads a USDC receive into the wallet’s token account, also when the sender opens it', () => {
     for (const opens of [false, true]) {
-      expect(classifyTransaction(usdcTransfer(1_500_000n, opens), WALLET, MINTS)).toEqual({
-        kind: 'receive',
-        legs: [{ token: 'USDC', amount: 1_500_000n }],
-        sender: SENDER,
-      });
+      expect(classifyTransaction(usdcTransfer(1_500_000n, opens), WALLET, MINTS)).toEqual(
+        received('USDC', 1_500_000n, SENDER),
+      );
     }
-  });
-
-  it('treats anything the wallet signed as its own, never a receive', () => {
-    const own = transaction({
-      accounts: [WALLET, SENDER, SYSTEM],
-      preBalances: [10_000_000n, 0n, 1n],
-      postBalances: [8_995_000n, 1_000_000n, 1n],
-    });
-    expect(classifyTransaction(own, WALLET, MINTS)).toEqual({ kind: 'own' });
-    // A second signer counts too, as when another account pays the fee.
-    const cosigned = { ...solTransfer(1n), accounts: [SENDER, WALLET, SYSTEM], signerCount: 2 };
-    expect(classifyTransaction(cosigned, WALLET, MINTS)).toEqual({ kind: 'own' });
   });
 
   it('skips a failed transaction', () => {
@@ -91,16 +82,8 @@ describe('classifyTransaction', () => {
       preTokenBalances: [usdc(1, SENDER, 5n), usdc(2, WALLET, 7n)],
       postTokenBalances: [usdc(1, SENDER, 5n), usdc(2, WALLET, 7n)],
     });
-    expect(classifyTransaction(zeroUsdc, WALLET, MINTS)).toEqual({
-      kind: 'receive',
-      legs: [{ token: 'USDC', amount: 0n }],
-      sender: null,
-    });
-    expect(classifyTransaction(solTransfer(0n), WALLET, MINTS)).toEqual({
-      kind: 'receive',
-      legs: [{ token: 'SOL', amount: 0n }],
-      sender: null,
-    });
+    expect(classifyTransaction(zeroUsdc, WALLET, MINTS)).toEqual(received('USDC', 0n, null));
+    expect(classifyTransaction(solTransfer(0n), WALLET, MINTS)).toEqual(received('SOL', 0n, null));
   });
 
   it('skips a transaction that moved only a token outside the beta', () => {
@@ -112,31 +95,106 @@ describe('classifyTransaction', () => {
     expect(classifyTransaction(scam, WALLET, MINTS)).toEqual({ kind: 'other_token' });
   });
 
-  it('never reads a fall in the wallet’s balance it did not sign as a receive', () => {
-    const drained = transaction({
-      accounts: [OTHER, WALLET_USDC, SENDER_USDC, TOKEN_PROGRAM],
-      preTokenBalances: [usdc(1, WALLET, 10n), usdc(2, OTHER, 0n)],
-      postTokenBalances: [usdc(1, WALLET, 0n), usdc(2, OTHER, 10n)],
-    });
-    expect(classifyTransaction(drained, WALLET, MINTS)).toEqual({ kind: 'other' });
-  });
-
   it('counts wrapped SOL into the wallet as SOL', () => {
     const wrapped = transaction({
       accounts: [SENDER, SENDER_USDC, WALLET_USDC, TOKEN_PROGRAM],
       preTokenBalances: [usdc(1, SENDER, 3_000_000n, MINTS.SOL)],
       postTokenBalances: [usdc(1, SENDER, 0n, MINTS.SOL), usdc(2, WALLET, 3_000_000n, MINTS.SOL)],
     });
-    expect(classifyTransaction(wrapped, WALLET, MINTS)).toEqual({
+    expect(classifyTransaction(wrapped, WALLET, MINTS)).toEqual(
+      received('SOL', 3_000_000n, SENDER),
+    );
+  });
+
+  it('names no sender when the legs came from different addresses', () => {
+    const both = transaction({
+      accounts: [SENDER, OTHER, WALLET, SENDER_USDC, WALLET_USDC, SYSTEM],
+      preBalances: [10_000_000n, 10_000_000n, 0n, 1n, 1n, 1n],
+      postBalances: [9_995_000n, 8_000_000n, 2_000_000n, 1n, 1n, 1n],
+      preTokenBalances: [usdc(3, SENDER, 10n), usdc(4, WALLET, 0n)],
+      postTokenBalances: [usdc(3, SENDER, 0n), usdc(4, WALLET, 10n)],
+      signerCount: 2,
+    });
+    expect(classifyTransaction(both, WALLET, MINTS)).toEqual({
       kind: 'receive',
-      legs: [{ token: 'SOL', amount: 3_000_000n }],
-      sender: SENDER,
+      legs: [
+        { direction: 'in', token: 'SOL', amount: 2_000_000n },
+        { direction: 'in', token: 'USDC', amount: 10n },
+      ],
+      counterparty: null,
+      fee: null,
+    });
+  });
+});
+
+describe('classifyTransaction: what left the wallet outside VoxSol', () => {
+  it('lists a send the wallet signed elsewhere, its fee apart from what it sent', () => {
+    const signedElsewhere = transaction({
+      accounts: [WALLET, SENDER, SYSTEM],
+      preBalances: [10_000_000n, 0n, 1n],
+      postBalances: [8_995_000n, 1_000_000n, 1n],
+    });
+    expect(classifyTransaction(signedElsewhere, WALLET, MINTS)).toEqual({
+      kind: 'outside',
+      legs: [{ direction: 'out', token: 'SOL', amount: 1_000_000n }],
+      counterparty: SENDER,
+      fee: 5_000n,
+    });
+  });
+
+  it('lists anything the wallet signed outside VoxSol, even when only something arrived', () => {
+    // Another account pays the fee; the wallet signs, and USDC comes in.
+    const signedClaim = transaction({
+      accounts: [SENDER, WALLET, SENDER_USDC, WALLET_USDC],
+      signerCount: 2,
+      preTokenBalances: [usdc(2, SENDER, 500_000n), usdc(3, WALLET, 0n)],
+      postTokenBalances: [usdc(2, SENDER, 0n), usdc(3, WALLET, 500_000n)],
+    });
+    expect(classifyTransaction(signedClaim, WALLET, MINTS)).toEqual({
+      kind: 'outside',
+      legs: [{ direction: 'in', token: 'USDC', amount: 500_000n }],
+      counterparty: null,
+      fee: null,
+    });
+  });
+
+  it('lists a drain by a delegate, which the wallet never signed', () => {
+    const drained = transaction({
+      accounts: [OTHER, WALLET_USDC, SENDER_USDC, TOKEN_PROGRAM],
+      preTokenBalances: [usdc(1, WALLET, 10_000_000n), usdc(2, OTHER, 0n)],
+      postTokenBalances: [usdc(1, WALLET, 0n), usdc(2, OTHER, 10_000_000n)],
+    });
+    expect(classifyTransaction(drained, WALLET, MINTS)).toEqual({
+      kind: 'outside',
+      legs: [{ direction: 'out', token: 'USDC', amount: 10_000_000n }],
+      counterparty: OTHER,
+      fee: null,
+    });
+  });
+
+  it('lists a swap made elsewhere both ways, with no fee when another account paid it', () => {
+    const gasless = transaction({
+      accounts: [SENDER, WALLET, SENDER_USDC, WALLET_USDC],
+      signerCount: 2,
+      preBalances: [50_000_000n, 9_000_000n, 1n, 1n],
+      postBalances: [50_995_000n, 8_000_000n, 1n, 1n],
+      preTokenBalances: [usdc(2, SENDER, 500_000n), usdc(3, WALLET, 0n)],
+      postTokenBalances: [usdc(2, SENDER, 400_000n), usdc(3, WALLET, 100_000n)],
+    });
+    expect(classifyTransaction(gasless, WALLET, MINTS)).toEqual({
+      kind: 'outside',
+      legs: [
+        { direction: 'out', token: 'SOL', amount: 1_000_000n },
+        { direction: 'in', token: 'USDC', amount: 100_000n },
+      ],
+      counterparty: SENDER,
+      fee: null,
     });
   });
 
   it('never names the wallet itself as the sender', () => {
     // Wrapped SOL from two senders while the wallet's own lamports fall: the
-    // wallet's fall is the largest, but the sender is the larger of the two.
+    // wallet's fall is the largest, but it is no counterparty.
     const split = transaction({
       accounts: [SENDER, OTHER, WALLET, SENDER_USDC, WALLET_USDC],
       signerCount: 2,
@@ -152,29 +210,6 @@ describe('classifyTransaction', () => {
         usdc(4, WALLET, 7_000_000n, MINTS.SOL),
       ],
     });
-    expect(classifyTransaction(split, WALLET, MINTS)).toEqual({
-      kind: 'receive',
-      legs: [{ token: 'SOL', amount: 1_000_000n }],
-      sender: SENDER,
-    });
-  });
-
-  it('names no sender when the legs came from different addresses', () => {
-    const both = transaction({
-      accounts: [SENDER, OTHER, WALLET, SENDER_USDC, WALLET_USDC, SYSTEM],
-      preBalances: [10_000_000n, 10_000_000n, 0n, 1n, 1n, 1n],
-      postBalances: [9_995_000n, 8_000_000n, 2_000_000n, 1n, 1n, 1n],
-      preTokenBalances: [usdc(3, SENDER, 10n), usdc(4, WALLET, 0n)],
-      postTokenBalances: [usdc(3, SENDER, 0n), usdc(4, WALLET, 10n)],
-      signerCount: 2,
-    });
-    expect(classifyTransaction(both, WALLET, MINTS)).toEqual({
-      kind: 'receive',
-      legs: [
-        { token: 'SOL', amount: 2_000_000n },
-        { token: 'USDC', amount: 10n },
-      ],
-      sender: null,
-    });
+    expect(classifyTransaction(split, WALLET, MINTS)).toEqual(received('SOL', 1_000_000n, SENDER));
   });
 });

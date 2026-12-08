@@ -49,6 +49,7 @@ describe('the dust thresholds', () => {
       {
         entry: dust,
         counterparty: { kind: 'unknown', masked: maskAddress(poison), lookalikeOf: 'Mom' },
+        link: null,
       },
     ]);
     // Above the threshold it is listed, still masked and marked as a look-alike, never by Mom's name.
