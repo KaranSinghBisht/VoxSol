@@ -48,7 +48,8 @@ export interface FakeSwapChain extends SwapChain {
   listingFails: boolean;
 }
 
-function swapChain(scenario: Scenario): FakeSwapChain {
+/** A swap chain over the send fakes: their reads, plus a lookup table loader and the wallet history. */
+export function fakeSwapChain(scenario: Scenario): FakeSwapChain {
   const base = fakeChain(scriptedRpc(scenario));
   const chain: FakeSwapChain = {
     ...base,
@@ -101,7 +102,7 @@ export async function makeSwapWorld(options: SwapWorldOptions = {}): Promise<Swa
   const order = { ...options, wallet: wallet.address, wire };
   const world: SwapWorld = {
     store: new MemorySwapStore(() => world.now),
-    chain: swapChain(scenario),
+    chain: fakeSwapChain(scenario),
     jupiter: fakeJupiter(order),
     scenario,
     logs: [],
@@ -167,7 +168,7 @@ export function swapRequest(world: SwapWorld, value = '10') {
 }
 
 /** The wallet's signature over `wire`, as the wallet would add it; other slots stay as they are. */
-export async function signedBy(world: SwapWorld, wire: string): Promise<string> {
+export async function signedBy(world: Pick<SwapWorld, 'wallet'>, wire: string): Promise<string> {
   const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(wire));
   const signed = await partiallySignTransaction([world.wallet.keys], transaction);
   return getBase64EncodedWireTransaction(signed);
@@ -175,7 +176,7 @@ export async function signedBy(world: SwapWorld, wire: string): Promise<string> 
 
 /** What a landed swap looks like on chain: the signed wire and its balances, by the message's keys. */
 export async function landedOf(
-  world: SwapWorld,
+  world: Pick<SwapWorld, 'wallet'>,
   signedWire: string,
   options: { readonly slot?: bigint; readonly failed?: boolean; readonly arrived?: bigint } = {},
 ): Promise<FinalizedTransaction> {
@@ -221,7 +222,12 @@ export async function landedOf(
   };
 }
 
-function balance(index: number, token: 'USDC' | 'USDT', world: SwapWorld, amount: bigint) {
+function balance(
+  index: number,
+  token: 'USDC' | 'USDT',
+  world: Pick<SwapWorld, 'wallet'>,
+  amount: bigint,
+) {
   return {
     accountIndex: BigInt(index),
     mint: TOKENS[token].mint as Address,
