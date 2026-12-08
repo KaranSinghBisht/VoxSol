@@ -1,8 +1,10 @@
 import { getBase64Encoder, getTransactionDecoder } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
+import type { SendLock } from '@/features/send/send-lock';
 import { bytesAddress } from '@/features/send/test/chain-fixtures';
 import type { SwapChoice } from '../approval';
 import { worseThan } from '../approval';
+import { pageSwapMemory } from '../swap-memory';
 import { browserFor, type Browser } from './browser-harness';
 import { MINIMUM, swapWire } from './swap-fixtures';
 import {
@@ -94,6 +96,18 @@ describe('following a swap someone else paid for, on this browser’s own RPC', 
     expect(browser.controller.getState().phase).toBe('confirming');
   });
 
+  it('decides nothing from a window longer than one reading can list, however much of it was read', async () => {
+    const { world, browser } = await ready({ payer: 'jupiter' });
+    world.jupiter.execute = 'network';
+    browser.controller.approve(browser.sign);
+    await browser.controller.settled();
+    // 205 inside the window: four pages of 50 hold the newest 200, read 5 a time.
+    await strangersInto(world, orderWire(world), 205, { slot: 400_999_500n, blockTime: null });
+    world.chain.base.heights.finalized = 1_000_400n;
+    for (let tick = 0; tick < 45; tick += 1) await read(browser);
+    expect(browser.controller.getState()).toMatchObject({ phase: 'confirming', slow: false });
+  });
+
   it('pages back past 50 newer transactions to find a landed swap', async () => {
     const { world, browser } = await ready({ payer: 'jupiter' });
     world.jupiter.execute = 'network';
@@ -137,6 +151,94 @@ describe('the 15-second rule, after the passkey too', () => {
     expect(world.jupiter.executed).toEqual([]);
   });
 });
+
+/** An exclusive lock by name, as the Web Locks API gives one: each holder waits for the last. */
+function memoryLock(): SendLock {
+  const tails = new Map<string, Promise<void>>();
+  return (name, work) => {
+    const run = (tails.get(name) ?? Promise.resolve()).then(work);
+    tails.set(
+      name,
+      run.catch(() => undefined),
+    );
+    return run;
+  };
+}
+
+/** Points Jupiter's next order at a fresh blockhash, so a new quote is a new transaction. */
+async function freshOrder(world: SwapWorld, seed: number): Promise<void> {
+  const [first] = world.jupiter.orders;
+  if (first === undefined) throw new Error('setup');
+  const wire = await swapWire({ ...world.shape, blockhash: bytesAddress(seed) as never });
+  world.jupiter.orders = [{ ...first, wire }];
+}
+
+function followed(browser: Browser): { signature: string; lifeBound: bigint } {
+  const state = browser.controller.getState();
+  if (state.phase !== 'confirming') throw new Error(`not following: ${state.phase}`);
+  return { signature: state.follow.signature, lifeBound: state.target.lifeBound };
+}
+
+/** Tab B holds the older quote, tab A a fresher one (a later bound); both on one proposal's sheet. */
+async function twoTabs() {
+  const world = await makeSwapWorld();
+  const shared = { memory: pageSwapMemory(), lock: memoryLock() };
+  const a = browserFor(world, shared);
+  a.controller.start(CHOICE, 'en');
+  await a.controller.settled();
+  await freshOrder(world, 16);
+  const b = browserFor(world, shared);
+  b.controller.resume();
+  await b.controller.settled();
+  b.controller.review('en');
+  await b.controller.settled();
+  world.chain.base.heights.confirmed += 50n;
+  await freshOrder(world, 17);
+  await read(a);
+  return { world, shared, a, b };
+}
+
+describe('two tabs, one fresh signature and one stale', () => {
+  it('the stale one never replaces the posted one: it is dropped and the posted one followed', async () => {
+    const { world, shared, a, b } = await twoTabs();
+    expect([a.controller.getState().phase, b.controller.getState().phase]).toEqual([
+      'ready',
+      'ready',
+    ]);
+    world.jupiter.execute = 'network';
+    // Both tap Approve; B's passkey comes back last, after its quote went stale.
+    let letGo = (): void => undefined;
+    const passkey = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    b.controller.approve(async (checked) => {
+      await passkey;
+      world.now += 41_000;
+      return b.sign(checked);
+    });
+    a.controller.approve(a.sign);
+    await a.controller.settled();
+    const posted = followed(a);
+    letGo();
+    await b.controller.settled();
+    expect(b.signs).toBe(1);
+    expect(b.api.submits).toBe(0);
+    expect(followed(b).signature).toBe(posted.signature);
+    expect(shared.memory.recall(swapIdOf(a))?.signature).toBe(posted.signature);
+    // Past where B's stale signature could land, before A's bound: A can
+    // still land, so no tab asks for a new tap.
+    world.chain.base.heights.finalized = posted.lifeBound - 10n;
+    await read(b);
+    expect(b.controller.getState().phase).toBe('confirming');
+    expect(world.jupiter.executed).toHaveLength(1);
+  });
+});
+
+function swapIdOf(browser: Browser): string {
+  const state = browser.controller.getState();
+  if (state.phase !== 'confirming') throw new Error('not following');
+  return state.target.proposalId;
+}
 
 describe('a worse fresh quote', () => {
   it('holds Approve for a moment, so a tap meant for the old quote can’t sign the new one', async () => {

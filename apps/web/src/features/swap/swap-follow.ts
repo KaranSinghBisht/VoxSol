@@ -332,15 +332,8 @@ async function claimAndPost(
   show(f);
 }
 
-/**
- * A signature that came back from the passkey after its quote was no
- * longer fresh (under 15 seconds left): never posted. It is this browser's
- * own, so it is remembered and followed like any other until the chain
- * proves it can no longer land; then a fresh quote is fetched for a new
- * tap. Where that can't be proven (someone else would have paid the fee)
- * it ends in "couldn't confirm", with Cancel.
- */
-export function holdStale(
+/** holdStale's work, under the proposal's lock. */
+function holdStaleLocked(
   flow: SwapFlow,
   token: number,
   swap: PreparedSwap,
@@ -348,8 +341,16 @@ export function holdStale(
   refresh: Refresh,
 ): void {
   const signature = walletSignatureOf(signedWire, flow.deps.wallet);
-  const { proposalId, lifeBound, walletPays, checkedSlot: fromSlot } = swap;
-  if (unprovenSignature(flow, proposalId)?.signature !== signature) {
+  const { proposalId, lifeBound, expiresAt, walletPays, checkedSlot: fromSlot } = swap;
+  const prior = unprovenSignature(flow, proposalId);
+  if (prior !== null && prior.signature !== signature) {
+    // Another tab's signature, perhaps posted and able to land: follow it.
+    // This one was never sent, so it can't land; it is dropped.
+    const proposal = { proposalId, expiresAt, pendingOnServer: false };
+    followOwnSignature(flow, token, proposal, prior, refresh);
+    return;
+  }
+  if (prior === null) {
     flow.deps.memory.remember(proposalId, {
       signature,
       lifeBound,
@@ -367,6 +368,32 @@ export function holdStale(
     then: 'refresh',
   };
   begin(follower(flow, token, ownTarget(swap, true), refresh, { view: 'unknown', follow }));
+}
+
+/**
+ * A signature that came back from the passkey after its quote was no
+ * longer fresh (under 15 seconds left): never posted. Under the proposal's
+ * lock, as a post is: when another tab of this browser already holds an
+ * unproven signature for the proposal, that one is followed and this one
+ * dropped, never saved over it. Otherwise it is remembered and followed
+ * like any other until the chain proves it can no longer land; then a
+ * fresh quote is fetched for a new tap. Where that can't be proven
+ * (someone else would have paid the fee) it ends in "couldn't confirm",
+ * with Cancel.
+ */
+export function holdStale(
+  flow: SwapFlow,
+  token: number,
+  swap: PreparedSwap,
+  signedWire: string,
+  refresh: Refresh,
+): void {
+  flow.track('hold', () =>
+    flow.deps.lock(`voxsol.swap.${swap.proposalId}`, () => {
+      holdStaleLocked(flow, token, swap, signedWire, refresh);
+      return Promise.resolve();
+    }),
+  );
 }
 
 /** Follows a signed swap, holding the proposal's lock across this browser's tabs. */
