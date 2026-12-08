@@ -124,6 +124,12 @@ export {
   type NewLedgerEntry,
 } from './ledger/ledger-input.ts';
 export type { LedgerEntry } from './ledger/ledger-row.ts';
+export {
+  ACTIVITY_LOOKUP_MAX,
+  ledgerSignaturesAmong,
+  sendRecipients,
+  type SendRecipient,
+} from './ledger/activity-reads.ts';
 
 export {
   appendAudit,

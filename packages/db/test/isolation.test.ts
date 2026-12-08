@@ -263,6 +263,9 @@ const CASES: Record<string, () => Promise<void>> = {
   recordLedgerEntry: () => notFound(db.recordLedgerEntry(database.app, mallory.id, aliceSend())),
   getLedgerEntry: () => sees(db.getLedgerEntry(database.app, mallory.id, ALICE_TX), null),
   listLedger: () => sees(db.listLedger(database.app, mallory.id, { limit: 100 }), []),
+  ledgerSignaturesAmong: () =>
+    sees(db.ledgerSignaturesAmong(database.app, mallory.id, [ALICE_TX]), []),
+  sendRecipients: () => sees(db.sendRecipients(database.app, mallory.id, [ids.claimed]), []),
   markLedgerFinalized: () =>
     refused(
       db.markLedgerFinalized(database.app, mallory.id, ALICE_TX, '1'),
