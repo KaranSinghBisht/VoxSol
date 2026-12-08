@@ -122,14 +122,14 @@ const TRANSFER = `{
 }`;
 
 describe('transactionForHistory', () => {
-  it('asks for one finalized transaction, legacy or version 0, and reads its balances', async () => {
+  it('asks for one finalized transaction, legacy, version 0 or 1, and reads its balances', async () => {
     const { options: rpc, calls } = options([result(TRANSFER)]);
     const read = await transactionForHistory(rpc, SIGNATURE);
     expect(calls[0]?.body).toMatchObject({
       method: 'getTransaction',
       params: [
         SIGNATURE,
-        { commitment: 'finalized', encoding: 'json', maxSupportedTransactionVersion: 0 },
+        { commitment: 'finalized', encoding: 'json', maxSupportedTransactionVersion: 1 },
       ],
     });
     expect(read).toEqual({
