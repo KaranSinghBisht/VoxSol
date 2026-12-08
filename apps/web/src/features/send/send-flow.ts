@@ -23,16 +23,18 @@ export interface SendControllerDeps extends PrepareDeps {
 /**
  * The controller's state and its steps. Every action starts a new step;
  * an answer or timer of an earlier step is dropped, so a slow reply can
- * never move a send the user cancelled or restarted.
+ * never move a send the user cancelled or restarted. Generic over the
+ * state and the deps, so the swap controller (features/swap) runs on the
+ * same machinery; `Flow` is the send's.
  */
-export interface Flow {
-  readonly deps: SendControllerDeps;
-  readonly state: () => SendState;
+export interface StateFlow<S, D> {
+  readonly deps: D;
+  readonly state: () => S;
   /** Starts a new step and returns its token; earlier steps' answers and timers are dropped. */
   readonly step: () => number;
   readonly isCurrent: (token: number) => boolean;
   /** Moves to `next` if `token` is still the current step. */
-  readonly set: (token: number, next: SendState) => void;
+  readonly set: (token: number, next: S) => void;
   /** Runs `task` after `ms`, if `token` is still the current step then. */
   readonly later: (token: number, ms: number, task: () => void) => void;
   readonly subscribe: (listener: () => void) => () => void;
@@ -58,6 +60,9 @@ export interface Flow {
   readonly close: () => void;
 }
 
+/** The send controller's flow. */
+export type Flow = StateFlow<SendState, SendControllerDeps>;
+
 /** The steps in flight, by label: what `settled` waits on. */
 function createTracker(): Pick<Flow, 'track' | 'settled' | 'inFlight'> {
   const running = new Map<Promise<unknown>, string>();
@@ -78,7 +83,15 @@ function createTracker(): Pick<Flow, 'track' | 'settled' | 'inFlight'> {
 }
 
 export function createFlow(deps: SendControllerDeps): Flow {
-  let state: SendState = IDLE;
+  return createStateFlow(deps, IDLE);
+}
+
+/** A flow over any state, starting at `idle`; `deps.schedule` runs its timers. */
+export function createStateFlow<S, D extends Pick<SendControllerDeps, 'schedule'>>(
+  deps: D,
+  idle: S,
+): StateFlow<S, D> {
+  let state: S = idle;
   let current = 0;
   let timers: (() => void)[] = [];
   const listeners = new Set<() => void>();

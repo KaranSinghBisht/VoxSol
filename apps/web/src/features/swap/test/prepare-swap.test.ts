@@ -1,0 +1,221 @@
+import { AccountRole, getBase58Encoder, type Address } from '@solana/kit';
+import { TOKENS } from '@voxsol/intents/tokens';
+import { checkTransaction } from '@voxsol/solana/verify';
+import { describe, expect, it } from 'vitest';
+import {
+  PYTH_RECEIVER_PROGRAM,
+  PYTH_SOL_USD_ACCOUNT,
+  SOL_USD_FEED_ID,
+} from '@/features/chain/sol-usd-oracle';
+import { bytesAddress } from '@/features/send/test/chain-fixtures';
+import type { SwapChoice } from '../approval';
+import type { SwapFacts } from '../contract';
+import { prepareSwap, type Offer, type PrepareSwapDeps } from '../prepare-swap';
+import { AMOUNT, MINIMUM, QUOTED, swapWire, type SwapShape } from './swap-fixtures';
+import { makeSwapWorld, NOW, type SwapWorld } from './swap-world';
+
+const CHOICE: SwapChoice = { from: 'USDC', to: 'USDT', amount: { value: '10', unit: 'token' } };
+
+const FACTS: SwapFacts = {
+  from: 'USDC',
+  to: 'USDT',
+  amount: AMOUNT.toString(),
+  quoted: QUOTED.toString(),
+  minimum: MINIMUM.toString(),
+  routingFee: null,
+  payer: 'wallet',
+  networkFee: '5000',
+  accountDeposit: '0',
+  venues: ['Test Pool'],
+  quoteExpiresAt: null,
+};
+
+/** A Pyth SOL/USD account at $60.00, conf 0.02%, posted 10 slots before the read. */
+function oracleAccount() {
+  const bytes = new Uint8Array(134);
+  const view = new DataView(bytes.buffer);
+  bytes.set([0x22, 0xf1, 0x23, 0x63, 0x9d, 0x7e, 0xf4, 0xcd], 0);
+  bytes.set(getBase58Encoder().encode(PYTH_SOL_USD_ACCOUNT), 8);
+  bytes[40] = 1;
+  bytes.set(
+    Array.from(SOL_USD_FEED_ID.match(/../g) ?? [], (pair) => parseInt(pair, 16)),
+    41,
+  );
+  view.setBigInt64(73, 6_000_000_000n, true);
+  view.setBigUint64(81, 1_200_000n, true);
+  view.setInt32(89, -8, true);
+  view.setBigUint64(125, 990n, true);
+  const data = Buffer.from(bytes).toString('base64');
+  return { owner: PYTH_RECEIVER_PROGRAM, data, contextSlot: 1_000n };
+}
+
+function depsOf(world: SwapWorld, oracle = true): PrepareSwapDeps {
+  return {
+    wallet: world.wallet.address,
+    check: (wire, approval) =>
+      checkTransaction(wire, approval, {
+        rpc: world.chain.observation,
+        loadLookupTables: () => Promise.resolve({}),
+      }),
+    lifeBound: () => Promise.resolve(1_000_225n),
+    readAccount: () =>
+      Promise.resolve(
+        oracle ? { ok: true, value: oracleAccount() } : { ok: false, failure: 'unreachable' },
+      ),
+    now: () => NOW,
+  };
+}
+
+async function offerOf(
+  world: SwapWorld,
+  facts: Partial<SwapFacts> = {},
+  shape: Partial<SwapShape> = {},
+) {
+  const offer: Offer = {
+    proposalId: '00000000-0000-4000-9000-000000000001',
+    expiresAt: NOW + 600_000,
+    transaction: await swapWire({ ...world.shape, ...shape }),
+    facts: { ...FACTS, ...facts },
+    prices: { usdPrices: { SOL: 60, USDC: 1, USDT: 1 }, inrPerUsd: 90 },
+    language: 'en',
+  };
+  return offer;
+}
+
+async function refusalOf(
+  facts: Partial<SwapFacts>,
+  shape: Partial<SwapShape> = {},
+  choice = CHOICE,
+) {
+  const world = await makeSwapWorld(shape);
+  const prepared = await prepareSwap(choice, await offerOf(world, facts, shape), depsOf(world));
+  return prepared.ok ? 'passed' : prepared.refusal;
+}
+
+describe('prepareSwap: what the user approves is what gets signed', () => {
+  it('passes an honest quote, with the approval built from the choice and the bounded minimum', async () => {
+    const world = await makeSwapWorld();
+    const prepared = await prepareSwap(CHOICE, await offerOf(world), depsOf(world));
+    if (!prepared.ok) throw new Error(JSON.stringify(prepared.refusal));
+    expect(prepared.swap.approval).toMatchObject({
+      input: { token: 'USDC', maxAmount: AMOUNT },
+      output: { token: 'USDT', minAmount: MINIMUM },
+      maxRoutingFeeBps: 0,
+    });
+    expect(prepared.swap.freshUntil).toBe(NOW + 40_000);
+  });
+
+  it('signs an RFQ quote only with 15 seconds left on it', async () => {
+    const world = await makeSwapWorld();
+    const soon = new Date(NOW + 20_000).toISOString();
+    const prepared = await prepareSwap(
+      CHOICE,
+      await offerOf(world, { quoteExpiresAt: soon }),
+      depsOf(world),
+    );
+    expect(prepared.ok && prepared.swap.freshUntil).toBe(NOW + 5_000);
+    const late = new Date(NOW + 14_000).toISOString();
+    const refused = await prepareSwap(
+      CHOICE,
+      await offerOf(world, { quoteExpiresAt: late }),
+      depsOf(world),
+    );
+    expect(refused.ok).toBe(false);
+  });
+});
+
+describe('prepareSwap refuses a hostile or wrong server', () => {
+  it('a minimum worse than the rate bound allows', async () => {
+    expect(await refusalOf({ minimum: '9000000', quoted: '9000000' })).toEqual({
+      kind: 'approval',
+      refusal: { kind: 'rate', reason: 'out_of_bound' },
+    });
+  });
+
+  it('a minimum the on-chain floor doesn’t guarantee', async () => {
+    expect(await refusalOf({}, { slippageBps: 9_000 })).toEqual({
+      kind: 'check',
+      reason: 'output_too_low',
+    });
+  });
+
+  it('an output into an account that isn’t the wallet’s own', async () => {
+    const elsewhere = bytesAddress(77);
+    expect(await refusalOf({}, { destination: elsewhere })).toEqual({
+      kind: 'check',
+      reason: 'wrong_recipient',
+    });
+  });
+
+  it('a fee over the app’s bound, with the figure, and a fee in a third mint', async () => {
+    const fee = { mint: TOKENS.USDC.mint as Address, bps: '350', amount: null };
+    expect(await refusalOf({ routingFee: fee })).toEqual({
+      kind: 'approval',
+      refusal: { kind: 'fee', feePercent: '3.50' },
+    });
+    const third = { mint: TOKENS.SOL.mint as Address, bps: '2', amount: '1' };
+    expect(await refusalOf({ routingFee: third })).toEqual({
+      kind: 'approval',
+      refusal: { kind: 'mismatch', mismatch: 'fee_mint' },
+    });
+  });
+
+  it('a route charging more than the fee the user was shown', async () => {
+    expect(await refusalOf({}, { platformFeeBps: 50 })).toEqual({
+      kind: 'check',
+      reason: 'fee_too_high',
+    });
+  });
+
+  it('an extra instruction', async () => {
+    const extra = {
+      programAddress: bytesAddress(88),
+      accounts: [{ address: bytesAddress(89), role: AccountRole.WRITABLE }],
+      data: new Uint8Array([1]),
+    };
+    expect(await refusalOf({}, { extra })).toEqual({
+      kind: 'check',
+      reason: 'program_not_allowed',
+    });
+  });
+
+  it('a swapped token, in the facts or in the transaction', async () => {
+    expect(await refusalOf({ from: 'USDT', to: 'USDC' })).toEqual({
+      kind: 'approval',
+      refusal: { kind: 'mismatch', mismatch: 'token' },
+    });
+    expect(await refusalOf({}, { swapMints: true })).toEqual({
+      kind: 'check',
+      reason: 'wrong_token',
+    });
+  });
+
+  it('a payer other than the one stated: an order kind the server hid', async () => {
+    expect(await refusalOf({ payer: 'wallet' }, { payer: 'jupiter' })).toEqual({
+      kind: 'approval',
+      refusal: { kind: 'mismatch', mismatch: 'payer' },
+    });
+  });
+
+  it('a rate outside the oracle’s bound for SOL, and no oracle reading at all', async () => {
+    const sol: SwapChoice = { from: 'SOL', to: 'USDC', amount: { value: '0.1', unit: 'token' } };
+    const solFacts = { from: 'SOL', to: 'USDC', amount: '100000000', quoted: '5000000' } as const;
+    expect(await refusalOf({ ...solFacts, minimum: '5000000' }, {}, sol)).toEqual({
+      kind: 'approval',
+      refusal: { kind: 'rate', reason: 'out_of_bound' },
+    });
+    const world = await makeSwapWorld();
+    const blind = await prepareSwap(sol, await offerOf(world, solFacts), depsOf(world, false));
+    expect(blind.ok ? 'passed' : blind.refusal).toEqual({
+      kind: 'oracle',
+      reason: 'oracle_unavailable',
+    });
+  });
+
+  it('another amount than the one typed', async () => {
+    expect(await refusalOf({ amount: '10000001' })).toEqual({
+      kind: 'approval',
+      refusal: { kind: 'mismatch', mismatch: 'amount' },
+    });
+  });
+});
