@@ -1,4 +1,5 @@
 import type { BrowserChain } from '@/features/chain/browser-chain';
+import { WALLET_SIGNATURES_LIMIT, type WalletSignature } from '@/features/chain/swap-reads';
 import { chainVerdict, type ChainVerdict } from '@/features/send/send-follow-view';
 import { carriesSignature } from './landed';
 import type { FollowTarget } from './swap-state';
@@ -9,18 +10,17 @@ import type { FollowTarget } from './swap-state';
  * browser read from the transaction itself:
  *
  * - The wallet pays: its own signature is the transaction's ID, and sends'
- *   rules apply unchanged (features/send/send-follow-view.ts): finalized is
- *   swapped or failed; "not found" proves "never landed" only past the life
- *   bound, from a node not behind, inside its history window, for a
- *   signature this browser made.
+ *   rules apply unchanged (features/send/send-follow-view.ts).
  * - Jupiter's gas sponsor or a market maker pays: the ID is theirs, known
  *   only if /execute answered. The transaction is found as the one among
- *   the wallet's own finalized transactions that carries the wallet's
- *   signature (the server's named ID is read first, as a lead). Found:
- *   swapped or failed. Never found: past the life bound it is "couldn't
- *   confirm", never "nothing left your wallet": the history window this
- *   browser's RPC keeps for getSignaturesForAddress has not been measured,
- *   so "not found" there proves nothing.
+ *   the wallet's own finalized transactions carrying the wallet's
+ *   signature (the server's named ID read first, as a lead), listed page by
+ *   page back to the slot the swap was checked at, skipping everything at
+ *   or past the slot where the bound was first seen passed. Found: swapped
+ *   or failed. Past the bound, with the window listed and read to its end
+ *   and none found: "never landed" only inside the endpoint's measured
+ *   address-history window (endpoints.ts, RPC_ADDRESS_HISTORY_BLOCKS: none
+ *   measured yet), otherwise "couldn't confirm".
  */
 
 export type SwapChainReads = Pick<
@@ -30,10 +30,13 @@ export type SwapChainReads = Pick<
   | 'historyWindow'
   | 'walletSignatures'
   | 'finalizedTransaction'
+  | 'addressHistoryWindow'
 >;
 
 /** Full transactions read per reading, at most: the rest wait for the next one. */
 export const READS_PER_TICK = 5;
+/** Listing pages per reading, at most; a window past this waits too. */
+export const PAGES_PER_TICK = 4;
 
 export interface SwapReading {
   readonly verdict: ChainVerdict;
@@ -43,12 +46,21 @@ export interface SwapReading {
 
 const UNDECIDED: SwapReading = { verdict: 'undecided', transactionId: null };
 
-interface Search {
+export interface Search {
   readonly wallet: string;
   readonly signature: string;
   readonly hint: string | null;
   /** Finalized transactions already read and not this one: never read again. */
   readonly examined: Set<string>;
+  /** The finalized slot at which the bound was first seen passed: entries from it on are skipped. */
+  readonly passed: { slot: bigint | null };
+}
+
+interface Listing {
+  readonly entries: readonly string[];
+  /** The whole window was listed, back to the slot the swap was checked at. */
+  readonly complete: boolean;
+  readonly source: string;
 }
 
 async function found(
@@ -67,6 +79,50 @@ async function found(
   return { verdict, transactionId: id };
 }
 
+/** Keeps the entries of one page inside the window; true once past its lower end. */
+function keep(
+  page: readonly WalletSignature[],
+  search: Search,
+  target: FollowTarget,
+  out: string[],
+) {
+  for (const entry of page) {
+    if (entry.slot < target.fromSlot) return true;
+    if (search.passed.slot === null || entry.slot < search.passed.slot) out.push(entry.signature);
+  }
+  return false;
+}
+
+async function listWindow(
+  chain: SwapChainReads,
+  search: Search,
+  target: FollowTarget,
+  minContextSlot: bigint,
+): Promise<Listing | null> {
+  const entries: string[] = [];
+  let before: string | null = null;
+  for (let pages = 0; pages < PAGES_PER_TICK; pages += 1) {
+    const listed = await chain.walletSignatures(search.wallet, minContextSlot, before);
+    if (!listed.ok) return null;
+    const page = listed.value.value;
+    const source = listed.value.source;
+    if (keep(page, search, target, entries)) return { entries, complete: true, source };
+    const last = page.at(-1);
+    if (last === undefined || page.length < WALLET_SIGNATURES_LIMIT) {
+      return { entries, complete: true, source };
+    }
+    before = last.signature;
+  }
+  return { entries, complete: false, source: '' };
+}
+
+/** Not found anywhere in a complete window: never inside the measured window, else couldn't confirm. */
+function absent(chain: SwapChainReads, target: FollowTarget, height: bigint, source: string) {
+  const window = chain.addressHistoryWindow(source);
+  const proven = window !== null && height <= target.lifeBound + window && target.ownSignature;
+  return { verdict: proven ? 'never' : 'unconfirmable', transactionId: null } as const;
+}
+
 async function searchWallet(
   chain: SwapChainReads,
   search: Search,
@@ -74,20 +130,21 @@ async function searchWallet(
 ): Promise<SwapReading> {
   const point = await chain.getFinalizedPoint();
   if (!point.ok) return UNDECIDED;
-  const listed = await chain.walletSignatures(search.wallet, point.value.contextSlot);
-  if (!listed.ok) return UNDECIDED;
-  const fresh = listed.value.value.map((entry) => entry.signature);
-  const candidates = [...(search.hint === null ? [] : [search.hint]), ...fresh]
-    .filter((id, index, all) => all.indexOf(id) === index && !search.examined.has(id))
-    .slice(0, READS_PER_TICK);
-  for (const id of candidates) {
+  const past = point.value.value.height > target.lifeBound;
+  if (past && search.passed.slot === null) search.passed.slot = point.value.contextSlot;
+  const listing = await listWindow(chain, search, target, point.value.contextSlot);
+  if (listing === null) return UNDECIDED;
+  const unread = [...(search.hint === null ? [] : [search.hint]), ...listing.entries].filter(
+    (id, index, all) => all.indexOf(id) === index && !search.examined.has(id),
+  );
+  for (const id of unread.slice(0, READS_PER_TICK)) {
     const reading = await found(chain, search, id);
     if (reading !== null) return reading;
   }
-  if (candidates.length === READS_PER_TICK) return UNDECIDED;
-  return point.value.value.height > target.lifeBound
-    ? { verdict: 'unconfirmable', transactionId: null }
-    : UNDECIDED;
+  if (!listing.complete || !past) return UNDECIDED;
+  // Every listed entry read and found not to be it: one unread, or one the node couldn't serve, waits.
+  const allRead = unread.every((id) => search.examined.has(id) || id === search.hint);
+  return allRead ? absent(chain, target, point.value.value.height, listing.source) : UNDECIDED;
 }
 
 /** One reading of where a signed swap stands, on this browser's own RPC. */
@@ -103,10 +160,8 @@ export async function swapVerdict(
       target.lifeBound,
       target.ownSignature,
     );
-    return {
-      verdict,
-      transactionId: verdict === 'final' || verdict === 'landed_failed' ? search.signature : null,
-    };
+    const landed = verdict === 'final' || verdict === 'landed_failed';
+    return { verdict, transactionId: landed ? search.signature : null };
   }
   return searchWallet(chain, search, target);
 }

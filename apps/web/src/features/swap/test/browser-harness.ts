@@ -102,7 +102,8 @@ export function browserFor(world: SwapWorld, overrides: Partial<SwapControllerDe
         loadLookupTables: () => Promise.resolve({}),
       }),
     lifeBound: () => Promise.resolve(chain.base.heights.confirmed + 150n + 75n),
-    readAccount: () => Promise.resolve({ ok: false, failure: 'unreachable' }),
+    simulationSlot: () => null,
+    readOracle: () => Promise.resolve({ ok: false, failure: 'unreachable' }),
     now: () => world.now,
     api,
     chain: {
@@ -124,8 +125,14 @@ export function browserFor(world: SwapWorld, overrides: Partial<SwapControllerDe
         };
       },
       historyWindow: () => 10_000n,
-      walletSignatures: () =>
-        Promise.resolve({ ok: true, value: { value: chain.listing, source: 'test' } }),
+      addressHistoryWindow: () => null,
+      // Pages of 50, newest first, after `before`, as getSignaturesForAddress pages.
+      walletSignatures: (_wallet, _minContextSlot, before = null) => {
+        const start =
+          before === null ? 0 : chain.listing.findIndex((e) => e.signature === before) + 1;
+        const page = chain.listing.slice(start, start + 50);
+        return Promise.resolve({ ok: true, value: { value: page, source: 'test' } });
+      },
       finalizedTransaction: (signature) =>
         Promise.resolve({
           ok: true,

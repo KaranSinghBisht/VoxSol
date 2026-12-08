@@ -48,6 +48,7 @@ function followSubmitted(flow: SwapFlow, token: number, open: OpenSwap, signatur
     ownSignature: own,
     // Not known for a signature made elsewhere: followed as someone else's payer, never "never".
     walletPays: own ? remembered.walletPays : false,
+    fromSlot: own ? remembered.fromSlot : 0n,
     pendingOnServer: false,
   };
   followResumed(

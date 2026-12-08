@@ -15,6 +15,8 @@ export interface SwapSignedRecord {
   readonly signature: string;
   readonly lifeBound: bigint;
   readonly walletPays: boolean;
+  /** The slot the swap was checked at: the browser's search reaches back to it. */
+  readonly fromSlot: bigint;
   readonly verdict: SettledVerdict | null;
 }
 
@@ -42,6 +44,7 @@ const Stored = z.record(
     signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/),
     lifeBound: z.string().regex(DIGITS),
     walletPays: z.boolean(),
+    fromSlot: z.string().regex(DIGITS).default('0'),
     verdict: z.enum(SETTLED_VERDICTS).nullable(),
   }),
 );
@@ -100,7 +103,11 @@ export function storageSwapMemory(storage: Storage): SwapMemory {
   return {
     remember: (id, record) => {
       signed.set(id, record);
-      const stored = { ...record, lifeBound: record.lifeBound.toString() };
+      const stored = {
+        ...record,
+        lifeBound: record.lifeBound.toString(),
+        fromSlot: record.fromSlot.toString(),
+      };
       const all = { ...read(storage, SIGNED_KEY, Stored, {}), [id]: stored };
       // A reload must never offer Review for a proposal signed here: no record, no mark.
       if (!write(storage, SIGNED_KEY, all)) unplan(id);
@@ -108,7 +115,7 @@ export function storageSwapMemory(storage: Storage): SwapMemory {
     recall: (id) => {
       const stored = read(storage, SIGNED_KEY, Stored, {})[id];
       if (stored === undefined) return signed.get(id) ?? null;
-      return { ...stored, lifeBound: BigInt(stored.lifeBound) };
+      return { ...stored, lifeBound: BigInt(stored.lifeBound), fromSlot: BigInt(stored.fromSlot) };
     },
     markPlanned: (id, facts) => {
       planned.set(id, facts);

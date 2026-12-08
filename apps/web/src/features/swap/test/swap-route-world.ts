@@ -210,7 +210,8 @@ export async function checkedAndSigned(world: SwapRouteWorld, plan: PlanResponse
         rpc: world.chain.observation,
       }),
     lifeBound: () => Promise.resolve(world.chain.base.heights.confirmed + 225n),
-    readAccount: () => Promise.resolve({ ok: false, failure: 'unreachable' }),
+    simulationSlot: () => null,
+    readOracle: () => Promise.resolve({ ok: false, failure: 'unreachable' }),
     now: Date.now,
   });
   if (!prepared.ok) throw new Error(`the browser refused: ${JSON.stringify(prepared.refusal)}`);

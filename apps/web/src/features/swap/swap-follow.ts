@@ -22,6 +22,8 @@ interface Follower {
   readonly target: FollowTarget;
   readonly refresh: Refresh;
   readonly examined: Set<string>;
+  /** The finalized slot at which the bound was first seen passed (swap-verdict.ts). */
+  readonly passed: { slot: bigint | null };
   step: FollowStep;
   polls: number;
   submitting: boolean;
@@ -71,6 +73,7 @@ function decide(f: Follower, verdict: ChainVerdict, transactionId: string | null
       signature,
       lifeBound: target.lifeBound,
       walletPays: target.walletPays,
+      fromSlot: target.fromSlot,
       verdict,
     };
     flow.deps.memory.remember(target.proposalId, record);
@@ -173,7 +176,13 @@ async function askServer(f: Follower): Promise<FollowStep> {
 async function tick(f: Follower): Promise<void> {
   f.polls += 1;
   const { signature, hint } = f.step.follow;
-  const search = { wallet: f.flow.deps.wallet, signature, hint, examined: f.examined };
+  const search = {
+    wallet: f.flow.deps.wallet,
+    signature,
+    hint,
+    examined: f.examined,
+    passed: f.passed,
+  };
   const reading = await swapVerdict(f.flow.deps.chain, search, f.target);
   if (!live(f) || decide(f, reading.verdict, reading.transactionId)) return;
   if (!f.submitting) {
@@ -198,6 +207,7 @@ function follower(
     refresh,
     step,
     examined: new Set(),
+    passed: { slot: null },
     polls: 0,
     submitting: false,
     decided: false,
@@ -235,6 +245,7 @@ export function followOwnSignature(
     swap: null,
     ownSignature: true,
     walletPays: record.walletPays,
+    fromSlot: record.fromSlot,
   };
   followResumed(flow, token, target, record, refresh);
 }
@@ -259,6 +270,21 @@ export function followResumed(
   if (resumed.verdict === null || !decide(f, resumed.verdict, null)) begin(f);
 }
 
+/** The target of a signature made here just now for `swap`. */
+function ownTarget(swap: PreparedSwap, pendingOnServer: boolean): FollowTarget {
+  const { proposalId, lifeBound, expiresAt, walletPays, checkedSlot: fromSlot } = swap;
+  return {
+    proposalId,
+    lifeBound,
+    expiresAt,
+    swap,
+    ownSignature: true,
+    walletPays,
+    fromSlot,
+    pendingOnServer,
+  };
+}
+
 async function claimAndPost(
   flow: SwapFlow,
   token: number,
@@ -279,7 +305,14 @@ async function claimAndPost(
     );
     return;
   }
-  flow.deps.memory.remember(proposalId, { signature, lifeBound, walletPays, verdict: null });
+  const fromSlot = swap.checkedSlot;
+  flow.deps.memory.remember(proposalId, {
+    signature,
+    lifeBound,
+    walletPays,
+    fromSlot,
+    verdict: null,
+  });
   const follow: Following = {
     signedWire,
     signature,
@@ -288,15 +321,7 @@ async function claimAndPost(
     fenced: false,
     then: 'fail',
   };
-  const target = {
-    proposalId,
-    lifeBound,
-    expiresAt,
-    swap,
-    ownSignature: true,
-    walletPays,
-    pendingOnServer: false,
-  };
+  const target = ownTarget(swap, false);
   const f = follower(flow, token, target, refresh, { view: 'sending', follow });
   f.submitting = true;
   begin(f);
@@ -305,6 +330,43 @@ async function claimAndPost(
   f.submitting = false;
   f.step = stepOfSubmit(outcome, f.step.follow);
   show(f);
+}
+
+/**
+ * A signature that came back from the passkey after its quote was no
+ * longer fresh (under 15 seconds left): never posted. It is this browser's
+ * own, so it is remembered and followed like any other until the chain
+ * proves it can no longer land; then a fresh quote is fetched for a new
+ * tap. Where that can't be proven (someone else would have paid the fee)
+ * it ends in "couldn't confirm", with Cancel.
+ */
+export function holdStale(
+  flow: SwapFlow,
+  token: number,
+  swap: PreparedSwap,
+  signedWire: string,
+  refresh: Refresh,
+): void {
+  const signature = walletSignatureOf(signedWire, flow.deps.wallet);
+  const { proposalId, lifeBound, walletPays, checkedSlot: fromSlot } = swap;
+  if (unprovenSignature(flow, proposalId)?.signature !== signature) {
+    flow.deps.memory.remember(proposalId, {
+      signature,
+      lifeBound,
+      walletPays,
+      fromSlot,
+      verdict: null,
+    });
+  }
+  const follow: Following = {
+    signedWire: null,
+    signature,
+    hint: null,
+    resubmits: MAX_RESUBMITS,
+    fenced: false,
+    then: 'refresh',
+  };
+  begin(follower(flow, token, ownTarget(swap, true), refresh, { view: 'unknown', follow }));
 }
 
 /** Follows a signed swap, holding the proposal's lock across this browser's tabs. */

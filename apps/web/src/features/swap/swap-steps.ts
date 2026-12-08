@@ -7,7 +7,7 @@ import { worseThan, type SwapChoice } from './approval';
 import { prepareSwap, type Offer, type PreparedOutcome } from './prepare-swap';
 import type { SwapAnswer } from './swap-api';
 import type { Refresh, SwapFlow } from './swap-flow';
-import { followOwnSignature, submitSigned, unprovenSignature } from './swap-follow';
+import { followOwnSignature, holdStale, submitSigned, unprovenSignature } from './swap-follow';
 import { CHANGED_HOLD_MS, IDLE, type PreparedSwap, type SwapState } from './swap-state';
 
 export type SignChecked = (checked: CheckedTransaction) => Promise<Signed<string>>;
@@ -182,7 +182,9 @@ function afterSigning(
 ): void {
   if (!flow.isCurrent(token)) return;
   if (signed.ok) {
-    submitSigned(flow, token, swap, signed.value, refresh);
+    // The 15-second rule again after the passkey: a quote gone stale meanwhile is never posted.
+    if (flow.deps.now() >= swap.freshUntil) holdStale(flow, token, swap, signed.value, refresh);
+    else submitSigned(flow, token, swap, signed.value, refresh);
     return;
   }
   if (!TRY_AGAIN.has(signed.failure)) {
