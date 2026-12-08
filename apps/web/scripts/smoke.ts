@@ -278,7 +278,7 @@ function foreignWrite(path: string): Check {
 /** A made-up proposal ID in the shape the send routes take: they refuse before reading it. */
 const SOME_PROPOSAL = '00000000-0000-4000-8000-000000000000';
 
-/** The user routes that change state: first use, the address book and sending. */
+/** The user routes that change state: first use, the address book, sending and swapping. */
 const WRITE_ROUTES = [
   '/api/onboarding',
   '/api/contacts/changes',
@@ -286,6 +286,10 @@ const WRITE_ROUTES = [
   `/api/sends/${SOME_PROPOSAL}/transaction`,
   `/api/sends/${SOME_PROPOSAL}/submit`,
   `/api/sends/${SOME_PROPOSAL}/cancel`,
+  '/api/swaps',
+  `/api/swaps/${SOME_PROPOSAL}/transaction`,
+  `/api/swaps/${SOME_PROPOSAL}/submit`,
+  `/api/swaps/${SOME_PROPOSAL}/cancel`,
 ];
 
 /** Not a real secret: a deployment must refuse it like any other wrong one. */
@@ -471,6 +475,8 @@ const CHECKS: readonly Check[] = [
   api('GET', '/api/activity', 401, 'unauthorized'),
   // Connected apps answers with the switch off too, so a user can always disconnect.
   api('GET', '/api/mcp/apps', 401, 'unauthorized'),
+  api('GET', '/api/swaps', 401, 'unauthorized'),
+  api('GET', `/api/swaps/${SOME_PROPOSAL}`, 401, 'unauthorized'),
   ...WRITE_ROUTES.flatMap((path) => [api('POST', path, 401, 'unauthorized'), foreignWrite(path)]),
   api('GET', '/api', 404, 'not_found'),
   api('GET', '/api/missing', 404, 'not_found'),

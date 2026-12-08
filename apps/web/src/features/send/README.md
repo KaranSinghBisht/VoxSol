@@ -17,7 +17,7 @@ PLAN.md section 3, "Send to a contact": a saved contact from the signed address 
 | `rate-bands.ts`                          | The bands compiled into the bundle for an amount typed in rupees or dollars                                                         |
 | `send-controller.ts` and the `send-*.ts` | The browser's state machine (states in `send-state.ts`); after a signature, `send-follow.ts` decides from the browser's own RPC     |
 | `send-slot.ts`                           | Where the signed-in view keeps one wallet's controller, above the section switch                                                    |
-| `../approval/`                           | The approval sheet and "Hear it", for any action a passkey approves                                                                 |
+| `../approval/`                           | The approval sheet and "Hear it", for any action a passkey approves (sends and swaps)                                               |
 
 ## Amounts in rupees or dollars
 
@@ -48,7 +48,7 @@ Once the wallet has signed, only the browser's own RPC decides the outcome. It s
 - In the live controller too, no second signature is made for a proposal while a signature this browser made for it lacks a "never" verdict (a "final" or "landed" verdict blocks too): Approve follows the earlier one instead, and a signature that comes back after another tab signed the same proposal is never posted.
 - After signing, the check, the memory and the first post run holding the proposal's lock across this browser's tabs (`navigator.locks.request`, `send-lock.ts`), let go once the post answers: of two tabs that signed in the same moment, the second finds the first's signature and follows it, so only one posts. Where the browser has no Web Locks API, or refuses the request (a `SecurityError`), it runs at once without the lock, as before it: each tab still checks local storage first, and an honest server's claim sends only one.
 - The "planned here" mark is written only once this browser's check of the plan passed, from the approval's own token, amount and recipient (the user's choice and the verified book), never the server's answer; a refused plan leaves no mark. Review is offered only while the server lists exactly those under the ID; any other facts show as a send from another device, with Cancel only. If the signature can't be written to local storage, the proposal's mark is dropped too (every mark, if even that write fails), so a reload never offers Review for a proposal this browser signed.
-- The server refuses a new plan (`send_in_flight`) while one of the user's sends is submitted and not yet final or failed: when it reads the open sends, and again under the user's proposals lock in the transaction that saves the proposal, a lock the claim takes too, so a claim that lands while the plan runs refuses it.
+- The server refuses a new plan (`send_in_flight`) while one of the user's sends or swaps is submitted and not yet final or failed: when it reads the open sends, and again under the user's proposals lock in the transaction that saves the proposal (`actionInFlight`), a lock the claim takes too, so a claim that lands while the plan runs refuses it. The claim itself refuses (`send_in_flight` from submit) while another of the user's actions is on its way: one action in flight per user (`../swap/README.md`).
 
 ## The routes
 

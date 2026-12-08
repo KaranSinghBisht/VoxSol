@@ -68,7 +68,7 @@ If the quote expires, or has under 15 seconds left, before the user signs:
 
 ## Execute outcomes
 
-`execute({ order, signedTransaction, claim })` throws only before anything is sent (`transaction_mismatch`, `not_signed`, `transaction_unreadable`, `claim_failed`). After that, every answer, or no answer, is an `ExecuteOutcome`: `landed`, `failed` or `unknown`.
+`execute({ order, signedTransaction, claim })` takes the `Order` from `order()`, or an `ExecutableOrder` rebuilt from what a server stored (the request ID, the taker, the expiry and the transaction): the swap routes keep the request ID with each issued transaction and find it by the signed message's hash. It throws only before anything is sent (`transaction_mismatch`, `not_signed`, `transaction_unreadable`, `claim_failed`). After that, every answer, or no answer, is an `ExecuteOutcome`: `landed`, `failed` or `unknown`.
 
 The client does not verify the taker's signature itself: the browser-side `confirmSignedTransaction` in `@voxsol/solana` compares the signed transaction with the one the browser check approved before it is sent here.
 
