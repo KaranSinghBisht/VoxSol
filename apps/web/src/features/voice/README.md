@@ -8,7 +8,7 @@ A voice turn is:
 
 1. **Speech to text** with Sarvam Saaras v4 in codemix mode, on our server.
 2. **The rule-based parser** in `@voxsol/commands`, with the names in the user's address book. No language model: the Claude credits have not arrived, and the parser has zero wrong actions on its hostile set. The step is one function type, `TranscriptResolver` (`server/transcript-resolver.ts`); a model can take its place later, and whatever it answers still goes through `resolveTranscript`, which holds it to the parser's rules (an `Intent`, a saved contact, no address).
-3. **The same screens a typed command opens.** The voice section shows what was heard and what the parser understood; "Use in Send" carries the words (never the intent) to Send's command entry, where they are read again against the address book this browser verified. Nothing moves from the voice section.
+3. **The same screens a typed command opens.** The voice section shows what was heard and what the parser understood; "Use in Send" or "Use in Swap" carries the words (never the intent) to that screen's command entry, where that screen's own parser reads them again (in Send, against the address book this browser verified). Nothing moves from the voice section.
 4. **Speech out** with Sarvam Bulbul v4 Flash, of a sentence `@voxsol/spoken-preview` writes on our server from the preview's structured fields. The browser never sends a sentence.
 
 Nothing a transcript says becomes an address, an amount on screen or a sentence about money: the transcript goes through the parser, its refusals stand, and the preview and its spoken form come from the simulation, as they do for typing.
@@ -64,7 +64,7 @@ A turn is about ₹0.10 to hear (5 to 10 seconds) and ₹0.60 to speak a preview
 
 - **Push-to-talk** (`push-to-talk.ts`, a controller with its tests; `talk-button.tsx`): hold to talk and let go to send, or tap, talk and tap again; Space and Enter work the same. "Listening… 3 s of 15 s" while recording; at 15 seconds it sends by itself; Cancel stops at once and throws the recording away; a late answer from a cancelled turn is ignored. The microphone is asked for on the first press only, with a plain line about it beside the button, and is closed after every turn (iOS otherwise keeps play-and-record).
 - **Recording** (`browser-microphone.ts`): MediaRecorder in the browser's own format, then decoded, mixed to mono and resampled to 16 kHz in an OfflineAudioContext, and written as a WAV, so the server can measure exactly what the guard charges.
-- **The AI voice** (`playback.ts`, `ai-voice-player.tsx`): the MP3 is decoded and played through Web Audio from memory. Stop stops the sound in the same tap and drops audio still on its way. Every place it speaks says "This is an AI voice". It reads real previews only, once the approval sheet uses it (below).
+- **The AI voice** (`playback.ts`, `ai-voice-player.tsx`): the MP3 is decoded and played through Web Audio from memory. Stop stops the sound in the same tap and drops audio still on its way. Every place it speaks says "This is an AI voice". It reads real previews only, on the approval sheet (below).
 - **The example preview** (`example-preview.tsx`) is read by the browser's own voice, as the home page's example is: it never reaches Sarvam, costs nothing and never counts against the user's day, however often it is tapped. (Each tap in the AI voice would have been a paid call of about ₹0.59; 17 taps would spend the user's day.)
 - **When voice is off, over its limit or fails,** the section says so in words and points to typing in Send; the rest of the wallet does not change. The section is in the signed-in view only after the status route says "on" (`voice-entry.tsx`), and its code loads only when it is opened.
 
@@ -73,19 +73,17 @@ A turn is about ₹0.10 to hear (5 to 10 seconds) and ₹0.60 to speak a preview
 - **Microphone:** `Permissions-Policy: camera=(self), microphone=(self), ...` has been sent on every response since week 1 (`src/security/headers.ts`): the microphone for our own origin, never for a frame. The smoke test now pins the whole header, so a looser one fails.
 - **Playback:** Web Audio decodes bytes the page fetched from its own origin (`connect-src 'self'`), so no `<audio>` element and no `blob:` URL are used and `media-src` needs nothing. Recording (getUserMedia, MediaRecorder, AudioContext) is not governed by the policy. The Content-Security-Policy is unchanged, and so is the smoke test's exact-policy check.
 
-## The hook in the Send form (for the Send lane)
+## The hook in the Send and Swap forms
 
-The voice section puts the heard words in a hand-off (`command-handoff.ts`) and opens Send. The smallest change on the Send side:
+The voice section puts the heard words in a hand-off (`command-handoff.ts`) and opens the screen the parser's own result names (`command-target.ts`): a send opens Send, a swap opens Swap, and anything else offers neither. The words are carried as text only, never the intent, the amount or an address, and are bound to the screen they were meant for; the screen that receives them reads them again with its own parser, exactly as when they are typed. The hand-off belongs to one signed-in user, and a different user never receives the previous user's words; a hand-off with no owner holds nothing.
 
-1. `SendSection` takes `handoff: CommandHandoff` (the signed-in view passes `voice.handoff`).
-2. `CommandBox` takes `initialText?: string` and starts its `useState` with it; `SendStart` passes `handoff.take() ?? ''` once, on mount.
-3. Nothing is submitted by itself: the user reads the words and taps "Read".
+1. `SendSection` and `SwapSection` each take `handoff: CommandHandoff` (the signed-in view passes `voice.handoff`).
+2. Each command box takes `initialText?: string` and starts its `useState` with it; the screen reads `handoff.peek(owner, target) ?? ''` in that initializer (a pure read), then calls `handoff.clear(owner, target)` in a `useEffect`, so the words appear once and a render that React throws away loses nothing.
+3. Nothing is submitted by itself: the user reads the words and taps "Read" in Send, or fills the swap form and presses "Check" in Swap.
 
-Until then the signed-in view opens Send without the words (marked STUB in `signed-in-view.tsx`).
+## The hook in the approval sheet
 
-## The hook in the approval sheet (for the approval lane)
-
-`AiVoicePlayer` takes a `WirePreview`. Where the sheet has the send's `SendPreview`, render `<AiVoicePlayer preview={toWirePreview(preview.diff)} />` beside or instead of the browser-voice `SpeakControl` when the voice status is on, and keep `SpeakControl` when it is off.
+The shared `ApprovalSheet` reads the preview out through one switch. It offers the AI voice only while the status route says `state: 'ready'`: for `null`, `daily_limit` and `budget_spent` it keeps the browser voice, so hearing the preview never gets worse because voice is on. When the AI voice is offered but cannot speak (this browser has no audio, or the last attempt failed), the sheet shows the AI voice's reason and the browser voice below it; each speaks only on its own tap.
 
 ## What the owner sets up
 
@@ -119,8 +117,8 @@ On a midrange Android phone (Chrome) and an iPhone (Safari), on 4G, signed in wi
 4. Say a name not saved ("Ravi ko 500 bhejo"): "That name isn't in your contacts." Say "Mom ko bhejo": "How much?".
 5. Read an address out loud: the transcript is withheld and nothing is understood.
 6. Hold the button past 15 seconds: it sends by itself. Tap Cancel while listening: nothing is sent.
-7. "Use in Send" opens Send (the words arrive once the Send lane reads the hand-off).
-8. The example preview plays in the browser's voice and costs nothing. VoxSol's AI voice is heard on a real preview once the approval sheet uses `AiVoicePlayer`: time to first sound, then Stop at once, 5 times. On iPhone, play once after a recording and check the volume is normal (play-and-record released).
+7. "Use in Send" opens Send with the words in its command box; "Use in Swap" opens Swap the same way. Each reads them again with its own parser, and nothing starts until the user taps. A quote, price, balance or cancel offers neither.
+8. The example preview plays in the browser's voice and costs nothing. VoxSol's AI voice is heard on a real preview from the approval sheet (a send or a swap), while the status says ready: time to first sound, then Stop at once, 5 times. On iPhone, play once after a recording and check the volume is normal (play-and-record released).
 9. Lock the phone while listening: the turn is cancelled. Deny the microphone in site settings: the section says so and typing still works.
 10. Note on each step whether codemix wrote Hindi names in Devanagari ("मॉम"): a Latin-saved name then does not match (below).
 
