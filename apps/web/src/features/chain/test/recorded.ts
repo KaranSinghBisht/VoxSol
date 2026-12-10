@@ -52,6 +52,26 @@ export function errorAnswer(id: number): string {
   return `{"jsonrpc":"2.0","error":{"code":-32016,"message":"Minimum context slot has not been reached"},"id":${String(id)}}`;
 }
 
+/** getAccountInfo's answer: one account (raw JSON) or null, at a slot. */
+export function accountInfoAnswer(id: number, slot: number, account: string): string {
+  return `{"jsonrpc":"2.0","result":{"context":${context(slot)},"value":${account}},"id":${String(id)}}`;
+}
+
+/** getRecentPerformanceSamples' answer: an array of raw sample objects. */
+export function performanceSamplesAnswer(id: number, samples: string[]): string {
+  return `{"jsonrpc":"2.0","result":[${samples.join(',')}],"id":${String(id)}}`;
+}
+
+/** getMinimumBalanceForRentExemption's answer: a lamports value as written. */
+export function rentExemptionAnswer(id: number, lamports: string): string {
+  return `{"jsonrpc":"2.0","result":${lamports},"id":${String(id)}}`;
+}
+
+/** sendTransaction's answer: a base58 signature. */
+export function sendTransactionAnswer(id: number, signature: string): string {
+  return `{"jsonrpc":"2.0","result":"${signature}","id":${String(id)}}`;
+}
+
 export interface FetchCall {
   readonly url: string;
   readonly body: { readonly id: number; readonly method: string; readonly params: unknown[] };

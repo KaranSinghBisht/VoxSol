@@ -1,15 +1,16 @@
 // scripts/rpc-shape.ts imports this file under plain Node: only packages and
 // relative imports with their extension.
-import { isAddress, isBlockhash } from '@solana/kit';
+import { isAddress, isBlockhash, isSignature } from '@solana/kit';
 import { z } from 'zod';
 
 /**
  * The answers the browser accepts from its RPC, one schema per method, in
  * the shapes Kit 8.6's types and Agave's RPC describe (checked 7 Dec 2026
- * against PublicNode with scripts/rpc-shape.ts). Integers arrive as bigints
- * (json.ts). Only what the check uses is required; anything else an account
- * carries (rentEpoch, space) is dropped, except in a simulation, whose
- * optional cross-check fields (fee, preBalances, loadedAddresses) the
+ * against PublicNode with scripts/rpc-shape.ts). The four allowance methods
+ * were checked against the Solana RPC docs on 10 Dec 2026. Integers arrive
+ * as bigints (json.ts). Only what the check uses is required; anything else
+ * an account carries (rentEpoch, space) is dropped, except in a simulation,
+ * whose optional cross-check fields (fee, preBalances, loadedAddresses) the
  * checker reads itself.
  */
 
@@ -19,6 +20,7 @@ const u64 = z.bigint().nonnegative().max(U64_MAX);
 const slot = u64;
 const address = z.string().refine((value) => isAddress(value));
 const blockhash = z.string().refine((value) => isBlockhash(value));
+const signature = z.string().refine((value) => isSignature(value));
 
 /** An account read with base64 data, or null where none exists. */
 export const accountSchema = z
@@ -65,6 +67,27 @@ function simulationAsked(params: Params): { count: number; minContextSlot: bigin
 }
 
 const multipleAccounts = z.object({ context, value: z.array(accountSchema) });
+
+/** getAccountInfo's answer: the account (or null where none exists) at a context slot. */
+const accountInfo = z.object({ context, value: accountSchema });
+
+/** The sample window's length in seconds: a u16 on chain (60 on mainnet). */
+const u16 = z.bigint().nonnegative().max(65_535n);
+
+/**
+ * One performance sample as getRecentPerformanceSamples lists it, newest
+ * slot first. `slot` is the slot the sample was taken at. numSlots is a u64
+ * and samplePeriodSecs a u16. Transaction counts are dropped. The slot is
+ * kept: a later check refuses a run whose slots repeat, do not step
+ * backward, or sit too far behind the slot just read.
+ */
+const performanceSample = z.object({
+  slot: u64,
+  numSlots: u64,
+  samplePeriodSecs: u16,
+});
+
+const performanceSamples = z.array(performanceSample);
 
 const simulation = z.object({
   context,
@@ -123,6 +146,13 @@ const addressSignature = z.object({
 function limitAsked(params: Params): number | null {
   const config = z.object({ limit: z.union([z.bigint(), z.number()]) }).safeParse(params[1]);
   return config.success ? Number(config.data.limit) : null;
+}
+
+/** How many performance samples the call asked for. The docs cap this at 720. */
+function samplesAsked(params: Params): number | null {
+  const [limit] = params;
+  if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 0) return null;
+  return limit;
 }
 
 /** A token balance in a transaction's meta: whose account, which mint, how much in base units. */
@@ -242,6 +272,24 @@ export const METHODS = {
   },
   getTransaction: {
     parse: (result: unknown) => transactionRead(result),
+  },
+  getAccountInfo: {
+    parse: (result: unknown) => accountInfo.parse(result),
+  },
+  getRecentPerformanceSamples: {
+    parse: (result: unknown, params: Params) => {
+      const parsed = performanceSamples.parse(result);
+      const limit = samplesAsked(params);
+      // A node that returns more samples than it was asked for broke its promise.
+      if (limit === null || parsed.length > limit) throw new RangeError('sample count');
+      return parsed;
+    },
+  },
+  getMinimumBalanceForRentExemption: {
+    parse: (result: unknown) => u64.parse(result),
+  },
+  sendTransaction: {
+    parse: (result: unknown) => signature.parse(result),
   },
 } as const;
 

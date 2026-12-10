@@ -1,12 +1,22 @@
-import { getAddressDecoder, getAddressEncoder, getBase64Decoder, type Address } from '@solana/kit';
+import {
+  getAddressDecoder,
+  getAddressEncoder,
+  getBase58Decoder,
+  getBase64Decoder,
+  type Address,
+} from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 import { ChainUnavailableError, createBrowserChain } from '../browser-chain';
 import {
+  accountInfoAnswer,
   errorAnswer,
   fakeFetch,
   latestBlockhashAnswer,
   multipleAccountsAnswer,
+  performanceSamplesAnswer,
   rawAccount,
+  rentExemptionAnswer,
+  sendTransactionAnswer,
   simulationAnswer,
   type FakeReply,
 } from './recorded';
@@ -192,5 +202,120 @@ describe('getLatestBlockhash', () => {
     await chain.check.rpc.simulate('AQID', [WALLET, FRIEND], 381_000_001n);
     await chain.check.rpc.simulate('AQID', [WALLET, FRIEND], 381_000_001n);
     expect(chain.simulationSlot()).toBe(381_000_002n);
+  });
+});
+
+describe('the four new methods', () => {
+  it('getAccountInfo reads one account, with an optional data slice, as a RawAccount', async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const account = rawAccount({ base64: base64(bytes), lamports: '890880', owner: SYSTEM });
+    const { chain, calls } = chainWith([{ text: (id) => accountInfoAnswer(id, 10, account) }]);
+    expect(await chain.getAccountInfo(WALLET)).toEqual({
+      ok: true,
+      value: {
+        value: { lamports: 890880n, programOwner: SYSTEM, executable: false, data: bytes },
+        contextSlot: 10n,
+        source: URL,
+      },
+    });
+    expect(calls[0]?.body.params).toEqual([
+      WALLET,
+      { commitment: 'confirmed', encoding: 'base64' },
+    ]);
+
+    const sliced = rawAccount({ base64: base64(bytes), lamports: '890880', owner: SYSTEM });
+    const { chain: slicedChain, calls: slicedCalls } = chainWith([
+      { text: (id) => accountInfoAnswer(id, 10, sliced) },
+    ]);
+    await slicedChain.getAccountInfo(WALLET, { offset: 0, length: 12 });
+    expect(slicedCalls[0]?.body.params).toEqual([
+      WALLET,
+      { commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 12 } },
+    ]);
+  });
+
+  it('getRecentPerformanceSamples asks for 30 and returns numSlots and samplePeriodSecs', async () => {
+    const sample = `{"numSlots":126,"numTransactions":126,"numNonVoteTransactions":1,"samplePeriodSecs":60,"slot":348125}`;
+    const { chain, calls } = chainWith([{ text: (id) => performanceSamplesAnswer(id, [sample]) }]);
+    expect(await chain.getRecentPerformanceSamples()).toEqual({
+      ok: true,
+      value: [{ slot: 348125n, numSlots: 126n, samplePeriodSecs: 60n }],
+    });
+    expect(calls[0]?.body.params).toEqual([30]);
+  });
+
+  it('getMinimumBalanceForRentExemption passes the data length and returns lamports', async () => {
+    const { chain, calls } = chainWith([{ text: (id) => rentExemptionAnswer(id, '890880') }]);
+    expect(await chain.getMinimumBalanceForRentExemption(0)).toEqual({ ok: true, value: 890880n });
+    expect(calls[0]?.body.params).toEqual([0]);
+  });
+
+  it('sendTransaction submits base64 with skipPreflight off at confirmed, and returns the signature', async () => {
+    const signature = getBase58Decoder().decode(new Uint8Array(64));
+    const { chain, calls } = chainWith([{ text: (id) => sendTransactionAnswer(id, signature) }]);
+    expect(await chain.sendTransaction('AQID')).toEqual({ ok: true, value: signature });
+    expect(calls[0]?.body.params).toEqual([
+      'AQID',
+      { encoding: 'base64', skipPreflight: false, preflightCommitment: 'confirmed' },
+    ]);
+  });
+
+  it('getAccountInfo returns null when no account exists at the address', async () => {
+    const { chain } = chainWith([{ text: (id) => accountInfoAnswer(id, 10, 'null') }]);
+    expect(await chain.getAccountInfo(WALLET)).toEqual({
+      ok: true,
+      value: { value: null, contextSlot: 10n, source: URL },
+    });
+  });
+
+  it('reports a failed getAccountInfo read as a ChainResult failure', async () => {
+    const { chain } = chainWith([{ text: (id) => errorAnswer(id) }]);
+    expect(await chain.getAccountInfo(WALLET)).toEqual({ ok: false, failure: 'refused' });
+  });
+
+  it('accepts empty account data', async () => {
+    const account = rawAccount({ base64: '', lamports: '1', owner: SYSTEM });
+    const { chain } = chainWith([{ text: (id) => accountInfoAnswer(id, 10, account) }]);
+    expect(await chain.getAccountInfo(WALLET)).toEqual({
+      ok: true,
+      value: {
+        value: { lamports: 1n, programOwner: SYSTEM, executable: false, data: new Uint8Array() },
+        contextSlot: 10n,
+        source: URL,
+      },
+    });
+  });
+
+  it('maps account data that is not base64 to malformed and does not throw', async () => {
+    const account = rawAccount({ base64: '!!!!', lamports: '1', owner: SYSTEM });
+    const { chain } = chainWith([{ text: (id) => accountInfoAnswer(id, 10, account) }]);
+    await expect(chain.getAccountInfo(WALLET)).resolves.toEqual({
+      ok: false,
+      failure: 'malformed',
+    });
+  });
+
+  it('rejects a dataSlice answer longer than the slice and accepts one of that length', async () => {
+    const three = rawAccount({
+      base64: base64(new Uint8Array([1, 2, 3])),
+      lamports: '1',
+      owner: SYSTEM,
+    });
+    const { chain: tooLong } = chainWith([{ text: (id) => accountInfoAnswer(id, 10, three) }]);
+    await expect(tooLong.getAccountInfo(WALLET, { offset: 0, length: 2 })).resolves.toEqual({
+      ok: false,
+      failure: 'malformed',
+    });
+
+    const exact = rawAccount({
+      base64: base64(new Uint8Array([1, 2])),
+      lamports: '1',
+      owner: SYSTEM,
+    });
+    const { chain: fits } = chainWith([{ text: (id) => accountInfoAnswer(id, 10, exact) }]);
+    expect(await fits.getAccountInfo(WALLET, { offset: 0, length: 2 })).toMatchObject({
+      ok: true,
+      value: { value: { data: new Uint8Array([1, 2]) } },
+    });
   });
 });

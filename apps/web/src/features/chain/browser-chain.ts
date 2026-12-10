@@ -1,6 +1,7 @@
 import type { Blockhash, GetMultipleAccountsApi, Rpc, SimulateTransactionApi } from '@solana/kit';
+import { getBase64Encoder, type Address } from '@solana/kit';
 import { createLookupTableLoader, type LookupTableLoader } from '@voxsol/solana/decode';
-import { createObservationRpc, type ObservationRpc } from '@voxsol/solana/observe';
+import { createObservationRpc, type ObservationRpc, type RawAccount } from '@voxsol/solana/observe';
 import type { CheckDependencies } from '@voxsol/solana/verify';
 import { historyWindowOf } from './endpoints';
 import {
@@ -43,6 +44,16 @@ export interface FinalizedPoint {
 }
 
 /**
+ * One performance sample. `slot` is where it was taken (the list is newest
+ * first). numSlots and samplePeriodSecs are what estimateSlotTime reads.
+ */
+export interface PerformanceSample {
+  readonly slot: bigint;
+  readonly numSlots: bigint;
+  readonly samplePeriodSecs: bigint;
+}
+
+/**
  * The browser's own connection to Solana: everything the transaction check
  * needs from a chain, on the endpoints this page was given, never VoxSol's
  * server. `check` goes straight into checkTransaction. After a signature,
@@ -65,6 +76,17 @@ export interface BrowserChain extends SwapReads {
   getFinalizedPoint(): Promise<ChainResult<Sourced<FinalizedPoint>>>;
   /** How many blocks back the endpoint at `source` proves "not found" (endpoints.ts). */
   historyWindow(source: string): bigint | null;
+  /** getAccountInfo for one address, with an optional data slice, at `confirmed`. */
+  getAccountInfo(
+    address: Address,
+    dataSlice?: { readonly offset: number; readonly length: number },
+  ): Promise<ChainResult<Sourced<RawAccount | null>>>;
+  /** getRecentPerformanceSamples(30), for estimateSlotTime. */
+  getRecentPerformanceSamples(): Promise<ChainResult<readonly PerformanceSample[]>>;
+  /** getMinimumBalanceForRentExemption for a data length. */
+  getMinimumBalanceForRentExemption(dataLength: number): Promise<ChainResult<bigint>>;
+  /** sendTransaction for signed base64, skipPreflight off, at `confirmed`. */
+  sendTransaction(encodedTransaction: string): Promise<ChainResult<string>>;
 }
 
 function seenOf(status: { err: unknown; confirmationStatus: string | null } | null): SignatureSeen {
@@ -90,6 +112,35 @@ function contextSlotOf(result: unknown): bigint | null {
   if (typeof result !== 'object' || result === null || !('context' in result)) return null;
   const { context } = result as { context: { slot?: unknown } };
   return typeof context.slot === 'bigint' ? context.slot : null;
+}
+
+/**
+ * A getAccountInfo account as the browser sees it. The schema has already
+ * accepted the string; Kit's encoder still throws when it is not base64.
+ * That throw must become the layer's malformed result, not an exception.
+ * Empty data is valid and decodes to no bytes.
+ */
+function rawAccountOf(
+  account: {
+    readonly data: readonly [string, 'base64'];
+    readonly executable: boolean;
+    readonly lamports: bigint;
+    readonly owner: Address;
+  } | null,
+): RawAccount | null | 'malformed' {
+  if (account === null) return null;
+  let data: Uint8Array;
+  try {
+    data = Uint8Array.from(getBase64Encoder().encode(account.data[0]));
+  } catch {
+    return 'malformed';
+  }
+  return {
+    lamports: account.lamports,
+    programOwner: account.owner,
+    executable: account.executable,
+    data,
+  };
 }
 
 /**
@@ -142,6 +193,49 @@ async function latestBlockhash(
   };
 }
 
+type DataSlice = { readonly offset: number; readonly length: number };
+
+/** getAccountInfo at confirmed, optionally a byte slice, as a raw account. */
+async function readAccountInfo(
+  urls: readonly string[],
+  deps: JsonRpcDeps,
+  accountAddress: Address,
+  dataSlice: DataSlice | undefined,
+): Promise<ChainResult<Sourced<RawAccount | null>>> {
+  const config = {
+    commitment: 'confirmed',
+    encoding: 'base64',
+    ...(dataSlice === undefined ? {} : { dataSlice }),
+  };
+  const answer = await callRpcFrom(urls, 'getAccountInfo', [accountAddress, config], deps);
+  if (!answer.ok) return answer;
+  const { result, source } = answer.value;
+  const value = rawAccountOf(result.value);
+  if (value === 'malformed') return { ok: false, failure: 'malformed' };
+  // A slice answer longer than the slice asked for is not that slice.
+  if (value !== null && dataSlice !== undefined && value.data.length > dataSlice.length) {
+    return { ok: false, failure: 'malformed' };
+  }
+  return { ok: true, value: { value, contextSlot: result.context.slot, source } };
+}
+
+/** sendTransaction: base64, preflight on, confirmed. maxRetries is left unset. */
+function submitTransaction(
+  urls: readonly string[],
+  deps: JsonRpcDeps,
+  encodedTransaction: string,
+): Promise<ChainResult<string>> {
+  return callRpc(
+    urls,
+    'sendTransaction',
+    [
+      encodedTransaction,
+      { encoding: 'base64', skipPreflight: false, preflightCommitment: 'confirmed' },
+    ],
+    deps,
+  );
+}
+
 export function createBrowserChain(urls: readonly string[], deps: JsonRpcDeps = {}): BrowserChain {
   let simulated: bigint | null = null;
   const rpc = checkerRpc(urls, deps, (slot) => {
@@ -169,6 +263,12 @@ export function createBrowserChain(urls: readonly string[], deps: JsonRpcDeps = 
       return { ok: true, value: { value, contextSlot: result.absoluteSlot, source } };
     },
     historyWindow: historyWindowOf,
+    getAccountInfo: (accountAddress, dataSlice) =>
+      readAccountInfo(urls, deps, accountAddress, dataSlice),
+    getRecentPerformanceSamples: () => callRpc(urls, 'getRecentPerformanceSamples', [30], deps),
+    getMinimumBalanceForRentExemption: (dataLength) =>
+      callRpc(urls, 'getMinimumBalanceForRentExemption', [dataLength], deps),
+    sendTransaction: (encodedTransaction) => submitTransaction(urls, deps, encodedTransaction),
     // A swap's reads (swap-reads.ts): the oracle, and finding a transaction by its signature.
     ...createSwapReads(urls, deps),
   };
