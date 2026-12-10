@@ -129,15 +129,38 @@ describe('the example preview', () => {
   );
 });
 
-describe('the hand-off to Send', () => {
-  it('gives the words once, to their own user', () => {
+describe('the hand-off to Send and Swap', () => {
+  it('reads twice without changing anything, then clears once', () => {
     const handoff = createCommandHandoff('did:privy:a');
-    expect(handoff.take()).toBeNull();
-    handoff.put('Mom ko 5 USDC bhejo');
-    expect([handoff.owner, handoff.take(), handoff.take()]).toEqual([
-      'did:privy:a',
-      'Mom ko 5 USDC bhejo',
-      null,
-    ]);
+    expect(handoff.peek('did:privy:a', 'send')).toBeNull();
+    handoff.put('send', 'Mom ko 5 USDC bhejo');
+    expect(handoff.owner).toBe('did:privy:a');
+    expect(handoff.peek('did:privy:a', 'send')).toBe('Mom ko 5 USDC bhejo');
+    expect(handoff.peek('did:privy:a', 'send')).toBe('Mom ko 5 USDC bhejo');
+    handoff.clear('did:privy:a', 'send');
+    expect(handoff.peek('did:privy:a', 'send')).toBeNull();
+  });
+
+  it('never gives one user the previous user’s words, and another user clears nothing', () => {
+    const handoff = createCommandHandoff('did:privy:a');
+    handoff.put('send', 'Mom ko 5 USDC bhejo');
+    expect(handoff.peek('did:privy:b', 'send')).toBeNull();
+    handoff.clear('did:privy:b', 'send');
+    expect(handoff.peek('did:privy:a', 'send')).toBe('Mom ko 5 USDC bhejo');
+  });
+
+  it('binds the words to their screen: another target reads and clears nothing', () => {
+    const handoff = createCommandHandoff('did:privy:a');
+    handoff.put('send', 'Mom ko 5 USDC bhejo');
+    expect(handoff.peek('did:privy:a', 'swap')).toBeNull();
+    handoff.clear('did:privy:a', 'swap');
+    expect(handoff.peek('did:privy:a', 'send')).toBe('Mom ko 5 USDC bhejo');
+  });
+
+  it('holds nothing for a hand-off with no owner', () => {
+    const handoff = createCommandHandoff(null);
+    handoff.put('send', 'Mom ko 5 USDC bhejo');
+    expect(handoff.peek(null, 'send')).toBeNull();
+    expect(handoff.peek('did:privy:a', 'send')).toBeNull();
   });
 });

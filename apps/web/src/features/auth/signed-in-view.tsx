@@ -14,6 +14,7 @@ import { createSendSlot, type SendSlot } from '@/features/send/send-slot';
 import { SignatureSupportNotice } from '@/features/signing/signature-support-notice';
 import type { SwapController } from '@/features/swap/swap-controller';
 import { useVoiceEntry, VoiceSectionEntry } from '@/features/voice/voice-entry';
+import { VoiceStatusProvider } from '@/features/voice/voice-status';
 import { findEmbeddedSolanaWallet } from './embedded-wallet';
 import { SectionSwitch, type Section } from './section-switch';
 import { SessionPanel, type SessionPanelProps } from './session-panel';
@@ -94,14 +95,14 @@ export function SignedInView(props: SessionPanelProps) {
   const canSwitch = signedIn && wallet !== null && refusedUserId !== user.id;
   const sendSlot = useSlot<SendController>(wallet);
   const swapSlot = useSlot<SwapController>(wallet);
-  // Shown only when the server says voice is on (features/voice/README.md). STUB:
-  // SendSection should take voice.handoff and give CommandBox handoff.take() as its
-  // first text; the Send lane adds that (features/voice/command-handoff.ts).
+  // Shown only when the server says voice is on (features/voice/README.md).
+  // The hand-off carries the heard words to Send or Swap, and the status
+  // decides whether an approval sheet speaks in the AI voice or the browser's.
   const voice = useVoiceEntry(canSwitch ? user.id : null, setChosen);
   const section = voice.shown(signedIn && chosen?.userId === user.id ? chosen.section : 'home');
 
   return (
-    <>
+    <VoiceStatusProvider status={voice.status}>
       {signedIn && <SignatureSupportNotice />}
       <OnboardingGate active={signedIn}>
         {canSwitch && (
@@ -115,12 +116,12 @@ export function SignedInView(props: SessionPanelProps) {
         )}
         {canSwitch && section === 'send' && (
           <Suspense fallback={<SendLoading />}>
-            <SendSection slot={sendSlot} />
+            <SendSection slot={sendSlot} handoff={voice.handoff} />
           </Suspense>
         )}
         {canSwitch && section === 'swap' && (
           <Suspense fallback={<SendLoading />}>
-            <SwapSection slot={swapSlot} />
+            <SwapSection slot={swapSlot} handoff={voice.handoff} />
           </Suspense>
         )}
         {canSwitch && section === 'voice' && <VoiceSectionEntry voice={voice} />}
@@ -135,6 +136,6 @@ export function SignedInView(props: SessionPanelProps) {
           </>
         )}
       </OnboardingGate>
-    </>
+    </VoiceStatusProvider>
   );
 }

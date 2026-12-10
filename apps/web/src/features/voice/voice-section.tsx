@@ -15,9 +15,14 @@ interface VoiceSectionProps {
   readonly state: VoiceStatus['state'];
   /** Opens Send with the heard words in its command entry. */
   readonly onUseInSend: (text: string) => void;
+  /** Opens Swap with the heard words in its command entry. */
+  readonly onUseInSwap: (text: string) => void;
 }
 
-function Talking({ onUseInSend }: Pick<VoiceSectionProps, 'onUseInSend'>) {
+function Talking({
+  onUseInSend,
+  onUseInSwap,
+}: Pick<VoiceSectionProps, 'onUseInSend' | 'onUseInSwap'>) {
   const t = useTranslations('Voice');
   const talk = usePushToTalk(useLocale());
   const { state } = talk;
@@ -25,7 +30,9 @@ function Talking({ onUseInSend }: Pick<VoiceSectionProps, 'onUseInSend'>) {
     <>
       <p className={NOTE}>{t('micNote')}</p>
       <TalkButton talk={talk} />
-      {state.phase === 'heard' && <HeardCommand answer={state.answer} onUseInSend={onUseInSend} />}
+      {state.phase === 'heard' && (
+        <HeardCommand answer={state.answer} onUseInSend={onUseInSend} onUseInSwap={onUseInSwap} />
+      )}
       {state.phase === 'failed' && <p role="status">{t(`failed.${state.reason}`)}</p>}
     </>
   );
@@ -38,7 +45,7 @@ function Talking({ onUseInSend }: Pick<VoiceSectionProps, 'onUseInSend'>) {
  * When the user's day or the app's month is spent it says so, and
  * everything still works by typing in Send.
  */
-export function VoiceSection({ state, onUseInSend }: VoiceSectionProps) {
+export function VoiceSection({ state, onUseInSend, onUseInSwap }: VoiceSectionProps) {
   const t = useTranslations('Voice');
   return (
     <section className={`${CARD} mt-4 flex flex-col gap-3`} aria-labelledby="voice-title">
@@ -48,7 +55,7 @@ export function VoiceSection({ state, onUseInSend }: VoiceSectionProps) {
       <p>{t('intro')}</p>
       <p className={NOTE}>{t('privacy')}</p>
       {state === 'ready' ? (
-        <Talking onUseInSend={onUseInSend} />
+        <Talking onUseInSend={onUseInSend} onUseInSwap={onUseInSwap} />
       ) : (
         <p role="status">{t(`paused.${state}`)}</p>
       )}

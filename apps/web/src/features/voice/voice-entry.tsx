@@ -23,10 +23,15 @@ export interface VoiceEntry {
   readonly shown: <S extends string>(picked: S) => S | 'home';
   /** Opens Send for this user, once the heard words are in the hand-off. */
   readonly openSend: () => void;
+  /** Opens Swap for this user, once the heard words are in the hand-off. */
+  readonly openSwap: () => void;
 }
 
 /** How the signed-in view records the section a user picked. */
-export type ChooseSection = (chosen: { readonly userId: string; readonly section: 'send' }) => void;
+export type ChooseSection = (chosen: {
+  readonly userId: string;
+  readonly section: 'send' | 'swap';
+}) => void;
 
 export function useVoiceEntry(userId: string | null, choose: ChooseSection): VoiceEntry {
   const [shown, setShown] = useState<{ owner: string; status: VoiceStatus | null } | null>(null);
@@ -50,6 +55,9 @@ export function useVoiceEntry(userId: string | null, choose: ChooseSection): Voi
     shown: (picked) => (picked === 'voice' && status === null ? 'home' : picked),
     openSend: () => {
       if (userId !== null) choose({ userId, section: 'send' });
+    },
+    openSwap: () => {
+      if (userId !== null) choose({ userId, section: 'swap' });
     },
   };
 }
@@ -89,8 +97,12 @@ export function VoiceSectionEntry({ voice }: { readonly voice: VoiceEntry }) {
       <VoiceSection
         state={voice.status.state}
         onUseInSend={(text) => {
-          voice.handoff.put(text);
+          voice.handoff.put('send', text);
           voice.openSend();
+        }}
+        onUseInSwap={(text) => {
+          voice.handoff.put('swap', text);
+          voice.openSwap();
         }}
       />
     </Suspense>

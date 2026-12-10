@@ -3,12 +3,13 @@
 import { usePrivy } from '@privy-io/react-auth';
 import type { Address } from '@solana/kit';
 import { useLocale, useTranslations } from 'next-intl';
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { RetryNotice } from '@/features/auth/retry-notice';
 import { useBrowserChain } from '@/features/chain/chain-provider';
 import { useAddressBook } from '@/features/contacts/use-address-book';
 import { useCurrency } from '@/features/portfolio/use-currency';
 import { useSigner, type Signer } from '@/features/signing/use-signer';
+import type { CommandHandoff } from '@/features/voice/command-handoff';
 import { CARD } from '@/ui/styles';
 import type { SendChoice } from './approval';
 import { CommandBox } from './command-box';
@@ -24,6 +25,7 @@ interface SendStartProps {
   readonly userId: string;
   readonly wallet: Address;
   readonly controller: SendController;
+  readonly handoff: CommandHandoff;
 }
 
 /**
@@ -31,11 +33,17 @@ interface SendStartProps {
  * browser lets the user pay, or why there are none. The book's change
  * number and the page's language go with each start.
  */
-function SendStart({ userId, wallet, controller }: SendStartProps) {
+function SendStart({ userId, wallet, controller, handoff }: SendStartProps) {
   const t = useTranslations('Send');
   const language = useLocale();
   const [currency] = useCurrency();
   const { view, reload } = useAddressBook(userId, wallet);
+  // The heard words, read once (peek is pure) and cleared only after this
+  // form has mounted, so a discarded render loses nothing.
+  const [initialText] = useState(() => handoff.peek(userId, 'send') ?? '');
+  useEffect(() => {
+    handoff.clear(userId, 'send');
+  }, [handoff, userId]);
   if (view.state !== 'verified') {
     if (view.state === 'failed') {
       return (
@@ -59,7 +67,7 @@ function SendStart({ userId, wallet, controller }: SendStartProps) {
   return (
     <>
       <SendForm contacts={payable} currency={currency} onSend={start} />
-      <CommandBox contacts={payable} onSend={start} />
+      <CommandBox contacts={payable} onSend={start} initialText={initialText} />
     </>
   );
 }
@@ -68,10 +76,11 @@ interface SendBodyProps {
   readonly userId: string;
   readonly signer: Signer & { readonly wallet: Address };
   readonly slot: SendSlot<SendController>;
+  readonly handoff: CommandHandoff;
 }
 
 /** The send in progress, kept in the slot across sections, and the form while a send can start. */
-function SendBody({ userId, signer, slot }: SendBodyProps) {
+function SendBody({ userId, signer, slot, handoff }: SendBodyProps) {
   const t = useTranslations('SigningFailure');
   const chain = useBrowserChain();
   const { controller, state } = useSendController({ wallet: signer.wallet, chain, slot });
@@ -94,7 +103,12 @@ function SendBody({ userId, signer, slot }: SendBodyProps) {
         }}
       />
       {canStart(state) && (
-        <SendStart userId={userId} wallet={signer.wallet} controller={controller} />
+        <SendStart
+          userId={userId}
+          wallet={signer.wallet}
+          controller={controller}
+          handoff={handoff}
+        />
       )}
     </>
   );
@@ -109,7 +123,13 @@ function SendBody({ userId, signer, slot }: SendBodyProps) {
  * Says plainly when sending isn't available yet and on a browser that
  * can't verify signatures.
  */
-export function SendSection({ slot }: { readonly slot: SendSlot<SendController> }) {
+export function SendSection({
+  slot,
+  handoff,
+}: {
+  readonly slot: SendSlot<SendController>;
+  readonly handoff: CommandHandoff;
+}) {
   const t = useTranslations('Send');
   const titleId = useId();
   const { user } = usePrivy();
@@ -126,7 +146,13 @@ export function SendSection({ slot }: { readonly slot: SendSlot<SendController> 
       ) : (
         user !== null &&
         wallet !== null && (
-          <SendBody key={wallet} userId={user.id} signer={{ ...signer, wallet }} slot={slot} />
+          <SendBody
+            key={wallet}
+            userId={user.id}
+            signer={{ ...signer, wallet }}
+            slot={slot}
+            handoff={handoff}
+          />
         )
       )}
     </section>

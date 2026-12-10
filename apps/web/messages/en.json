@@ -679,6 +679,7 @@
     "nothingHeard": "Nothing. Please try again a little closer to the microphone.",
     "understood": "I understood",
     "useInSend": "Use in Send",
+    "useInSwap": "Use in Swap",
     "typeInstead": "You can always type a command in Send instead.",
     "button": {
       "talk": "Hold to talk, or tap",

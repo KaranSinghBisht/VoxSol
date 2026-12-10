@@ -28,6 +28,8 @@ function noteText(
 interface CommandBoxProps {
   readonly contacts: readonly PayableContact[];
   readonly onSend: (choice: SendChoice) => void;
+  /** The text the box starts with (a heard command's words), taken once on mount. */
+  readonly initialText?: string;
 }
 
 /**
@@ -36,11 +38,11 @@ interface CommandBoxProps {
  * A command it doesn't fully understand says why in words and leaves the
  * form as it was; nothing is guessed.
  */
-export function CommandBox({ contacts, onSend }: CommandBoxProps) {
+export function CommandBox({ contacts, onSend, initialText = '' }: CommandBoxProps) {
   const t = useTranslations('Send');
   const reasons = useTranslations('UnknownReason');
   const id = useId();
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
   const [note, setNote] = useState<Note | null>(null);
   const submit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
