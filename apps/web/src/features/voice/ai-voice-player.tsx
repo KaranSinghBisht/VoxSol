@@ -1,28 +1,26 @@
 'use client';
 
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { SECONDARY_BUTTON } from '@/ui/styles';
-import { useVoicePlayback } from './use-voice';
-import type { WirePreview } from './wire-preview';
+import type { VoicePlayback } from './use-voice';
 
 const NOTE = 'text-sm text-muted-foreground';
 
 interface AiVoicePlayerProps {
-  /** The preview's structured content: the same fields the screen's sentence came from. */
-  readonly preview: WirePreview;
+  /** The AI voice's controller, from useVoicePlayback: what this player shows. */
+  readonly playback: VoicePlayback;
 }
 
 /**
- * "Hear it in VoxSol's AI voice", which becomes "Stop" at once and stops
- * the sound in the same tap. The server writes the sentence from the
- * preview's fields with @voxsol/spoken-preview; the browser never sends
- * one. Always labelled as an AI voice. If voice is off, over its limit or
- * fails, a line says so and the preview's words stay on screen.
+ * The AI voice's controls for one preview: "Hear it in VoxSol's AI voice",
+ * which becomes "Stop" at once and stops the sound in the same tap. The
+ * server writes the sentence from the preview's fields with
+ * @voxsol/spoken-preview; the browser never sends one. Always labelled as
+ * an AI voice. If there is no audio or the voice fails, a line says so,
+ * and the caller shows the browser's own voice below.
  */
-export function AiVoicePlayer({ preview }: AiVoicePlayerProps) {
+export function AiVoicePlayer({ playback }: AiVoicePlayerProps) {
   const t = useTranslations('Voice');
-  const language = useLocale();
-  const playback = useVoicePlayback(preview, language);
   const busy = playback.state.phase === 'loading' || playback.state.phase === 'playing';
   if (playback.start === null) return <p className={NOTE}>{t('player.noAudio')}</p>;
   const start = playback.start;

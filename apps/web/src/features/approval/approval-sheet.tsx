@@ -1,14 +1,24 @@
 'use client';
 
+import type { BalanceDiff } from '@voxsol/spoken-preview';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { AiVoicePlayer } from '@/features/voice/ai-voice-player';
+import { chooseSpeakers } from '@/features/voice/speaker';
+import { useVoicePlayback } from '@/features/voice/use-voice';
+import { useVoiceStatus } from '@/features/voice/voice-status';
+import { toWirePreview } from '@/features/voice/wire-preview';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { betaCapText } from './cap-text';
 import { SpeakControl } from './speak-control';
 
 export interface ApprovalSheetProps {
   /** The preview this browser wrote from its own check: on screen, and words to speak. */
-  readonly preview: { readonly text: string; readonly speech: string };
+  readonly preview: {
+    readonly text: string;
+    readonly speech: string;
+    readonly diff: BalanceDiff;
+  };
   /** The action's own rows: for a send, the amount, the recipient, the fee and any deposit. */
   readonly details: ReactNode;
   /** Warnings to read before approving, already in the page's language. */
@@ -52,7 +62,7 @@ export function ApprovalSheet(props: ApprovalSheetProps) {
       </h3>
       <p className="text-sm text-muted-foreground">{t('previewLabel')}</p>
       <p className="text-lg">{props.preview.text}</p>
-      <SpeakControl speech={props.preview.speech} />
+      <PreviewSpeech preview={props.preview} />
       <p className="text-sm text-muted-foreground">{t('checked')}</p>
       {props.details}
       {props.warnings.length > 0 && <Warnings title={t('warnings')} warnings={props.warnings} />}
@@ -77,6 +87,28 @@ export function ApprovalSheet(props: ApprovalSheetProps) {
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * How the preview is read out: VoxSol's AI voice only while the server
+ * says voice is ready; the browser's own voice whenever it is not, and
+ * below the AI voice once the AI voice cannot speak. Each speaks only on
+ * its own tap.
+ */
+function PreviewSpeech({ preview }: { readonly preview: ApprovalSheetProps['preview'] }) {
+  const status = useVoiceStatus();
+  const locale = useLocale();
+  const playback = useVoicePlayback(toWirePreview(preview.diff), locale);
+  const choice = chooseSpeakers(status, {
+    state: playback.state,
+    hasAudio: playback.start !== null,
+  });
+  return (
+    <div className="flex flex-col gap-2">
+      {(choice === 'ai' || choice === 'both') && <AiVoicePlayer playback={playback} />}
+      {(choice === 'browser' || choice === 'both') && <SpeakControl speech={preview.speech} />}
+    </div>
   );
 }
 
