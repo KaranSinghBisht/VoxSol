@@ -240,6 +240,17 @@
       "region": "VoxSol isn't available in your region."
     }
   },
+  "Ask": {
+    "title": "Ask VoxSol",
+    "intro": "This reads your words in this browser. Nothing moves until you continue in Send or Swap.",
+    "placeholder": "Send 1 SOL to Mummy, or ask the price of SOL",
+    "read": "Read",
+    "namesLoading": "Contacts are still loading, so names aren't recognised yet.",
+    "namesUnavailable": "Contacts aren't available, so names aren't recognised yet.",
+    "portfolioNotLoaded": "Your portfolio hasn't loaded yet, so this can't be answered.",
+    "priceMissing": "The portfolio that loaded has no price for {symbol}.",
+    "balanceLine": "{amount} {symbol}"
+  },
   "Sections": {
     "label": "Sections",
     "home": "Home",

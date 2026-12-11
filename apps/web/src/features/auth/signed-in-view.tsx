@@ -4,6 +4,7 @@ import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
+import { AskCard } from '@/features/ask/ask-card';
 import { ActivitySection } from '@/features/activity/activity-section';
 import { ContactsSection } from '@/features/contacts/contacts-section';
 import { ConnectedAppsCard } from '@/features/mcp/apps/connected-apps-card';
@@ -13,7 +14,7 @@ import type { SendController } from '@/features/send/send-controller';
 import { createSendSlot, type SendSlot } from '@/features/send/send-slot';
 import { SignatureSupportNotice } from '@/features/signing/signature-support-notice';
 import type { SwapController } from '@/features/swap/swap-controller';
-import { useVoiceEntry, VoiceSectionEntry } from '@/features/voice/voice-entry';
+import { useVoiceEntry, VoiceSectionEntry, type VoiceEntry } from '@/features/voice/voice-entry';
 import { VoiceStatusProvider } from '@/features/voice/voice-status';
 import { findEmbeddedSolanaWallet } from './embedded-wallet';
 import { SectionSwitch, type Section } from './section-switch';
@@ -75,11 +76,11 @@ function useSlot<T extends { dispose: () => void }>(wallet: string | null): Send
  * The account's screens. Signed out, the session panel offers "Sign in"
  * and the other cards render nothing. Signed in: a notice on a browser that
  * can't verify signatures; the first-use screen while the server says it is
- * required; otherwise a switch between the home cards (balances, the
- * wallet with sign-out, the safety checklist), sending (loaded when first
- * opened), swapping (likewise), activity and the address book, once the
- * wallet exists. The send and swap controllers are kept here, above the
- * switch, one per wallet, so a send or swap in progress goes on while
+ * required; otherwise a switch between the home cards (balances, a typed
+ * question, the wallet with sign-out, the safety checklist), sending (loaded
+ * when first opened), swapping (likewise), activity and the address book,
+ * once the wallet exists. The send and swap controllers are kept here, above
+ * the switch, one per wallet, so a send or swap in progress goes on while
  * another section shows. A refused session always shows the home cards, where
  * the session panel offers "Sign in again". The home cards keep their place
  * in the tree across sign-in and sign-out, so the session panel isn't
@@ -98,44 +99,116 @@ export function SignedInView(props: SessionPanelProps) {
   // Shown only when the server says voice is on (features/voice/README.md).
   // The hand-off carries the heard words to Send or Swap, and the status
   // decides whether an approval sheet speaks in the AI voice or the browser's.
+  // Ask uses that same hand-off, including while voice is switched off.
   const voice = useVoiceEntry(canSwitch ? user.id : null, setChosen);
   const section = voice.shown(signedIn && chosen?.userId === user.id ? chosen.section : 'home');
-
   return (
-    <VoiceStatusProvider status={voice.status}>
-      {signedIn && <SignatureSupportNotice />}
-      <OnboardingGate active={signedIn}>
-        {canSwitch && (
+    <AccountScreens
+      signedIn={signedIn}
+      canSwitch={canSwitch}
+      section={section}
+      userId={signedIn ? user.id : ''}
+      wallet={wallet}
+      voice={voice}
+      sendSlot={sendSlot}
+      swapSlot={swapSlot}
+      session={props}
+      onSection={(next) => {
+        if (user !== null) setChosen({ userId: user.id, section: next });
+      }}
+    />
+  );
+}
+
+interface AccountScreensProps {
+  readonly signedIn: boolean;
+  readonly canSwitch: boolean;
+  readonly section: Section;
+  readonly userId: string;
+  readonly wallet: string | null;
+  readonly voice: VoiceEntry;
+  readonly sendSlot: SendSlot<SendController>;
+  readonly swapSlot: SendSlot<SwapController>;
+  readonly session: SessionPanelProps;
+  readonly onSection: (section: Section) => void;
+}
+
+/** The section switch and the screen it currently shows. */
+function AccountScreens(props: AccountScreensProps) {
+  return (
+    <VoiceStatusProvider status={props.voice.status}>
+      {props.signedIn && <SignatureSupportNotice />}
+      <OnboardingGate active={props.signedIn}>
+        {props.canSwitch && (
           <SectionSwitch
-            value={section}
-            voice={voice.status !== null}
-            onChange={(next) => {
-              setChosen({ userId: user.id, section: next });
-            }}
+            value={props.section}
+            voice={props.voice.status !== null}
+            onChange={props.onSection}
           />
         )}
-        {canSwitch && section === 'send' && (
+        {props.canSwitch && props.section === 'send' && (
           <Suspense fallback={<SendLoading />}>
-            <SendSection slot={sendSlot} handoff={voice.handoff} />
+            <SendSection slot={props.sendSlot} handoff={props.voice.handoff} />
           </Suspense>
         )}
-        {canSwitch && section === 'swap' && (
+        {props.canSwitch && props.section === 'swap' && (
           <Suspense fallback={<SendLoading />}>
-            <SwapSection slot={swapSlot} handoff={voice.handoff} />
+            <SwapSection slot={props.swapSlot} handoff={props.voice.handoff} />
           </Suspense>
         )}
-        {canSwitch && section === 'voice' && <VoiceSectionEntry voice={voice} />}
-        {canSwitch && section === 'activity' && <ActivitySection />}
-        {canSwitch && section === 'contacts' && <ContactsSection />}
-        {(!canSwitch || section === 'home') && (
-          <>
-            <PortfolioCard />
-            <SessionPanel {...props} />
-            <SafetyChecklist />
-            {signedIn && <ConnectedAppsCard />}
-          </>
+        {props.canSwitch && props.section === 'voice' && <VoiceSectionEntry voice={props.voice} />}
+        {props.canSwitch && props.section === 'activity' && <ActivitySection />}
+        {props.canSwitch && props.section === 'contacts' && <ContactsSection />}
+        {(!props.canSwitch || props.section === 'home') && (
+          <HomeCards session={props.session} signedIn={props.signedIn} ask={homeAsk(props)} />
         )}
       </OnboardingGate>
     </VoiceStatusProvider>
+  );
+}
+
+/** Ask only on the signed-in home, and only for the wallet this browser holds. */
+function homeAsk(props: AccountScreensProps) {
+  if (!props.canSwitch || props.section !== 'home' || props.wallet === null) return null;
+  return {
+    userId: props.userId,
+    wallet: props.wallet,
+    handoff: props.voice.handoff,
+    openSend: props.voice.openSend,
+    openSwap: props.voice.openSwap,
+  };
+}
+
+function HomeCards({
+  session,
+  signedIn,
+  ask,
+}: {
+  readonly session: SessionPanelProps;
+  readonly signedIn: boolean;
+  readonly ask: {
+    readonly userId: string;
+    readonly wallet: string;
+    readonly handoff: VoiceEntry['handoff'];
+    readonly openSend: VoiceEntry['openSend'];
+    readonly openSwap: VoiceEntry['openSwap'];
+  } | null;
+}) {
+  return (
+    <>
+      <PortfolioCard />
+      {ask !== null && (
+        <AskCard
+          userId={ask.userId}
+          wallet={ask.wallet}
+          handoff={ask.handoff}
+          openSend={ask.openSend}
+          openSwap={ask.openSwap}
+        />
+      )}
+      <SessionPanel {...session} />
+      <SafetyChecklist />
+      {signedIn && <ConnectedAppsCard />}
+    </>
   );
 }

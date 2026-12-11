@@ -2,7 +2,8 @@
 
 import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
-import { useId } from 'react';
+import { useEffect, useId } from 'react';
+import { publishPortfolio, snapshotOf } from '@/features/ask/loaded-holdings';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
 import { useSessionReports } from '@/features/auth/session-reports';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
@@ -33,6 +34,15 @@ function Portfolio({ userId, address }: { readonly userId: string; readonly addr
   const titleId = useId();
   const [currency, setCurrency] = useCurrency();
   const { view, refresh } = usePortfolio(userId, address, currency);
+  useEffect(() => {
+    publishPortfolio(snapshotOf(view));
+  }, [view]);
+  useEffect(
+    () => () => {
+      publishPortfolio({ status: 'pending' });
+    },
+    [],
+  );
 
   return (
     <section aria-labelledby={titleId} className={CARD}>
