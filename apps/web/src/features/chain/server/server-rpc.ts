@@ -1,5 +1,6 @@
 import 'server-only';
 import { z } from 'zod';
+import { ASK_AGAIN_PAUSES_MS, NODE_BEHIND, pause, TOO_MANY_REQUESTS } from '../ask-again';
 import { parseJsonWithBigInts, stringifyJsonWithBigInts } from '../json';
 import { readCapped } from '../read-capped';
 import { METHODS, type RpcMethod, type RpcResult } from '../rpc-schemas';
@@ -14,16 +15,18 @@ export const SERVER_RPC_URL = 'https://mainnet.helius-rpc.com/';
 
 /** How long one call may take, body included. */
 export const SERVER_RPC_TIMEOUT_MS = 8_000;
+/** The same for a read that can be asked again: answers come in well under a second. */
+export const SERVER_READ_TIMEOUT_MS = 4_000;
 /** The largest answer read: a simulation with its accounts is far smaller. */
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 
 /**
  * Why a call gave no usable answer: no HTTP answer in time (unreachable),
- * an HTTP or JSON-RPC error (refused), or not the answer asked for
- * (malformed). The message names the method and this word only: never
- * the URL, the key, or anything the provider sent.
+ * too many calls this second (busy), an HTTP or JSON-RPC error (refused),
+ * or not the answer asked for (malformed). The message names the method and
+ * this word only: never the URL, the key, or anything the provider sent.
  */
-export type ServerRpcFailure = 'unreachable' | 'refused' | 'malformed';
+export type ServerRpcFailure = 'unreachable' | 'busy' | 'refused' | 'malformed';
 
 export class ServerRpcError extends Error {
   override readonly name = 'ServerRpcError';
@@ -43,6 +46,8 @@ export interface ServerRpcOptions {
   /** `fetch`, or a stand-in in tests. */
   readonly fetch?: typeof fetch;
   readonly timeoutMs?: number;
+  /** The wait before asking again (ask-again.ts), or a stand-in in tests. */
+  readonly pause?: (ms: number) => Promise<void>;
 }
 
 /** A JSON-RPC answer: its result, or its error's code and data. The error's message is never kept. */
@@ -124,7 +129,7 @@ export async function postRpc(
   const response = await fetchOnce(options, body, method);
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);
-    throw new ServerRpcError('refused', method);
+    throw new ServerRpcError(response.status === TOO_MANY_REQUESTS ? 'busy' : 'refused', method);
   }
   let text: string | null;
   try {
@@ -136,9 +141,59 @@ export async function postRpc(
   return judge(text, id, method);
 }
 
+/** A read, asked once more when no answer came: it changes nothing, and now and then one is lost. */
+async function askRead(
+  options: ServerRpcOptions,
+  method: string,
+  params: readonly unknown[],
+): Promise<RpcAnswer> {
+  const prompt = { ...options, timeoutMs: options.timeoutMs ?? SERVER_READ_TIMEOUT_MS };
+  try {
+    return await postRpc(prompt, method, params);
+  } catch (error) {
+    const lost = error instanceof ServerRpcError && error.failure === 'unreachable';
+    if (!lost || options.signal?.aborted === true) throw error;
+    return postRpc(prompt, method, params);
+  }
+}
+
+/** A read's answer, or null when the provider says "not now" (ask-again.ts). */
+async function answerNow(
+  options: ServerRpcOptions,
+  method: string,
+  params: readonly unknown[],
+): Promise<RpcAnswer | null> {
+  try {
+    const answer = await askRead(options, method, params);
+    return answer.kind === 'error' && answer.code === NODE_BEHIND ? null : answer;
+  } catch (error) {
+    if (error instanceof ServerRpcError && error.failure === 'busy') return null;
+    throw error;
+  }
+}
+
 /**
- * One read, its result validated against the method's schema (the same
- * schemas the browser's connection uses, rpc-schemas.ts). A JSON-RPC
+ * One read's JSON-RPC answer. A lost one is asked for once more, and a
+ * provider that says "not now" is asked again in a moment, then `refused`.
+ */
+export async function readRpc(
+  options: ServerRpcOptions,
+  method: string,
+  params: readonly unknown[],
+): Promise<RpcAnswer> {
+  let answer = await answerNow(options, method, params);
+  for (const ms of ASK_AGAIN_PAUSES_MS) {
+    if (answer !== null) break;
+    await (options.pause ?? pause)(ms);
+    answer = await answerNow(options, method, params);
+  }
+  if (answer === null) throw new ServerRpcError('refused', method);
+  return answer;
+}
+
+/**
+ * One read (readRpc), its result validated against the method's schema (the
+ * same schemas the browser's connection uses, rpc-schemas.ts). A JSON-RPC
  * error is `refused`; a result of the wrong shape is `malformed`.
  */
 export async function callServerRpc<M extends RpcMethod>(
@@ -146,7 +201,7 @@ export async function callServerRpc<M extends RpcMethod>(
   method: M,
   params: readonly unknown[],
 ): Promise<RpcResult<M>> {
-  const answer = await postRpc(options, method, params);
+  const answer = await readRpc(options, method, params);
   if (answer.kind === 'error') throw new ServerRpcError('refused', method);
   try {
     return METHODS[method].parse(answer.result, params) as RpcResult<M>;

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { ASK_AGAIN_PAUSES_MS } from '../ask-again';
 import { createServerChain } from '../server/server-chain';
 import { createSwapServerChain } from '../server/swap-server-chain';
 import { ServerRpcError, SERVER_RPC_URL } from '../server/server-rpc';
-import { fakeFetch, type FakeReply } from './recorded';
+import { behindAnswer, fakeFetch, type FakeReply } from './recorded';
 
 /** A made-up key in Helius's shape: not anyone's. */
 const KEY = '00000000-0000-4000-8000-00000000beef';
@@ -99,6 +100,84 @@ describe('signatureStatus', () => {
       slot: 8n,
       failed: true,
     });
+  });
+});
+
+describe('a read whose answer is lost', () => {
+  const height = result('{"absoluteSlot":20,"blockHeight":19}');
+
+  it.each(['network-error', 'hang'] as const)('is asked for once more (%s)', async (lost) => {
+    const { chain, calls } = chainWith([lost, height]);
+    expect((await chain.finalizedPoint()).height).toBe(19n);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('is given up on when the second is lost too', async () => {
+    const { chain, calls } = chainWith(['network-error', 'network-error', height]);
+    expect(await failureOf(chain.finalizedPoint())).toBe('unreachable');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('is not asked for again once the request that wanted it has ended', async () => {
+    const { chain, calls } = chainWith(['network-error', height], AbortSignal.abort());
+    expect(await failureOf(chain.finalizedPoint())).toBe('unreachable');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('is the only thing asked for again: a send is never sent twice', async () => {
+    const { chain, calls } = chainWith(['network-error', result(`"${SIGNATURE}"`)]);
+    expect(await chain.sendTransaction('AQID')).toBe('unknown');
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe.each<[string, FakeReply]>([
+  ['a node behind the slot it was asked to be at', { text: behindAnswer }],
+  ['too many requests this second', { status: 429, text: () => 'slow down' }],
+])('%s', (_name, notNow) => {
+  const height = result('{"absoluteSlot":20,"blockHeight":19}');
+  function patiently(replies: FakeReply[]) {
+    const fake = fakeFetch(replies);
+    const waits: number[] = [];
+    const pause = (ms: number) => {
+      waits.push(ms);
+      return Promise.resolve();
+    };
+    return {
+      chain: createServerChain({ apiKey: KEY, fetch: fake.fetch, pause }),
+      calls: fake.calls,
+      waits,
+    };
+  }
+
+  it('is asked again after a moment', async () => {
+    const { chain, calls, waits } = patiently([notNow, height]);
+    expect((await chain.finalizedPoint()).height).toBe(19n);
+    expect(calls).toHaveLength(2);
+    expect(waits).toEqual(ASK_AGAIN_PAUSES_MS.slice(0, 1));
+  });
+
+  it('is a refusal once it has had every chance', async () => {
+    const { chain, calls } = patiently([notNow, ...ASK_AGAIN_PAUSES_MS.map(() => notNow), height]);
+    expect(await failureOf(chain.finalizedPoint())).toBe('refused');
+    expect(calls).toHaveLength(ASK_AGAIN_PAUSES_MS.length + 1);
+  });
+
+  it.each<[string, FakeReply]>([
+    ['a JSON-RPC error', error(-32005)],
+    ['an HTTP error', reply('no', 403)],
+  ])('is not how another refusal is met: %s', async (_refusal, refusal) => {
+    const { chain, calls, waits } = patiently([refusal, height]);
+    expect(await failureOf(chain.finalizedPoint())).toBe('refused');
+    expect(calls).toHaveLength(1);
+    expect(waits).toEqual([]);
+  });
+
+  it('never has a send sent twice', async () => {
+    const { chain, calls, waits } = patiently([notNow, result(`"${SIGNATURE}"`)]);
+    expect(await chain.sendTransaction('AQID')).toBe('unknown');
+    expect(calls).toHaveLength(1);
+    expect(waits).toEqual([]);
   });
 });
 

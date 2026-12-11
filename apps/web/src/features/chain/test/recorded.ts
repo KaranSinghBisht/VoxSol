@@ -49,6 +49,11 @@ export function simulationAnswer(id: number, accounts: string[], fee = 5000): st
 }
 
 export function errorAnswer(id: number): string {
+  return `{"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params"},"id":${String(id)}}`;
+}
+
+/** A node that hasn't reached the slot it was asked to be at, as Helius's and PublicNode's say it. */
+export function behindAnswer(id: number): string {
   return `{"jsonrpc":"2.0","error":{"code":-32016,"message":"Minimum context slot has not been reached"},"id":${String(id)}}`;
 }
 

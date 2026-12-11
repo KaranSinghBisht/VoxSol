@@ -180,7 +180,7 @@ describe('transactionForHistory', () => {
     );
     expect(
       await thrown(
-        transactionForHistory(options([{ status: 429, text: () => '{}' }]).options, SIGNATURE),
+        transactionForHistory(options([{ status: 500, text: () => '{}' }]).options, SIGNATURE),
       ),
     ).toBe('refused');
   });

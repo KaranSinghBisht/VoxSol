@@ -74,6 +74,26 @@ export function historyWindowOf(url: string): bigint | null {
   return Object.hasOwn(RPC_HISTORY_BLOCKS, origin) ? (RPC_HISTORY_BLOCKS[origin] ?? null) : null;
 }
 
+/** How many accounts a node reads in one getMultipleAccounts (Agave's MAX_MULTIPLE_ACCOUNTS). */
+const ACCOUNTS_PER_READ = 100;
+
+/**
+ * Endpoints that read fewer. PublicNode refuses more than 10 (HTTP 403, "A
+ * maximum of 10 accounts is allowed", measured 11 Dec 2026), and most swaps
+ * write to more. json-rpc.ts splits a longer read into calls it allows.
+ */
+const FEWER_ACCOUNTS_PER_READ: Readonly<Record<string, number>> = Object.freeze({
+  'https://solana-rpc.publicnode.com': 10,
+});
+
+/** How many accounts the endpoint at `url` reads in one call. */
+export function accountsPerRead(url: string): number {
+  const origin = URL.canParse(url) ? new URL(url).origin : '';
+  return Object.hasOwn(FEWER_ACCOUNTS_PER_READ, origin)
+    ? (FEWER_ACCOUNTS_PER_READ[origin] ?? ACCOUNTS_PER_READ)
+    : ACCOUNTS_PER_READ;
+}
+
 /** The endpoint used when nothing is configured. */
 export const DEFAULT_SOLANA_RPC_URLS: readonly string[] = ['https://solana-rpc.publicnode.com/'];
 

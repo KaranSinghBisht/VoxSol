@@ -1,7 +1,9 @@
 import { getAddressDecoder } from '@solana/kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callRpc, RPC_TIMEOUT_MS } from '../json-rpc';
+import { callRpc, callRpcFrom, RPC_TIMEOUT_MS } from '../json-rpc';
+import { ASK_AGAIN_PAUSES_MS } from '../ask-again';
 import {
+  behindAnswer,
   errorAnswer,
   fakeFetch,
   latestBlockhashAnswer,
@@ -90,7 +92,6 @@ describe('callRpc: only a network failure or a timeout moves on', () => {
 
   it.each([
     ['a JSON-RPC error', { text: (id: number) => errorAnswer(id) }, 'refused'],
-    ['an HTTP 429', { status: 429, text: () => 'Too Many Requests' }, 'refused'],
     ['an HTTP 403 for the origin', { status: 403, text: () => '' }, 'refused'],
     ['an HTTP 500', { status: 500, text: () => '{}' }, 'refused'],
     ['an HTML page', { text: () => '<html>' }, 'malformed'],
@@ -109,6 +110,50 @@ describe('callRpc: only a network failure or a timeout moves on', () => {
     const { result, calls } = blockhashFrom([FIRST, SECOND], [reply, LATEST]);
     expect(await result).toEqual({ ok: false, failure });
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe.each<[string, FakeReply]>([
+  ['a node behind the slot it was asked to be at', { text: behindAnswer }],
+  ['too many requests this second', { status: 429, text: () => 'slow down' }],
+])('callRpc: %s', (_name, notNow) => {
+  function patiently(replies: FakeReply[], urls = [FIRST, SECOND]) {
+    const fake = fakeFetch(replies);
+    const waits: number[] = [];
+    const result = callRpc(urls, 'getLatestBlockhash', [{ minContextSlot: 1 }], {
+      fetch: fake.fetch,
+      pause: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+    return { result, calls: fake.calls, waits };
+  }
+
+  it('is asked again after a moment, and nobody else is', async () => {
+    const { result, calls, waits } = patiently([notNow, notNow, LATEST]);
+    expect((await result).ok).toBe(true);
+    expect(calls.map((call) => call.url)).toEqual([FIRST, FIRST, FIRST]);
+    expect(new Set(calls.map((call) => call.body.id)).size).toBe(3);
+    expect(waits).toEqual(ASK_AGAIN_PAUSES_MS.slice(0, 2));
+  });
+
+  it('is a refusal once it has had every chance', async () => {
+    const replies = [notNow, ...ASK_AGAIN_PAUSES_MS.map(() => notNow), LATEST];
+    const { result, calls, waits } = patiently(replies);
+    expect(await result).toEqual({ ok: false, failure: 'refused' });
+    expect(calls).toHaveLength(ASK_AGAIN_PAUSES_MS.length + 1);
+    expect(waits).toEqual(ASK_AGAIN_PAUSES_MS);
+  });
+
+  it.each<[string, FakeReply]>([
+    ['a JSON-RPC error', { text: errorAnswer }],
+    ['an HTTP error', { status: 403, text: () => 'no' }],
+  ])('is not how another refusal is met: %s', async (_refusal, refusal) => {
+    const { result, calls, waits } = patiently([refusal, LATEST]);
+    expect(await result).toEqual({ ok: false, failure: 'refused' });
+    expect(calls).toHaveLength(1);
+    expect(waits).toEqual([]);
   });
 });
 
@@ -133,5 +178,71 @@ describe('callRpc: the number of accounts', () => {
       { fetch: fake.fetch },
     );
     expect(result).toEqual({ ok: false, failure: 'malformed' });
+  });
+});
+
+describe('callRpc: a read of more accounts than an endpoint allows in a call', () => {
+  const PUBLICNODE = 'https://solana-rpc.publicnode.com/';
+  const SYSTEM = '11111111111111111111111111111111';
+  const ADDRESSES = Array.from({ length: 23 }, (_, index) =>
+    getAddressDecoder().decode(new Uint8Array(32).fill(index + 1)),
+  );
+  /** Answers with accounts holding `from`, `from + 1`, and so on, in lamports. */
+  const accounts = (from: number, count: number, slot: number): FakeReply => ({
+    text: (id) =>
+      multipleAccountsAnswer(
+        id,
+        slot,
+        Array.from({ length: count }, (_, index) =>
+          rawAccount({ base64: '', lamports: String(from + index), owner: SYSTEM }),
+        ),
+      ),
+  });
+  const CONFIG = { commitment: 'confirmed', encoding: 'base64' };
+  function read(replies: FakeReply[], { urls = [PUBLICNODE], count = 23 } = {}) {
+    const fake = fakeFetch(replies);
+    const params = [ADDRESSES.slice(0, count), CONFIG];
+    const result = callRpcFrom(urls, 'getMultipleAccounts', params, { fetch: fake.fetch });
+    return { result, calls: fake.calls };
+  }
+
+  it('asks PublicNode for ten at a time, and joins them in order at the newest slot', async () => {
+    const replies = [accounts(0, 10, 100), accounts(10, 10, 102), accounts(20, 3, 101)];
+    const { result, calls } = read(replies);
+    const answer = await result;
+    expect(calls.map((call) => call.body.params)).toEqual([
+      [ADDRESSES.slice(0, 10), CONFIG],
+      [ADDRESSES.slice(10, 20), CONFIG],
+      [ADDRESSES.slice(20), CONFIG],
+    ]);
+    if (!answer.ok) throw new Error(answer.failure);
+    expect(answer.value.source).toBe(PUBLICNODE);
+    expect(answer.value.result.context.slot).toBe(102n);
+    expect(answer.value.result.value.map((account) => account?.lamports)).toEqual(
+      ADDRESSES.map((_, index) => BigInt(index)),
+    );
+  });
+
+  it('asks once for ten, and once for any number where nothing says otherwise', async () => {
+    const ten = read([accounts(0, 10, 1)], { count: 10 });
+    expect((await ten.result).ok).toBe(true);
+    expect(ten.calls).toHaveLength(1);
+    const elsewhere = read([accounts(0, 23, 1)], { urls: [FIRST] });
+    expect((await elsewhere.result).ok).toBe(true);
+    expect(elsewhere.calls).toHaveLength(1);
+  });
+
+  it.each([
+    ['is refused', { status: 403, text: () => '' }, 'refused'],
+    ['has an account too few', accounts(10, 9, 1), 'malformed'],
+  ] as const)('fails whole when one part %s', async (_case, reply, failure) => {
+    const { result } = read([accounts(0, 10, 1), reply, accounts(20, 3, 1)]);
+    expect(await result).toEqual({ ok: false, failure });
+  });
+
+  it('moves whole to the next endpoint when one part never arrives', async () => {
+    const lost = [accounts(0, 10, 1), 'network-error' as const, accounts(20, 3, 1)];
+    const { result } = read([...lost, accounts(0, 23, 5)], { urls: [PUBLICNODE, FIRST] });
+    expect(await result).toMatchObject({ ok: true, value: { source: FIRST } });
   });
 });

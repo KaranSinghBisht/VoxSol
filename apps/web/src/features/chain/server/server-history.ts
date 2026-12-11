@@ -1,7 +1,7 @@
 import 'server-only';
 import { isAddress, isSignature } from '@solana/kit';
 import { z } from 'zod';
-import { postRpc, ServerRpcError, type ServerRpcOptions } from './server-rpc';
+import { readRpc, ServerRpcError, type ServerRpcOptions } from './server-rpc';
 
 /**
  * Reading an address's past transactions from the server's RPC (Helius,
@@ -86,7 +86,7 @@ export async function signaturesForAddress(
     limit: page.limit,
     ...(page.before === null ? {} : { before: page.before }),
   };
-  const answer = await postRpc(options, method, [account, config]);
+  const answer = await readRpc(options, method, [account, config]);
   if (answer.kind === 'error') throw new ServerRpcError('refused', method);
   const list = z.array(SignatureEntry).max(page.limit).safeParse(answer.result);
   if (!list.success) throw new ServerRpcError('malformed', method);
@@ -267,7 +267,7 @@ export async function transactionForHistory(
     encoding: 'json',
     maxSupportedTransactionVersion: MAX_TRANSACTION_VERSION,
   };
-  const answer = await postRpc(options, 'getTransaction', [transactionSignature, config]);
+  const answer = await readRpc(options, 'getTransaction', [transactionSignature, config]);
   if (answer.kind === 'error') return { kind: 'unreadable' };
   if (answer.result === null) return { kind: 'absent' };
   const raw = RawTransaction.safeParse(answer.result);

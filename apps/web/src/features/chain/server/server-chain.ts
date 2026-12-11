@@ -6,6 +6,7 @@ import type { RpcMethod } from '../rpc-schemas';
 import {
   callServerRpc,
   postRpc,
+  readRpc,
   ServerRpcError,
   type RpcAnswer,
   type ServerRpcOptions,
@@ -122,7 +123,7 @@ async function archived(
   signature: string,
 ): Promise<LandedTransaction | { readonly state: 'absent' }> {
   const config = { commitment: 'finalized', encoding: 'base64', maxSupportedTransactionVersion: 0 };
-  const answer = await postRpc(options, 'getTransaction', [signature, config]);
+  const answer = await readRpc(options, 'getTransaction', [signature, config]);
   if (answer.kind === 'error') throw new ServerRpcError('refused', 'getTransaction');
   const read = ArchivedAnswer.safeParse(answer.result);
   if (!read.success) throw new ServerRpcError('malformed', 'getTransaction');
