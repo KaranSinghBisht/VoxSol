@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { getBase64Decoder, isSignerRole, isWritableRole, type Instruction } from '@solana/kit';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -6,6 +7,8 @@ import { buildQuery, BuildResponse, summarizeBuild } from '../../src/jupiter/bui
 import { JupiterError, parseShape } from '../../src/jupiter/errors';
 import { orderExpiry, parseExpireAt } from '../../src/jupiter/order-expiry';
 import { blocksLeft, msLeftOnQuote } from '../../src/jupiter/timing';
+import { routeV2, sharedRouteV2, type RouteArgsInput } from '../helpers/routes';
+import { addressOf } from '../helpers/transactions';
 import { SOL, SOL_TO_USDC, TAKER, USDC } from './fixtures';
 import { placeholderAddress } from './helpers';
 
@@ -52,19 +55,48 @@ const instruction = (data = 'AQID') => ({
   data,
 });
 
+const PARTIES = {
+  authority: addressOf(1),
+  source: addressOf(2),
+  destination: addressOf(3),
+  sourceMint: addressOf(4),
+  destinationMint: addressOf(5),
+};
+
+/** An instruction as /build writes it. */
+function written({ programAddress, accounts, data }: Instruction) {
+  return {
+    programId: programAddress,
+    accounts: (accounts ?? []).map(({ address, role }) => ({
+      pubkey: address,
+      isSigner: isSignerRole(role),
+      isWritable: isWritableRole(role),
+    })),
+    data: getBase64Decoder().decode(data ?? new Uint8Array()),
+  };
+}
+
+/** A route as /build answered for 0.01 SOL to USDC on 11 Dec 2026: 50 bps off 567,357. */
+const QUOTED: RouteArgsInput = {
+  inAmount: 10_000_000n,
+  quotedOutAmount: 567_357n,
+  slippageBps: 50,
+};
+const ROUTE = routeV2(PARTIES, QUOTED);
+
 const BUILD = {
   inputMint: SOL,
   outputMint: USDC,
   inAmount: '1000000000',
-  outAmount: '73190000',
-  otherAmountThreshold: '72824050',
+  outAmount: '567357',
+  otherAmountThreshold: '564521',
   swapMode: 'ExactIn',
   slippageBps: 50,
   priceImpactPct: '0.0001',
   routePlan: [{ swapInfo: { label: 'Raydium CLMM' }, percent: 100, bps: 10000 }],
   computeBudgetInstructions: [instruction('AwAAAAAAAAAA')],
   setupInstructions: [],
-  swapInstruction: instruction(),
+  swapInstruction: written(ROUTE),
   cleanupInstruction: null,
   otherInstructions: [],
   tipInstruction: null,
@@ -95,6 +127,16 @@ describe('build', () => {
     expect(query.get('wrapAndUnwrapSol')).toBe('false');
   });
 
+  it('names the exchanges to leave out, and nothing that could add a parameter', () => {
+    const query = (excludeDexes: readonly string[]) =>
+      new URLSearchParams(buildQuery({ ...SOL_TO_USDC, excludeDexes })).get('excludeDexes');
+    expect(query(['HumidiFi', 'SolFi V2'])).toBe('HumidiFi,SolFi V2');
+    expect(query([])).toBeNull();
+    for (const label of ['', 'A,B', 'A&payer=x', ' A', 'x'.repeat(41)]) {
+      expect(() => query([label]), label).toThrow('not an exchange’s name');
+    }
+  });
+
   it('refuses options outside their ranges, and slippage above the 300 bps cap', () => {
     expect(() => buildQuery({ ...SOL_TO_USDC, maxAccounts: 65 })).toThrow(JupiterError);
     expect(() => buildQuery({ ...SOL_TO_USDC, slippageBps: 301 })).toThrow('slippage outside');
@@ -107,15 +149,49 @@ describe('build', () => {
   it('returns Metis instructions, lookup tables and the blockhash', () => {
     const build = summarizeBuild(parseShape(BuildResponse, BUILD), SOL_TO_USDC, NOW);
     expect(build.engine).toBe('Metis');
-    expect(build.output.minimum).toBe(72_824_050n);
-    expect(build.instructions.swap.data).toEqual(Uint8Array.from([1, 2, 3]));
+    expect(build.output.quoted).toBe(567_357n);
+    expect(build.instructions.swap.data).toEqual(ROUTE.data);
     expect(build.instructions.swap.accounts[0]).toEqual({
-      address: TAKER,
+      address: PARTIES.authority,
       isSigner: true,
-      isWritable: true,
+      isWritable: false,
     });
     expect(build.blockhash.lastValidBlockHeight).toBe(389_122_417n);
     expect(build.blockhash.bytes).toHaveLength(32);
+  });
+
+  const built = (route: Instruction, stated = '564521') => {
+    const answer = { ...BUILD, swapInstruction: written(route), otherAmountThreshold: stated };
+    return summarizeBuild(parseShape(BuildResponse, answer), SOL_TO_USDC, NOW);
+  };
+
+  it('promises what the route itself guarantees, which Jupiter states rounded up', () => {
+    // 567,357 less 50 bps is 564,520.2; /build said 564,521.
+    expect(built(ROUTE).output.minimum).toBe(564_520n);
+    expect(built(sharedRouteV2(PARTIES, QUOTED)).output.minimum).toBe(564_520n);
+    expect(built(ROUTE, '564520').output.minimum).toBe(564_520n);
+  });
+
+  it('never promises more than Jupiter states', () => {
+    expect(built(ROUTE, '564000').output.minimum).toBe(564_000n);
+  });
+
+  it('refuses a route that guarantees less than was quoted', () => {
+    const looser = routeV2(PARTIES, { ...QUOTED, slippageBps: 51 });
+    expect(() => built(looser)).toThrow('guarantees too little');
+    expect(() => built(ROUTE, '564522')).toThrow('guarantees too little');
+    const dearer = routeV2(PARTIES, { ...QUOTED, platformFeeBps: 1 });
+    expect(() => built(dearer)).toThrow('guarantees too little');
+  });
+
+  it('refuses a swap instruction that is not a route the check reads', () => {
+    expect(() => built({ ...ROUTE, programAddress: addressOf(9) })).toThrow('not a known route');
+    expect(() => built({ ...ROUTE, data: Uint8Array.from([1, 2, 3]) })).toThrow(
+      'not a known route',
+    );
+    expect(() => built({ ...ROUTE, accounts: ROUTE.accounts?.slice(0, 3) ?? [] })).toThrow(
+      'not a known route',
+    );
   });
 
   it('refuses a tip instruction nobody asked for', () => {

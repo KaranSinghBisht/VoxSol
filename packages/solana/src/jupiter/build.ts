@@ -1,5 +1,7 @@
-import { getBase64Encoder } from '@solana/kit';
+import { getBase64Encoder, isAddress } from '@solana/kit';
 import { z } from 'zod';
+import { identifyInstruction } from '../check/shapes';
+import { guaranteedOutput, parseRouteArgs, type RouteArgs } from '../swap/jupiter-route';
 import { JupiterError } from './errors';
 import {
   MAX_SLIPPAGE_BPS,
@@ -30,7 +32,12 @@ export interface BuildRequest extends SwapRequest {
   readonly maxAccounts?: number;
   /** False keeps wrapped SOL as wrapped SOL. Jupiter's default is true. */
   readonly wrapAndUnwrapSol?: boolean;
+  /** Exchanges the route may not use, by Jupiter's names for them. */
+  readonly excludeDexes?: readonly string[];
 }
+
+/** What Jupiter calls an exchange, such as "Meteora DLMM" or "SolFi V2". */
+const DEX_LABEL = /^[A-Za-z0-9][A-Za-z0-9 .]{0,39}$/;
 
 /** The query for /build: the pair, amount and taker, and only the options VoxSol allows. */
 export function buildQuery(request: BuildRequest): string {
@@ -41,7 +48,7 @@ export function buildQuery(request: BuildRequest): string {
     amount: request.amount.toString(),
     taker: request.taker,
   };
-  const { slippageBps, maxAccounts, wrapAndUnwrapSol } = request;
+  const { slippageBps, maxAccounts, wrapAndUnwrapSol, excludeDexes } = request;
   if (slippageBps !== undefined) {
     if (slippageBps !== 'rtse' && !allowedSlippage(slippageBps)) {
       throw new JupiterError('invalid_request', { detail: 'slippage outside 0 to 300 bps' });
@@ -55,6 +62,12 @@ export function buildQuery(request: BuildRequest): string {
     params.maxAccounts = String(maxAccounts);
   }
   if (wrapAndUnwrapSol !== undefined) params.wrapAndUnwrapSol = String(wrapAndUnwrapSol);
+  if (excludeDexes !== undefined && excludeDexes.length > 0) {
+    if (!excludeDexes.every((label) => DEX_LABEL.test(label))) {
+      throw new JupiterError('invalid_request', { detail: 'not an exchange’s name' });
+    }
+    params.excludeDexes = excludeDexes.join(',');
+  }
   return queryString(params);
 }
 
@@ -131,10 +144,39 @@ export interface Build extends CheckedSwap {
   readonly receivedAtMs: number;
 }
 
+/** What the swap instruction tells Jupiter's program, or null when it isn't one of the routes VoxSol reads. */
+function routeArgsOf({ programAddress, accounts, data }: BuildInstruction): RouteArgs | null {
+  if (!isAddress(programAddress)) return null;
+  const refs = [];
+  for (const { address, isSigner, isWritable } of accounts) {
+    if (!isAddress(address)) return null;
+    refs.push({ address, signer: isSigner, writable: isWritable });
+  }
+  const kind = identifyInstruction(programAddress, data, refs);
+  if (kind !== 'jupiter.route_v2' && kind !== 'jupiter.shared_accounts_route_v2') return null;
+  return parseRouteArgs(kind, data);
+}
+
+/**
+ * The least the route is sure to deliver, read from the route itself, since
+ * that is what Jupiter's program holds it to and what the browser checks.
+ * Jupiter states the same floor rounded up: a base unit higher, which
+ * promised to the user had every trade refused (found 11 Dec 2026).
+ */
+function sureOutput(swap: BuildInstruction, stated: bigint): bigint {
+  const args = routeArgsOf(swap);
+  if (args === null) throw new JupiterError('response_mismatch', { detail: 'not a known route' });
+  const sure = guaranteedOutput(args);
+  if (sure + 1n < stated) {
+    throw new JupiterError('response_mismatch', { detail: 'the route guarantees too little' });
+  }
+  return sure < stated ? sure : stated;
+}
+
 /**
  * Checks a parsed /build answer against the request: the same beta mints
- * and exact input, a v0 build, and no tip instruction (a tip is a SOL
- * transfer the user never approved).
+ * and exact input, a v0 build, a route that guarantees what was quoted, and
+ * no tip instruction (a tip is a SOL transfer the user never approved).
  */
 export function summarizeBuild(
   response: BuildResponse,
@@ -149,8 +191,10 @@ export function summarizeBuild(
     throw new JupiterError('response_mismatch', { detail: 'not version 0' });
   }
   const { blockhash, lastValidBlockHeight } = response.blockhashWithMetadata;
+  const route = toInstruction(response.swapInstruction);
   return deepFreeze({
     ...swap,
+    output: { ...swap.output, minimum: sureOutput(route, swap.output.minimum) },
     engine: BUILD_ENGINE_LABEL,
     taker: request.taker,
     slippageBps: response.slippageBps ?? null,
@@ -158,7 +202,7 @@ export function summarizeBuild(
     instructions: {
       computeBudget: response.computeBudgetInstructions.map(toInstruction),
       setup: response.setupInstructions.map(toInstruction),
-      swap: toInstruction(response.swapInstruction),
+      swap: route,
       cleanup: response.cleanupInstruction ? toInstruction(response.cleanupInstruction) : null,
       other: (response.otherInstructions ?? []).map(toInstruction),
     },
