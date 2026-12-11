@@ -205,3 +205,29 @@ export {
   type SanctionsListWrite,
   type WarningsMemory,
 } from './sanctions/record-list.ts';
+
+export { createAgentRequest, type CreatedAgentRequest } from './agent-requests/create.ts';
+export {
+  beginAgentLink,
+  cancelAgentRequest,
+  declineAgentRequest,
+  linkAgentRequest,
+  type CancelResult,
+} from './agent-requests/review.ts';
+export { pauseAgentRequests, readAgentPause, resumeAgentRequests } from './agent-requests/pause.ts';
+export {
+  listGrantAgentRequests,
+  listInboxRequests,
+  readAgentInbox,
+  userCanPropose,
+  type AgentInbox,
+} from './agent-requests/reads.ts';
+export { expireAllAgentRequests, pruneAgentRequests } from './agent-requests/maintain.ts';
+export { listSendSwapActivity, type AgentActivity } from './agent-requests/activity.ts';
+export {
+  AGENT_KINDS,
+  AGENT_STATUSES,
+  type AgentRequestMatch,
+  type NewAgentRequest,
+} from './agent-requests/input.ts';
+export type { GrantRequest, InboxRequest } from './agent-requests/rows.ts';

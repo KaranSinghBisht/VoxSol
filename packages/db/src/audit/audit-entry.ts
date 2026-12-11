@@ -1,4 +1,4 @@
-import { Intent, U64_MAX } from '@voxsol/intents';
+import { AMOUNT_UNITS, DecimalAmount, Intent, TOKEN_SYMBOLS, U64_MAX } from '@voxsol/intents';
 import { z } from 'zod';
 import { PROPOSAL_SOURCES } from '../proposals/proposal-input.ts';
 import {
@@ -32,9 +32,14 @@ function entry<K extends string, D extends z.ZodType>(kind: K, data: D) {
   return z.strictObject({ kind: z.literal(kind), proposalId: RowId.nullable(), data });
 }
 
+/** What the user asked for. `requestId` names the app's ask this answers: that row is pruned, and this isn't. */
 const IntentEntry = entry(
   'intent',
-  z.strictObject({ source: z.enum(PROPOSAL_SOURCES), intent: Intent }),
+  z.strictObject({
+    source: z.enum(PROPOSAL_SOURCES),
+    intent: Intent,
+    requestId: RowId.optional(),
+  }),
 );
 
 /**
@@ -193,6 +198,56 @@ const McpReuseEntry = accountEntry(
   z.strictObject({ ...Connection, token: z.enum(['code', 'refresh']) }),
 );
 
+/** A swap or a send. No contact name and no sentence the model wrote. */
+const RequestKind = z.enum(['swap', 'send']);
+
+/** What was asked, in the typed fields only. `grantId` is the connection that asked. */
+const Asked = {
+  requestId: RowId,
+  requestKind: RequestKind,
+  from: z.enum(TOKEN_SYMBOLS).nullable(),
+  to: z.enum(TOKEN_SYMBOLS).nullable(),
+  token: z.enum(TOKEN_SYMBOLS).nullable(),
+  amount: DecimalAmount,
+  unit: z.enum(AMOUNT_UNITS),
+  contactId: RowId.nullable(),
+  grantId: RowId,
+};
+
+/** Claude asked. The row is a request, not a proposal, so proposalId stays null. */
+const AgentRequestEntry = accountEntry('agent_request', z.strictObject(Asked));
+
+/** The user declined one request that was still waiting and not yet linked. */
+const AgentDeclinedEntry = accountEntry(
+  'agent_declined',
+  z.strictObject({ requestId: RowId, requestKind: RequestKind, by: z.literal('user') }),
+);
+
+/** A waiting request was cancelled: by the user, or by the client they paused. */
+const AgentCancelledEntry = accountEntry(
+  'agent_cancelled',
+  z.strictObject({
+    requestId: RowId,
+    requestKind: RequestKind,
+    by: z.enum(['user', 'client']),
+  }),
+);
+
+/** Housekeeping marked a request expired once its ten minutes were up. */
+const AgentExpiredEntry = accountEntry(
+  'agent_expired',
+  z.strictObject({ requestId: RowId, requestKind: RequestKind }),
+);
+
+/** Requests are paused. `by` is who set it. Only the app lifts it. */
+const AgentPauseEntry = accountEntry(
+  'agent_pause',
+  z.strictObject({ by: z.enum(['user', 'client']) }),
+);
+
+/** The user lifted their pause, in the app. */
+const AgentResumeEntry = accountEntry('agent_resume', z.strictObject({ by: z.literal('user') }));
+
 /** Every entry appendAudit takes. A transcript goes through appendTranscript instead. */
 export const NewAuditEntry = z.discriminatedUnion('kind', [
   IntentEntry,
@@ -205,6 +260,12 @@ export const NewAuditEntry = z.discriminatedUnion('kind', [
   McpConnectEntry,
   McpRevokeEntry,
   McpReuseEntry,
+  AgentRequestEntry,
+  AgentDeclinedEntry,
+  AgentCancelledEntry,
+  AgentExpiredEntry,
+  AgentPauseEntry,
+  AgentResumeEntry,
 ]);
 
 export type NewAuditEntry = z.input<typeof NewAuditEntry>;
@@ -212,8 +273,8 @@ export type AuditKind = NewAuditEntry['kind'] | 'transcript';
 
 /**
  * Every kind the audit_log table takes, in one place: the check in
- * migrations/0013_oauth.sql (the latest to replace it) must list exactly
- * these (test/account-audit.test.ts compares them, and the AuditKind
+ * migrations/0016_agent_requests.sql (the latest to replace it) must list
+ * exactly these (test/account-audit.test.ts compares them, and the AuditKind
  * union). A migration that adds a kind replaces that check whole, listing all.
  */
 export const AUDIT_KINDS = [
@@ -228,6 +289,12 @@ export const AUDIT_KINDS = [
   'mcp_connect',
   'mcp_revoke',
   'mcp_reuse',
+  'agent_request',
+  'agent_declined',
+  'agent_cancelled',
+  'agent_expired',
+  'agent_pause',
+  'agent_resume',
 ] as const satisfies readonly AuditKind[];
 
 /** A transcript to record: its text is hashed with the user's key and never stored. */

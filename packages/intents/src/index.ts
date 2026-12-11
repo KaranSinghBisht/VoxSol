@@ -37,6 +37,7 @@ export {
   QuoteIntent,
   SendIntent,
   SwapIntent,
+  SwapTrade,
   UnknownIntent,
   type IntentType,
 } from './intents';

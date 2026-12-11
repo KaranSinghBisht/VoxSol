@@ -23,6 +23,9 @@ export const DB_ERROR_CODES = [
   'proposal_expired',
   'proposal_limit_pending',
   'proposal_limit_hourly',
+  'agent_request_limit_pending',
+  'agent_request_limit_hourly',
+  'agent_paused',
   'action_in_flight',
   'ledger_entry_not_found',
   'invalid_transition',
@@ -76,6 +79,13 @@ const OWN_STATES: Readonly<Record<string, DbErrorCode>> = {
   // conflict, like VX011; the OAuth store reads the SQLSTATE and answers
   // `too_many` instead of throwing.
   VX012: 'conflict',
+  // A fourth unlinked pending agent request, an eleventh in an hour, a
+  // request while the user is paused (0016), and a grant that is not a live
+  // propose connection of this user.
+  VX013: 'agent_request_limit_pending',
+  VX014: 'agent_request_limit_hourly',
+  VX015: 'agent_paused',
+  VX016: 'not_found',
 };
 
 /** Unique and foreign-key constraints whose name says what went wrong. */

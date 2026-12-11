@@ -107,3 +107,22 @@ export async function ageLedger(
     await sql`alter table voxsol.ledger_entries enable trigger ledger_check_transition`;
   });
 }
+
+/** Moves one request's times into the past. The transition trigger refuses that, so it is off for the update. */
+export async function ageAgentRequest(
+  database: TestDatabase,
+  requestId: string,
+  minutes: number,
+): Promise<void> {
+  await database.asOwner(async (sql) => {
+    await sql`alter table voxsol.agent_requests disable trigger agent_requests_check_transition`;
+    await sql`
+      update voxsol.agent_requests
+      set created_at = created_at - make_interval(secs => ${minutes * 60}),
+          expires_at = expires_at - make_interval(secs => ${minutes * 60}),
+          status_changed_at = status_changed_at - make_interval(secs => ${minutes * 60})
+      where id = ${requestId}
+    `;
+    await sql`alter table voxsol.agent_requests enable trigger agent_requests_check_transition`;
+  });
+}

@@ -7,3 +7,4 @@
  */
 export { startTestDatabase, type TestDatabase, type TestDatabaseOptions } from './database.ts';
 export { ageProposal } from './ageing.ts';
+export { proposeGrant } from './grants.ts';

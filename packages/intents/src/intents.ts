@@ -31,8 +31,15 @@ export const QuoteIntent = z
   .refine(hasDistinctTokens, DISTINCT_TOKENS)
   .describe('Price a swap without making it.');
 
-export const SwapIntent = z
-  .strictObject({ type: z.literal('swap'), ...tradeShape })
+// SwapIntent.omit throws: zod refuses omit on a schema that already has a
+// refinement. The tool input and the intent are both this object, so a field
+// cannot be added to one of them only.
+const swapObject = z.strictObject({ type: z.literal('swap'), ...tradeShape });
+
+/** The swap fields a tool accepts. No `type`: the tool name already says swap. */
+export const SwapTrade = swapObject.omit({ type: true }).refine(hasDistinctTokens, DISTINCT_TOKENS);
+
+export const SwapIntent = swapObject
   .refine(hasDistinctTokens, DISTINCT_TOKENS)
   .describe('Swap one token for another. The app previews it and the user approves it first.');
 

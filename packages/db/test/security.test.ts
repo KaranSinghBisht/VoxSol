@@ -47,7 +47,7 @@ describe("the tables are out of reach of Supabase's public API", () => {
         order by c.relname
       `,
     );
-    expect(rows).toHaveLength(25);
+    expect(rows).toHaveLength(27);
     for (const row of rows) expect([row.relname, row.relrowsecurity]).toEqual([row.relname, true]);
     const policies = await database.asOwner(
       (sql) => sql<

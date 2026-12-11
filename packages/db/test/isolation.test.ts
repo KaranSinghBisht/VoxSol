@@ -12,6 +12,7 @@ import {
   swapProposal,
   USDC_MINT,
 } from './support/fixtures.ts';
+import { ASKED_SWAP, proposeGrant } from './support/grants.ts';
 import type { DbErrorCode } from '../src/errors.ts';
 import type { User } from '../src/users/user-row.ts';
 
@@ -33,6 +34,8 @@ const ids = {
   invite: '',
   issuedSend: '',
   spendCall: '',
+  grant: '',
+  ask: '',
 };
 const ALICE_TX = signature('alice-tx');
 const ALICE_STATEMENT = signature('alice-first-use');
@@ -68,7 +71,9 @@ async function aliceRows(): Promise<string> {
         'statements', (select jsonb_agg(f) from voxsol.first_use_statements f where f.user_id = ${alice.id}),
         'idempotency', (select jsonb_agg(i) from voxsol.idempotency_keys i where i.user_id = ${alice.id}),
         'spend_calls', (select jsonb_agg(c order by c.id) from voxsol.spend_calls c where c.user_id = ${alice.id}),
-        'spend_days', (select jsonb_agg(d order by d.day) from voxsol.spend_daily d where d.user_id = ${alice.id})
+        'spend_days', (select jsonb_agg(d order by d.day) from voxsol.spend_daily d where d.user_id = ${alice.id}),
+        'agent_requests', (select jsonb_agg(r order by r.id) from voxsol.agent_requests r where r.user_id = ${alice.id}),
+        'agent_pauses', (select jsonb_agg(p) from voxsol.agent_pauses p where p.user_id = ${alice.id})
       ) as snapshot
     `,
   );
@@ -118,6 +123,15 @@ async function buildAlicesWorld(): Promise<void> {
   const spend = await db.reserveSpend(database.app, alice.id, { kind: 'text_to_speech', units: 9 });
   if (spend.outcome !== 'reserved') throw new Error('fixture missing');
   ids.spendCall = spend.callId;
+  ids.grant = (await proposeGrant(database.app, alice.id)).id;
+  const ask = { ...ASKED_SWAP, grantId: ids.grant, clientName: 'Claude' };
+  ids.ask = (await db.createAgentRequest(database.app, alice.id, ask)).id;
+  // Paused behind its back: a pause of Alice's own would cancel the ask.
+  await database.asOwner(
+    (sql) => sql`
+      insert into voxsol.agent_pauses (user_id, set_by) values (${alice.id}, 'user')
+    `,
+  );
 }
 
 function firstUseOf(user: User, statementSignature: string): db.FirstUseInput {
@@ -346,6 +360,44 @@ const CASES: Record<string, () => Promise<void>> = {
   },
   settleSpend: () =>
     refused(db.settleSpend(database.app, mallory.id, ids.spendCall, 0), 'invalid_input'),
+  createAgentRequest: () =>
+    refused(
+      db.createAgentRequest(database.app, mallory.id, {
+        ...ASKED_SWAP,
+        grantId: ids.grant,
+        clientName: 'Claude',
+      }),
+      'not_found',
+    ),
+  declineAgentRequest: () =>
+    sees(db.declineAgentRequest(database.app, mallory.id, ids.ask), 'gone'),
+  cancelAgentRequest: () =>
+    sees(db.cancelAgentRequest(database.app, mallory.id, ids.grant, ids.ask), 'not_waiting'),
+  beginAgentLink: () =>
+    sees(
+      database.app.begin((tx) => db.beginAgentLink(tx, mallory.id, ids.ask, ASKED_SWAP)),
+      'gone',
+    ),
+  linkAgentRequest: () =>
+    sees(
+      database.app.begin((tx) => db.linkAgentRequest(tx, mallory.id, ids.ask, ids.pending)),
+      'gone',
+    ),
+  pauseAgentRequests: () =>
+    expect(db.pauseAgentRequests(database.app, mallory.id, 'user')).resolves.toBeUndefined(),
+  resumeAgentRequests: () => sees(db.resumeAgentRequests(database.app, mallory.id), true),
+  readAgentPause: () => sees(db.readAgentPause(database.app, mallory.id), null),
+  listInboxRequests: () => sees(db.listInboxRequests(database.app, mallory.id), []),
+  listGrantAgentRequests: () =>
+    sees(db.listGrantAgentRequests(database.app, mallory.id, ids.grant), []),
+  userCanPropose: () => sees(db.userCanPropose(database.app, mallory.id), false),
+  readAgentInbox: () =>
+    sees(db.readAgentInbox(database.app, mallory.id), {
+      pausedBy: null,
+      canPropose: false,
+      requests: [],
+    }),
+  listSendSwapActivity: () => sees(db.listSendSwapActivity(database.app, mallory.id), []),
 };
 
 async function notFound(call: Promise<unknown>): Promise<void> {
