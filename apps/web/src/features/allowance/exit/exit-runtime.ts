@@ -49,7 +49,7 @@ export interface ExitMachineDeps {
   readonly recall: () => Promise<boolean>;
   /** This browser's device key, loaded again on every call. Null when there is none. */
   readonly deviceAddress: () => Promise<Address | null>;
-  /** Lamports at an address. Null when the read fails or the account is missing. */
+  /** Lamports at an address. Null when the read fails. A missing account is zero. */
   readonly lamportsOf: (address: Address) => Promise<bigint | null>;
   readonly journal: Pick<Journal, 'get' | 'remove'>;
   readonly deleteKey: () => Promise<void>;
@@ -98,7 +98,7 @@ export interface Memory {
   sent: SentAllowance | null;
   open: SentAllowance[];
   blocked: Set<string>;
-  /** The last Stop's delete failed or timed out. The sentence waits until the exit is final. */
+  /** The last Stop's delete failed or timed out. Said only after a complete stop, and cleared when another exit begins. */
   keyLeft: boolean;
   /** The signed permit closed allowance token accounts. A landed failure then retries with closing off. */
   closing: boolean;
@@ -120,6 +120,8 @@ export interface ExitBox {
   readonly running: Map<Promise<void>, string>;
   /** Called after a scan applies the journal, so an open row can be followed. */
   afterJournal: (() => void) | null;
+  /** A resumed row being followed without taking the phase. Null when none is. */
+  background: { readonly signature: string; readonly epoch: number } | null;
 }
 
 export function blankMemory(): Memory {
@@ -166,6 +168,7 @@ export function createBox(deps: ExitMachineDeps): ExitBox {
     listeners: new Set(),
     running: new Map(),
     afterJournal: null,
+    background: null,
   };
 }
 

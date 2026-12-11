@@ -137,7 +137,7 @@ export function UnfinishedList({ rows }: { readonly rows: readonly UnfinishedVie
   );
 }
 
-/** A corrupt row has no signature. The journal drops it, so there is no dismiss. */
+/** A corrupt row is not listed with a signature, so there is no dismiss. */
 export function CorruptLine() {
   const t = useTranslations('Allowance.exit');
   return <p role="alert">{t('corrupt')}</p>;

@@ -5,7 +5,17 @@ import { ALLOWANCE_TOKENS } from '../constants';
 import { EXIT_NETWORK_FEE, JOURNAL_WAIT_MS } from '../gate/constants';
 import { RECHECK_SLOTS, STALE_LEAD_MS } from '../exit/exit-state';
 import { wantsRetry } from '../exit/exit-lines';
-import { activeOf, CONFIG, followed, keysOf, permitOf, ready, saved, world } from './exit-harness';
+import {
+  activeOf,
+  CONFIG,
+  followed,
+  keysOf,
+  permitOf,
+  ready,
+  saved,
+  SLOW_WALLET_MS,
+  world,
+} from './exit-harness';
 import { addressOf } from './helpers';
 
 /**
@@ -18,7 +28,8 @@ describe('exit machine', () => {
     const made = world({ holdDelete: true });
     await ready(made);
     made.machine.confirm();
-    await Promise.resolve();
+    expect(made.calls.order).toEqual(['sign']);
+    await made.deleteStarted;
     expect(made.calls.order).toEqual(['sign', 'delete-started']);
     expect(made.calls.delete).toBe(0);
     expect(made.calls.submit).toBe(0);
@@ -354,8 +365,8 @@ describe('exit machine', () => {
     const made = world({ holdDelete: true });
     await ready(made);
     made.machine.confirm();
-    await Promise.resolve();
     expect(made.calls.submit).toBe(0);
+    await made.deleteStarted;
     expect(made.calls.delete).toBe(0);
     made.time.advance(JOURNAL_WAIT_MS);
     await made.machine.settled();
@@ -619,5 +630,96 @@ describe('exit machine', () => {
     if (moved.kind !== 'shown' || moved.sheet === null) throw new Error('home');
     expect(moved.sheet.floatStays).toBe(false);
     expect(moved.sheet.floatAmount).toBeNull();
+  });
+
+  it('submits the stop when the device key never loads, and says the key stayed', async () => {
+    const made = world();
+    await ready(made);
+    made.flags.hangNextAddress = true;
+    made.machine.confirm();
+    made.time.advance(JOURNAL_WAIT_MS);
+    await made.machine.settled();
+    expect(made.calls.submit).toBe(1);
+    expect(made.calls.delete).toBe(0);
+    expect(made.calls.handed).not.toBeNull();
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+  });
+
+  it('does not show the off heading when a recheck cannot read the account', async () => {
+    const made = world();
+    await ready(made);
+    made.flags.roles = false;
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(activeOf(made.machine.screen()).heading).toBe('checking');
+    made.flags.discover = 'throw';
+    made.flags.height = 1000n + RECHECK_SLOTS + 1n;
+    made.time.advance(POLL_INTERVAL_MS);
+    await made.machine.settled();
+    expect(activeOf(made.machine.screen()).heading).toBe('checking');
+    expect(keysOf(made.machine.screen())).toContain('couldNotCheck');
+    expect(keysOf(made.machine.screen())).not.toContain('doneStop');
+  });
+
+  it('does not say the key stayed after a stop that left a permission', async () => {
+    const made = world({ deleteThrows: true, removed: [1], remaining: [2], continues: true });
+    await ready(made, 'both');
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).toContain('partial');
+    expect(keysOf(made.machine.screen())).not.toContain('keyNotRemoved');
+  });
+
+  it('forgets a failed delete when another exit begins', async () => {
+    const made = world({ deleteThrows: true });
+    await ready(made);
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    made.flags.deleteThrows = false;
+    made.machine.begin(CONFIG, 'home');
+    await made.machine.settled();
+    made.machine.removeKey();
+    await made.machine.settled();
+    expect(made.calls.delete).toBe(0);
+  });
+
+  it('begins a stop while an old move home is still being followed', async () => {
+    const made = world({
+      entries: [{ ...saved(), operation: 'move_home', signature: 'sig-home' }],
+      holdFollow: true,
+    });
+    made.machine.start();
+    await made.machine.settled('follow');
+    expect(made.calls.follow).toBe(1);
+    const during = made.machine.screen();
+    if (during.kind !== 'shown') throw new Error(during.kind);
+    expect(during.actionsEnabled).toBe(true);
+    made.machine.begin(CONFIG, 'stop');
+    await made.machine.settled('follow');
+    expect(made.calls.stop).toBe(1);
+    const next = made.machine.screen();
+    if (next.kind !== 'shown' || next.sheet === null) throw new Error('no sheet');
+    made.releaseFollow(followed('final'));
+    await made.machine.settled();
+    const after = made.machine.screen();
+    if (after.kind !== 'shown' || after.sheet === null) throw new Error('clobbered');
+  });
+
+  it('does not let a slow fee read overwrite a newer state', async () => {
+    const made = world({ refusal: 'simulation_failed', mainLamports: 0n, slowWallet: true });
+    made.machine.start();
+    await made.machine.settled();
+    const pending = made.walletRead;
+    if (pending === null) throw new Error('missing read');
+    made.machine.begin(CONFIG, 'stop');
+    await pending;
+    made.machine.forget();
+    made.time.advance(SLOW_WALLET_MS);
+    await made.machine.settled();
+    made.machine.start();
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).not.toContain('feeShort');
+    expect(activeOf(made.machine.screen()).heading).toBe('aiOn');
   });
 });

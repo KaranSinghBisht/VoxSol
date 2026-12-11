@@ -22,6 +22,9 @@ import { addressOf } from './helpers';
  */
 
 export const CONFIG = addressOf(3);
+
+/** How long the harness holds a wallet read when `slowWallet` is set. */
+export const SLOW_WALLET_MS = 60_000;
 const WALLET = addressOf(2);
 const DEVICE = addressOf(4);
 
@@ -52,6 +55,10 @@ interface Flags {
   roleAll: boolean;
   ownRole: boolean;
   device: Address | null;
+  /** The next device-key load never answers. Later loads answer as usual. */
+  hangNextAddress: boolean;
+  /** The wallet lamport read waits on the clock, so a test can move the exit on first. */
+  slowWallet: boolean;
   floatLamports: bigint | null;
   mainLamports: bigint;
   entries: JournalEntry[];
@@ -250,6 +257,7 @@ export function world(patch: Partial<Flags> = {}) {
     home: 0,
     both: 0,
     order: [] as string[],
+    walletReads: 0,
     facts: null as ExitFacts | null,
     permits: [] as AllowancePermit[],
     submitted: [] as AllowancePermit[],
@@ -283,6 +291,8 @@ export function world(patch: Partial<Flags> = {}) {
     roleAll: false,
     ownRole: true,
     device: DEVICE,
+    hangNextAddress: false,
+    slowWallet: false,
     floatLamports: 50_000n,
     mainLamports: 2_000_000_000n,
     entries: [],
@@ -303,9 +313,20 @@ export function world(patch: Partial<Flags> = {}) {
   }
   const cleared = new Set<string>();
   const time = clock();
+  let markWalletRead: () => void = () => undefined;
+  const walletRead =
+    patch.slowWallet === true
+      ? new Promise<void>((resolve) => {
+          markWalletRead = resolve;
+        })
+      : null;
   let releaseFollow: (result: FollowResult) => void = () => undefined;
   let releaseGate: (result: ExitResult) => void = () => undefined;
   let finishDelete: () => void = () => undefined;
+  let markDeleteStarted: () => void = () => undefined;
+  const deleteStarted = new Promise<void>((resolve) => {
+    markDeleteStarted = resolve;
+  });
   async function gated(
     kind: 'stop' | 'home' | 'both',
     read: () => Promise<ExitFacts | null>,
@@ -367,8 +388,17 @@ export function world(patch: Partial<Flags> = {}) {
       });
     },
     recall: () => flags.recall(),
-    deviceAddress: () => Promise.resolve(flags.device),
+    deviceAddress: () => {
+      if (!flags.hangNextAddress) return Promise.resolve(flags.device);
+      flags.hangNextAddress = false;
+      return new Promise<Address | null>(() => undefined);
+    },
     lamportsOf: (address) => {
+      if (address === WALLET && flags.slowWallet) {
+        calls.walletReads += 1;
+        markWalletRead();
+        return time.delay(SLOW_WALLET_MS).then(() => flags.mainLamports);
+      }
       if (address === WALLET) return Promise.resolve(flags.mainLamports);
       if (flags.device !== null && address === flags.device) {
         return Promise.resolve(flags.floatLamports);
@@ -388,6 +418,7 @@ export function world(patch: Partial<Flags> = {}) {
     },
     deleteKey: () => {
       calls.order.push('delete-started');
+      markDeleteStarted();
       return new Promise<void>((resolve, reject) => {
         const finish = () => {
           if (flags.deleteThrows) {
@@ -464,6 +495,8 @@ export function world(patch: Partial<Flags> = {}) {
     time,
     calls,
     flags,
+    walletRead,
+    deleteStarted,
     releaseFollow: (result: FollowResult) => {
       releaseFollow(result);
     },

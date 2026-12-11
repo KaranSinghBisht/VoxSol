@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { allowanceConnection } from '../database';
 import { openDeviceKeyStore } from '../device/store';
 
 /** A transaction the store can complete or fail, without a real IndexedDB. */
@@ -131,5 +132,29 @@ describe('openDeviceKeyStore', () => {
     transaction.fail(new DOMException('closed', 'InvalidStateError'));
     await expect(stalled).resolves.toBeNull();
     expect(idb.connections).toHaveLength(2);
+  });
+
+  it('fails an open that another tab is blocking', async () => {
+    let closed = false;
+    const opened = {
+      onblocked: null as ((event: Event) => void) | null,
+      onsuccess: null as ((event: Event) => void) | null,
+      onerror: null as ((event: Event) => void) | null,
+      onupgradeneeded: null as ((event: Event) => void) | null,
+      error: null as DOMException | null,
+      result: {
+        close: () => {
+          closed = true;
+        },
+      },
+    };
+    const factory = { open: () => opened };
+    const connection = allowanceConnection(() => factory as unknown as IDBFactory);
+    const pending = connection.open();
+    expect(opened.onblocked).toEqual(expect.any(Function));
+    opened.onblocked?.(new Event('blocked'));
+    await expect(pending).rejects.toThrow('could not open the allowance database');
+    opened.onsuccess?.(new Event('success'));
+    expect(closed).toBe(true);
   });
 });

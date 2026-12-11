@@ -50,18 +50,19 @@ function roleHeldHere(box: ExitBox, address: Address): boolean {
 }
 
 /**
- * Each Stop loads the device key again. Nothing is deleted until the passkey
+ * Each Stop loads the device key again, and only for the journal's two
+ * seconds. A load that does not answer is skipped: the key is reported as
+ * still here, and the exit continues. Nothing is deleted until the passkey
  * has returned, and only for a role this browser actually holds.
  */
 async function deleteAfterPasskey(box: ExitBox, ask: ExitAsk): Promise<void> {
   if (ask !== 'stop' && ask !== 'both') return;
-  let address: Address | null;
-  try {
-    address = await box.deps.deviceAddress();
-  } catch {
-    address = null;
+  const loaded = await journalAnswer(() => box.deps.deviceAddress(), box.deps.delay);
+  if (!loaded.ok) {
+    box.memory.keyLeft = true;
+    return;
   }
-  if (address === null || !roleHeldHere(box, address)) return;
+  if (loaded.value === null || !roleHeldHere(box, loaded.value)) return;
   const answer = await journalAnswer(() => startedDelete(box), box.deps.delay);
   box.memory.keyLeft = !(answer.ok && answer.value);
 }

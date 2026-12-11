@@ -21,8 +21,9 @@ import type { PriceBook } from './sheet-lines';
 /**
  * The chain, the journal and the device key, as the state machine asks for
  * them. A failed read throws, so a missing account stays a missing account
- * and a dead RPC stays unavailable. The same `now` is the one the gate times
- * the permit by.
+ * and a dead RPC stays unavailable. `lamportsOf` is the exception: a missing
+ * account is zero lamports, and a throw is null. The same `now` is the one
+ * the gate times the permit by.
  */
 
 export interface LiveExitInput {
@@ -112,11 +113,11 @@ async function deviceAddress(userId: string): Promise<Address | null> {
   }
 }
 
-/** Null when the account is missing or the read throws. A zero balance is still a balance. */
+/** A failed read is null. A missing account was read, and it holds no lamports. */
 async function lamportsOf(chain: BrowserChain, address: Address): Promise<bigint | null> {
   try {
     const account = await accountOf(chain, address);
-    if (account === null) return null;
+    if (account === null) return 0n;
     return account.lamports;
   } catch {
     return null;

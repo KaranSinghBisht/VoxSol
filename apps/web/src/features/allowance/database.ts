@@ -39,11 +39,23 @@ function createStores(db: IDBDatabase): void {
 
 function openDatabase(factory: () => IDBFactory): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    let blocked = false;
     const request = factory().open(ALLOWANCE_DB_NAME, ALLOWANCE_DB_VERSION);
     request.onupgradeneeded = () => {
       createStores(request.result);
     };
+    // Another tab can hold the previous version open, and then this request
+    // never settles. Fail it. A connection that arrives later is closed so
+    // it cannot block the next open.
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error('could not open the allowance database'));
+    };
     request.onsuccess = () => {
+      if (blocked) {
+        request.result.close();
+        return;
+      }
       resolve(request.result);
     };
     request.onerror = () => {

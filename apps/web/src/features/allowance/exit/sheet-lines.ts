@@ -33,7 +33,7 @@ export interface SheetInput {
   readonly prices: PriceBook | null;
   /** What the device key holds, already formatted. Null when the chain read failed. */
   readonly floatAmount: string | null;
-  /** The fee float stays with the key. Shown on a stop, including one that also brings money home. */
+  /** The SOL kept for fees cannot be brought back once the key is deleted. Shown on a stop, including one that also brings money home. */
   readonly floatStays: boolean;
   readonly changed: boolean;
   readonly held: boolean;

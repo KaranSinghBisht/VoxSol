@@ -109,7 +109,7 @@ describe('the allowance journal', () => {
     });
   });
 
-  it('drops a row whose hash no longer matches and keeps a good row beside it', async () => {
+  it('reports a damaged row and keeps it, so a later pay stays blocked', async () => {
     const db = memoryDatabase();
     const journal = allowanceJournal(() => db.factory);
     await journal.put(entry('good', 'pay'));
@@ -118,11 +118,41 @@ describe('the allowance journal', () => {
     if (row === undefined) throw new Error('missing row');
     row.hash = 'ab'.repeat(32);
     const read = await journal.get('user');
-    expect(read.status).toBe('ok');
-    if (read.status !== 'ok') return;
+    expect(read.status).toBe('corrupt');
+    if (read.status !== 'corrupt') return;
+    expect(read.broken).toEqual(['bad']);
     expect(read.entries.map((item) => item.signature)).toEqual(['good']);
-    expect(db.row(JOURNAL_STORE, 'bad')).toBeUndefined();
+    expect(db.row(JOURNAL_STORE, 'bad')).toBeDefined();
     expect(db.row(JOURNAL_STORE, 'good')).toBeDefined();
+    expect(await journalAllows(journal, 'user', 'pay')).toEqual({ ok: false, code: 'corrupt' });
+
+    const alone = memoryDatabase();
+    const pays = allowanceJournal(() => alone.factory);
+    await pays.put(entry('pay-sig', 'pay'));
+    const damaged = alone.row(JOURNAL_STORE, 'pay-sig');
+    if (damaged === undefined) throw new Error('missing pay');
+    damaged.hash = 'cd'.repeat(32);
+    const held = await pays.get('user');
+    expect(held.status).toBe('corrupt');
+    expect(alone.row(JOURNAL_STORE, 'pay-sig')).toBeDefined();
+    expect(await journalAllows(pays, 'user', 'pay')).toEqual({ ok: false, code: 'corrupt' });
+  });
+
+  it('keeps an operation this version does not know, and an exit still proceeds', async () => {
+    const db = memoryDatabase();
+    const journal = allowanceJournal(() => db.factory);
+    await journal.put(entry('future-sig', 'pay'));
+    const row = db.row(JOURNAL_STORE, 'future-sig');
+    if (row === undefined) throw new Error('missing row');
+    row.operation = 'stake';
+    const read = await journal.get('user');
+    expect(read.status).toBe('ok');
+    const kept = db.row(JOURNAL_STORE, 'future-sig');
+    if (kept === undefined) throw new Error('the row was deleted');
+    expect(kept.operation).toBe('stake');
+    expect(await journalAllows(journal, 'user', 'stop')).toEqual({ ok: true });
+    expect(await journalAllows(journal, 'user', 'move_home')).toEqual({ ok: true });
+    expect(await journalAllows(journal, 'user', 'stop_and_home')).toEqual({ ok: true });
     expect(await journalAllows(journal, 'user', 'pay')).toEqual({
       ok: false,
       code: 'unresolved_journal',

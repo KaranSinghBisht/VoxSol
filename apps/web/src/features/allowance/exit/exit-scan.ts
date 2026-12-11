@@ -10,8 +10,8 @@ import { live, notify, track, trimPreferred, type ExitBox } from './exit-runtime
 /**
  * Recall and the journal are raced against the journal's own wait. A hung
  * IndexedDB must not hide accounts the chain already returned. A corrupt row
- * is not in the result: the gate drops it, so there is no signature to
- * dismiss. That dismiss stays unreachable.
+ * stays in the store. This screen does not follow it, so there is no
+ * signature to dismiss. That dismiss stays unreachable.
  */
 function applyJournal(box: ExitBox, read: JournalRead): void {
   if (read.status === 'empty') {

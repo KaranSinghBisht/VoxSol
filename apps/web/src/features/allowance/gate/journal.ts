@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { LIFE_LAG_BLOCKS } from '@/features/send/send-state';
 import { allowanceConnection, JOURNAL_STORE, JOURNAL_USER_INDEX } from '../database';
 import { copyBytes } from './bytes';
-import { operationIsExit, type AllowanceOperation } from './constants';
+import {
+  EXIT_OPERATIONS,
+  LATER_OPERATIONS,
+  operationIsExit,
+  type AllowanceOperation,
+} from './constants';
 import { journalAnswer, type Delay } from './journal-wait';
 import type { SentAllowance } from './types';
 
@@ -24,12 +29,12 @@ export type JournalRead =
   | {
       readonly status: 'corrupt';
       readonly entries: readonly JournalEntry[];
-      /** The signatures of the rows that cannot be read, to be looked up on the chain and removed. */
+      /** Signatures still readable. The row stays until a follow sees it settled. */
       readonly broken: readonly string[];
     };
 
 export interface Journal {
-  /** Every entry for this user. A damaged row that still has a signature is deleted. */
+  /** Every entry this version can read. A damaged row stays until a follow sees it settled. */
   get(userId: string): Promise<JournalRead>;
   put(entry: JournalEntry): Promise<void>;
   /** The only delete. One signature, so another entry for the same user stays. */
@@ -38,7 +43,7 @@ export interface Journal {
 
 const Stored = z.object({
   userId: z.string().min(1),
-  operation: z.enum(['stop', 'move_home', 'stop_and_home', 'pay']),
+  operation: z.string().min(1),
   config: z.string().refine((value): value is Address => isAddress(value)),
   signature: z.string().min(1),
   signedWire: z.custom<Uint8Array>((value) => value instanceof Uint8Array),
@@ -92,10 +97,21 @@ function readRows(db: IDBDatabase, userId: string): Promise<unknown[]> {
   );
 }
 
-function entryOf(parsed: z.infer<typeof Stored>, signedWire: Uint8Array): JournalEntry {
+function knownOperation(value: string): value is AllowanceOperation {
+  return (
+    (EXIT_OPERATIONS as readonly string[]).includes(value) ||
+    (LATER_OPERATIONS as readonly string[]).includes(value)
+  );
+}
+
+function entryOf(
+  parsed: z.infer<typeof Stored>,
+  signedWire: Uint8Array,
+  operation: AllowanceOperation,
+): JournalEntry {
   return {
     userId: parsed.userId,
-    operation: parsed.operation,
+    operation,
     config: parsed.config,
     signature: parsed.signature,
     signedWire,
@@ -104,47 +120,63 @@ function entryOf(parsed: z.infer<typeof Stored>, signedWire: Uint8Array): Journa
   };
 }
 
-/** A row as it was written, or null when it no longer matches its bytes. */
-async function readRow(row: unknown): Promise<JournalEntry | null> {
-  const parsed = Stored.safeParse(row);
-  if (!parsed.success) return null;
-  const signedWire = Uint8Array.from(parsed.data.signedWire);
-  if ((await sha256Hex(signedWire)) !== parsed.data.hash) return null;
-  return entryOf(parsed.data, signedWire);
+type RowJudgement =
+  | { readonly kind: 'entry'; readonly entry: JournalEntry }
+  | { readonly kind: 'broken'; readonly signature: string | null }
+  | { readonly kind: 'unknown' };
+
+function brokenRow(row: unknown): RowJudgement {
+  const keyed = Keyed.safeParse(row);
+  return { kind: 'broken', signature: keyed.success ? keyed.data.signature : null };
 }
 
-async function dropBroken(db: IDBDatabase, broken: readonly string[]): Promise<boolean> {
-  try {
-    for (const signature of broken) await removeJournal(db, signature);
-    return true;
-  } catch {
-    return false;
+/** A bad hash is damage even when the operation is one this version does not know. */
+async function judgeRow(row: unknown): Promise<RowJudgement> {
+  const parsed = Stored.safeParse(row);
+  if (!parsed.success) return brokenRow(row);
+  const signedWire = Uint8Array.from(parsed.data.signedWire);
+  if ((await sha256Hex(signedWire)) !== parsed.data.hash) {
+    return { kind: 'broken', signature: parsed.data.signature };
   }
+  if (!knownOperation(parsed.data.operation)) return { kind: 'unknown' };
+  return { kind: 'entry', entry: entryOf(parsed.data, signedWire, parsed.data.operation) };
+}
+
+interface JudgedRows {
+  readonly entries: JournalEntry[];
+  readonly broken: string[];
+  readonly unnamed: boolean;
+  readonly unknown: boolean;
+}
+
+async function judgeRows(rows: readonly unknown[]): Promise<JudgedRows> {
+  const entries: JournalEntry[] = [];
+  const broken: string[] = [];
+  let unnamed = false;
+  let unknown = false;
+  for (const row of rows) {
+    const judged = await judgeRow(row);
+    if (judged.kind === 'entry') entries.push(judged.entry);
+    else if (judged.kind === 'unknown') unknown = true;
+    else if (judged.signature === null) unnamed = true;
+    else broken.push(judged.signature);
+  }
+  return { entries, broken, unnamed, unknown };
+}
+
+/** Nothing is deleted here. A follow removes a row only after the chain settles it. */
+function reportRows(judged: JudgedRows): JournalRead {
+  if (judged.broken.length > 0 || judged.unnamed) {
+    return { status: 'corrupt', entries: judged.entries, broken: judged.broken };
+  }
+  if (judged.entries.length === 0 && !judged.unknown) return { status: 'empty' };
+  return { status: 'ok', entries: judged.entries };
 }
 
 async function readJournal(db: IDBDatabase, userId: string): Promise<JournalRead> {
   const rows = await readRows(db, userId);
   if (rows.length === 0) return { status: 'empty' };
-  const entries: JournalEntry[] = [];
-  const broken: string[] = [];
-  let unnamed = false;
-  for (const row of rows) {
-    const entry = await readRow(row);
-    if (entry !== null) {
-      entries.push(entry);
-      continue;
-    }
-    const keyed = Keyed.safeParse(row);
-    if (!keyed.success) {
-      unnamed = true;
-      continue;
-    }
-    broken.push(keyed.data.signature);
-  }
-  const dropped = await dropBroken(db, broken);
-  if (!dropped || unnamed) return { status: 'corrupt', entries, broken };
-  if (entries.length === 0) return { status: 'empty' };
-  return { status: 'ok', entries };
+  return reportRows(await judgeRows(rows));
 }
 
 function removeJournal(db: IDBDatabase, signature: string): Promise<boolean> {
@@ -174,7 +206,9 @@ async function putJournal(db: IDBDatabase, entry: JournalEntry): Promise<void> {
     committedAtMs: entry.committedAtMs,
   };
   const parsed = Stored.safeParse(stored);
-  if (!parsed.success) throw new Error('journal write failed');
+  if (!parsed.success || !knownOperation(parsed.data.operation)) {
+    throw new Error('journal write failed');
+  }
   await writeJournal(db, parsed.data);
 }
 
@@ -205,8 +239,10 @@ export function sentOf(entry: JournalEntry): SentAllowance {
 
 /**
  * A non-exit waits while any signed transaction for this user is still in
- * the journal, or while any row no longer matches its bytes. An exit does
- * not ask. One entry is enough to block. Removing a different signature is not.
+ * the journal, or while a row is damaged. An operation this version does not
+ * know is not damage: it is kept, and it still blocks a later pay. An exit
+ * does not ask. One known entry is enough to block. Removing a different
+ * signature is not.
  */
 export async function journalAllows(
   journal: Journal,

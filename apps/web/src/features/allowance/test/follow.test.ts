@@ -1,6 +1,7 @@
 import { getAddressDecoder, getBase64Decoder } from '@solana/kit';
 import type { SignatureSeen } from '@/features/chain/browser-chain';
 import { describe, expect, it } from 'vitest';
+import { JOURNAL_STORE } from '../database';
 import { followAllowance } from '../gate/follow';
 import { allowanceJournal, sentOf, type JournalEntry } from '../gate/journal';
 import { resendAllowance } from '../gate/submit';
@@ -149,6 +150,32 @@ describe('following an allowance signature', () => {
     );
     expect(reported.verdict).toBe('final');
     expect((await stuck.journal.get('user')).status).toBe('ok');
+  });
+
+  it('keeps a damaged row until a settled follow removes it', async () => {
+    const db = memoryDatabase();
+    const journal = allowanceJournal(() => db.factory);
+    const row = entry('damaged', 'pay');
+    await journal.put(row);
+    const stored = db.row(JOURNAL_STORE, 'damaged');
+    if (stored === undefined) throw new Error('missing row');
+    stored.hash = 'ab'.repeat(32);
+    const read = await journal.get('user');
+    expect(read.status).toBe('corrupt');
+    expect(db.row(JOURNAL_STORE, 'damaged')).toBeDefined();
+    const followed = await followAllowance(
+      chain({
+        kind: 'final',
+        height: 0n,
+        statusSource: 'a',
+        pointSource: 'a',
+        window: 10_000n,
+      }),
+      sentOf(row),
+      journal,
+    );
+    expect(followed.verdict).toBe('final');
+    expect(db.row(JOURNAL_STORE, 'damaged')).toBeUndefined();
   });
 
   it('still reports the verdict when the delete never answers', async () => {

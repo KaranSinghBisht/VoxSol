@@ -89,8 +89,8 @@ export interface ExitScreenInput {
   readonly unfinished: readonly UnfinishedView[];
   /**
    * The journal said a row was corrupt. That row is not in `unfinished`:
-   * the gate drops it, and with it the signature a dismiss would need.
-   * Dismissal of that row is unreachable from this screen.
+   * this screen does not follow a row it could not read, so there is no
+   * signature a dismiss would need. Dismissal stays unreachable here.
    */
   readonly corrupt: boolean;
   /** Configs where moving money was refused, so Stop is the main button. */

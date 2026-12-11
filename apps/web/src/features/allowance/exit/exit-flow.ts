@@ -134,6 +134,7 @@ export async function onRefusal(
   ask: ExitAsk,
   config: Address,
 ): Promise<void> {
+  const epoch = box.memory.epoch;
   box.memory.phase = 'idle';
   box.memory.permit = null;
   box.memory.refreshing = false;
@@ -146,11 +147,16 @@ export async function onRefusal(
     startScan(box);
     return;
   }
-  if (code === 'simulation_failed' && (await walletShort(box))) {
-    box.memory.notices = [{ key: 'feeShort' }];
-    notify(box);
-    return;
+  if (code === 'simulation_failed') {
+    const short = await walletShort(box);
+    if (!live(box, epoch)) return;
+    if (short) {
+      box.memory.notices = [{ key: 'feeShort' }];
+      notify(box);
+      return;
+    }
   }
+  if (!live(box, epoch)) return;
   if (kind !== 'chain' && movesMoney(ask)) preferStop(box, config);
   box.memory.notices = refusalNotice(kind, code);
   notify(box);
@@ -224,6 +230,8 @@ export function begin(box: ExitBox, config: Address, ask: ExitAsk): void {
   box.memory.held = false;
   box.memory.closing = false;
   box.memory.permit = null;
+  box.memory.keyLeft = false;
+  box.memory.notices = box.memory.notices.filter((status) => status.key !== 'keyNotRemoved');
   clearStale(box);
   const epoch = box.memory.epoch;
   notify(box);
@@ -250,20 +258,45 @@ export function beginFollow(box: ExitBox, sent: SentAllowance, epoch: number): v
   box.memory.polls = 0;
   box.memory.phase = 'following';
   notify(box);
-  watch(box, sent, epoch);
+  watch(box, sent, epoch, false);
 }
 
-function watch(box: ExitBox, sent: SentAllowance, epoch: number): void {
-  track(box, 'follow', () => oneLook(box, sent, epoch));
+function watch(box: ExitBox, sent: SentAllowance, epoch: number, quiet: boolean): void {
+  track(box, 'follow', () => oneLook(box, sent, epoch, quiet));
 }
 
-async function oneLook(box: ExitBox, sent: SentAllowance, epoch: number): Promise<void> {
+/** A resumed follow must not clear a newer watch of the same signature. */
+function releaseQuiet(box: ExitBox, sent: SentAllowance, epoch: number, quiet: boolean): void {
+  if (!quiet || box.background === null) return;
+  if (box.background.signature !== sent.signature || box.background.epoch !== epoch) return;
+  box.background = null;
+}
+
+/**
+ * A quiet follow owns the screen only while the phase is still idle.
+ * Once a Stop has begun, its verdict must not replace that sheet.
+ * An old epoch does not clear a watch the new epoch already owns.
+ */
+function stillCurrent(box: ExitBox, sent: SentAllowance, epoch: number, quiet: boolean): boolean {
+  if (!live(box, epoch)) return false;
+  if (!quiet || box.memory.phase === 'idle') return true;
+  releaseQuiet(box, sent, epoch, true);
+  return false;
+}
+
+async function oneLook(
+  box: ExitBox,
+  sent: SentAllowance,
+  epoch: number,
+  quiet: boolean,
+): Promise<void> {
   const look = await box.deps.follow(sent);
-  if (!live(box, epoch)) return;
+  if (!stillCurrent(box, sent, epoch, quiet)) return;
   if (look.verdict === 'undecided') {
-    onUndecided(box, sent, epoch);
+    onUndecided(box, sent, epoch, quiet);
     return;
   }
+  releaseQuiet(box, sent, epoch, quiet);
   await onVerdict(box, sent, look.verdict, epoch);
 }
 
@@ -272,18 +305,21 @@ function openQuestion(operation: SentAllowance['operation']): ExitStatus {
   return { key: 'unknown' };
 }
 
-function onUndecided(box: ExitBox, sent: SentAllowance, epoch: number): void {
+function onUndecided(box: ExitBox, sent: SentAllowance, epoch: number, quiet: boolean): void {
   box.memory.polls += 1;
   if (box.memory.polls >= MAX_POLLS) {
-    box.memory.phase = 'paused';
+    releaseQuiet(box, sent, epoch, quiet);
+    if (!quiet) box.memory.phase = 'paused';
     box.memory.notices = [openQuestion(sent.operation)];
     notify(box);
     return;
   }
-  box.memory.phase = 'following';
-  notify(box);
+  if (!quiet) {
+    box.memory.phase = 'following';
+    notify(box);
+  }
   later(box, POLL_INTERVAL_MS, () => {
-    if (live(box, epoch)) watch(box, sent, epoch);
+    if (stillCurrent(box, sent, epoch, quiet)) watch(box, sent, epoch, quiet);
   });
 }
 
@@ -339,6 +375,12 @@ function noteHome(box: ExitBox, config: Address): void {
   box.memory.notices = [...box.memory.notices, { key: 'doneHome' }];
 }
 
+/** The key sentence is only for a stop that removed every permission. */
+function keyStayed(summary: PermitSummary | null, keyLeft: boolean): boolean {
+  if (!keyLeft || summary === null || summary.operation === 'move_home') return false;
+  return summary.remainingRoleIds.length === 0;
+}
+
 async function onFinal(box: ExitBox, epoch: number): Promise<void> {
   const summary = box.memory.permit?.summary ?? null;
   box.memory.sent = null;
@@ -350,7 +392,7 @@ async function onFinal(box: ExitBox, epoch: number): Promise<void> {
   const notices: ExitStatus[] = partial
     ? [{ key: 'partial', done: removed, total: removed + remaining }]
     : [];
-  if (box.memory.keyLeft) notices.push({ key: 'keyNotRemoved' });
+  if (keyStayed(summary, box.memory.keyLeft)) notices.push({ key: 'keyNotRemoved' });
   box.memory.notices = notices;
   notify(box);
   await scanNow(box, epoch);
@@ -385,6 +427,15 @@ async function proofStart(box: ExitBox, epoch: number): Promise<void> {
   armProof(box, start === null ? null : start + RECHECK_SLOTS, epoch);
 }
 
+/** A failed recheck stays in proving and is armed again, so the block cannot fall back to off. */
+function keepProving(box: ExitBox, target: bigint | null, epoch: number): void {
+  if (!box.memory.notices.some((status) => status.key === 'couldNotCheck')) {
+    box.memory.notices = [...box.memory.notices, { key: 'couldNotCheck' }];
+  }
+  notify(box);
+  armProof(box, target, epoch);
+}
+
 function armProof(box: ExitBox, target: bigint | null, epoch: number): void {
   later(box, POLL_INTERVAL_MS, () => {
     if (live(box, epoch)) track(box, 'proof', () => proofStep(box, target, epoch));
@@ -407,12 +458,11 @@ async function proofStep(box: ExitBox, target: bigint | null, epoch: number): Pr
   }
   await scanNow(box, epoch);
   if (!live(box, epoch)) return;
-  box.memory.proving = [];
   if (box.memory.scan === 'failed') {
-    box.memory.notices = [...box.memory.notices, { key: 'couldNotCheck' }];
-    notify(box);
+    keepProving(box, target, epoch);
     return;
   }
+  box.memory.proving = [];
   const rolesRemain = box.memory.accounts.some(
     (account) => account.kind === 'ours' && account.hasRoles,
   );
@@ -422,12 +472,22 @@ async function proofStep(box: ExitBox, target: bigint | null, epoch: number): Pr
   notify(box);
 }
 
-/** Follow a journal row that is still open. A paused follow keeps the signature it already has. */
+/** Follow a resumed row without taking the phase, so Stop can begin at once. */
 export function resumeOpen(box: ExitBox): void {
   if (box.memory.phase !== 'idle') return;
   const sent = box.memory.open.find((item) => !box.memory.blocked.has(item.signature));
   if (sent === undefined) return;
-  beginFollow(box, sent, box.memory.epoch);
+  const current = box.background;
+  if (
+    current !== null &&
+    current.signature === sent.signature &&
+    current.epoch === box.memory.epoch
+  ) {
+    return;
+  }
+  box.background = { signature: sent.signature, epoch: box.memory.epoch };
+  box.memory.polls = 0;
+  watch(box, sent, box.memory.epoch, true);
 }
 
 export function retry(box: ExitBox): void {
@@ -437,7 +497,7 @@ export function retry(box: ExitBox): void {
     box.memory.polls = 0;
     box.memory.phase = 'following';
     notify(box);
-    watch(box, sent, epoch);
+    watch(box, sent, epoch, false);
   } else {
     resumeOpen(box);
   }
@@ -471,7 +531,7 @@ async function resendSent(box: ExitBox, sent: SentAllowance, epoch: number): Pro
   box.memory.sent = result.sent;
   box.memory.phase = 'following';
   notify(box);
-  watch(box, result.sent, epoch);
+  watch(box, result.sent, epoch, false);
 }
 
 /** Close the sheet before a signature. While the passkey prompt is open there is nothing to cancel here. */
@@ -508,6 +568,7 @@ export function forget(box: ExitBox): void {
   box.memory.epoch = epoch;
   box.memory.scanId = scanId;
   box.withhold = null;
+  box.background = null;
   notify(box);
 }
 

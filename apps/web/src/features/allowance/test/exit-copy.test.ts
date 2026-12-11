@@ -37,8 +37,10 @@ const ENGLISH = {
   stayOpenPlain: 'The empty account stays open.',
   stayWrapped: 'Wrapped SOL stays where it is.',
   stayOther: 'Any token other than SOL, USDC and USDT stays where it is.',
-  floatStays: "The SOL kept on this phone for the AI's network fees stays with that key.",
-  floatHolds: "{amount} kept on this phone for the AI's network fees stays with that key.",
+  floatStays:
+    "The SOL this phone kept for the AI's fees cannot be brought back once the key is deleted.",
+  floatHolds:
+    "{amount} this phone kept for the AI's fees cannot be brought back once the key is deleted.",
   keyNotRemoved:
     "The AI's permission is gone from Solana, but its key could not be removed from this phone.",
   removeKeyAgain: 'Try removing the key again',
