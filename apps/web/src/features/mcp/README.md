@@ -107,7 +107,7 @@ A user has at most one live connection per client. Connecting Claude Code on a s
 **The two-account test** (decides the hard gate; needs two Claude accounts and two VoxSol test accounts):
 
 1. In Claude account A's browser: start adding the connector (Customize, Connectors, Add custom connector, `https://voxsol.app/mcp`, Continue, Add, Connect). When the VoxSol page opens, do not sign in: copy the whole address, `#` part included.
-2. In a different browser (or a private window) signed in to Claude account B and VoxSol test account B (kryptos.ksb@gmail.com), open that address, sign in to VoxSol if asked, and tap Allow.
+2. In a different browser (or a private window) signed in to Claude account B and a second VoxSol test account (B), open that address, sign in to VoxSol if asked, and tap Allow.
 3. Write down what Claude shows in each browser, word for word, and then whether account A's Claude lists VoxSol as connected and can answer "What are my VoxSol balances?" with account B's balances.
 4. Repeat with the `/oauth/authorize?...` address instead (from account A's browser's history, or its network tab, before the redirect).
 5. Pass: claude.ai refuses the callback in both runs (an error in B's browser, nothing connected in A). Fail: A's Claude reads B's account. On a fail, Disconnect in B's Connected apps, keep the hard gate, and note it for the outside review.
