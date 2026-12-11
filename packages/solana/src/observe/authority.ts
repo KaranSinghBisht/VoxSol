@@ -1,6 +1,6 @@
 import type { Address } from '@solana/kit';
 import { SYSTEM_PROGRAM } from '../programs';
-import { isPlainWallet, type AccountState, type TokenAccountState } from './accounts';
+import { isPlainWallet, isUnopened, type AccountState, type TokenAccountState } from './accounts';
 import type { AuthorityChange, AuthorityChangeKind, ClosedAccount, ObservedAccount } from './types';
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -21,7 +21,8 @@ function gainedCloseAuthority(before: TokenAccountState | null, after: TokenAcco
 /**
  * How a token account of the user's changed hands. A newly opened account is
  * compared with nothing, so a delegate or close authority it starts with
- * counts, and so does an owner other than the wallet.
+ * counts, and so does an owner other than the wallet. Lamports a stranger
+ * sent to the address beforehand don't make it any less new (isUnopened).
  */
 function tokenAccountChanges(
   wallet: Address,
@@ -30,9 +31,14 @@ function tokenAccountChanges(
 ): AuthorityChangeKind[] {
   const was = before?.token ?? null;
   const now = after.token;
-  if (now === null) return before === null ? [] : ['program_owner'];
+  if (now === null) {
+    const stillUnopened = isUnopened(before) && isUnopened(after);
+    return before === null || stillUnopened ? [] : ['program_owner'];
+  }
   const changes: AuthorityChangeKind[] = [];
-  if (before !== null && after.programOwner !== before.programOwner) changes.push('program_owner');
+  if (!isUnopened(before) && after.programOwner !== before?.programOwner) {
+    changes.push('program_owner');
+  }
   if (now.owner !== (was?.owner ?? wallet)) changes.push('owner');
   if (gainedDelegate(was, now)) changes.push('delegate');
   if (gainedCloseAuthority(was, now)) changes.push('close_authority');
@@ -84,7 +90,11 @@ export function authorityChangesOf(
   return changes;
 }
 
-/** The user's accounts that existed before and are gone after. */
+/**
+ * The user's accounts that existed before and are gone after. An address
+ * that held only lamports was never an account of theirs: a swap that opens
+ * wrapped SOL there and closes it again closes nothing they had.
+ */
 export function closedAccountsOf(
   wallet: ObservedAccount,
   tokenAccounts: readonly ObservedAccount[],
@@ -94,8 +104,8 @@ export function closedAccountsOf(
     closed.push({ address: wallet.address, mint: null });
   }
   for (const { address, before, after } of tokenAccounts) {
-    if (before !== null && after === null) {
-      closed.push({ address, mint: before.token?.mint ?? null });
+    if (!isUnopened(before) && after === null) {
+      closed.push({ address, mint: before?.token?.mint ?? null });
     }
   }
   return closed;

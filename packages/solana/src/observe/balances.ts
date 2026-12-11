@@ -1,6 +1,6 @@
 import type { Address } from '@solana/kit';
 import { TOKENS } from '@voxsol/intents/tokens';
-import type { AccountState } from './accounts';
+import { isUnopened, type AccountState } from './accounts';
 import type { Deposits, Movement, ObservedAccount, OpenedAccount } from './types';
 
 /** SOL, native or wrapped, moves under the wrapped SOL mint. */
@@ -68,21 +68,27 @@ export function movementsOf(input: BalanceInput): Movement[] {
     }));
 }
 
-function openedForOthers(others: readonly ObservedAccount[]): OpenedAccount[] {
-  return others.flatMap(({ address, before, after }) =>
-    before === null && after?.token
-      ? [{ address, owner: after.token.owner, mint: after.token.mint, lamports: after.lamports }]
-      : [],
-  );
+/** The part of `held` this transaction put there: lamports sent to the address beforehand aren't its doing. */
+function added(held: bigint, before: AccountState | null): bigint {
+  const difference = held - lamportsOf(before);
+  return difference > 0n ? difference : 0n;
 }
 
-/** The user's token accounts that did not exist before, and the deposit each now holds. */
+function openedForOthers(others: readonly ObservedAccount[]): OpenedAccount[] {
+  return others.flatMap(({ address, before, after }) => {
+    if (!isUnopened(before) || !after?.token) return [];
+    const { owner, mint } = after.token;
+    return [{ address, owner, mint, lamports: added(after.lamports, before) }];
+  });
+}
+
+/** The user's token accounts not open before, and the deposit that opened each. */
 function openedOwnAccounts(tokenAccounts: readonly ObservedAccount[]): OpenedAccount[] {
-  return tokenAccounts.flatMap(({ address, before, after }) =>
-    before === null && after?.token
-      ? [{ address, owner: after.token.owner, mint: after.token.mint, lamports: depositOf(after) }]
-      : [],
-  );
+  return tokenAccounts.flatMap(({ address, before, after }) => {
+    if (!isUnopened(before) || !after?.token) return [];
+    const { owner, mint } = after.token;
+    return [{ address, owner, mint, lamports: added(depositOf(after), before) }];
+  });
 }
 
 /** Deposits into and out of the user's token accounts, and the accounts opened. */

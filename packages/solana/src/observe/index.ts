@@ -1,5 +1,6 @@
 export {
   accountState,
+  isUnopened,
   parseTokenAccount,
   type AccountState,
   type RawAccount,

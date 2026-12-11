@@ -45,7 +45,10 @@ export interface ObservedFee {
   readonly priority: bigint;
 }
 
-/** A token account this transaction opens for someone else, and the lamports it holds. */
+/**
+ * A token account this transaction opens, and the lamports the transaction
+ * put in it: less than it holds when someone had sent lamports there before.
+ */
 export interface OpenedAccount {
   readonly address: Address;
   readonly owner: Address;
@@ -61,7 +64,7 @@ export interface Deposits {
   readonly refundedFromOwnAccounts: bigint;
   /** Token accounts opened for others, such as a recipient's. */
   readonly openedForOthers: readonly OpenedAccount[];
-  /** The user's own token accounts this transaction opens, with the deposit each holds. */
+  /** The user's own token accounts this transaction opens, with the deposit that opened each. */
   readonly openedOwnAccounts: readonly OpenedAccount[];
 }
 

@@ -49,9 +49,8 @@ function depositOf(observed: ObservedChange, context: PreviewContext): Deposit |
   const { openedForOthers, openedOwnAccounts } = observed.deposits;
   if (context.kind === 'send') {
     const [first] = openedForOthers;
-    return first
-      ? { lamports: total(openedForOthers), holder: 'recipient', mint: first.mint }
-      : null;
+    const lamports = total(openedForOthers);
+    return first && lamports > 0n ? { lamports, holder: 'recipient', mint: first.mint } : null;
   }
   const own =
     openedOwnAccounts.find((each) => each.mint === context.output.mint) ?? openedOwnAccounts[0];

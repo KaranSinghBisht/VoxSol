@@ -109,3 +109,15 @@ export function accountState(raw: RawAccount | null): AccountState | null {
 export function isPlainWallet(state: AccountState): boolean {
   return state.programOwner === SYSTEM_PROGRAM && state.dataLength === 0 && !state.executable;
 }
+
+/**
+ * No token account has been opened at this address yet: nothing is there, or
+ * only lamports. Anyone can work out a wallet's token addresses and send
+ * lamports to one before it is opened, for less than a thousandth of a SOL,
+ * and the token program then opens it all the same. Lamports alone must
+ * never read as an account that was there before, that changed hands, or
+ * that closed: that would let a stranger block someone's swaps and sends.
+ */
+export function isUnopened(state: AccountState | null): boolean {
+  return state === null || isPlainWallet(state);
+}
