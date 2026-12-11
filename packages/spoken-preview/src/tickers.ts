@@ -3,8 +3,8 @@ import type { Language } from './types';
 
 /**
  * How each supported token is spoken; screens show the key itself ("SOL").
- * The keys must match TOKEN_SYMBOLS in @voxsol/intents exactly, or this
- * fails to compile. Letters are spaced so text-to-speech reads them one by one.
+ * The keys must match the built-in token symbols exactly, or this fails to
+ * compile. Letters are spaced so text-to-speech reads them one by one.
  */
 export const TICKERS = {
   SOL: { en: 'Sol', hi: 'सोल' },

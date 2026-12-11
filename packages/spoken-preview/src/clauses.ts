@@ -1,5 +1,6 @@
 import { shortAddress } from './guard';
 import { PHRASES } from './phrases';
+import type { TokenRegistry } from './registry';
 import { boundWords, exactAmountText, spokenFigure } from './token-amount';
 import type {
   BalanceDiff,
@@ -24,11 +25,16 @@ export type Flow = 'leaving' | 'arriving';
  * "1,000.01 SOL (about ₹1,50,00,000)". In speech: "at most one thousand one
  * Sol, about one crore fifty lakh rupees".
  */
-export function amountPhrase(amount: ValuedTokenAmount, flow: Flow, voice: Voice): string {
+export function amountPhrase(
+  registry: TokenRegistry,
+  amount: ValuedTokenAmount,
+  flow: Flow,
+  voice: Voice,
+): string {
   const value = valuationPhrase(amount.value, voice.lang, voice.mode);
-  if (voice.mode === 'text') return `${exactAmountText(amount)} (${value})`;
+  if (voice.mode === 'text') return `${exactAmountText(registry, amount)} (${value})`;
   const rounding = flow === 'leaving' ? 'up' : 'down';
-  const figure = spokenFigure(amount, voice.lang, rounding);
+  const figure = spokenFigure(registry, amount, voice.lang, rounding);
   const bound = figure.exact || flow === 'arriving' ? '' : `${boundWords(rounding, voice.lang)} `;
   const aside = amount.value === null ? '' : PHRASES[voice.lang].aside;
   return `${bound}${figure.words}, ${aside}${value}`;
@@ -74,9 +80,11 @@ function recipient(counterparty: ContactCounterparty, voice: Voice): string {
   return `${counterparty.name} (${shortAddress(counterparty.address)})`;
 }
 
-function outgoingClause(group: OutgoingGroup, voice: Voice): string {
+function outgoingClause(registry: TokenRegistry, group: OutgoingGroup, voice: Voice): string {
   const phrases = PHRASES[voice.lang];
-  const amounts = group.movements.map((movement) => amountPhrase(movement, 'leaving', voice));
+  const amounts = group.movements.map((movement) =>
+    amountPhrase(registry, movement, 'leaving', voice),
+  );
   const list = joinList(amounts, phrases.listAnd[voice.mode]);
   const { counterparty } = group;
   if (counterparty.kind === 'swap') return phrases.swapOn(list, counterparty.venue, voice.mode);
@@ -88,7 +96,7 @@ function outgoingClause(group: OutgoingGroup, voice: Voice): string {
  * to Mummy (7xKX…gAsU)", "You swap … on Jupiter and receive at least …",
  * or "No tokens leave or arrive".
  */
-export function movementSentence(diff: BalanceDiff, voice: Voice): string {
+export function movementSentence(registry: TokenRegistry, diff: BalanceDiff, voice: Voice): string {
   const phrases = PHRASES[voice.lang];
   if (diff.movements.length === 0) return phrases.noTokensMove;
   const outgoing = diff.movements.filter(
@@ -97,9 +105,11 @@ export function movementSentence(diff: BalanceDiff, voice: Voice): string {
   const incoming = diff.movements.filter(
     (each): each is IncomingMovement => each.direction === 'in',
   );
-  const clauses = groupByCounterparty(outgoing).map((group) => outgoingClause(group, voice));
+  const clauses = groupByCounterparty(outgoing).map((group) =>
+    outgoingClause(registry, group, voice),
+  );
   if (incoming.length > 0) {
-    const amounts = incoming.map((movement) => amountPhrase(movement, 'arriving', voice));
+    const amounts = incoming.map((movement) => amountPhrase(registry, movement, 'arriving', voice));
     clauses.push(phrases.receive(joinList(amounts, phrases.listAnd[voice.mode]), voice.mode));
   }
   return phrases.you(joinList(clauses, phrases.clauseAnd[voice.mode]));

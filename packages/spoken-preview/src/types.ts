@@ -31,9 +31,10 @@ export interface Valuation {
 
 /**
  * An exact token amount in integer base units: lamports for SOL, the smallest
- * unit of an SPL token. The token is named by its mint alone. The preview
- * reads the symbol and decimals from the token registry in @voxsol/intents,
- * so no caller's metadata can make a payment sound 1,000 times smaller.
+ * unit of an SPL token. The token is named by its mint alone. The built-in
+ * preview reads the symbol and decimals from the built-in token registry,
+ * and a describer reads the list it was given. Either way no caller's
+ * metadata can make a payment sound 1,000 times smaller.
  */
 export interface TokenAmount {
   /** A mint from the token registry. SOL, native or wrapped, uses the wrapped SOL mint. */

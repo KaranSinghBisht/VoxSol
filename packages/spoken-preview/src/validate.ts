@@ -5,8 +5,8 @@ import {
   MAX_CONTACT_NAME_LENGTH,
   type ContactNameProblem,
 } from '@voxsol/intents/contact-name';
-import { tokenForMint } from '@voxsol/intents/tokens';
 import { holdsAddressLike } from './guard';
+import type { TokenRegistry } from './registry';
 import {
   CURRENCIES,
   nonNegative,
@@ -54,7 +54,11 @@ function required(fields: Fields, key: string, label: string): unknown {
   return value;
 }
 
-function assertBaseUnits(value: unknown, label: string, allowZero: boolean): void {
+function assertBaseUnits(
+  value: unknown,
+  label: string,
+  allowZero: boolean,
+): asserts value is bigint {
   if (typeof value !== 'bigint') throw new TypeError(`${label} must be a bigint.`);
   if (value < 0n || (value === 0n && !allowZero)) {
     throw new RangeError(`${label} must be ${allowZero ? 'zero or more' : 'more than zero'}.`);
@@ -74,6 +78,7 @@ export function assertTokenAmount(
   value: unknown,
   label: string,
   allowZero: boolean,
+  registry: TokenRegistry,
 ): asserts value is TokenAmount {
   const fields = fieldsOf(value, label);
   if (fields.symbol !== undefined || fields.decimals !== undefined) {
@@ -83,7 +88,7 @@ export function assertTokenAmount(
   }
   const mint = required(fields, 'mint', label);
   if (typeof mint !== 'string') throw new TypeError(`${label}.mint must be a string.`);
-  if (tokenForMint(mint) === null) {
+  if (registry.find(mint) === null) {
     throw new RangeError(`${label}.mint is not a token in the registry.`);
   }
   assertBaseUnits(required(fields, 'baseUnits', label), `${label}.baseUnits`, allowZero);
@@ -105,17 +110,17 @@ function assertValuation(value: unknown, label: string): void {
 }
 
 function assertValuedTokenAmount(
+  registry: TokenRegistry,
   value: unknown,
   label: string,
 ): asserts value is ValuedTokenAmount {
-  assertTokenAmount(value, label, false);
+  assertTokenAmount(value, label, false, registry);
   assertValuation(fieldsOf(value, label).value, `${label}.value`);
 }
 
 /**
- * A name read out to the user, checked with the one contact-name rule from
- * @voxsol/intents: any name ContactName gives passes, and any name it refuses
- * is refused here too.
+ * A name read out to the user, checked with the one contact-name rule: any
+ * name that rule accepts passes, and any name it refuses is refused here too.
  */
 function assertContactName(value: unknown, label: string): asserts value is string {
   if (typeof value !== 'string') throw new TypeError(`${label} must be a string.`);
@@ -147,8 +152,8 @@ function assertCounterparty(value: unknown, label: string): void {
   }
 }
 
-function assertMovement(value: unknown, label: string): void {
-  assertValuedTokenAmount(value, label);
+function assertMovement(registry: TokenRegistry, value: unknown, label: string): void {
+  assertValuedTokenAmount(registry, value, label);
   const fields = fieldsOf(value, label);
   const direction = required(fields, 'direction', label);
   if (direction === 'out') {
@@ -160,10 +165,12 @@ function assertMovement(value: unknown, label: string): void {
   }
 }
 
-function assertNetworkFee(value: unknown, label: string): void {
+function assertNetworkFee(value: unknown, label: string): bigint {
   const fields = fieldsOf(value, label);
-  assertBaseUnits(required(fields, 'lamports', label), `${label}.lamports`, true);
+  const lamports = required(fields, 'lamports', label);
+  assertBaseUnits(lamports, `${label}.lamports`, true);
   assertValuation(fields.value, `${label}.value`);
+  return lamports;
 }
 
 function hasContactRecipient(movements: readonly unknown[]): boolean {
@@ -180,14 +187,18 @@ function hasContactRecipient(movements: readonly unknown[]): boolean {
  * than zero lamports, a registry mint, and a holder. A recipient's account
  * needs a contact the tokens go to, whose name the sentence says.
  */
-function assertAccountDeposit(value: unknown, movements: readonly unknown[]): void {
+function assertAccountDeposit(
+  registry: TokenRegistry,
+  value: unknown,
+  movements: readonly unknown[],
+): void {
   if (movements.length === 0) throw new RangeError('accountDeposit needs tokens that move.');
   const fields = fieldsOf(value, 'accountDeposit');
   assertBaseUnits(required(fields, 'lamports', 'accountDeposit'), 'accountDeposit.lamports', false);
   assertValuation(fields.value, 'accountDeposit.value');
   const mint = required(fields, 'mint', 'accountDeposit');
   if (typeof mint !== 'string') throw new TypeError('accountDeposit.mint must be a string.');
-  if (tokenForMint(mint) === null) {
+  if (registry.find(mint) === null) {
     throw new RangeError('accountDeposit.mint is not a token in the registry.');
   }
   const holder = required(fields, 'holder', 'accountDeposit');
@@ -199,21 +210,37 @@ function assertAccountDeposit(value: unknown, movements: readonly unknown[]): vo
   }
 }
 
+/**
+ * A non-zero fee, or a deposit that opens an account, is read as SOL. A list
+ * that left that mint out cannot describe it.
+ */
+function assertFeeMint(registry: TokenRegistry, lamports: bigint, hasDeposit: boolean): void {
+  if ((lamports > 0n || hasDeposit) && registry.find(registry.feeMint) === null) {
+    throw new RangeError(
+      'The network fee is read as SOL, and that mint is not in the token registry.',
+    );
+  }
+}
+
 /** Throws a TypeError or RangeError on any input a preview could misstate. */
-export function assertBalanceDiff(diff: unknown): asserts diff is BalanceDiff {
+export function assertBalanceDiff(
+  registry: TokenRegistry,
+  diff: unknown,
+): asserts diff is BalanceDiff {
   const fields = fieldsOf(diff, 'diff');
   const movements = required(fields, 'movements', 'diff');
   if (!isArray(movements)) throw new TypeError('diff.movements must be an array.');
   for (const [index, movement] of movements.entries()) {
-    assertMovement(movement, `movements[${String(index)}]`);
+    assertMovement(registry, movement, `movements[${String(index)}]`);
   }
-  assertNetworkFee(required(fields, 'networkFee', 'diff'), 'networkFee');
+  const lamports = assertNetworkFee(required(fields, 'networkFee', 'diff'), 'networkFee');
   if (fields.accountDeposit !== undefined) {
-    assertAccountDeposit(fields.accountDeposit, movements);
+    assertAccountDeposit(registry, fields.accountDeposit, movements);
   }
+  assertFeeMint(registry, lamports, fields.accountDeposit !== undefined);
   if (fields.routingFee === undefined) return;
   if (movements.length === 0) {
     throw new RangeError('routingFee needs a swap, but no tokens move.');
   }
-  assertValuedTokenAmount(fields.routingFee, 'routingFee');
+  assertValuedTokenAmount(registry, fields.routingFee, 'routingFee');
 }

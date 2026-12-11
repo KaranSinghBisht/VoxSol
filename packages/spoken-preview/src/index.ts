@@ -1,4 +1,5 @@
 export { describeBalanceDiff } from './balance-diff';
+export { createDescriber, type Describer } from './describer';
 export {
   AddressLikeOutputError,
   assertNoAddressLike,
@@ -8,6 +9,7 @@ export {
 } from './guard';
 export { formatInr, inrToWords } from './inr';
 export { isTicker, TICKERS, type Ticker } from './tickers';
+export { defaultTokenList, WRAPPED_SOL_MINT, type TokenListEntry } from './token-list';
 export { formatTokenAmount, tokenAmountToWords } from './token-amount';
 export {
   CURRENCIES,

@@ -1,7 +1,15 @@
-import { containsAbbreviatedAddress, containsAddressLike } from '@voxsol/intents/address';
+import {
+  containsAbbreviatedAddress,
+  containsAddressLike as addressRun,
+} from '@voxsol/intents/address';
 import { contactNameProblem } from '@voxsol/intents/contact-name';
 
-export { containsAddressLike };
+/**
+ * True for a run of 32 or more base58 characters. The type is written here
+ * so a published declaration imports nothing else, and the value stays the
+ * bundled check.
+ */
+export const containsAddressLike: (text: string) => boolean = addressRun;
 
 export class AddressLikeOutputError extends Error {
   override name = 'AddressLikeOutputError';
@@ -32,8 +40,8 @@ export interface AddressGuardOptions {
   readonly shortAddresses?: readonly string[];
   /**
    * Names of the verified recipients, which text and speech both say. Each
-   * must pass the contact-name rule from @voxsol/intents (contactNameProblem),
-   * which refuses any address in a name, split up or abbreviated. The strict
+   * must pass the contact-name rule, which refuses any address in a name,
+   * split up or abbreviated. The strict
    * scan then skips them, so a long real name such as
    * "AnantharamanVenkataramanKrishnan" is not taken for an address.
    */
@@ -56,7 +64,7 @@ function assertShortAddresses(shortAddresses: readonly string[]): void {
 function assertNames(names: readonly string[]): void {
   for (const name of names) {
     if (contactNameProblem(name) !== null) {
-      throw new RangeError('An allowed name must pass the contact-name rule from @voxsol/intents.');
+      throw new RangeError('An allowed name must pass the contact-name rule.');
     }
   }
 }
