@@ -90,8 +90,8 @@ describe('a valid token without the scope a tool needs', () => {
 });
 
 describe('the scopes served today', () => {
-  it('are read only: the 401, the metadata and the consent offer ask for nothing more', async () => {
-    expect(servedScopes()).toEqual(['read']);
+  it('are read and propose, while a read-only config still asks for read alone', async () => {
+    expect(servedScopes()).toEqual(['read', 'propose']);
     expect(servedScopes(WITH_PROPOSE)).toEqual(['read', 'propose']);
     const parts = oauthParts();
     const live = mcpEndpoint({

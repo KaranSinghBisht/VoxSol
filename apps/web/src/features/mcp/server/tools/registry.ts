@@ -2,23 +2,35 @@ import 'server-only';
 import type { McpServer, ScopeChallengeHandler } from '@modelcontextprotocol/server';
 import { registeredClient, BETA_CLIENTS, type RegisteredClient } from '../clients';
 import { grantableScopes, SCOPES, type Scope } from '../scopes';
+import { CANCEL_REQUEST } from './cancel-request';
 import { FIND_TOKEN } from './find-token';
+import { GET_ACTIVITY } from './get-activity';
 import { GET_APPROVAL_STATUS } from './get-approval-status';
 import { GET_LIMITS } from './get-limits';
 import { GET_PORTFOLIO } from './get-portfolio';
+import { GET_QUOTE } from './get-quote';
 import { LIST_CONTACTS } from './list-contacts';
+import { PAUSE_AI } from './pause-ai';
+import { PROPOSE_SEND } from './propose-send';
+import { PROPOSE_SWAP } from './propose-swap';
 import type { ToolContext, ToolDefinition } from './tool-kit';
 
-/** Every tool the server has: read tools only in this beta. Propose tools join here. */
+/** Every tool the server has. Propose tools are registered only for a client whose ceiling allows them. */
 export const TOOLS: readonly ToolDefinition[] = Object.freeze([
   GET_LIMITS,
   GET_PORTFOLIO,
   LIST_CONTACTS,
   FIND_TOKEN,
   GET_APPROVAL_STATUS,
+  GET_QUOTE,
+  GET_ACTIVITY,
+  PROPOSE_SWAP,
+  PROPOSE_SEND,
+  CANCEL_REQUEST,
+  PAUSE_AI,
 ]);
 
-/** The scopes some tool needs: what the 401 asks for and the metadata lists (`read` today). */
+/** The scopes some tool needs: what the 401 asks for and the metadata lists (`read` and `propose`). */
 export function servedScopes(tools: readonly ToolDefinition[] = TOOLS): readonly Scope[] {
   return SCOPES.filter((scope) => scope === 'read' || tools.some((tool) => tool.scope === scope));
 }

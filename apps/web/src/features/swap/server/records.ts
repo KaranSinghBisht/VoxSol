@@ -20,7 +20,7 @@ type Json = string | number | boolean | null | readonly Json[] | { readonly [key
 
 /** @voxsol/db's NewProposal for a swap. */
 export interface NewSwapProposal {
-  readonly source: 'app';
+  readonly source: 'app' | 'mcp';
   readonly intent: SwapIntentValue;
   readonly language: Language;
   readonly previewText: string;
@@ -38,7 +38,7 @@ export interface NewSwapProposal {
 }
 
 export interface IntentAudit {
-  readonly source: 'app';
+  readonly source: 'app' | 'mcp';
   readonly intent: SwapIntentValue;
 }
 

@@ -14,6 +14,7 @@ export const HOLDINGS: ToolHoldings = {
   partial: false,
   pricesUnavailable: false,
   asOf: '2026-12-07T12:00:00.000Z',
+  perUsd: 85.3,
   tokens: [
     { symbol: 'SOL', amount: '1.5', price: 14_000, value: 21_000, change24hPct: 1.3 },
     { symbol: 'USDC', amount: '2.75', price: 85.3, value: 234.5678, change24hPct: 0 },
@@ -26,10 +27,39 @@ export function testToolDeps(overrides: Partial<ToolDeps> = {}) {
   const deps: ToolDeps = {
     account: vi.fn(() => Promise.resolve({ wallet: WALLET, currency: 'INR' as const })),
     contacts: vi.fn(() =>
-      Promise.resolve([{ name: 'Mom', address: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB' }]),
+      Promise.resolve([
+        {
+          id: '00000000-0000-4000-8000-0000000000c1',
+          name: 'Mom',
+          address: 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+        },
+      ]),
     ),
     holdings: vi.fn(() => Promise.resolve(HOLDINGS)),
     log,
+    agent: {
+      appPaused: () => false,
+      createSwap: vi.fn(() =>
+        Promise.resolve({
+          id: '00000000-0000-4000-8000-0000000000a1',
+          expiresAt: '2026-12-11T12:10:00.000Z',
+          contactEnding: null,
+          secondsLeft: 600,
+        }),
+      ),
+      createSend: vi.fn(() =>
+        Promise.resolve({
+          id: '00000000-0000-4000-8000-0000000000a2',
+          expiresAt: '2026-12-11T12:10:00.000Z',
+          contactEnding: 'wNYB',
+          secondsLeft: 600,
+        }),
+      ),
+      cancel: vi.fn(() => Promise.resolve('cancelled' as const)),
+      pause: vi.fn(() => Promise.resolve()),
+      list: vi.fn(() => Promise.resolve([])),
+      activity: vi.fn(() => Promise.resolve([])),
+    },
     ...overrides,
   };
   return deps;

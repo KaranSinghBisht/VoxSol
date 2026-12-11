@@ -93,6 +93,40 @@ describe('/mcp with a valid token: get_limits through the protocol', () => {
   });
 });
 
+describe('/mcp serves one call at a time', () => {
+  it.each(['[', ' \n\t[', '\uFEFF['])('refuses a batch that starts with %j', async (opening) => {
+    const parts = oauthParts();
+    const { tokens } = await connected(parts);
+    const one = await legacyRequest(tokens.access_token, 'tools/call', {
+      name: 'get_limits',
+      arguments: {},
+    }).text();
+    const { headers } = legacyRequest(tokens.access_token, 'tools/list');
+    const body = `${opening}${one},${one}]`;
+    const batch = new Request(CONFIG.resource, { method: 'POST', headers, body });
+    const response = await parts.mcp(batch);
+    expect([response.status, await response.json()]).toEqual([
+      400,
+      { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Batches are not served' } },
+    ]);
+  });
+
+  it('serves a call whose body starts with a space', async () => {
+    const parts = oauthParts();
+    const { tokens } = await connected(parts);
+    const call = legacyRequest(tokens.access_token, 'tools/call', {
+      name: 'get_limits',
+      arguments: {},
+    });
+    const { headers } = call;
+    const body = ` ${await call.text()}`;
+    const spaced = new Request(CONFIG.resource, { method: 'POST', headers, body });
+    expect(await rpcMessage(await parts.mcp(spaced))).toMatchObject({
+      result: { structuredContent: LIMITS },
+    });
+  });
+});
+
 describe('/mcp refuses, with the challenge Claude reconnects on', () => {
   it('a missing token: the bare challenge, and the budget is never touched', async () => {
     const parts = oauthParts();

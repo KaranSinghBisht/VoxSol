@@ -301,6 +301,9 @@ const WRITE_ROUTES = [
   `/api/swaps/${SOME_PROPOSAL}/transaction`,
   `/api/swaps/${SOME_PROPOSAL}/submit`,
   `/api/swaps/${SOME_PROPOSAL}/cancel`,
+  '/api/agent/pause',
+  '/api/agent/resume',
+  `/api/agent/requests/${SOME_PROPOSAL}/decline`,
 ];
 
 /** The voice routes (features/voice): 404 while voice is off, as if they didn't exist. */
@@ -505,6 +508,7 @@ const BASE_CHECKS: readonly Check[] = [
   api('GET', '/api/activity', 401, 'unauthorized'),
   // Connected apps answers with the switch off too, so a user can always disconnect.
   api('GET', '/api/mcp/apps', 401, 'unauthorized'),
+  api('GET', '/api/agent', 401, 'unauthorized'),
   api('GET', '/api/swaps', 401, 'unauthorized'),
   api('GET', `/api/swaps/${SOME_PROPOSAL}`, 401, 'unauthorized'),
   ...WRITE_ROUTES.flatMap((path) => [api('POST', path, 401, 'unauthorized'), foreignWrite(path)]),

@@ -93,7 +93,7 @@ export function readRebuild(json: unknown): SendRebuild | null {
 
 /** @voxsol/db's NewProposal for a send. */
 export interface NewSendProposal {
-  readonly source: 'app';
+  readonly source: 'app' | 'mcp';
   readonly intent: SendIntentValue;
   readonly language: Language;
   readonly previewText: string;
@@ -111,7 +111,7 @@ export interface NewSendProposal {
 
 /** The intent entry's data. */
 export interface IntentAudit {
-  readonly source: 'app';
+  readonly source: 'app' | 'mcp';
   readonly intent: SendIntentValue;
 }
 

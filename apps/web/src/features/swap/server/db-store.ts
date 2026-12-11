@@ -20,6 +20,11 @@ import {
   type IssuedTransaction as StoredIssued,
   type Tx,
 } from '@voxsol/db';
+import {
+  askedBy,
+  askedIntent,
+  withLinkedProposal,
+} from '@/features/agent-requests/server/take-request';
 import type { AuditWriter } from '@/server/audit-trail';
 import type {
   CancelOutcome,
@@ -96,7 +101,8 @@ const CLAIM_REFUSALS = {
 /**
  * The proposal, its entries and its first issued transaction inside `tx`,
  * after actionInFlight under the user's proposals lock (one action in
- * flight per user). createProposal's refusals leave `tx` usable.
+ * flight per user). createProposal's refusals leave `tx` usable. A link
+ * that is already gone throws and rolls the proposal back with it.
  */
 async function saveIn(
   tx: Tx,
@@ -107,14 +113,29 @@ async function saveIn(
 ): Promise<SaveOutcome> {
   const height = draft.finalizedHeight === null ? null : draft.finalizedHeight.toString();
   if (await actionInFlight(tx, userId, height)) return { ok: false, reason: 'action_in_flight' };
+  const intent = draft.proposal.intent;
   let created: Awaited<ReturnType<typeof createProposal>>;
   try {
-    created = await createProposal(tx, userId, draft.proposal);
+    const linked = await withLinkedProposal(
+      tx,
+      userId,
+      draft.requestId,
+      {
+        kind: 'swap',
+        from: intent.from,
+        to: intent.to,
+        amount: intent.amount.value,
+        unit: intent.amount.unit,
+      },
+      () => createProposal(tx, userId, askedBy(draft.requestId, draft.proposal)),
+    );
+    if (!linked.ok) return linked;
+    created = linked.created;
   } catch (error) {
     return { ok: false, reason: expected(error, SAVE_REFUSALS) };
   }
   const proposalId = created.id;
-  await audit(tx, { kind: 'intent', proposalId, data: draft.intent });
+  await audit(tx, { kind: 'intent', proposalId, data: askedIntent(draft.requestId, draft.intent) });
   const data = { ...draft.simulation, changes: [...draft.simulation.changes] };
   await audit(tx, { kind: 'simulation', proposalId, data });
   await recordIssuedTransaction(tx, userId, proposalId, issuedRow(draft.issued));

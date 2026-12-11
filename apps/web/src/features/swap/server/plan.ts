@@ -33,6 +33,7 @@ function draftOf(
   );
   if (preview === null) return null;
   return {
+    requestId: input.requestId,
     finalizedHeight,
     proposal: {
       source: 'app',

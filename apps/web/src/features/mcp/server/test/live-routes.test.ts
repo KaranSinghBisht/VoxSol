@@ -68,7 +68,7 @@ describe('the switch on, and the site', () => {
     };
     const site = mcpSite(production, 'https://voxsol.app/mcp', log);
     expect(site.on && site.config.issuer).toBe('https://voxsol.app');
-    expect(site.on && site.config.scopes).toEqual(['read']);
+    expect(site.on && site.config.scopes).toEqual(['read', 'propose']);
     const disagreeing = { ...production, SITE_ORIGIN: 'https://evil.example' };
     expect(mcpSite(disagreeing, 'https://voxsol.app/mcp', log).on).toBe(false);
   });
@@ -78,7 +78,7 @@ describe('the switch on, and the site', () => {
     expect(resource).toMatchObject({
       resource: `${LOCAL}/mcp`,
       authorization_servers: [LOCAL],
-      scopes_supported: ['read'],
+      scopes_supported: ['read', 'propose'],
     });
     const server = (await (await authorizationServerRoute(at('/x'), ON)).json()) as object;
     expect(server).toMatchObject({ issuer: LOCAL, token_endpoint: `${LOCAL}/oauth/token` });
@@ -94,7 +94,7 @@ describe('the switch on, and the site', () => {
     const response = await mcpRoute(request, ON);
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toBe(
-      `Bearer resource_metadata="${LOCAL}/.well-known/oauth-protected-resource/mcp", scope="read"`,
+      `Bearer resource_metadata="${LOCAL}/.well-known/oauth-protected-resource/mcp", scope="read propose"`,
     );
     const other = await otherMethod('POST')(at('/mcp'), ON);
     expect([other.status, other.headers.get('allow')]).toEqual([405, 'POST']);

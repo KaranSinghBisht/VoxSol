@@ -61,7 +61,7 @@ function ConsentGate({ request, memory }: Pick<ConsentAccountProps, 'request' | 
 function SignedInConsent({ request, memory }: Pick<ConsentAccountProps, 'request' | 'memory'>) {
   const t = useTranslations('Connect');
   const auth = useTranslations('Auth');
-  const { state, decide, retry } = useConsent(request, memory);
+  const { state, decide, setAsk, retry } = useConsent(request, memory);
   switch (state.phase) {
     case 'loading':
       return <p role="status">{auth('loading')}</p>;
@@ -85,7 +85,7 @@ function SignedInConsent({ request, memory }: Pick<ConsentAccountProps, 'request
     case 'onboarding':
       return <Notice text={t('onboarding')} home />;
     default:
-      return <ConsentScreenView state={state} decide={decide} />;
+      return <ConsentScreenView state={state} decide={decide} setAsk={setAsk} />;
   }
 }
 

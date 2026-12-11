@@ -92,6 +92,8 @@ export interface StoredSwap {
 export interface SwapDraft {
   /** The finalized height the plan read, for the in-flight test: null when the RPC gave none. */
   readonly finalizedHeight: bigint | null;
+  /** The ask this plan approves. Absent when the user started the swap. */
+  readonly requestId?: string;
   readonly proposal: NewSwapProposal;
   readonly intent: IntentAudit;
   readonly simulation: SimulationAudit;
@@ -104,7 +106,12 @@ export type SaveOutcome =
   | { readonly ok: true; readonly response: PlanResponseJson }
   | {
       readonly ok: false;
-      readonly reason: 'too_many_pending' | 'too_many_this_hour' | 'action_in_flight';
+      readonly reason:
+        | 'too_many_pending'
+        | 'too_many_this_hour'
+        | 'action_in_flight'
+        | 'request_gone'
+        | 'request_mismatch';
     };
 
 /** What a winning claim writes in its transaction: the approval and signature entries. */

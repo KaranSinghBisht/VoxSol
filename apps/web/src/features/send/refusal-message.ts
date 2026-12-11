@@ -34,6 +34,8 @@ export const SEND_ERROR_MESSAGES = [
   'simulation_failed',
   'check_refused',
   'transaction_mismatch',
+  'request_gone',
+  'request_mismatch',
   'signature_invalid',
   'too_many_this_hour',
   'rate_limited',

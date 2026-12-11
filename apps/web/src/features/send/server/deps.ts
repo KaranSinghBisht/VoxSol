@@ -109,6 +109,8 @@ export interface ProposalDraft {
    * when the RPC gave none.
    */
   readonly finalizedHeight: bigint | null;
+  /** The ask this plan approves. Absent when the user started the payment. */
+  readonly requestId?: string;
   /** @voxsol/db's NewProposal, exactly: pass it to createProposal as it is. */
   readonly proposal: NewSendProposal;
   /** appendAudit({ kind: 'intent', proposalId: <the new ID>, data }) */
@@ -135,7 +137,12 @@ export type SaveOutcome =
   | {
       readonly ok: false;
       readonly reason:
-        'too_many_pending' | 'too_many_this_hour' | 'contact_gone' | 'send_in_flight';
+        | 'too_many_pending'
+        | 'too_many_this_hour'
+        | 'contact_gone'
+        | 'send_in_flight'
+        | 'request_gone'
+        | 'request_mismatch';
     };
 
 /** What a winning submit writes, in the same transaction as the claim. */

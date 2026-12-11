@@ -26,6 +26,8 @@ export interface ToolDeps {
   readonly holdings: (wallet: string, currency: CurrencyCode) => Promise<ToolHoldings>;
   /** A tool's failure, by class name only. */
   readonly log: ServerLog;
+  /** Asks, cancels and the pause. Read tools use `list` and `activity` only. */
+  readonly agent: AgentDeps;
 }
 
 export interface ToolAccount {
@@ -34,15 +36,114 @@ export interface ToolAccount {
 }
 
 export interface SavedContact {
+  /** The address book's row id. A send ask names this, never the label. */
+  readonly id: string;
   readonly name: string;
   readonly address: string;
 }
 
-export type ToolHoldings = Holdings & { readonly asOf: string };
+export type ToolHoldings = Holdings & {
+  readonly asOf: string;
+  /** Currency units per US dollar when prices were known, otherwise null. */
+  readonly perUsd: number | null;
+};
 
-/** Whose request this is, and what the tools may read for them. */
+/** One ask the tools may store. Times are the database clock's, as ISO text. */
+export interface CreatedAsk {
+  readonly id: string;
+  readonly expiresAt: string;
+  readonly contactEnding: string | null;
+  /** Whole seconds left, from the database clock. */
+  readonly secondsLeft: number;
+}
+
+/** Why an ask was not stored. The tool turns each into one fixed sentence. */
+export type AskRefusal = 'paused' | 'limited' | 'unknown_contact';
+
+export type AskResult = CreatedAsk | AskRefusal;
+
+export interface AgentStatusRow {
+  readonly id: string;
+  readonly kind: 'swap' | 'send';
+  readonly from: 'SOL' | 'USDC' | 'USDT' | null;
+  readonly to: 'SOL' | 'USDC' | 'USDT' | null;
+  readonly token: 'SOL' | 'USDC' | 'USDT' | null;
+  readonly amount: string;
+  readonly unit: 'token' | 'inr' | 'usd';
+  readonly status: 'pending' | 'declined' | 'cancelled' | 'expired';
+  /** Whole seconds left while the ask is still waiting, otherwise null. */
+  readonly secondsLeft: number | null;
+  readonly contactEnding: string | null;
+  readonly proposalStatus:
+    'pending' | 'approved' | 'submitted' | 'finalized' | 'failed' | 'expired' | 'cancelled' | null;
+}
+
+export interface AgentMovement {
+  readonly direction: 'in' | 'out';
+  readonly mint: string;
+  readonly amount: string;
+}
+
+export interface AgentActivityRow {
+  readonly kind: 'send' | 'swap';
+  readonly status: 'submitted' | 'finalized' | 'failed';
+  readonly createdAt: Date;
+  readonly recipientEnding: string | null;
+  readonly movements: readonly AgentMovement[];
+}
+
+/** A swap or a send as the propose tools hand it to the database. */
+export interface AgentSwapAsk {
+  readonly from: 'SOL' | 'USDC' | 'USDT';
+  readonly to: 'SOL' | 'USDC' | 'USDT';
+  readonly amount: string;
+  readonly unit: 'token' | 'inr' | 'usd';
+}
+
+export interface AgentSendAsk {
+  readonly token: 'SOL' | 'USDC' | 'USDT';
+  readonly amount: string;
+  readonly unit: 'token' | 'inr' | 'usd';
+  readonly contactId: string;
+}
+
+/**
+ * What the ask tools do, keyed by the token's user. Tests pass stand-ins.
+ * Nothing here lifts a pause, changes a limit, or returns a contact's name.
+ */
+export interface AgentDeps {
+  /** The operator's pause, read when the tool runs. */
+  readonly appPaused: () => boolean;
+  readonly createSwap: (
+    userId: string,
+    grantId: string,
+    clientName: string,
+    ask: AgentSwapAsk,
+  ) => Promise<AskResult>;
+  readonly createSend: (
+    userId: string,
+    grantId: string,
+    clientName: string,
+    ask: AgentSendAsk,
+  ) => Promise<AskResult>;
+  readonly cancel: (
+    userId: string,
+    grantId: string,
+    requestId: string,
+  ) => Promise<'cancelled' | 'too_late' | 'not_waiting'>;
+  readonly pause: (userId: string) => Promise<void>;
+  readonly list: (userId: string, grantId: string) => Promise<readonly AgentStatusRow[]>;
+  readonly activity: (userId: string) => Promise<readonly AgentActivityRow[]>;
+}
+
+/** Whose request this is, and what the tools may read or ask for them. */
 export interface ToolContext {
   readonly userId: string;
+  /** Empty when the token carried no grant: ask tools then store nothing. */
+  readonly grantId: string;
+  readonly clientName: string;
+  /** The site origin, the only address an ask tool may hand back. */
+  readonly origin: string;
   readonly deps: ToolDeps;
 }
 

@@ -32,6 +32,7 @@ function draftOf(
   const preview = buildSendPreview(simulated.observed, contact, valued.prices, input.language);
   if (preview === null) return null;
   return {
+    requestId: input.requestId,
     finalizedHeight,
     proposal: {
       source: 'app',

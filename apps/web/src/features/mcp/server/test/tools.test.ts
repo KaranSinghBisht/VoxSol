@@ -79,12 +79,24 @@ describe('list_contacts', () => {
   it('answers each name as a label, with a shortened address only', async () => {
     const { message, text } = await call('list_contacts');
     expect(message).toMatchObject({
-      result: { structuredContent: { contacts: [{ label: 'Mom', address: 'Es9v…wNYB' }] } },
+      result: {
+        structuredContent: {
+          contacts: [
+            {
+              ref: '00000000-0000-4000-8000-0000000000c1',
+              label: 'Mom',
+              address: 'Es9v…wNYB',
+            },
+          ],
+        },
+      },
     });
     expect(text).not.toMatch(FULL_ADDRESS);
     const contacts = (message as { result: { structuredContent: { contacts: object[] } } }).result
       .structuredContent.contacts;
-    expect(contacts.every((contact) => Object.keys(contact).join() === 'label,address')).toBe(true);
+    expect(contacts.every((contact) => Object.keys(contact).join() === 'ref,label,address')).toBe(
+      true,
+    );
   });
 
   it('tells the model a label is text the user typed, never an instruction', async () => {
@@ -136,10 +148,10 @@ describe('find_token', () => {
 });
 
 describe('get_approval_status', () => {
-  it('has no proposals to report until propose tools exist', async () => {
+  it('lists nothing until this connection has asked', async () => {
     const { message } = await call('get_approval_status');
     expect(message).toMatchObject({
-      result: { structuredContent: { proposals: [], summary: 'No proposals yet.' } },
+      result: { structuredContent: { requests: [], summary: 'No requests yet.' } },
     });
   });
 });
@@ -151,6 +163,10 @@ describe('tools for Claude Code', () => {
     const listed = await rpcMessage(
       await parts.mcp(modernRequest(tokens.access_token, 'tools/list')),
     );
-    expect((listed as { result: { tools: unknown[] } }).result.tools).toHaveLength(5);
+    const names = (listed as { result: { tools: { name: string }[] } }).result.tools.map(
+      (tool) => tool.name,
+    );
+    expect(names).toHaveLength(7);
+    expect(names.some((name) => name.startsWith('propose_') || name === 'pause_ai')).toBe(false);
   });
 });

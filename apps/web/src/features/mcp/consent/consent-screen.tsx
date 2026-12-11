@@ -5,21 +5,16 @@ import { useId } from 'react';
 import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import type { ConsentScreen } from './consent-api';
 import type { ConsentState } from './consent-flow';
+import { READ_LINES } from './read-lines';
 
 type Shown = Extract<ConsentState, { readonly screen: unknown }>;
 
-/** Exactly what a connection can read: one line per read tool (server/tools/registry.ts). */
-const READ_ITEMS = [
-  'readBalances',
-  'readContacts',
-  'readLimits',
-  'readTokens',
-  'readApprovals',
-] as const;
+const READ_ITEMS = [...new Set(Object.values(READ_LINES))];
 
 interface ConsentScreenProps {
   readonly state: Shown;
   readonly decide: (approve: boolean) => void;
+  readonly setAsk: (alsoAsk: boolean) => void;
 }
 
 /**
@@ -32,14 +27,14 @@ interface ConsentScreenProps {
  * are the client's name from the compiled list and two host names the
  * server derived from it. Nothing the client sent appears here.
  */
-export function ConsentScreenView({ state, decide }: ConsentScreenProps) {
+export function ConsentScreenView({ state, decide, setAsk }: ConsentScreenProps) {
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} className={CARD}>
       <WhoAsks screen={state.screen} titleId={titleId} />
       <WhatItReads screen={state.screen} />
       <WhereItGoes screen={state.screen} />
-      <Decision state={state} decide={decide} />
+      <Decision state={state} decide={decide} setAsk={setAsk} />
     </section>
   );
 }
@@ -100,8 +95,36 @@ function WhereItGoes({ screen }: { readonly screen: ConsentScreen }) {
   );
 }
 
+/** For a client that may ask as well as read: untick it, and the connection can only read. */
+function AskChoice({ state, setAsk }: Omit<ConsentScreenProps, 'decide'>) {
+  const t = useTranslations('Connect');
+  const client = state.screen.client.name;
+  if (!state.screen.offered.includes('propose')) return null;
+  return (
+    <>
+      <label className="flex items-start gap-3">
+        <input
+          type="checkbox"
+          className="mt-1 size-5 shrink-0"
+          checked={state.alsoAsk}
+          disabled={state.phase !== 'screen'}
+          onChange={(event) => {
+            setAsk(event.currentTarget.checked);
+          }}
+        />
+        <span>{t('alsoAsk', { client })}</span>
+      </label>
+      {state.alsoAsk && (
+        <p className="text-muted-foreground">
+          {t('canAsk', { client })} {t('waitsTenMinutes')} {t('canPause')}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** Allow and Refuse: each counts once, and only from the screen (consent-flow.ts). */
-function Decision({ state, decide }: ConsentScreenProps) {
+function Decision({ state, decide, setAsk }: ConsentScreenProps) {
   const t = useTranslations('Connect');
   const client = state.screen.client.name;
   const busy = state.phase !== 'screen';
@@ -110,6 +133,7 @@ function Decision({ state, decide }: ConsentScreenProps) {
   };
   return (
     <>
+      <AskChoice state={state} setAsk={setAsk} />
       <p className="rounded-lg border-2 border-border p-3 font-semibold">
         {t('onlyIfYouStarted', { client })}
       </p>

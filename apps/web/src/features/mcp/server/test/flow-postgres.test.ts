@@ -90,11 +90,17 @@ describe('the live wiring on Postgres (PGlite), end to end', () => {
       (t) => t.name,
     );
     expect(names.sort()).toEqual([
+      'cancel_request',
       'find_token',
+      'get_activity',
       'get_approval_status',
       'get_limits',
       'get_portfolio',
+      'get_quote',
       'list_contacts',
+      'pause_ai',
+      'propose_send',
+      'propose_swap',
     ]);
     const portfolio = await rpcMessage(
       await parts.mcp(

@@ -71,6 +71,8 @@ export const PlanRequest = z.strictObject({
   wallet: Base58Address,
   bookChange: z.number().int().min(1).max(MAX_CHANGE_NUMBER),
   language: z.enum(LANGUAGES),
+  /** Set when this plan approves one of the user's own asks. Absent otherwise. */
+  requestId: z.uuid().optional(),
 });
 export type PlanRequest = z.input<typeof PlanRequest>;
 
@@ -277,6 +279,10 @@ export const SEND_ERRORS = {
   check_refused: 422,
   /** Submit: not a transaction this server issued for this proposal. */
   transaction_mismatch: 422,
+  /** The named ask is not this user's, or it is no longer waiting. */
+  request_gone: 409,
+  /** The plan is not the ask's typed intent, so nothing was linked. */
+  request_mismatch: 422,
   /** Submit: the wallet's signature is missing or doesn't verify. */
   signature_invalid: 422,
   /** Ten proposals were made in the last hour. */

@@ -30,6 +30,7 @@ const CONFLICTS: ReadonlySet<DbErrorCode> = new Set<DbErrorCode>([
   'proposal_expired',
   'action_in_flight',
   'conflict',
+  'agent_paused',
   'wallet_mismatch',
   'wallet_taken',
 ]);
@@ -46,6 +47,8 @@ const NOT_FOUND: ReadonlySet<DbErrorCode> = new Set<DbErrorCode>([
 const LIMITS: ReadonlySet<DbErrorCode> = new Set<DbErrorCode>([
   'proposal_limit_pending',
   'proposal_limit_hourly',
+  'agent_request_limit_pending',
+  'agent_request_limit_hourly',
 ]);
 
 /**

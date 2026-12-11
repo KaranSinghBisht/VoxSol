@@ -3,7 +3,7 @@
 import { getAccessToken } from '@privy-io/react-auth';
 import { useEffect, useReducer } from 'react';
 import { openRequest, sendDecision } from './consent-api';
-import { consentStep, START, type ConsentState } from './consent-flow';
+import { consentStep, grantedScopes, START, type ConsentState } from './consent-flow';
 import type { FragmentRequest, RequestMemory } from './request-fragment';
 
 const API = { getToken: getAccessToken };
@@ -11,6 +11,7 @@ const API = { getToken: getAccessToken };
 export interface Consent {
   readonly state: ConsentState;
   readonly decide: (approve: boolean) => void;
+  readonly setAsk: (alsoAsk: boolean) => void;
   readonly retry: () => void;
 }
 
@@ -39,13 +40,18 @@ export function useConsent(request: FragmentRequest, memory: RequestMemory): Con
 
   const handle = state.phase === 'deciding' ? state.handle : null;
   const approve = state.phase === 'deciding' ? state.approve : null;
+  const offered = state.phase === 'deciding' ? state.screen.offered : null;
+  const alsoAsk = state.phase === 'deciding' ? state.alsoAsk : null;
   useEffect(() => {
-    if (handle === null || approve === null) return;
+    if (handle === null || approve === null || offered === null || alsoAsk === null) return;
     // Not aborted on unmount: once tapped, the decision stands.
-    void sendDecision(handle, approve, new AbortController().signal, API).then((outcome) => {
-      dispatch({ type: 'decided', outcome });
-    });
-  }, [handle, approve]);
+    const scopes = approve ? grantedScopes(offered, alsoAsk) : [];
+    void sendDecision(handle, approve, new AbortController().signal, API, scopes).then(
+      (outcome) => {
+        dispatch({ type: 'decided', outcome });
+      },
+    );
+  }, [handle, approve, offered, alsoAsk]);
 
   const leaveTo = state.phase === 'leaving' ? state.url : null;
   const done = FINISHED.has(state.phase);
@@ -58,6 +64,9 @@ export function useConsent(request: FragmentRequest, memory: RequestMemory): Con
     state,
     decide: (yes) => {
       dispatch({ type: 'decide', approve: yes });
+    },
+    setAsk: (alsoAsk) => {
+      dispatch({ type: 'setAsk', alsoAsk });
     },
     retry: () => {
       dispatch({ type: 'retry' });

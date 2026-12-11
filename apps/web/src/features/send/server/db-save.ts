@@ -6,6 +6,11 @@ import {
   actionInFlight,
   type Tx,
 } from '@voxsol/db';
+import {
+  askedBy,
+  askedIntent,
+  withLinkedProposal,
+} from '@/features/agent-requests/server/take-request';
 import type { AuditWriter } from '@/server/audit-trail';
 import type { PlanAnswer, ProposalDraft, SaveOutcome } from './deps';
 
@@ -37,25 +42,49 @@ export async function saveProposalIn(
 ): Promise<SaveOutcome> {
   const height = draft.finalizedHeight === null ? null : draft.finalizedHeight.toString();
   if (await actionInFlight(tx, userId, height)) return { ok: false, reason: 'send_in_flight' };
-  let created: Awaited<ReturnType<typeof createProposal>>;
-  try {
-    created = await createProposal(tx, userId, draft.proposal);
-  } catch (error) {
-    const reason = error instanceof DbError ? SAVE_REFUSALS[error.code] : undefined;
-    if (reason === undefined) throw error;
-    return { ok: false, reason };
-  }
-  const proposalId = created.id;
-  await audit(tx, { kind: 'intent', proposalId, data: draft.intent });
+  const created = await linkedSend(tx, userId, draft);
+  if (!created.ok) return created;
+  const asked = askedIntent(draft.requestId, draft.intent);
+  await audit(tx, { kind: 'intent', proposalId: created.id, data: asked });
   const { simulation } = draft;
   const data = { ...simulation, changes: [...simulation.changes] };
-  await audit(tx, { kind: 'simulation', proposalId, data });
+  await audit(tx, { kind: 'simulation', proposalId: created.id, data });
   const { issued } = draft;
-  await recordIssuedTransaction(tx, userId, proposalId, {
+  await recordIssuedTransaction(tx, userId, created.id, {
     messageHash: issued.messageHash,
     lastValidBlockHeight: issued.lastValidBlockHeight.toString(),
     networkFee: issued.networkFee.toString(),
     accountDeposit: issued.accountDeposit.toString(),
   });
-  return { ok: true, response: respond(proposalId, created.expiresAt) };
+  return { ok: true, response: respond(created.id, created.expiresAt) };
+}
+
+/** Claim, create and link. A limit is returned; a gone link throws and rolls back. */
+async function linkedSend(
+  tx: Tx,
+  userId: string,
+  draft: ProposalDraft,
+): Promise<{ ok: false; reason: SaveRefusal } | { ok: true; id: string; expiresAt: Date }> {
+  const intent = draft.proposal.intent;
+  try {
+    const linked = await withLinkedProposal(
+      tx,
+      userId,
+      draft.requestId,
+      {
+        kind: 'send',
+        token: intent.token,
+        amount: intent.amount.value,
+        unit: intent.amount.unit,
+        contactId: draft.proposal.bounds.contactId,
+      },
+      () => createProposal(tx, userId, askedBy(draft.requestId, draft.proposal)),
+    );
+    if (!linked.ok) return linked;
+    return { ok: true, id: linked.created.id, expiresAt: linked.created.expiresAt };
+  } catch (error) {
+    const reason = error instanceof DbError ? SAVE_REFUSALS[error.code] : undefined;
+    if (reason === undefined) throw error;
+    return { ok: false, reason };
+  }
 }

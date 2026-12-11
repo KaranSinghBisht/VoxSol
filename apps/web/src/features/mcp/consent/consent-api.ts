@@ -89,18 +89,23 @@ export type DecisionAnswer =
 
 const Decided = z.strictObject({ redirect: z.string().refine(isSafeRedirect) });
 
-/** POST /api/mcp/consent: the user's tap. Only `read` is ever approved in this beta. */
+/**
+ * POST /api/mcp/consent: the user's tap. Allow grants `scopes`, which the
+ * server checks against what it offered; left out, they are read only.
+ */
 export function sendDecision(
   handle: string,
   approve: boolean,
   signal: AbortSignal,
   deps: ApiCallDeps,
+  scopes?: readonly ('read' | 'propose')[],
 ): Promise<ApiOutcome<DecisionAnswer>> {
+  const granted = approve ? [...(scopes ?? ['read'])] : [];
   return callApi<DecisionAnswer>(
     {
       path: '/api/mcp/consent',
       method: 'POST',
-      body: { request: handle, approve, scopes: approve ? ['read'] : [] },
+      body: { request: handle, approve, scopes: granted },
       signal,
       read: (body) => {
         const decided = Decided.safeParse(body);

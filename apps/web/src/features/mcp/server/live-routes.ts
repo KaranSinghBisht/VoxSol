@@ -84,7 +84,21 @@ export const revokeRoute: Live = oauth((request, _config, store) =>
 /** Tools without a database: never reached, since no token can be checked without one. */
 function noDatabaseTools(): ToolDeps {
   const fail = () => Promise.reject(new DbError('unavailable'));
-  return { account: fail, contacts: fail, holdings: fail, log: logServerError };
+  return {
+    account: fail,
+    contacts: fail,
+    holdings: fail,
+    log: logServerError,
+    agent: {
+      appPaused: () => false,
+      createSwap: fail,
+      createSend: fail,
+      cancel: fail,
+      pause: fail,
+      list: fail,
+      activity: fail,
+    },
+  };
 }
 
 let instanceEndpoint: { readonly issuer: string; readonly serve: Live } | null = null;

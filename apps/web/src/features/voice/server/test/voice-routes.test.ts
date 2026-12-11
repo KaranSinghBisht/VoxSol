@@ -69,6 +69,7 @@ describe('with the switch off', () => {
       'on with a key holding a space',
       { ...ENV, VOICE_ENABLED: '1', SARVAM_API_KEY: 'a b c d e f g h i j' },
     ],
+    ['on, with the app pause set', { ...ON, AI_PAUSED: '1' }],
   ])('every route answers 404 when the switch is %s, before any token check', async (_n, env) => {
     const provider = fakeProvider();
     const { transcribe, speak, status } = routes(provider);

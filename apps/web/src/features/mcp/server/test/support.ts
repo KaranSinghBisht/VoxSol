@@ -5,9 +5,9 @@ import { SCOPES } from '../scopes';
 /** The site as production names it; the consent routes' own requests come from the kit's test origin. */
 export const ISSUER = 'https://voxsol.app';
 /**
- * Served with both scopes, as it will be once a propose tool exists, so
- * these tests keep proving the propose path (the ceilings, Claude Code's
- * cut, unticking). LIVE_CONFIG is what the site serves today: `read` only.
+ * Served with both scopes, as the live site does once propose tools exist.
+ * LIVE_CONFIG stays read only so tests can still prove a read-only offer:
+ * read alone remains grantable, and its 401 asks for read only.
  */
 export const CONFIG: McpConfig = mcpConfig(ISSUER, SCOPES) ?? fail();
 export const LIVE_CONFIG: McpConfig = mcpConfig(ISSUER, ['read']) ?? fail();

@@ -1,5 +1,6 @@
 import 'server-only';
 import type { EnvSource } from '@/features/auth/public-env';
+import { aiPausedByApp } from '@/features/agent-requests/server/ai-paused';
 import { createRequestBudget, type RequestBudget } from '@/security/request-budget';
 import { methodNotAllowed } from '@/server/route-answers';
 import type { RouteContext, RouteDeps, UserRoute } from '@/server/user-route';
@@ -47,6 +48,7 @@ export function voiceRoute(
   const providerFor = deps.providerFor ?? ((config: VoiceConfig) => createSarvamProvider(config));
   const resolver = deps.resolver ?? ruleResolver;
   return (request: Request, routeDeps: RouteDeps, context?: RouteContext) => {
+    if (aiPausedByApp(routeDeps.env)) return Promise.resolve(voiceOff());
     const config = readVoiceConfig(routeDeps.env);
     if (config === null) return Promise.resolve(voiceOff());
     return build({ provider: providerFor(config), resolver, budget })(request, routeDeps, context);
@@ -55,5 +57,6 @@ export function voiceRoute(
 
 /** Any other method on a voice route: 404 while voice is off, 405 in JSON while it is on. */
 export function otherVoiceMethod(env: EnvSource, allow: string): Response {
-  return readVoiceConfig(env) === null ? voiceOff() : methodNotAllowed(allow);
+  if (aiPausedByApp(env) || readVoiceConfig(env) === null) return voiceOff();
+  return methodNotAllowed(allow);
 }

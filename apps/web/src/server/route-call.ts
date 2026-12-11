@@ -166,8 +166,14 @@ function transactionFor<Code extends string>(
         return answer;
       });
     } catch (error) {
-      if (error instanceof Refused) return error.answer;
-      throw error;
+      if (!(error instanceof Refused)) throw error;
+      // A retry can overlap the first try and be refused because of what that
+      // try has just done (the request it named is taken, say). Its answer is
+      // the true one, and failed() below sends it.
+      if (idempotency !== null && (await checkKey(db, user.id, idempotency)).kind === 'answered') {
+        throw new DbError('idempotency_key_taken');
+      }
+      return error.answer;
     }
   };
 }

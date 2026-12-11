@@ -96,7 +96,7 @@ function challenge(): McpCheck {
       });
       await response.arrayBuffer();
       const header = response.headers.get('www-authenticate');
-      const wanted = `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="read"`;
+      const wanted = `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="read propose"`;
       const problems = [
         ...statusIs(response, 401),
         ...(header === wanted ? [] : [`challenge is ${String(header)}`]),
@@ -200,7 +200,7 @@ export function mcpChecks(mode: McpMode, page: PageCheck): readonly McpCheck[] {
     discovery('/.well-known/oauth-protected-resource/mcp', (origin) => ({
       resource: `${origin}/mcp`,
       authorization_servers: [origin],
-      scopes_supported: ['read'],
+      scopes_supported: ['read', 'propose'],
     })),
     discovery('/.well-known/oauth-authorization-server', (origin) => ({
       issuer: origin,
@@ -208,7 +208,7 @@ export function mcpChecks(mode: McpMode, page: PageCheck): readonly McpCheck[] {
       token_endpoint: `${origin}/oauth/token`,
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
-      scopes_supported: ['read'],
+      scopes_supported: ['read', 'propose'],
     })),
     challenge(),
     knownClient(),

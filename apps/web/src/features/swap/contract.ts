@@ -42,6 +42,8 @@ export const PlanRequest = z.strictObject({
   intent: SwapIntent,
   wallet: Base58Address,
   language: z.enum(LANGUAGES),
+  /** Set when this plan approves one of the user's own asks. Absent otherwise. */
+  requestId: z.uuid().optional(),
 });
 export type PlanRequest = z.input<typeof PlanRequest>;
 
@@ -226,6 +228,10 @@ export const SWAP_ERRORS = {
   simulation_failed: 422,
   check_refused: 422,
   transaction_mismatch: 422,
+  /** The named ask is not this user's, or it is no longer waiting. */
+  request_gone: 409,
+  /** The plan is not the ask's typed intent, so nothing was linked. */
+  request_mismatch: 422,
   signature_invalid: 422,
   too_many_this_hour: 429,
   rate_limited: 429,

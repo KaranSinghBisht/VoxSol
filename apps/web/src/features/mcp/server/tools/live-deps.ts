@@ -3,6 +3,7 @@ import { getAddressBook, getUser, type Db } from '@voxsol/db';
 import type { EnvSource } from '@/features/auth/public-env';
 import { isSupportedCurrency, type CurrencyCode } from '@/features/portfolio/currencies';
 import { logServerError } from '@/observability/server-log';
+import { liveAgent } from './agent-live';
 import { loadToolHoldings } from './portfolio-source';
 import type { ToolDeps } from './tool-kit';
 
@@ -28,9 +29,14 @@ export function liveToolDeps(db: Db, env: EnvSource): ToolDeps {
     },
     contacts: async (userId) => {
       const book = await getAddressBook(db, userId);
-      return book.contacts.map((contact) => ({ name: contact.name, address: contact.address }));
+      return book.contacts.map((contact) => ({
+        id: contact.id,
+        name: contact.name,
+        address: contact.address,
+      }));
     },
     holdings: (wallet, currency) => loadToolHoldings(wallet, currency, env),
     log: logServerError,
+    agent: liveAgent(db, env),
   };
 }

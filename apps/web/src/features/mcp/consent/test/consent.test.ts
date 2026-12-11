@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ok, SIGNED_OUT, unavailable } from '@/features/auth/api-outcome';
 import { isSafeRedirect, openRequest, sendDecision, type ConsentScreen } from '../consent-api';
-import { consentStep, START } from '../consent-flow';
+import { consentStep, grantedScopes, START } from '../consent-flow';
+import { TOOLS } from '../../server/tools/registry';
+import { READ_LINES } from '../read-lines';
 import {
   requestFromFragment,
   sessionRequestMemory,
@@ -127,6 +129,13 @@ describe('the consent calls', () => {
   });
 });
 
+describe('what the page says an app can read', () => {
+  it('has a line for every tool that reads', () => {
+    const reading = TOOLS.filter((tool) => tool.scope === 'read').map((tool) => tool.name);
+    expect(Object.keys(READ_LINES).sort()).toEqual(reading.sort());
+  });
+});
+
 describe('the consent flow', () => {
   const screen = consentStep(START, {
     type: 'opened',
@@ -134,9 +143,20 @@ describe('the consent flow', () => {
   });
 
   it('waits on the screen for an explicit tap, which counts once', () => {
-    expect(screen).toEqual({ phase: 'screen', screen: SCREEN, handle: HANDLE });
+    expect(screen).toEqual({
+      phase: 'screen',
+      screen: SCREEN,
+      handle: HANDLE,
+      alsoAsk: false,
+    });
     const deciding = consentStep(screen, { type: 'decide', approve: true });
-    expect(deciding).toEqual({ phase: 'deciding', screen: SCREEN, handle: HANDLE, approve: true });
+    expect(deciding).toEqual({
+      phase: 'deciding',
+      screen: SCREEN,
+      handle: HANDLE,
+      approve: true,
+      alsoAsk: false,
+    });
     expect(consentStep(deciding, { type: 'decide', approve: false })).toBe(deciding);
     const leaving = consentStep(deciding, {
       type: 'decided',
@@ -157,6 +177,32 @@ describe('the consent flow', () => {
     const deciding = consentStep(screen, { type: 'decide', approve: false });
     expect(consentStep(deciding, { type: 'decided', outcome: ok({ kind: 'unknown' }) })).toEqual({
       phase: 'unknown',
+    });
+  });
+
+  it('ticks propose only when it was offered, and an untick is not granted', () => {
+    const offered: ConsentScreen = { ...SCREEN, offered: ['read', 'propose'] };
+    const opened = consentStep(START, {
+      type: 'opened',
+      outcome: ok({ kind: 'screen', screen: offered, handle: HANDLE }),
+    });
+    expect(opened).toMatchObject({ phase: 'screen', alsoAsk: true });
+    const cleared = consentStep(opened, { type: 'setAsk', alsoAsk: false });
+    expect(cleared).toMatchObject({ phase: 'screen', alsoAsk: false });
+    expect(consentStep(cleared, { type: 'decide', approve: true })).toMatchObject({
+      phase: 'deciding',
+      alsoAsk: false,
+    });
+    expect(grantedScopes(offered.offered, false)).toEqual(['read']);
+    expect(grantedScopes(offered.offered, true)).toEqual(['read', 'propose']);
+    expect(grantedScopes(SCREEN.offered, true)).toEqual(['read']);
+    const readOnly = consentStep(START, {
+      type: 'opened',
+      outcome: ok({ kind: 'screen', screen: SCREEN, handle: HANDLE }),
+    });
+    expect(consentStep(readOnly, { type: 'setAsk', alsoAsk: true })).toMatchObject({
+      phase: 'screen',
+      alsoAsk: false,
     });
   });
 });

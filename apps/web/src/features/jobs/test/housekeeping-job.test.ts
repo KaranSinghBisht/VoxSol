@@ -1,8 +1,10 @@
 import {
   DbError,
+  expireAllAgentRequests,
   expireAllOverdueProposals,
   listSubmittedProposals,
   listSubmittedSends,
+  pruneAgentRequests,
   pruneAppLogs,
   pruneIdempotencyKeys,
   pruneOAuth,
@@ -20,6 +22,12 @@ function setup(overrides: Partial<HousekeepingDeps> = {}) {
   const pruneOAuthRows = vi.fn<HousekeepingDeps['pruneOAuth']>(() => Promise.resolve(5));
   const settle = vi.fn<HousekeepingDeps['settle']>(() => Promise.resolve(1));
   const settleSwaps = vi.fn<HousekeepingDeps['settleSwaps']>(() => Promise.resolve(1));
+  const expireAgentRequests = vi.fn<HousekeepingDeps['expireAgentRequests']>(() =>
+    Promise.resolve(4),
+  );
+  const pruneAgentRequests = vi.fn<HousekeepingDeps['pruneAgentRequests']>(() =>
+    Promise.resolve(6),
+  );
   const deps: HousekeepingDeps = {
     access: () => ({ ok: true, db: POOL }),
     expire,
@@ -28,6 +36,8 @@ function setup(overrides: Partial<HousekeepingDeps> = {}) {
     pruneOAuth: pruneOAuthRows,
     settle,
     settleSwaps,
+    expireAgentRequests,
+    pruneAgentRequests,
     ...overrides,
   };
   return {
@@ -38,6 +48,8 @@ function setup(overrides: Partial<HousekeepingDeps> = {}) {
     pruneOAuthRows,
     settle,
     settleSwaps,
+    expireAgentRequests,
+    pruneAgentRequests,
   };
 }
 
@@ -54,6 +66,8 @@ describe('the housekeeping job', () => {
         prunedOAuthRows: 5,
         settledSends: 1,
         settledSwaps: 1,
+        expiredAgentRequests: 4,
+        prunedAgentRequests: 6,
       },
       log: {
         expiredProposals: 2,
@@ -62,12 +76,16 @@ describe('the housekeeping job', () => {
         prunedOAuthRows: 5,
         settledSends: 1,
         settledSwaps: 1,
+        expiredAgentRequests: 4,
+        prunedAgentRequests: 6,
         expireFailure: null,
         pruneFailure: null,
         pruneKeysFailure: null,
         pruneOAuthFailure: null,
         settleFailure: null,
         settleSwapsFailure: null,
+        expireAgentRequestsFailure: null,
+        pruneAgentRequestsFailure: null,
       },
     });
     for (const work of [expire, prune, pruneKeys, pruneOAuthRows]) {
@@ -102,11 +120,28 @@ describe('the housekeeping job', () => {
   });
 
   it('says what is missing when the database is not set up, and touches nothing', async () => {
-    const { job, expire, prune, pruneKeys, pruneOAuthRows, settle } = setup({
+    const {
+      job,
+      expire,
+      prune,
+      pruneKeys,
+      pruneOAuthRows,
+      settle,
+      expireAgentRequests,
+      pruneAgentRequests,
+    } = setup({
       access: () => ({ ok: false, reason: 'certificate_missing' }),
     });
     expect(await job.run({})).toEqual({ kind: 'not_configured', reason: 'certificate_missing' });
-    for (const work of [expire, prune, pruneKeys, pruneOAuthRows, settle]) {
+    for (const work of [
+      expire,
+      prune,
+      pruneKeys,
+      pruneOAuthRows,
+      settle,
+      expireAgentRequests,
+      pruneAgentRequests,
+    ]) {
       expect(work).not.toHaveBeenCalled();
     }
   });
@@ -133,6 +168,8 @@ describe('the housekeeping job', () => {
       pruneOAuth: out,
       settle: out,
       settleSwaps: out,
+      expireAgentRequests: out,
+      pruneAgentRequests: out,
     });
     expect(await job.run({})).toMatchObject({
       kind: 'alert',
@@ -149,6 +186,10 @@ describe('the housekeeping job', () => {
         'settle_failed',
         'db_unavailable',
         'settle_swaps_failed',
+        'db_unavailable',
+        'expire_agent_requests_failed',
+        'db_unavailable',
+        'prune_agent_requests_failed',
         'db_unavailable',
       ],
     });
@@ -176,6 +217,14 @@ describe('the housekeeping job', () => {
       .fn<HousekeepingDeps['settleSwaps']>()
       .mockResolvedValueOnce(1)
       .mockResolvedValue(0);
+    const expireAgentRequests = vi
+      .fn<HousekeepingDeps['expireAgentRequests']>()
+      .mockResolvedValueOnce(2)
+      .mockResolvedValue(0);
+    const pruneAgentRequestRows = vi
+      .fn<HousekeepingDeps['pruneAgentRequests']>()
+      .mockResolvedValueOnce(3)
+      .mockResolvedValue(0);
     const { job } = setup({
       expire,
       prune,
@@ -183,6 +232,8 @@ describe('the housekeeping job', () => {
       pruneOAuth: pruneOAuthRows,
       settle,
       settleSwaps,
+      expireAgentRequests,
+      pruneAgentRequests: pruneAgentRequestRows,
     });
     await job.run({});
     expect(await job.run({})).toMatchObject({
@@ -194,6 +245,8 @@ describe('the housekeeping job', () => {
         prunedOAuthRows: 0,
         settledSends: 0,
         settledSwaps: 0,
+        expiredAgentRequests: 0,
+        prunedAgentRequests: 0,
       },
     });
   });
@@ -217,6 +270,8 @@ describe('the housekeeping job with the real @voxsol/db functions', () => {
       pruneOAuth: (pool) => pruneOAuth(pool),
       settle: (pool) => listSubmittedSends(pool, 25).then((sends) => sends.length),
       settleSwaps: (pool) => listSubmittedProposals(pool, 'swap', 25).then((swaps) => swaps.length),
+      expireAgentRequests: (pool) => expireAllAgentRequests(pool),
+      pruneAgentRequests: (pool) => pruneAgentRequests(pool),
     });
     const outcome = await job.run({});
     expect(outcome).toMatchObject({
@@ -234,6 +289,10 @@ describe('the housekeeping job with the real @voxsol/db functions', () => {
         'settle_failed',
         'db_unavailable',
         'settle_swaps_failed',
+        'db_unavailable',
+        'expire_agent_requests_failed',
+        'db_unavailable',
+        'prune_agent_requests_failed',
         'db_unavailable',
       ],
     });

@@ -1,6 +1,8 @@
 import 'server-only';
 import {
+  expireAllAgentRequests,
   expireAllOverdueProposals,
+  pruneAgentRequests,
   pruneAppLogs,
   pruneIdempotencyKeys,
   pruneOAuth,
@@ -25,6 +27,10 @@ export interface HousekeepingDeps {
   readonly settle: (db: Db, env: EnvSource) => Promise<number>;
   /** Settles submitted swaps nobody is following (settle-swaps.ts); how many it settled. */
   readonly settleSwaps: (db: Db, env: EnvSource) => Promise<number>;
+  /** Marks overdue asks expired (migration 0016). */
+  readonly expireAgentRequests: (db: Db) => Promise<number>;
+  /** Deletes decided asks older than 30 days. */
+  readonly pruneAgentRequests: (db: Db) => Promise<number>;
 }
 
 const DEFAULTS: HousekeepingDeps = {
@@ -35,6 +41,8 @@ const DEFAULTS: HousekeepingDeps = {
   pruneOAuth,
   settle: (db, env) => settleSends(db, env),
   settleSwaps: (db, env) => settleSwaps(db, env),
+  expireAgentRequests: expireAllAgentRequests,
+  pruneAgentRequests,
 };
 
 /** One step's result: a count, or why it failed, in fixed words. */
@@ -59,6 +67,8 @@ export interface HousekeepingSteps {
   readonly prunedOAuth: Step;
   readonly settled: Step;
   readonly settledSwaps: Step;
+  readonly expiredAgentRequests: Step;
+  readonly prunedAgentRequests: Step;
 }
 
 /**
@@ -81,6 +91,8 @@ export function housekeepingJob(deps: HousekeepingDeps = DEFAULTS): Job {
       const prunedOAuth = await step(() => deps.pruneOAuth(access.db));
       const settled = await step(() => deps.settle(access.db, env));
       const settledSwaps = await step(() => deps.settleSwaps(access.db, env));
+      const expiredAgentRequests = await step(() => deps.expireAgentRequests(access.db));
+      const prunedAgentRequests = await step(() => deps.pruneAgentRequests(access.db));
       return housekeepingOutcome({
         expired,
         pruned,
@@ -88,6 +100,8 @@ export function housekeepingJob(deps: HousekeepingDeps = DEFAULTS): Job {
         prunedOAuth,
         settled,
         settledSwaps,
+        expiredAgentRequests,
+        prunedAgentRequests,
       });
     },
   };
@@ -115,6 +129,18 @@ const STEPS = [
     count: 'settledSwaps',
     failure: 'settleSwapsFailure',
     reason: 'settle_swaps_failed',
+  },
+  {
+    step: 'expiredAgentRequests',
+    count: 'expiredAgentRequests',
+    failure: 'expireAgentRequestsFailure',
+    reason: 'expire_agent_requests_failed',
+  },
+  {
+    step: 'prunedAgentRequests',
+    count: 'prunedAgentRequests',
+    failure: 'pruneAgentRequestsFailure',
+    reason: 'prune_agent_requests_failed',
   },
 ] as const;
 

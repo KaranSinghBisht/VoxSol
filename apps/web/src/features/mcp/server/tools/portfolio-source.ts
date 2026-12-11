@@ -44,6 +44,7 @@ export async function loadToolHoldings(
   const balances = await sources.balances(wallet as Address, keys.keys.helius);
   const jupiter = keys.keys.jupiter;
   let holdings = buildUnpricedHoldings(balances, currency);
+  let perUsd: number | null = null;
   if (jupiter !== null) {
     try {
       const [prices, fx] = await Promise.all([
@@ -51,9 +52,14 @@ export async function loadToolHoldings(
         fxQuote(currency, sources),
       ]);
       holdings = buildHoldings(balances, prices, fx);
+      perUsd = fx.rate;
     } catch (error) {
       if (!(error instanceof UpstreamError)) throw error;
     }
   }
-  return { ...holdings, asOf: new Date(balances.fetchedAt ?? Date.now()).toISOString() };
+  return {
+    ...holdings,
+    asOf: new Date(balances.fetchedAt ?? Date.now()).toISOString(),
+    perUsd,
+  };
 }
