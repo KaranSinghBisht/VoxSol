@@ -1,0 +1,138 @@
+# What could go wrong, and what stops it
+
+For the person reviewing VoxSol, and for anyone deciding whether to trust it. It says who could try to hurt a user, what stops them, where in the code that lives, and what we already know is not good enough. Written 11 December 2026, for branch `v2`.
+
+Found a hole? [SECURITY.md](../SECURITY.md) says how to tell us privately. If you are here to review, start at [What to try to break](#what-to-try-to-break).
+
+## VoxSol in one page
+
+A Solana wallet in the browser. You sign in with Google, Privy makes you a wallet, and you can hold, send and swap SOL, USDC and USDT. You can say or type what you want, and (switched off today) let Claude read your account. Before anything is signed, the browser works out for itself what the transaction will do, says so in your language, and asks for your passkey.
+
+```mermaid
+flowchart LR
+  subgraph yours [Your device]
+    page[VoxSol's page]
+    privy[Privy's frame]
+  end
+  server[VoxSol's server, Mumbai] --- db[(Postgres)]
+  server --> jup[Jupiter's API]
+  server --> helius[Helius]
+  claude[Claude] -. read only, off .-> server
+  page -- asks for a transaction --> server
+  page -- checks it for itself --> rpc[The browser's own Solana node]
+  page -- passkey --> privy
+  rpc --> chain[(Solana)]
+  jup --> chain
+```
+
+One idea holds it up: **our own server is not trusted.** It proposes; the browser checks; you approve. If the server, its database or anyone it asks is hacked or wrong, the worst should be that VoxSol stops working or says something untrue, not that money moves.
+
+## What there is to take
+
+| What                                                        | Where it lives                                                                                                                                                      | If it is stolen                                                                                                                                                |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The key to your wallet                                      | With Privy: split in two, joined only inside a secure enclave, after your sign-in and your passkey or authenticator code. Privy remembers that code for two minutes | Everything in the wallet                                                                                                                                       |
+| The key to an AI allowance (built, switched off)            | In your browser, made so that it cannot be copied out                                                                                                               | Up to the limits the blockchain enforces, until you press Stop                                                                                                 |
+| Our own keys: Helius, Jupiter, the database, the daily jobs | Vercel                                                                                                                                                              | Our data and our bills. No key on our servers can move anyone's money, and the Privy secret that could help is deliberately not there                          |
+| What we know about people                                   | Postgres, in Mumbai                                                                                                                                                 | Privy ID, wallet address, contacts' names and addresses, what was sent and swapped, an audit log. Never a name, email, photo, voice recording or sign-in token |
+
+## Who could try, and what stops them
+
+### Somebody inside our server
+
+They broke in, or stole its logins, or a data source it asks is lying. **What stops them taking money:**
+
+- The browser decodes every transaction, allows only a short list of instructions, simulates it on its own Solana node, and compares the result with an approval built from what _you_ typed and from contacts _you_ signed (`packages/solana`, `features/send/approval.ts`, `features/swap/approval.ts`).
+- After the passkey, it checks that what came back is byte for byte what it checked, with your signature and nothing else added.
+- It holds a swap to SOL's price from Pyth, read from the chain, so a bad quote is refused (`features/swap/rate-bound.ts`).
+- A contact is a message your wallet signed. The server cannot add one, change one or bring one back (`packages/solana/src/message`).
+
+**What they can still do:** stop VoxSol working; show a wrong balance, price or history; hide that an address is sanctioned; keep up to about 1% of a SOL swap (0.3% between stablecoins) on top of the fee the sheet shows. On a device that has never seen your address book, they can show you an old copy of it, with a contact you since removed.
+
+### Somebody inside our page
+
+They got a Vercel, GitHub, npm, DNS or Privy login, or poisoned a package. **This is the biggest risk we have, and nothing in this code can remove it:** a hacked page can skip every check above, and ask for your passkey on anything. Within the two minutes Privy remembers it, it may not need to ask.
+
+What makes it harder: the page's content policy runs only scripts we shipped, with a fresh nonce on every load; no analytics and no ads, and the only script from elsewhere is Cloudflare's CAPTCHA, at sign-in; every dependency pinned and audited on each push; a build goes live only after both test jobs pass; the domain's DNS is signed. What makes it smaller: invite-only, small balances, 10,000 rupees at most per transaction (a limit in our code, so it does not bind a hacked page).
+
+### Somebody inside the browser's Solana node
+
+The browser trusts one provider (PublicNode) for what is on the chain. A lying node could fake a simulation. It could not make a transaction, so it would need our server's help, and even then the bytes you sign are checked without it: who is paid, how much leaves, and the least that must arrive. There is no second provider to compare with yet.
+
+### Somebody who sends you things
+
+Anyone can send tokens or a few lamports to any address. Spam is hidden. You can pay only a contact you signed, and a contact's address is one you pasted, never one picked from your history, where look-alikes are planted. Lamports sent to a token address you have not opened used to block your swaps and sends; since 11 December they do not (`packages/solana/test/unopened.test.ts`).
+
+### Claude, or a web page talking to Claude
+
+Switched off today. When on: Claude can read balances and contacts' names, with every address shortened. It cannot move money, loosen a limit or see a full address. Next it will be able to _ask_ for a swap or a payment, and a request will start nothing until you press the button yourself.
+
+**Known hole:** somebody could send you a link that, if you follow it and tap Allow, connects _their_ Claude to _your_ account to read it. Only Claude's side can refuse that. Until a test with two accounts shows that it does, the connection stays off for everyone but the owner (`features/mcp/README.md`).
+
+### Somebody's voice, or words you did not mean
+
+Words never approve anything. They fill in a form. No language model is in this path today: a rule-based parser reads the words, refuses anything that looks like an address, and the sentence you hear is written by code from the simulation (`packages/commands`, `packages/spoken-preview`).
+
+### Somebody with your phone, or your Google account
+
+Either one is not enough: signing needs your passkey or your authenticator code. The other danger is losing both yourself, because Privy cannot let you back in. So the app asks you to set up a second sign-in and a second factor, and lets you export your key.
+
+### Another VoxSol user
+
+Every route takes _who you are_ from a checked Privy token, never from the request, and every query is limited to that user. The database allows only the app's own login. It does **not** limit that login to one user's rows, so a mistake in a query would not be caught there.
+
+### Jupiter and Swig
+
+Other people's programs, upgraded without notice.
+
+- **Jupiter:** its API is not trusted. Its program is bounded by the simulation and by its own on-chain minimum, and the browser refuses a route whose layout it does not know.
+- **Swig** (which holds an AI allowance's limits): the app pins the exact build our tests ran against and refuses to set up, pay or trade on any other. Stop AI and Move funds home keep working. Swig's latest build has published source but has not been independently verified.
+
+### Us
+
+We can change the code, read the database and switch things off. We cannot move or freeze anyone's money. The audit log is chained, so a changed entry shows, but we could rewrite a whole chain: nothing outside holds a copy.
+
+## What to try to break
+
+Each of these should be true. If you can make one false, that is the report we want.
+
+| #   | Should always be true                                                                                                       | Where                                                             |
+| --- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 1   | What your wallet signs does what the sheet said and nothing else, whatever our server, Jupiter's API or the simulation says | `packages/solana/src/verify`, `src/check`, `src/observe`          |
+| 2   | Nothing is signed without your own tap, and the bytes signed are the bytes that were checked                                | `apps/web/src/features/signing`, `features/approval`              |
+| 3   | The server cannot add, change, swap or bring back a contact on a device that has seen your address book                     | `features/contacts`, `packages/solana/src/message`                |
+| 4   | One user cannot read or change anything of another's                                                                        | `apps/web/src/server`, `packages/db`                              |
+| 5   | A signed transaction is never signed a second time while the first might still land                                         | `features/send/send-follow-view.ts`, `features/swap/README.md`    |
+| 6   | Claude can do nothing the same user could not already read, and can loosen nothing                                          | `features/mcp`                                                    |
+| 7   | No paid call is made before its cost is reserved, so nobody can run up our bills                                            | `packages/db/src/spend`, `features/voice/server`                  |
+| 8   | An allowance's device key, even stolen, cannot spend past its limits, add a role or touch the main wallet                   | `packages/allowance/test` (on the real Swig program)              |
+| 9   | A main wallet signature that sets up, stops or empties an allowance does exactly that                                       | `packages/allowance/src/check/root-*.ts`                          |
+| 10  | Nothing a model or a stranger wrote is shown or spoken as if VoxSol vouched for it                                          | `packages/spoken-preview`, `packages/intents/src/contact-name.ts` |
+
+Numbers 1, 8 and 9 are where money is. If you have one hour, spend it on 1.
+
+## What we already know is not good enough
+
+Please don't spend your time finding these. Do tell us if one is worse than we think.
+
+1. **A hacked page** (above).
+2. **One Solana node** in the browser. If it is down, nothing can be signed; if it lies, only the instruction checks stand.
+3. **What other programs do inside a transaction.** The check sees the top-level instructions and what happens to your accounts. It trusts Jupiter's programs about what they call in between, and does not watch stake accounts or other things your wallet may control.
+4. **A swap's output from the allowance** can, on chain, go anywhere: Swig checks what leaves, not where it lands. The browser checks it; a stolen device key would not. The limits are the bound.
+5. **Any script on our page can use the device key.** "Cannot be copied out" is not "cannot be used".
+6. **Upgrades between checking and landing.** The pin on Swig's build is read before you tap, not enforced when the transaction runs.
+7. **No backups** of the database (free plan), **no alert** that wakes anybody, and an hour of Vercel logs.
+8. **Request limits are per server instance,** so a busy site allows more than it says.
+9. **Sanctions screening** covers the United States' OFAC list and nothing else.
+10. **Privy runs in its development mode** (150 users), and somebody locked out of Privy stays locked out.
+
+## Running it
+
+```bash
+corepack enable && pnpm install
+pnpm test                                      # everything, no network, no keys
+pnpm --filter @voxsol/allowance test:live      # the allowance tests against Swig's program on mainnet now
+pnpm smoke https://voxsol.app                  # the live site's headers and routes; reads only
+```
+
+The live site is invite-only. Ask for an invite and use a throwaway wallet with a few dollars in it: it is mainnet, and the money is real.
