@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useId, type Dispatch, type InputHTMLAttributes } from 'react';
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import type { AddContactEvent, AddContactState, Draft } from './add-contact-flow';
 
 type Editing = Extract<AddContactState, { phase: 'editing' }>;
@@ -12,9 +12,6 @@ interface AddContactFormProps {
   readonly dispatch: Dispatch<AddContactEvent>;
   readonly onReview: () => void;
 }
-
-const INPUT =
-  'min-h-11 rounded-lg border border-border bg-background px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 
 /** The name field: autofill off, since a saved form value is no name the user chose now. */
 const NAME_INPUT: InputHTMLAttributes<HTMLInputElement> = { autoComplete: 'off', maxLength: 128 };
@@ -114,7 +111,7 @@ function Field({ label, hint, problem, value, onChange, input }: FieldProps) {
         {...input}
         id={id}
         type="text"
-        className={`${INPUT} ${input.className ?? ''}`}
+        className={`${FIELD} ${input.className ?? ''}`}
         value={value}
         aria-invalid={problem !== null}
         aria-describedby={described}

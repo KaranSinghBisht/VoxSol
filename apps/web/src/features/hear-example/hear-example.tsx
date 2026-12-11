@@ -1,11 +1,12 @@
 import { getLocale, getTranslations } from 'next-intl/server';
-import { CARD } from '@/ui/styles';
+import { CARD, ON_FIELD } from '@/ui/styles';
+import { VoiceLine } from '@/ui/voice-line';
 import { describeSample } from './sample-preview';
 import { SpeakExample } from './speak-example';
 import { SPEECH_LANG, splitSentences } from './speech';
 
 const TITLE_ID = 'hear-example-title';
-const TERM = 'text-sm font-medium text-muted-foreground';
+const TERM = 'text-sm text-muted-foreground';
 
 /**
  * "Hear an example" for signed-out visitors: a spoken command, the preview
@@ -21,28 +22,33 @@ export async function HearExample() {
 
   return (
     <section aria-labelledby={TITLE_ID} className={CARD}>
-      <h2 id={TITLE_ID} className="text-lg font-semibold">
+      <h2 id={TITLE_ID} className="text-xl font-bold">
         {t('title')}
       </h2>
-      <p className="text-sm text-muted-foreground">{t('label')}</p>
-      <dl className="flex flex-col gap-3 break-words">
+      <p className="text-muted-foreground">{t('label')}</p>
+      <dl className="flex flex-col gap-4 break-words">
         <div className="flex flex-col gap-1">
           <dt className={TERM}>{t('youSay')}</dt>
           {/* On Hindi pages the command is Hinglish typed in Latin script. */}
-          <dd lang={locale === 'hi' ? 'hi-Latn' : undefined} className="text-lg font-medium">
+          <dd lang={locale === 'hi' ? 'hi-Latn' : undefined} className="text-2xl font-semibold">
             “{t('command')}”
           </dd>
         </div>
-        <div className="flex flex-col gap-1">
+        <div className={`${ON_FIELD} gap-1 pt-4 pb-6`}>
           <dt className={TERM}>{t('shows')}</dt>
-          <dd className="rounded-md bg-muted p-3">{preview.text}</dd>
-        </div>
-        <div className="flex flex-col gap-1">
-          <dt className={TERM}>{t('says')}</dt>
-          <dd>{preview.speech}</dd>
+          <dd>
+            <VoiceLine />
+            <p className="text-2xl leading-snug font-semibold [&:lang(hi)]:leading-normal">
+              {preview.text}
+            </p>
+          </dd>
+          <dt className={`${TERM} mt-4`}>{t('says')}</dt>
+          <dd className="flex flex-col gap-4">
+            <p>{preview.speech}</p>
+            <SpeakExample sentences={splitSentences(preview.speech)} tag={SPEECH_LANG[locale]} />
+          </dd>
         </div>
       </dl>
-      <SpeakExample sentences={splitSentences(preview.speech)} tag={SPEECH_LANG[locale]} />
     </section>
   );
 }

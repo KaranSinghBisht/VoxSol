@@ -4,7 +4,7 @@ import { useMfaEnrollment, usePrivy, type User } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import { PrivyGuide } from '@/features/auth/privy-guide';
-import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
+import { CARD, SECONDARY_BUTTON, TEXT_BUTTON } from '@/ui/styles';
 import { BackupSignInItem } from './backup-sign-in';
 import { KeyExportItem } from './key-export-item';
 import { SafetyItem } from './safety-item';
@@ -27,26 +27,38 @@ function Checklist({ user }: { readonly user: User }) {
   const titleId = useId();
   const status = readSafetyStatus(user);
   const complete = status.done === status.total;
+  // Folded away for someone who arrives with everything done, never while they are doing it.
+  const [folded] = useState(complete);
+  const items = (
+    <ul className="flex flex-col gap-3">
+      <MfaItem title={t('passkeyTitle')} why={t('passkeyWhy')} done={status.passkey} />
+      <MfaItem
+        title={t('authenticatorTitle')}
+        why={t('authenticatorWhy')}
+        done={status.authenticator}
+      />
+      <BackupSignInItem backup={status.backupSignIn} />
+    </ul>
+  );
 
   return (
     <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="text-lg font-semibold">
+      <h2 id={titleId} className="text-xl font-bold">
         {t('title')}
       </h2>
       <p className="text-muted-foreground">{complete ? t('allDone') : t('intro')}</p>
       {/* Announced as rows complete, since a row's button only changes its label when it does. */}
-      <p role="status" className="text-sm font-medium">
+      <p role="status" className="font-medium">
         {t('progress', { done: status.done, total: status.total })}
       </p>
-      <ul className="flex flex-col gap-3">
-        <MfaItem title={t('passkeyTitle')} why={t('passkeyWhy')} done={status.passkey} />
-        <MfaItem
-          title={t('authenticatorTitle')}
-          why={t('authenticatorWhy')}
-          done={status.authenticator}
-        />
-        <BackupSignInItem backup={status.backupSignIn} />
-      </ul>
+      {folded ? (
+        <details>
+          <summary className={`${TEXT_BUTTON} cursor-pointer py-2.5`}>{t('manage')}</summary>
+          {items}
+        </details>
+      ) : (
+        items
+      )}
       <KeyExportItem user={user} />
     </section>
   );

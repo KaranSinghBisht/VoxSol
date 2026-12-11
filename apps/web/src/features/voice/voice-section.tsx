@@ -48,8 +48,8 @@ function Talking({
 export function VoiceSection({ state, onUseInSend, onUseInSwap }: VoiceSectionProps) {
   const t = useTranslations('Voice');
   return (
-    <section className={`${CARD} mt-4 flex flex-col gap-3`} aria-labelledby="voice-title">
-      <h2 id="voice-title" className="text-xl font-semibold">
+    <section className={CARD} aria-labelledby="voice-title">
+      <h2 id="voice-title" className="text-xl font-bold">
         {t('title')}
       </h2>
       <p>{t('intro')}</p>

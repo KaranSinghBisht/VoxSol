@@ -14,8 +14,9 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: 'cover',
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#0a0a0a' },
+    // The header's peacock, as in globals.css.
+    { media: '(prefers-color-scheme: light)', color: '#0b5650' },
+    { media: '(prefers-color-scheme: dark)', color: '#0a433e' },
   ],
 };
 

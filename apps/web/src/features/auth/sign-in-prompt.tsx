@@ -20,7 +20,7 @@ interface SignInPromptProps {
 }
 
 /**
- * The invite-only notice, then "Sign in" and its hint. Both signed-out views
+ * "Sign in" and its hint, then the invite-only notice. Both signed-out views
  * use it: the one shown before Privy loads, and Privy's own once it has.
  */
 export function SignInPrompt({
@@ -32,14 +32,12 @@ export function SignInPrompt({
   const t = useTranslations('Auth');
   return (
     <>
-      <BetaNotice />
-      <p className="text-muted-foreground">{t('signInHint')}</p>
       <PrivyGuide screen="signIn">
         {(describedBy) => (
           <button
             ref={buttonRef}
             type="button"
-            className={`${PRIMARY_BUTTON} aria-disabled:opacity-60`}
+            className={`${PRIMARY_BUTTON} min-h-14 text-lg aria-disabled:opacity-60`}
             aria-disabled={pending}
             aria-describedby={describedBy}
             onClick={() => {
@@ -50,9 +48,11 @@ export function SignInPrompt({
           </button>
         )}
       </PrivyGuide>
-      <SignInAgreement />
       {pending && <p role="status">{t('loading')}</p>}
       {children}
+      <p>{t('signInHint')}</p>
+      <BetaNotice />
+      <SignInAgreement />
     </>
   );
 }

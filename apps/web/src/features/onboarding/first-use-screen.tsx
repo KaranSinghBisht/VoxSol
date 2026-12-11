@@ -43,7 +43,7 @@ function FirstUseCard({
 
   return (
     <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="text-lg font-semibold">
+      <h2 id={titleId} className="text-xl font-bold">
         {t('title')}
       </h2>
       <p className="text-muted-foreground">{t('intro')}</p>

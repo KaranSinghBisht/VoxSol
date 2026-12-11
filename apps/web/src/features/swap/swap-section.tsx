@@ -9,7 +9,7 @@ import { useBrowserChain } from '@/features/chain/chain-provider';
 import type { SendSlot } from '@/features/send/send-slot';
 import { useSigner, type Signer } from '@/features/signing/use-signer';
 import type { CommandHandoff } from '@/features/voice/command-handoff';
-import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
+import { CARD, FIELD, SECONDARY_BUTTON } from '@/ui/styles';
 import type { SwapChoice } from './approval';
 import { MAX_COMMAND_LENGTH, readSwapCommand } from './swap-command';
 import type { SwapController } from './swap-controller';
@@ -62,7 +62,7 @@ function CommandBox({
       <label htmlFor={id}>{t('commandLabel')}</label>
       <input
         id={id}
-        className="min-h-11 rounded-md border border-border bg-background px-3"
+        className={FIELD}
         placeholder={t('commandHint')}
         maxLength={MAX_COMMAND_LENGTH}
         autoComplete="off"
@@ -154,7 +154,7 @@ export function SwapSection({
   const wallet = signer.wallet;
   return (
     <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="text-lg font-semibold">
+      <h2 id={titleId} className="text-xl font-bold">
         {t('title')}
       </h2>
       <p className="text-muted-foreground">{t('intro')}</p>

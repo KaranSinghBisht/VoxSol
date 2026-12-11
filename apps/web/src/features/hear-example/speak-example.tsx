@@ -1,7 +1,9 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { SECONDARY_BUTTON } from '@/ui/styles';
+import { SpeakerIcon, StopIcon } from '@/ui/icons';
+import { useReportSpeaking } from '@/ui/speaking';
+import { VOICE_BUTTON } from '@/ui/styles';
 import { useDeviceVoice } from './use-device-voice';
 import { useSpeaker } from './use-speaker';
 
@@ -28,6 +30,7 @@ export function SpeakExample({ sentences, tag }: SpeakExampleProps) {
   const t = useTranslations('HearExample');
   const voice = useDeviceVoice(tag);
   const speaker = useSpeaker();
+  useReportSpeaking(speaker.speaking);
 
   if (voice.status === 'none' && !speaker.speaking) {
     return <p className={NOTE}>{t('noVoice')}</p>;
@@ -38,12 +41,13 @@ export function SpeakExample({ sentences, tag }: SpeakExampleProps) {
         <>
           <button
             type="button"
-            className={`${SECONDARY_BUTTON} self-start`}
+            className={`${VOICE_BUTTON} self-start`}
             onClick={() => {
               if (speaker.speaking) speaker.stop();
               else if (voice.status === 'ready') speaker.start(sentences, voice.voiceURI, tag);
             }}
           >
+            {speaker.speaking ? <StopIcon /> : <SpeakerIcon />}
             {speaker.speaking ? t('stop') : t('play')}
           </button>
           <p className={NOTE}>{t('browserVoice')}</p>

@@ -32,7 +32,7 @@ export function ConnectedAppsCard() {
   if (view.state === 'ready' && !cardShows(view.apps)) return null;
   return (
     <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="text-lg font-semibold">
+      <h2 id={titleId} className="text-xl font-bold">
         {t('title')}
       </h2>
       {view.state === 'failed' ? (
@@ -89,7 +89,7 @@ function AppRow({ app, state, disconnect }: AppRowProps) {
   const working = state.phase === 'working' && state.grantId === app.grantId;
   const failed = state.phase === 'failed' && state.grantId === app.grantId;
   return (
-    <li className="flex flex-col gap-1 rounded-lg border border-border p-3">
+    <li className="flex flex-col gap-1 border-t border-border pt-3">
       <p className="font-medium">{client}</p>
       <p className="text-sm">{t(app.scopes.includes('propose') ? 'canPropose' : 'canRead')}</p>
       <p className="text-sm text-muted-foreground">

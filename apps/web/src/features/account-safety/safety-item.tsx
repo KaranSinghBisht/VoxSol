@@ -25,7 +25,7 @@ interface SafetyItemProps {
 export function SafetyItem({ title, why, done, children }: SafetyItemProps) {
   const t = useTranslations('Safety');
   return (
-    <li className="flex flex-col gap-2 rounded-md border border-border p-3">
+    <li className="flex flex-col gap-2 border-t border-border pt-3">
       <h3 className="flex items-start justify-between gap-3">
         <span className="font-medium">{title}</span>
         {done && (

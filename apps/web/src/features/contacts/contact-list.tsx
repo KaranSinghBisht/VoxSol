@@ -50,7 +50,7 @@ function ContactRow({ entry, removal, signerStatus }: ContactRowProps) {
   const t = useTranslations('Contacts');
   const mine = isThisEntry(removal.state, entry);
   return (
-    <li className="flex flex-col gap-2 rounded-md border border-border p-3">
+    <li className="flex flex-col gap-2 border-t border-border pt-3">
       <p className="font-semibold">
         {entry.name} <span className="font-mono font-normal">({shortAddress(entry.address)})</span>
       </p>

@@ -1,7 +1,9 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { SECONDARY_BUTTON } from '@/ui/styles';
+import { SpeakerIcon, StopIcon } from '@/ui/icons';
+import { useReportSpeaking } from '@/ui/speaking';
+import { VOICE_BUTTON } from '@/ui/styles';
 import type { VoicePlayback } from './use-voice';
 
 const NOTE = 'text-sm text-muted-foreground';
@@ -22,18 +24,20 @@ interface AiVoicePlayerProps {
 export function AiVoicePlayer({ playback }: AiVoicePlayerProps) {
   const t = useTranslations('Voice');
   const busy = playback.state.phase === 'loading' || playback.state.phase === 'playing';
+  useReportSpeaking(playback.state.phase === 'playing');
   if (playback.start === null) return <p className={NOTE}>{t('player.noAudio')}</p>;
   const start = playback.start;
   return (
     <div className="flex flex-col gap-2">
       <button
         type="button"
-        className={`${SECONDARY_BUTTON} self-start`}
+        className={`${VOICE_BUTTON} self-start`}
         onClick={() => {
           if (busy) playback.stop();
           else start();
         }}
       >
+        {busy ? <StopIcon /> : <SpeakerIcon />}
         {busy ? t('player.stop') : t('player.play')}
       </button>
       <p className={NOTE}>{t('aiLabel')}</p>

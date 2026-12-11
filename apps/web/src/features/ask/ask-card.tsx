@@ -16,7 +16,7 @@ import {
   type PortfolioSnapshot,
 } from '@/features/portfolio/loaded-holdings';
 import type { CommandHandoff } from '@/features/voice/command-handoff';
-import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { CARD, FIELD, PRIMARY_BUTTON } from '@/ui/styles';
 import { handoffOf, payableNames, readAsk, type AskReading } from './read-ask';
 import { spotAnswer, type SpotAnswer } from './spot-answer';
 
@@ -76,10 +76,10 @@ function AskBox({ names, namesReady, loading, handoff, openSend, openSwap }: Ask
 
   return (
     <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="text-lg font-semibold">
+      <h2 id={titleId} className="text-xl font-bold">
         {t('title')}
       </h2>
-      <p className="text-sm text-muted-foreground">{t('intro')}</p>
+      <p className="text-muted-foreground">{t('intro')}</p>
       <AskForm
         text={text}
         onText={(next) => {
@@ -110,7 +110,7 @@ function AskForm({
   const inputId = useId();
   return (
     <form
-      className="flex flex-col gap-2"
+      className="flex gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         onRead();
@@ -121,7 +121,7 @@ function AskForm({
       </label>
       <input
         id={inputId}
-        className="min-h-11 rounded-md border border-border bg-background px-3"
+        className={`${FIELD} min-w-0`}
         placeholder={t('placeholder')}
         maxLength={MAX_COMMAND_LENGTH}
         autoComplete="off"
@@ -130,7 +130,7 @@ function AskForm({
           onText(event.target.value);
         }}
       />
-      <button type="submit" className={`${SECONDARY_BUTTON} self-start`}>
+      <button type="submit" className={PRIMARY_BUTTON}>
         {t('read')}
       </button>
     </form>

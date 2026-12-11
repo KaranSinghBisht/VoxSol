@@ -15,7 +15,7 @@ export function SignatureSupportNotice() {
   if (support !== 'unsupported') return null;
   return (
     <section role="alert" className={CARD}>
-      <h2 className="text-lg font-semibold">{t('unsupportedTitle')}</h2>
+      <h2 className="text-xl font-bold">{t('unsupportedTitle')}</h2>
       <p>{t('unsupported')}</p>
     </section>
   );

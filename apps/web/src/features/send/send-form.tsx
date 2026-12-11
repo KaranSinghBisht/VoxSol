@@ -4,13 +4,12 @@ import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
 import { useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode } from 'react';
 import type { CurrencyCode } from '@/features/portfolio/currencies';
-import { PRIMARY_BUTTON } from '@/ui/styles';
+import { FIELD, PRIMARY_BUTTON } from '@/ui/styles';
 import type { SendChoice } from './approval';
 import type { PayableContact } from './command';
 import { formChoice, unitsFor, type AmountUnit } from './form-choice';
 
-const FIELD = 'flex flex-col gap-1';
-const INPUT = 'min-h-11 rounded-md border border-border bg-background px-3';
+const LABELLED = 'flex flex-col gap-1';
 
 interface SendFormProps {
   /** The contacts the verified book lets the user pay. */
@@ -140,7 +139,7 @@ export function SendForm(props: SendFormProps) {
         onChange={form.setValue}
       />
       <UnitSelect form={form} />
-      <button type="submit" className={`${PRIMARY_BUTTON} self-start`}>
+      <button type="submit" className={PRIMARY_BUTTON}>
         {t('review')}
       </button>
     </form>
@@ -161,11 +160,11 @@ function AmountField({ value, problem, token, currencyOffered, onChange }: Amoun
   const id = useId();
   const hint = useId();
   return (
-    <div className={FIELD}>
+    <div className={LABELLED}>
       <label htmlFor={id}>{t('amountLabel')}</label>
       <input
         id={id}
-        className={INPUT}
+        className={FIELD}
         inputMode="decimal"
         autoComplete="off"
         value={value}
@@ -195,11 +194,11 @@ interface SelectProps {
 
 function Select({ id, label, value, onChange, children }: SelectProps) {
   return (
-    <div className={FIELD}>
+    <div className={LABELLED}>
       <label htmlFor={id}>{label}</label>
       <select
         id={id}
-        className={INPUT}
+        className={FIELD}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);

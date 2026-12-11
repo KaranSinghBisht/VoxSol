@@ -1,37 +1,47 @@
 @import 'tailwindcss';
 
 /*
- * Design tokens. A neutral placeholder palette until the brand palette
- * lands: change the values here, never in components. The names follow
- * shadcn/ui so a generated palette drops straight in.
+ * VoxSol's look: two dyes from an Indian cloth market on paper and ink.
+ *
+ * - Mor, peacock green, is the ground your money and VoxSol's own words
+ *   stand on (the on-field class below).
+ * - Rani, pink, is only ever the voice: the line, the microphone, "Hear it".
+ *
+ * Change the values here, never in components.
  */
 :root {
   color-scheme: light dark;
-  --radius: 0.75rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(0.985 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.48 0 0);
-  --border: oklch(0.922 0 0);
-  --ring: oklch(0.556 0 0);
+  --radius: 0.875rem;
+  --mor: #0b5650;
+  --background: #ffffff;
+  --foreground: #0f1716;
+  --card: #f5f9f8;
+  --card-foreground: #0f1716;
+  --primary: #0b5650;
+  --primary-foreground: #ffffff;
+  --voice: #d4226c;
+  --voice-foreground: #ffffff;
+  --muted: #edf4f2;
+  --muted-foreground: #4b5f5b;
+  --border: #d3dfdc;
+  --ring: #0b5650;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --border: oklch(0.32 0 0);
-    --ring: oklch(0.708 0 0);
+    --mor: #0a433e;
+    --background: #000000;
+    --foreground: #f3f8f7;
+    --card: #0c1816;
+    --card-foreground: #f3f8f7;
+    --primary: #74dfce;
+    --primary-foreground: #00211d;
+    --voice: #ff7eb3;
+    --voice-foreground: #3b0019;
+    --muted: #11221f;
+    --muted-foreground: #a4b9b4;
+    --border: #253b37;
+    --ring: #74dfce;
   }
 }
 
@@ -42,12 +52,14 @@
   --color-card-foreground: var(--card-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-voice: var(--voice);
+  --color-voice-foreground: var(--voice-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-ring: var(--ring);
   --radius-lg: var(--radius);
-  --font-sans: var(--font-inter), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-latin), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -58,5 +70,69 @@
   /* Devanagari matras need more room between lines than Latin text. */
   :lang(hi) {
     line-height: 1.7;
+  }
+}
+
+@layer components {
+  /* Peacock ground: the same names mean the same things, read against green. */
+  .on-field {
+    --background: var(--mor);
+    --foreground: #ffffff;
+    --card: color-mix(in oklab, #ffffff 10%, var(--mor));
+    --card-foreground: #ffffff;
+    --primary: #ffffff;
+    --primary-foreground: #06302c;
+    --voice: #ff7eb3;
+    --voice-foreground: #3b0019;
+    --muted: color-mix(in oklab, #ffffff 14%, var(--mor));
+    --muted-foreground: #d0e4e0;
+    --border: color-mix(in oklab, #ffffff 30%, var(--mor));
+    --ring: #ffffff;
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+
+  /*
+   * The line VoxSol's words hang from, as Devanagari letters hang from
+   * theirs: straight when it is quiet, a wave while it speaks.
+   */
+  .voice-line {
+    display: block;
+    width: 100%;
+    height: 1rem;
+    color: var(--voice);
+  }
+
+  .voice-line path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 5px;
+    transform: scaleY(0.001);
+    transform-origin: 0 8px;
+    transition: transform 240ms ease-out;
+  }
+
+  .voice-line[data-speaking='true'] path {
+    transform: scaleY(1);
+  }
+
+  .voice-line[data-speaking='true'] g {
+    animation: voice-drift 800ms linear infinite;
+  }
+
+  @keyframes voice-drift {
+    to {
+      transform: translateX(-24px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .voice-line path {
+      transition: none;
+    }
+
+    .voice-line[data-speaking='true'] g {
+      animation: none;
+    }
   }
 }

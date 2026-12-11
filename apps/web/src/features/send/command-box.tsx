@@ -3,7 +3,7 @@
 import type { UnknownReason } from '@voxsol/intents';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
-import { SECONDARY_BUTTON } from '@/ui/styles';
+import { FIELD, SECONDARY_BUTTON } from '@/ui/styles';
 import type { SendChoice } from './approval';
 import { MAX_COMMAND_LENGTH, readCommand, type PayableContact } from './command';
 
@@ -62,7 +62,7 @@ export function CommandBox({ contacts, onSend, initialText = '' }: CommandBoxPro
       <label htmlFor={id}>{t('commandLabel')}</label>
       <input
         id={id}
-        className="min-h-11 rounded-md border border-border bg-background px-3"
+        className={FIELD}
         placeholder={t('commandHint')}
         maxLength={MAX_COMMAND_LENGTH}
         autoComplete="off"

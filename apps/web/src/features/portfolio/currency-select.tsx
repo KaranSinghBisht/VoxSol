@@ -17,8 +17,8 @@ export function CurrencySelect({ value, onChange }: CurrencySelectProps) {
   const options = useMemo(() => currencyOptions(locale), [locale]);
 
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium">
+    <div className="flex items-center gap-3">
+      <label htmlFor={id} className="text-sm text-muted-foreground">
         {t('currency')}
       </label>
       <select
@@ -28,7 +28,7 @@ export function CurrencySelect({ value, onChange }: CurrencySelectProps) {
           const next = event.target.value;
           if (isSupportedCurrency(next)) onChange(next);
         }}
-        className="min-h-11 rounded-lg border border-border bg-card px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="min-h-11 min-w-0 rounded-xl border border-border bg-background px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         {options.map((option) => (
           <option key={option.code} value={option.code}>

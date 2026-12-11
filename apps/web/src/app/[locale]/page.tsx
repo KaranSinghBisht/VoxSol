@@ -1,4 +1,4 @@
-import { getLocale, getTranslations } from 'next-intl/server';
+import { getLocale } from 'next-intl/server';
 import { headers } from 'next/headers';
 import { HomeAccount } from '@/features/auth/home-account';
 import { inAppBrowserOf } from '@/features/auth/in-app-browser';
@@ -7,11 +7,11 @@ import { readPrivyPublicEnv } from '@/features/auth/public-env';
 import { COUNTRY_HEADER, REGION_HEADER, regionDecision } from '@/features/onboarding/served-region';
 import { readSolanaRpcUrls } from '@/features/chain/endpoints';
 import { HearExample } from '@/features/hear-example/hear-example';
+import { HomeHero } from '@/features/home/home-hero';
 import { LegalFooter } from '@/features/legal/legal-footer';
 import { LanguageSwitch } from '@/i18n/language-switch';
 
 export default async function HomePage() {
-  const t = await getTranslations('Home');
   const locale = await getLocale();
   const headerList = await headers();
   // Per request, like the layout, which shows the setup notice instead of
@@ -31,15 +31,13 @@ export default async function HomePage() {
   const rpcUrls = readSolanaRpcUrls(process.env);
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-      <header className="flex justify-end">
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col sm:border-x sm:border-border">
+      <header className="on-field flex items-center justify-between px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
+        <h1 className="text-2xl font-bold tracking-tight">VoxSol</h1>
         <LanguageSwitch />
       </header>
-      <main className="flex flex-1 flex-col justify-center gap-4 py-12">
-        <h1 className="text-5xl font-bold tracking-tight">VoxSol</h1>
-        <p className="text-2xl font-semibold">{t('tagline')}</p>
-        <p className="text-lg text-muted-foreground">{t('description')}</p>
-        {/* Signed out: "Sign in", then the spoken example. Signed in: balances, the wallet with receive and sign-out, then safety. */}
+      <main className="flex flex-1 flex-col gap-8 px-5">
+        {/* Signed out: what VoxSol is, "Sign in", then the spoken example. Signed in: balances, the wallet with receive and sign-out, then safety. */}
         {privy && (
           <HomeAccount
             appId={privy.appId}
@@ -47,11 +45,15 @@ export default async function HomePage() {
             rpcUrls={rpcUrls}
             inApp={inApp}
             regionAllowed={regionAllowed}
+            hero={<HomeHero />}
             signedOutContent={<HearExample />}
           />
         )}
+        {/* In here so that the sections' bar, which sticks to the bottom of this column, stays below it. */}
+        <div className="mt-auto pb-6">
+          <LegalFooter />
+        </div>
       </main>
-      <LegalFooter />
     </div>
   );
 }

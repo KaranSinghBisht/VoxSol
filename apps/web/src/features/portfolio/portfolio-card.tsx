@@ -5,9 +5,10 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useId } from 'react';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
 import { useSessionReports } from '@/features/auth/session-reports';
-import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
+import { ON_FIELD, SECONDARY_BUTTON } from '@/ui/styles';
+import { VoiceLine } from '@/ui/voice-line';
 import { CurrencySelect } from './currency-select';
-import { HoldingsView } from './holdings-view';
+import { HoldingsView, TokenList } from './holdings-view';
 import { publishPortfolio, snapshotOf } from './loaded-holdings';
 import type { PortfolioProblem, PortfolioView } from './portfolio-view';
 import { useCurrency } from './use-currency';
@@ -45,12 +46,20 @@ function Portfolio({ userId, address }: { readonly userId: string; readonly addr
   );
 
   return (
-    <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="text-lg font-semibold">
+    <section aria-labelledby={titleId} className="flex flex-col gap-3">
+      <h2 id={titleId} className="sr-only">
         {t('title')}
       </h2>
-      <PortfolioBody view={view} onRefresh={refresh} />
-      <CurrencySelect value={currency} onChange={setCurrency} />
+      <div className={`${ON_FIELD} pt-4 pb-6`}>
+        <VoiceLine />
+        <div className="flex flex-col gap-3">
+          <PortfolioBody view={view} onRefresh={refresh} />
+          <CurrencySelect value={currency} onChange={setCurrency} />
+        </div>
+      </div>
+      {(view.state === 'ready' || view.state === 'refreshing') && (
+        <TokenList holdings={view.holdings} />
+      )}
     </section>
   );
 }

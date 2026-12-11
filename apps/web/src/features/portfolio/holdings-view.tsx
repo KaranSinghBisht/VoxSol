@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { SECONDARY_BUTTON } from '@/ui/styles';
+import { TEXT_BUTTON } from '@/ui/styles';
 import { formatMoney, type CurrencyCode } from './currencies';
 import { describeChange, formatReadTime, formatTokenAmount, type ChangeDirection } from './display';
 import type { Holdings, TokenHolding } from './holdings';
@@ -21,7 +21,7 @@ interface HoldingsViewProps {
   readonly onRefresh: () => void;
 }
 
-/** The total, the 24-hour change, a row per token, and when it was last updated. */
+/** The total, the 24-hour change, and when it was last updated. */
 export function HoldingsView({
   holdings,
   updatedAt,
@@ -35,15 +35,7 @@ export function HoldingsView({
   return (
     <>
       <TotalValue holdings={holdings} empty={empty} />
-      {empty ? (
-        <p className="text-muted-foreground">{t('empty')}</p>
-      ) : (
-        <ul className="flex flex-col divide-y divide-border">
-          {holdings.tokens.map((token) => (
-            <TokenRow key={token.symbol} token={token} currency={holdings.currency} />
-          ))}
-        </ul>
-      )}
+      {empty && <p className="text-lg">{t('empty')}</p>}
       <RefreshRow
         updatedAt={updatedAt}
         refreshing={refreshing}
@@ -51,6 +43,18 @@ export function HoldingsView({
         onRefresh={onRefresh}
       />
     </>
+  );
+}
+
+/** A row per token, or nothing for an empty wallet. */
+export function TokenList({ holdings }: { readonly holdings: Holdings }) {
+  if (holdings.tokens.every((token) => token.amount === '0')) return null;
+  return (
+    <ul className="flex flex-col divide-y divide-border">
+      {holdings.tokens.map((token) => (
+        <TokenRow key={token.symbol} token={token} currency={holdings.currency} />
+      ))}
+    </ul>
   );
 }
 
@@ -66,16 +70,16 @@ function TotalValue({ holdings, empty }: { readonly holdings: Holdings; readonly
 
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-sm text-muted-foreground">
-        {t('total')} <span aria-hidden="true">·</span> {t('scope')}
-      </p>
       {total === null ? (
-        <p className="text-2xl font-semibold">{t('priceUnavailable')}</p>
+        <p className="text-3xl font-bold">{t('priceUnavailable')}</p>
       ) : (
-        <p className="text-4xl font-bold tracking-tight tabular-nums">
+        <p className="text-6xl leading-none font-bold tracking-tight break-all tabular-nums">
           {formatMoney(total, currency, locale)}
         </p>
       )}
+      <p className="mt-1 text-sm text-muted-foreground">
+        {t('total')}, {t('scope')}
+      </p>
       {!empty && <ChangeLine changePct={change24hPct} />}
       {!empty && pricesUnavailable && <p className="text-sm">{t('pricesUnavailable')}</p>}
       {partial && total !== null && <p className="text-sm">{t('partial')}</p>}
@@ -98,7 +102,7 @@ function ChangeLine({ changePct }: { readonly changePct: number | null }) {
       : t(direction === 'up' ? 'changeUp' : 'changeDown', { percent });
 
   return (
-    <p className="text-sm font-medium">
+    <p className="text-lg font-medium">
       {direction !== 'flat' && <span aria-hidden="true">{CHANGE_SIGNS[direction]} </span>}
       {words}
     </p>
@@ -118,17 +122,17 @@ function TokenRow({
   return (
     <li className="flex items-center justify-between gap-3 py-3">
       <div className="flex flex-col">
-        <span className="font-medium">{token.symbol}</span>
+        <span className="text-lg font-semibold">{token.symbol}</span>
         <span className="text-sm text-muted-foreground">{TOKENS[token.symbol].name}</span>
       </div>
       <div className="flex min-w-0 flex-col items-end text-right">
-        <span className="break-all tabular-nums">
-          {formatTokenAmount(token.amount, token.symbol, locale)} {token.symbol}
-        </span>
-        <span className="text-sm text-muted-foreground tabular-nums">
+        <span className="text-lg font-semibold tabular-nums">
           {token.value === null
             ? t('priceUnavailable')
             : formatMoney(token.value, currency, locale)}
+        </span>
+        <span className="text-sm break-all text-muted-foreground tabular-nums">
+          {formatTokenAmount(token.amount, token.symbol, locale)} {token.symbol}
         </span>
       </div>
     </li>
@@ -180,13 +184,13 @@ function RefreshRow({ updatedAt, refreshing, problem, onRefresh }: RefreshRowPro
   else if (problem === 'error') status = t('refreshFailed', { time });
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center gap-x-3">
       <p role="status" className={`text-sm ${problem === null ? 'text-muted-foreground' : ''}`}>
         {status}
       </p>
       <button
         type="button"
-        className={`${SECONDARY_BUTTON} aria-disabled:opacity-60`}
+        className={`${TEXT_BUTTON} text-sm aria-disabled:opacity-60`}
         aria-disabled={refreshing}
         onClick={() => {
           if (!refreshing) onRefresh();

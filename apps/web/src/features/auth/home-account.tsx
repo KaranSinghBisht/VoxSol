@@ -23,6 +23,11 @@ export interface HomeAccountProps {
   /** False where Privy does not serve. The signed-in wallet ignores it. */
   readonly regionAllowed: boolean;
   /**
+   * Shown above the account to signed-out visitors, and to everyone until
+   * this device's signed-in flag is read: what VoxSol is.
+   */
+  readonly hero?: ReactNode;
+  /**
    * Shown under the account card to signed-out visitors only, such as the
    * spoken example. The page renders it on the server and passes it in, so
    * whatever it imports stays out of the browser's bundle.
@@ -46,6 +51,7 @@ export function HomeAccount({
   rpcUrls,
   inApp,
   regionAllowed,
+  hero,
   signedOutContent,
 }: HomeAccountProps) {
   // Null on the server and while hydrating: only the browser knows.
@@ -57,6 +63,7 @@ export function HomeAccount({
 
   return (
     <>
+      {(signedOut || signedInBefore === null) && hero}
       {privy.status === 'ready' ? (
         <privy.Account
           appId={appId}

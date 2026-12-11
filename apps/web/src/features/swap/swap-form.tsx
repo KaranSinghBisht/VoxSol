@@ -5,12 +5,10 @@ import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import { takesCurrencyAmount } from '@/features/send/rate-bands';
-import { PRIMARY_BUTTON } from '@/ui/styles';
+import { FIELD, PRIMARY_BUTTON } from '@/ui/styles';
 import type { SwapChoice } from './approval';
 
 type Unit = SwapChoice['amount']['unit'];
-
-const FIELD = 'min-h-11 rounded-md border border-border bg-background px-3';
 
 interface SwapFormProps {
   /** A choice a typed command read, filled into the form for the user to check first. */
@@ -61,34 +59,38 @@ function AmountFields({ from, value, unit, units, onValue, onUnit }: AmountProps
   const amountId = useId();
   const unitId = useId();
   return (
-    <>
-      <label htmlFor={amountId}>{t('amountLabel')}</label>
-      <input
-        id={amountId}
-        className={FIELD}
-        inputMode="decimal"
-        autoComplete="off"
-        value={value}
-        onChange={(event) => {
-          onValue(event.target.value.trim());
-        }}
-      />
-      <label htmlFor={unitId}>{t('unitLabel')}</label>
-      <select
-        id={unitId}
-        className={FIELD}
-        value={unit}
-        onChange={(event) => {
-          onUnit(units.find((each) => each === event.target.value) ?? 'token');
-        }}
-      >
-        {units.map((each) => (
-          <option key={each} value={each}>
-            {each === 'token' ? from : t(each === 'inr' ? 'unitInr' : 'unitUsd')}
-          </option>
-        ))}
-      </select>
-    </>
+    <div className="flex items-end gap-2">
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <label htmlFor={amountId}>{t('amountLabel')}</label>
+        <input
+          id={amountId}
+          className={FIELD}
+          inputMode="decimal"
+          autoComplete="off"
+          value={value}
+          onChange={(event) => {
+            onValue(event.target.value.trim());
+          }}
+        />
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={unitId}>{t('unitLabel')}</label>
+        <select
+          id={unitId}
+          className={FIELD}
+          value={unit}
+          onChange={(event) => {
+            onUnit(units.find((each) => each === event.target.value) ?? 'token');
+          }}
+        >
+          {units.map((each) => (
+            <option key={each} value={each}>
+              {each === 'token' ? from : t(each === 'inr' ? 'unitInr' : 'unitUsd')}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
   );
 }
 
@@ -128,7 +130,7 @@ export function SwapForm({ filled, onSwap }: SwapFormProps) {
         onUnit={setUnit}
       />
       {problem !== null && <p role="alert">{problem}</p>}
-      <button type="submit" className={`${PRIMARY_BUTTON} self-start`}>
+      <button type="submit" className={PRIMARY_BUTTON}>
         {t('review')}
       </button>
     </form>

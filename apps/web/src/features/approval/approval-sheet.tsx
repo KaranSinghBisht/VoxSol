@@ -8,7 +8,8 @@ import { chooseSpeakers } from '@/features/voice/speaker';
 import { useVoicePlayback } from '@/features/voice/use-voice';
 import { useVoiceStatus } from '@/features/voice/voice-status';
 import { toWirePreview } from '@/features/voice/wire-preview';
-import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { ON_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { VoiceLine } from '@/ui/voice-line';
 import { betaCapText } from './cap-text';
 import { SpeakControl } from './speak-control';
 
@@ -53,15 +54,17 @@ export function ApprovalSheet(props: ApprovalSheetProps) {
   }, []);
   const approvable = props.busy === null && props.canApprove;
   return (
-    <section
-      aria-labelledby={titleId}
-      className="flex flex-col gap-3 rounded-md border border-border p-3"
-    >
-      <h3 id={titleId} ref={heading} tabIndex={-1} className="font-semibold">
+    <section aria-labelledby={titleId} className={`${ON_FIELD} gap-4 pt-5 pb-6`}>
+      <h3 id={titleId} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
         {t('title')}
       </h3>
-      <p className="text-sm text-muted-foreground">{t('previewLabel')}</p>
-      <p className="text-lg">{props.preview.text}</p>
+      <div>
+        <VoiceLine />
+        <p className="sr-only">{t('previewLabel')}</p>
+        <p className="text-2xl leading-snug font-semibold [&:lang(hi)]:leading-normal">
+          {props.preview.text}
+        </p>
+      </div>
       <PreviewSpeech preview={props.preview} />
       <p className="text-sm text-muted-foreground">{t('checked')}</p>
       {props.details}
@@ -69,10 +72,10 @@ export function ApprovalSheet(props: ApprovalSheetProps) {
       <p className="text-sm text-muted-foreground">{t('cap', { cap })}</p>
       {props.notice !== null && <p role="alert">{props.notice}</p>}
       {props.busy !== null && <p role="status">{props.busy}</p>}
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-col gap-3">
         <button
           type="button"
-          className={PRIMARY_BUTTON}
+          className={`${PRIMARY_BUTTON} min-h-14 text-lg aria-disabled:opacity-60`}
           aria-disabled={!approvable}
           onClick={() => {
             if (approvable) props.onApprove();
