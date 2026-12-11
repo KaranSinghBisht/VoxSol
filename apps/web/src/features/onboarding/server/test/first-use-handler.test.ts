@@ -279,4 +279,35 @@ describe('POST /api/onboarding: the kit around it', () => {
       refused('unavailable'),
     );
   });
+
+  it('refuses a region Privy does not serve only after the token', async () => {
+    const { firstUse, deps } = firstUseSetup(privy, database.app);
+    const anonymous = post(
+      '/api/onboarding',
+      {},
+      {
+        headers: { 'x-vercel-ip-country': 'CU' },
+      },
+    );
+    expect(await read(await firstUse(anonymous, deps))).toEqual(refused('unauthorized'));
+    const token = await privy.tokenFor(newPrivyUserId());
+    const cuba = post(
+      '/api/onboarding',
+      {},
+      {
+        token,
+        headers: { 'x-vercel-ip-country': 'CU' },
+      },
+    );
+    expect(await read(await firstUse(cuba, deps))).toEqual(refused('region_not_served'));
+    const crimea = post(
+      '/api/onboarding',
+      {},
+      {
+        token,
+        headers: { 'x-vercel-ip-country': 'UA', 'x-vercel-ip-country-region': '43' },
+      },
+    );
+    expect(await read(await firstUse(crimea, deps))).toEqual(refused('region_not_served'));
+  });
 });

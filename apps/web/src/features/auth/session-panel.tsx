@@ -6,7 +6,9 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import type { InAppNoticeState } from './in-app-browser';
 import { InAppNotice } from './in-app-notice';
+import { RegionNotice } from './region-notice';
 import { RetryNotice } from './retry-notice';
+import { signedOutEntry } from './signed-out-entry';
 import { SessionEnded } from './session-ended';
 import { signInProblemAfter, type SignInProblem } from './sign-in-error';
 import { SignInPrompt } from './sign-in-prompt';
@@ -22,6 +24,8 @@ export interface SessionPanelProps {
   readonly loginPending: boolean;
   /** The in-app browser guess. The signed-in wallet never shows it. */
   readonly inApp: InAppNoticeState;
+  /** False where Privy does not serve. The signed-in wallet never shows it. */
+  readonly regionAllowed: boolean;
   /** Called once that login has opened, so it opens only once. */
   readonly onLoginOpened: () => void;
   /** Signs out, then opens Privy's login: for a session VoxSol's server refused. */
@@ -37,7 +41,13 @@ export function SessionPanel(props: SessionPanelProps) {
   );
 }
 
-function SessionState({ loginPending, onLoginOpened, onSignInAgain, inApp }: SessionPanelProps) {
+function SessionState({
+  loginPending,
+  onLoginOpened,
+  onSignInAgain,
+  inApp,
+  regionAllowed,
+}: SessionPanelProps) {
   const t = useTranslations('Auth');
   const { ready, authenticated, error } = usePrivy();
   // Set once a session has existed in this page view, so signing out can
@@ -77,6 +87,7 @@ function SessionState({ loginPending, onLoginOpened, onSignInAgain, inApp }: Ses
       autoOpen={loginPending}
       onAutoOpened={onLoginOpened}
       inApp={inApp}
+      regionAllowed={regionAllowed}
     />
   );
 }
@@ -86,15 +97,18 @@ interface SignedOutProps {
   readonly autoOpen: boolean;
   readonly onAutoOpened: () => void;
   readonly inApp: InAppNoticeState;
+  readonly regionAllowed: boolean;
 }
 
-/** The in-app notice, or the sign-in button once they choose to continue. */
-function SignedOutGate({ inApp, ...rest }: SignedOutProps) {
+/** Region, the in-app notice, or the sign-in button once they continue. */
+function SignedOutGate({ inApp, regionAllowed, ...rest }: SignedOutProps) {
   const [continued, setContinued] = useState(false);
-  if (inApp.kind !== 'none' && !continued) {
+  const entry = signedOutEntry(regionAllowed, inApp.kind, continued);
+  if (entry.show === 'region') return <RegionNotice />;
+  if (entry.show === 'in-app') {
     return (
       <InAppNotice
-        kind={inApp.kind}
+        kind={entry.kind}
         pageUrl={inApp.pageUrl}
         onContinue={() => {
           setContinued(true);
@@ -105,7 +119,11 @@ function SignedOutGate({ inApp, ...rest }: SignedOutProps) {
   return <SignedOut {...rest} />;
 }
 
-function SignedOut({ hadSession, autoOpen, onAutoOpened }: Omit<SignedOutProps, 'inApp'>) {
+function SignedOut({
+  hadSession,
+  autoOpen,
+  onAutoOpened,
+}: Omit<SignedOutProps, 'inApp' | 'regionAllowed'>) {
   const t = useTranslations('Auth');
   const [problem, setProblem] = useState<SignInProblem>('none');
   const signInButton = useRef<HTMLButtonElement>(null);

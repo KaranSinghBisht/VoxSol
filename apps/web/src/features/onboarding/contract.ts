@@ -102,6 +102,8 @@ export const ONBOARDING_ERRORS = {
   stale_signature: 422,
   /** The signature doesn't verify over the rebuilt bytes. */
   signature_invalid: 422,
+  /** Cuba, Iran, North Korea, Syria, or Crimea, Donetsk or Luhansk. */
+  region_not_served: 403,
 } as const;
 export type OnboardingError = keyof typeof ONBOARDING_ERRORS;
 

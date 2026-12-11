@@ -14,7 +14,9 @@ export type Ticks = Readonly<Record<FirstUseBox, boolean>>;
  * - blocked: VoxSol can't serve this wallet. Final: the screen stops there;
  * - rejected: anything else the server refused about it;
  * - slow_down: too many tries;
- * - unavailable: no usable answer.
+ * - unavailable: no usable answer;
+ * - region: Privy does not serve this place. The sign-in button is already
+ *   hidden; this is the same sentence if first use is reached.
  */
 export const SAVE_PROBLEMS = [
   'outdated',
@@ -24,6 +26,7 @@ export const SAVE_PROBLEMS = [
   'rejected',
   'slow_down',
   'unavailable',
+  'region',
 ] as const;
 export type SaveProblem = (typeof SAVE_PROBLEMS)[number];
 

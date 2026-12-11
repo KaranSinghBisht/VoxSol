@@ -18,6 +18,8 @@ export interface PrivyAccountProps {
   readonly openLogin: boolean;
   /** The in-app browser guess from the request. Signed-in screens ignore it. */
   readonly inApp: InAppNoticeState;
+  /** False where Privy does not serve. Signed-in screens ignore it. */
+  readonly regionAllowed: boolean;
   /** Told whether someone is signed in, each time Privy's answer is new. */
   readonly onSignedInChange: (signedIn: boolean) => void;
 }
@@ -33,12 +35,18 @@ export function PrivyAccount({
   rpcUrls,
   openLogin,
   inApp,
+  regionAllowed,
   onSignedInChange,
 }: PrivyAccountProps) {
   return (
     <AuthProvider appId={appId} clientId={clientId}>
       <ChainProvider rpcUrls={rpcUrls}>
-        <Account openLogin={openLogin} inApp={inApp} onSignedInChange={onSignedInChange} />
+        <Account
+          openLogin={openLogin}
+          inApp={inApp}
+          regionAllowed={regionAllowed}
+          onSignedInChange={onSignedInChange}
+        />
       </ChainProvider>
     </AuthProvider>
   );
@@ -47,8 +55,9 @@ export function PrivyAccount({
 function Account({
   openLogin,
   inApp,
+  regionAllowed,
   onSignedInChange,
-}: Pick<PrivyAccountProps, 'openLogin' | 'inApp' | 'onSignedInChange'>) {
+}: Pick<PrivyAccountProps, 'openLogin' | 'inApp' | 'regionAllowed' | 'onSignedInChange'>) {
   const { ready, authenticated, user, logout } = usePrivy();
   const [loginPending, setLoginPending] = useState(openLogin);
   // Privy also reports here a user who was already signed in when it
@@ -89,6 +98,7 @@ function Account({
       <SignedInView
         loginPending={loginPending}
         inApp={inApp}
+        regionAllowed={regionAllowed}
         onLoginOpened={loginOpened}
         onSignInAgain={signInAgain}
       />

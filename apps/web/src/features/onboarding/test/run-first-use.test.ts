@@ -140,6 +140,7 @@ describe('saveProblemOf', () => {
       address_blocked: 'blocked',
       stale_signature: 'clock',
       signature_invalid: 'rejected',
+      region_not_served: 'region',
     });
   });
 });

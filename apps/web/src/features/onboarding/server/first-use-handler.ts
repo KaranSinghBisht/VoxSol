@@ -14,6 +14,7 @@ import {
   OnboardingRequest,
   type OnboardingError,
 } from '../contract';
+import { onboardingRegion } from '../served-region';
 import { onboardingStateOf } from './onboarding-state';
 
 export interface FirstUseDeps {
@@ -46,6 +47,9 @@ export function firstUseRoute(deps: FirstUseDeps): UserRoute {
     // A wallet is set once per user and held by one user. Another user's
     // wallet is refused in the same words as a wrong one: never whose it is.
     dbErrors: { wallet_mismatch: 'wrong_wallet', wallet_taken: 'wrong_wallet' },
+    // After the token. No other route sets admit, so an existing account
+    // is not locked out of its money.
+    admit: onboardingRegion,
     handle: (call) => confirmFirstUse(call, deps),
   });
 }

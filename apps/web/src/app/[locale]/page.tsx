@@ -4,6 +4,7 @@ import { HomeAccount } from '@/features/auth/home-account';
 import { inAppBrowserOf } from '@/features/auth/in-app-browser';
 import { pageUrlOf } from '@/features/auth/page-url';
 import { readPrivyPublicEnv } from '@/features/auth/public-env';
+import { COUNTRY_HEADER, REGION_HEADER, regionDecision } from '@/features/onboarding/served-region';
 import { readSolanaRpcUrls } from '@/features/chain/endpoints';
 import { HearExample } from '@/features/hear-example/hear-example';
 import { LegalFooter } from '@/features/legal/legal-footer';
@@ -24,6 +25,8 @@ export default async function HomePage() {
       locale,
     ),
   };
+  const regionAllowed =
+    regionDecision(headerList.get(COUNTRY_HEADER), headerList.get(REGION_HEADER)) === 'allowed';
   // Per request too, like the policy proxy.ts sends: the browser's own Solana RPC.
   const rpcUrls = readSolanaRpcUrls(process.env);
 
@@ -43,6 +46,7 @@ export default async function HomePage() {
             clientId={privy.clientId}
             rpcUrls={rpcUrls}
             inApp={inApp}
+            regionAllowed={regionAllowed}
             signedOutContent={<HearExample />}
           />
         )}

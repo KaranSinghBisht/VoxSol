@@ -5,7 +5,9 @@ import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { CARD } from '@/ui/styles';
 import { type InAppNoticeState } from './in-app-browser';
 import { InAppNotice } from './in-app-notice';
+import { RegionNotice } from './region-notice';
 import { RetryNotice } from './retry-notice';
+import { signedOutEntry } from './signed-out-entry';
 import { showsSignedOutContent } from './signed-out-content';
 import { readSignedInFlag } from './signed-in-flag';
 import { SignInPrompt } from './sign-in-prompt';
@@ -18,6 +20,8 @@ export interface HomeAccountProps {
   readonly rpcUrls: readonly string[];
   /** Set on the server from the user agent, so the first paint does not flash the sign-in button. */
   readonly inApp: InAppNoticeState;
+  /** False where Privy does not serve. The signed-in wallet ignores it. */
+  readonly regionAllowed: boolean;
   /**
    * Shown under the account card to signed-out visitors only, such as the
    * spoken example. The page renders it on the server and passes it in, so
@@ -41,6 +45,7 @@ export function HomeAccount({
   clientId,
   rpcUrls,
   inApp,
+  regionAllowed,
   signedOutContent,
 }: HomeAccountProps) {
   // Null on the server and while hydrating: only the browser knows.
@@ -59,6 +64,7 @@ export function HomeAccount({
           rpcUrls={rpcUrls}
           openLogin={requested}
           inApp={inApp}
+          regionAllowed={regionAllowed}
           onSignedInChange={setPrivySignedIn}
         />
       ) : (
@@ -68,6 +74,7 @@ export function HomeAccount({
             requested={requested}
             privy={privy}
             inApp={inApp}
+            regionAllowed={regionAllowed}
             onSignIn={() => {
               setRequested(true);
             }}
@@ -93,7 +100,26 @@ interface BeforePrivyProps {
   readonly requested: boolean;
   readonly privy: PrivyAccountLoad;
   readonly inApp: InAppNoticeState;
+  readonly regionAllowed: boolean;
   readonly onSignIn: () => void;
+}
+
+/** Region or the in-app way out, for a known signed-out visit only. */
+function heldBack(
+  signedInBefore: boolean | null,
+  requested: boolean,
+  continued: boolean,
+  regionAllowed: boolean,
+  inApp: InAppNoticeState,
+  onContinue: () => void,
+) {
+  if (signedInBefore !== false) return null;
+  const entry = signedOutEntry(regionAllowed, inApp.kind, continued || requested);
+  if (entry.show === 'region') return <RegionNotice />;
+  if (entry.show === 'in-app' && !requested) {
+    return <InAppNotice kind={entry.kind} pageUrl={inApp.pageUrl} onContinue={onContinue} />;
+  }
+  return null;
 }
 
 /**
@@ -102,22 +128,21 @@ interface BeforePrivyProps {
  * again if Privy's chunks don't arrive. The tapped button stays on screen
  * while Privy loads (aria-disabled), so keyboard focus stays on it.
  */
-function BeforePrivy({ signedInBefore, requested, privy, inApp, onSignIn }: BeforePrivyProps) {
+function BeforePrivy({
+  signedInBefore,
+  requested,
+  privy,
+  inApp,
+  regionAllowed,
+  onSignIn,
+}: BeforePrivyProps) {
   const t = useTranslations('Auth');
   const { status } = privy;
   const [continued, setContinued] = useState(false);
-  // Only a known signed-out visit. Someone already signed in loads Privy instead.
-  if (signedInBefore === false && !requested && inApp.kind !== 'none' && !continued) {
-    return (
-      <InAppNotice
-        kind={inApp.kind}
-        pageUrl={inApp.pageUrl}
-        onContinue={() => {
-          setContinued(true);
-        }}
-      />
-    );
-  }
+  const held = heldBack(signedInBefore, requested, continued, regionAllowed, inApp, () => {
+    setContinued(true);
+  });
+  if (held !== null) return held;
   if (requested || signedInBefore === false) {
     return (
       <SignInPrompt

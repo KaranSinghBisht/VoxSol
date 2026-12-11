@@ -25,6 +25,8 @@ export function saveProblemOf(error: OnboardingError): SaveProblem {
       return 'identity';
     case 'address_blocked':
       return 'blocked';
+    case 'region_not_served':
+      return 'region';
     case 'rate_limited':
       return 'slow_down';
     case 'unavailable':

@@ -17,7 +17,7 @@ import {
   readQuery,
 } from './route-body';
 import { INSTANCE_BUDGETS, type RouteBudgets } from './route-budget';
-import { kitRefused, serveUser, type CallSpec, type Parsed } from './route-call';
+import { kitRefused, refusalResponse, serveUser, type CallSpec, type Parsed } from './route-call';
 import type { DbErrorMap, ReportError } from './route-failure';
 import { idempotencyLookup } from './route-idempotency';
 import { originCheck } from './route-origin';
@@ -99,6 +99,13 @@ export interface WriteRouteSpec<Input, Params, Code extends string> extends Rout
   readonly screening: ScreeningRule;
   /** `required`: an Idempotency-Key header, and the answer stored under it (route-idempotency.ts). */
   readonly idempotency: 'required' | 'none';
+  /**
+   * After the token and the budget, before the body. A contract code refuses
+   * the call; null lets it continue. Only first use sets this. No other route
+   * is blocked, so an existing account is not locked out of its money.
+   * NoInfer keeps that one code from narrowing the rest of the contract.
+   */
+  readonly admit?: (request: Request) => NoInfer<Code> | null;
 }
 
 type Gate<T> =
@@ -195,11 +202,12 @@ async function writeInput<Input, Params, Code extends string>(
 
 /**
  * A state-changing route. Checks, in order: the access token (401 or 503),
- * the write budget (429), the Origin header (403 forbidden_origin), the
- * content type and the body: at most `maxBodyBytes`, JSON, `spec.input`
- * (400 invalid_request), the path (400), an Idempotency-Key when required
- * (400), the database (503 not_configured), then the handler stage. Nothing
- * is read or logged before the token and the budget pass.
+ * the write budget (429), `admit` when the route sets it, the Origin header
+ * (403 forbidden_origin), the content type and the body: at most
+ * `maxBodyBytes`, JSON, `spec.input` (400 invalid_request), the path (400),
+ * an Idempotency-Key when required (400), the database (503 not_configured),
+ * then the handler stage. Nothing is read or logged before the token and
+ * the budget pass.
  */
 export function writeRoute<Input = undefined, Params = undefined, Code extends string = never>(
   spec: WriteRouteSpec<Input, Params, Code>,
@@ -207,6 +215,8 @@ export function writeRoute<Input = undefined, Params = undefined, Code extends s
   return async (request, deps, context) => {
     const user = await signedIn(request, deps, 'write');
     if (!user.ok) return user.response;
+    const admitted = admitCaller(spec, request, deps);
+    if (admitted !== null) return admitted;
     const body = await writeInput(spec, request, deps);
     if (!body.ok) return body.response;
     const params = await paramsOf(spec.params, context);
@@ -225,4 +235,15 @@ export function writeRoute<Input = undefined, Params = undefined, Code extends s
     };
     return withDatabase(spec, parsed, request, deps);
   };
+}
+
+/** The optional admit check. Null means the caller may continue. */
+function admitCaller<Input, Params, Code extends string>(
+  spec: WriteRouteSpec<Input, Params, Code>,
+  request: Request,
+  deps: RouteDeps,
+): Response | null {
+  const code = spec.admit?.(request) ?? null;
+  if (code === null) return null;
+  return refusalResponse(spec, deps, code);
 }
