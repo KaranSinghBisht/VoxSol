@@ -109,20 +109,24 @@ describe('the allowance journal', () => {
     });
   });
 
-  it('treats a hash that no longer matches the bytes as corrupt and deletes nothing', async () => {
+  it('drops a row whose hash no longer matches and keeps a good row beside it', async () => {
     const db = memoryDatabase();
     const journal = allowanceJournal(() => db.factory);
-    await journal.put(entry());
-    const row = db.row(JOURNAL_STORE, 'signature');
+    await journal.put(entry('good', 'pay'));
+    await journal.put(entry('bad', 'stop'));
+    const row = db.row(JOURNAL_STORE, 'bad');
     if (row === undefined) throw new Error('missing row');
     row.hash = 'ab'.repeat(32);
-    expect(await journal.get('user')).toEqual({
-      status: 'corrupt',
-      entries: [],
-      broken: ['signature'],
+    const read = await journal.get('user');
+    expect(read.status).toBe('ok');
+    if (read.status !== 'ok') return;
+    expect(read.entries.map((item) => item.signature)).toEqual(['good']);
+    expect(db.row(JOURNAL_STORE, 'bad')).toBeUndefined();
+    expect(db.row(JOURNAL_STORE, 'good')).toBeDefined();
+    expect(await journalAllows(journal, 'user', 'pay')).toEqual({
+      ok: false,
+      code: 'unresolved_journal',
     });
-    expect(db.row(JOURNAL_STORE, 'signature')).toBeDefined();
-    expect(await journalAllows(journal, 'user', 'pay')).toEqual({ ok: false, code: 'corrupt' });
   });
 
   it('deletes only the signature that was named', async () => {

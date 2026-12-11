@@ -84,7 +84,9 @@ async function finish(
   expect(Object.isFrozen(gated.permit.summary.observed.movements)).toBe(true);
   expect(gated.permit.summary).not.toHaveProperty('wire');
   expect(gated.permit.summary).not.toHaveProperty('comesHome');
-  const signed = await signAllowance(signing(world), gated.permit);
+  const signed = await signAllowance(signing(world), gated.permit, () =>
+    Promise.resolve(gated.permit),
+  );
   expect(signed.ok).toBe(true);
   if (!signed.ok) throw new Error(signed.failure);
   const journal = allowanceJournal(() => memoryDatabase().factory);

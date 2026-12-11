@@ -26,6 +26,11 @@ const NOW = 1_000;
 /** The gate's clock. Each test starts it at NOW. */
 let clock = NOW;
 
+/** The permit `latest` used to return when a caller omitted it. */
+function keep(permit: AllowancePermit): () => Promise<AllowancePermit> {
+  return () => Promise.resolve(permit);
+}
+
 function deps(
   main: KeyPairSigner,
   promptMfa?: () => Promise<void>,
@@ -79,6 +84,7 @@ describe('signing an allowance permit', () => {
         return Promise.resolve();
       }),
       permit,
+      keep(permit),
     );
     expect(prompted).toBe(true);
     const signed = await pending;
@@ -97,11 +103,15 @@ describe('signing an allowance permit', () => {
     };
     const refused = { ok: false, failure: 'not_checked' };
     const handmade = { summary: permit.summary };
-    expect(await signAllowance(deps(main, prompt), handmade)).toEqual(refused);
-    expect(await signAllowance(deps(other, prompt), permit)).toEqual(refused);
+    expect(await signAllowance(deps(main, prompt), handmade, () => Promise.resolve(null))).toEqual(
+      refused,
+    );
+    expect(await signAllowance(deps(other, prompt), permit, () => Promise.resolve(null))).toEqual(
+      refused,
+    );
     expect(prompts).toBe(0);
-    expect((await signAllowance(deps(main, prompt), permit)).ok).toBe(true);
-    expect(await signAllowance(deps(main, prompt), permit)).toEqual(refused);
+    expect((await signAllowance(deps(main, prompt), permit, keep(permit))).ok).toBe(true);
+    expect(await signAllowance(deps(main, prompt), permit, keep(permit))).toEqual(refused);
     expect(prompts).toBe(1);
   });
 
@@ -127,9 +137,10 @@ describe('signing an allowance permit', () => {
         Promise.reject(Object.assign(new Error('MFA canceled'), { type: 'client_error' })),
       ),
       permit,
+      keep(permit),
     );
     expect(dismissed).toMatchObject({ ok: false, failure: 'cancelled' });
-    expect((await signAllowance(deps(main), permit)).ok).toBe(true);
+    expect((await signAllowance(deps(main), permit, keep(permit))).ok).toBe(true);
   });
 
   it('signs the permit handed over after the passkey, and says which that was', async () => {
@@ -160,11 +171,14 @@ describe('signing an allowance permit', () => {
     });
     // The signer's own clock says otherwise (deps, above): it times the steps and nothing else.
     clock = NOW + SIGN_PERMIT_WITHIN_MS + 1;
-    expect(await signAllowance(counting, permit)).toEqual({ ok: false, failure: 'not_checked' });
+    expect(await signAllowance(counting, permit, keep(permit))).toEqual({
+      ok: false,
+      failure: 'not_checked',
+    });
     expect(asked).toBe(0);
     const taken = await fresh(current());
     const next = await fresh(current());
-    expect((await signAllowance(deps(main), taken)).ok).toBe(true);
+    expect((await signAllowance(deps(main), taken, keep(taken))).ok).toBe(true);
     expect(await signAllowance(counting, next, () => Promise.resolve(taken))).toEqual({
       ok: false,
       failure: 'not_checked',
@@ -186,6 +200,7 @@ describe('signing an allowance permit', () => {
         return copy;
       }),
       permit,
+      keep(permit),
     );
     expect(flipped).toMatchObject({ ok: false, failure: 'changed_after_signing' });
   });
@@ -205,6 +220,7 @@ describe('signing an allowance permit', () => {
         return out;
       }),
       permit,
+      keep(permit),
     );
     expect(extra).toMatchObject({ ok: false, failure: 'changed_after_signing' });
   });
@@ -212,7 +228,7 @@ describe('signing an allowance permit', () => {
   it('sends a signature until the transaction is all but dead, and not after', async () => {
     const permit = await fresh(current());
     const owned = current();
-    const signed = await signAllowance(deps(owned.main), permit);
+    const signed = await signAllowance(deps(owned.main), permit, keep(permit));
     expect(signed.ok).toBe(true);
     if (!signed.ok) return;
     const chain = chainOf(owned);

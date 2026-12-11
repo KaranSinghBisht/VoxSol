@@ -1,4 +1,5 @@
 import { ROOT_REFUSALS, type RootRefusal } from '@voxsol/allowance';
+import { LAMPORTS_PER_SIGNATURE } from '@voxsol/solana/observe';
 
 /**
  * What an exit asks for: 200,000 units at 50,000 micro-lamports, so the
@@ -8,6 +9,9 @@ export const PASSKEY_COMPUTE = { unitLimit: 200_000, unitPrice: 50_000n } as con
 
 /** The most priority fee an exit may set. A lower fee is allowed. A higher one is refused before simulation. */
 export const PASSKEY_PRIORITY_FEE = 10_000n;
+
+/** One signature, plus the priority cap. A wallet below this cannot land an exit. */
+export const EXIT_NETWORK_FEE = LAMPORTS_PER_SIGNATURE + PASSKEY_PRIORITY_FEE;
 
 export const EXIT_OPERATIONS = ['stop', 'move_home', 'stop_and_home'] as const;
 export type ExitOperation = (typeof EXIT_OPERATIONS)[number];

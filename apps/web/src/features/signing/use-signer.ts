@@ -56,7 +56,7 @@ export interface Signer {
   /** Signs an allowance permit the gate minted, or the one `latest` hands over after the passkey. */
   readonly signAllowance: (
     permit: AllowancePermit,
-    latest?: LatestPermit,
+    latest: LatestPermit,
   ) => Promise<Signed<SignedPermit>>;
 }
 

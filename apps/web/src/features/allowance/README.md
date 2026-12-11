@@ -1,6 +1,6 @@
 # The AI allowance in the browser
 
-Three parts are built so far: finding and reading a user's allowance accounts, the device key that will sign for them, and the gate that decides whether an exit may be signed. No screen calls the gate yet. `use-signer.ts` only type-imports `AllowancePermit`. `ALLOWANCE_ENABLED` is false.
+Four parts are built: finding and reading a user's allowance accounts, the device key that will sign for them, the gate that decides whether an exit may be signed, and the screens that call that gate. `use-signer.ts` only type-imports `AllowancePermit`. `ALLOWANCE_ENABLED` is false, and the way out is on the page anyway.
 
 ## Finding and reading the allowance
 
@@ -178,9 +178,9 @@ A later check never repairs an earlier refusal, and whatever throws on the way i
 
 ### The passkey comes first
 
-A transaction lives about half a minute (150 blocks of 218 ms, measured 11 Dec 2026), and reading a sheet and finding a finger can take longer. So the permit on the sheet is for reading. The tap opens the passkey at once; when it has been given, `signAllowance` asks the screen for the permit to sign. The screen hands over the one on the sheet until its `summary.staleAtMs` (8 seconds), and otherwise makes a new one and hands that over if `sameExit` says it does and shows the same. If it doesn't, the screen hands over null, shows the new one, and waits for a new tap.
+A transaction lives about half a minute (150 blocks of 218 ms, measured 11 Dec 2026), and reading a sheet and finding a finger can take longer. The permit on the sheet is for reading. The tap calls `signAllowance` with nothing awaited before it, so the passkey still has the tap's gesture. After the passkey, `latest` reads the chain again and runs the same gate call with the same choices. It returns that new permit only when the call succeeds and `sameExit` says the exit shows the same. `sameExit` ignores `staleAtMs`, so a young permit is not a reason to skip the new read. If the exit changed, or the gate refused, `latest` returns null: the sheet shows the new facts and waits for a new tap. Submit `signed.value.permit` with `signed.value.bytes`, never the permit the sheet was already showing.
 
-A permit carries the gate's own clock (`now`, which is `Date.now`), and nobody who uses it brings another. It is never signed more than 15 seconds after it was minted, and its signature is never sent more than 28 seconds after (`stale`: ask again).
+A permit carries the gate's own clock (`now`, which is `Date.now`), and nobody who uses it brings another. It is never signed more than 15 seconds after it was minted, and its signature is never sent more than 28 seconds after (`stale`: ask again). The sheet does not offer Confirm once `now` has passed `summary.staleAtMs`. It asks the gate again first.
 
 ### After the signature
 
@@ -200,13 +200,32 @@ const gated = await gateStopAndHome(
 );
 // Show gated.permit.summary. On the tap, with nothing awaited before it:
 const signed = await signer.signAllowance(gated.permit, async () => {
-  if (Date.now() < gated.permit.summary.staleAtMs) return gated.permit;
   const again = await gateStopAndHome(
     read,
     { unwrapSol, closeTokenAccounts },
     { chain, now: Date.now },
   );
-  return again.ok && sameExit(again.permit.summary, gated.permit.summary) ? again.permit : null;
+  if (!again.ok || !sameExit(again.permit.summary, gated.permit.summary)) return null;
+  return again.permit;
 });
-// signed.value is { permit, bytes }: pass both to submitAllowance, then follow result.sent.
+// signed.value is { permit, bytes }. Submit that permit with those bytes, then follow result.sent.
+// A stop deletes this device's key inside latest, after the passkey. A failed delete still returns the permit.
 ```
+
+## The way out, on screen
+
+The screens live in `exit/`. `signed-in-view.tsx` keeps them mounted for a signed-in wallet, below the home cards, so leaving Home does not drop a stop that is still in progress. The section itself loads with `lazy()`, after the portfolio card has published. A signed-out page does not render it. A wallet with no allowance sees nothing: no heading and no empty state.
+
+These files call `gateStop`, `gateMoveHome` and `gateStopAndHome`. They do not create an allowance and they do not spend from one. The first scan of a wallet with no allowance is `discoverAllowances`, twenty ids, which the chain splits into two `getMultipleAccounts` calls. Balances are not read when none of those accounts are ours.
+
+For a stop, or a stop that also brings money home, nothing happens to the device key until the passkey has been given. The delete starts inside `latest`, and only for a role whose key is this device's key, which is loaded again on that Stop. `latest` then re-reads and re-gates. A delete that fails, or that takes longer than two seconds, still hands over the fresh permit. After the exit lands, the screen says the AI's permission is gone from Solana but its key could not be removed from this phone, and offers to try removing the key again. A dismissed passkey deletes nothing and says nothing about the key. A move home does not delete the key. A role this browser never held has no key here.
+
+The sheet lists tokens the simulation left stuck in the allowance account, and it says when another step follows (`continues`). When the main wallet's SOL in the simulation is below the fee the permit names, the sheet says a little SOL is needed for the network fee and does not offer Confirm. The same sentence is used when the simulation fails and the main wallet holds less than one signature plus the priority cap (`EXIT_NETWORK_FEE`). A move home, or a stop that also brings money home, that closed an allowance token account and then failed on chain is offered again with closing off. Closing is read from those token accounts (`before.token` set and `after` null), not from `closedAccounts`, which lists only the main wallet. When the user had asked for both, Stop becomes the main button so the stop goes first. A role is "your AI" when its key is this device's key. Any other role is a permission on the wallet, with what that role can do, and Stop still removes it. `already_sent` follows the journal row for that allowance and does not send again. `journal_failed` means nothing was sent: the phone could not record the step, and the screen offers another try. A balance read that fails is `balances: null` on the facts, not a failed facts read, so Stop still runs.
+
+On a settled scan, an open journal row is followed, and Check again follows one too, not only a rescan. A row whose exit landed while the tab was closed is followed, and a settled verdict clears it. Confirm stays usable while a quiet refresh is still running, as long as the permit on the sheet is inside its own life. `sameExit` after the passkey is what refuses a permit that no longer matches.
+
+"The AI is off" waits until the finalized block height has passed the blockhash lifetime, 150 slots (`MAX_PROCESSING_AGE`) plus the send feature's 75, and a fresh scan that succeeded shows no roles. A recheck that cannot read the account says we could not check, and does not say the AI is off. A stop that was not confirmed says we cannot tell yet whether the AI was stopped, so treat it as still on. Bringing money home that was not confirmed keeps the sentence that the money is safe either way. Bringing money home does not wait for the recheck. A second permit is asked only after a stop is final, and only when the user asked for both, the permit says it continues, and the fresh scan shows money and no roles.
+
+A figure on the sheet comes from the permit's simulation or from a chain read. The fee float is the lamports on this device's key, read from the chain, and the sheet says that SOL stays with the key. Rent the simulation did not observe is described without a number. `describeBalanceDiff` is used when the portfolio currency is INR. Any other currency is written beside the exact amount, because that library only values INR, and a missing price would say the price is unavailable.
+
+A corrupt journal row is not offered a dismiss. The journal drops that row when it can name the signature, and the signature a dismiss would need goes with it. A good row beside it stays, and still blocks a later pay.

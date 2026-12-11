@@ -313,7 +313,9 @@ describe('refusals around an exit', () => {
     const home = await gateMoveHome(() => factsOf(world), BOTH, { chain, now: () => NOW });
     expect(home.ok, chain.lastFailure()).toBe(true);
     if (!home.ok) return;
-    const homeSigned = await signAllowance(signing(world), home.permit);
+    const homeSigned = await signAllowance(signing(world), home.permit, () =>
+      Promise.resolve(home.permit),
+    );
     expect(homeSigned.ok).toBe(true);
     if (!homeSigned.ok) return;
     let sends = 0;
@@ -339,7 +341,9 @@ describe('refusals around an exit', () => {
     const stopped = await gateStop(() => factsOf(world), { chain, now: () => NOW });
     expect(stopped.ok, chain.lastFailure()).toBe(true);
     if (!stopped.ok) return;
-    const stopSigned = await signAllowance(signing(world), stopped.permit);
+    const stopSigned = await signAllowance(signing(world), stopped.permit, () =>
+      Promise.resolve(stopped.permit),
+    );
     expect(stopSigned.ok).toBe(true);
     if (!stopSigned.ok) return;
     const left = await submitAllowance({

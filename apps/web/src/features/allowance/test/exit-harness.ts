@@ -1,0 +1,487 @@
+import type { Address } from '@solana/kit';
+import { Permission, type AllowanceView } from '@voxsol/allowance';
+import type { ObservedChange } from '@voxsol/solana/observe';
+import { POLL_INTERVAL_MS } from '@/features/send/send-state';
+import type { SigningFailure } from '@/features/signing/signing-failure';
+import type { AllowanceBalances } from '../balances';
+import type { GateCode } from '../gate/constants';
+import type { ExitResult } from '../gate/commit';
+import type { FollowResult } from '../gate/follow';
+import type { JournalEntry, JournalRead } from '../gate/journal';
+import type { AllowancePermit } from '../gate/permit';
+import type { PermitSummary } from '../gate/summary';
+import type { ExitChoices, ExitFacts, SentAllowance } from '../gate/types';
+import type { SubmitFailure } from '../exit/exit-sentences';
+import { createExitMachine, type ExitMachine } from '../exit/exit-state';
+import type { ExitScreen } from '../exit/exit-view';
+import { addressOf } from './helpers';
+
+/**
+ * A fake chain, journal and passkey for the exit machine. Tests call the
+ * machine. A helper the machine never calls cannot keep a test green.
+ */
+
+export const CONFIG = addressOf(3);
+const WALLET = addressOf(2);
+const DEVICE = addressOf(4);
+
+interface Flags {
+  roles: boolean;
+  spend: boolean;
+  height: bigint | null;
+  fee: bigint;
+  continues: boolean;
+  remaining: number[];
+  removed: number[];
+  sheet: PermitSummary['operation'];
+  staleIn: number;
+  refusal: GateCode | null;
+  throwGate: boolean;
+  reads: number;
+  holdFollow: boolean;
+  holdGate: boolean;
+  holdDelete: boolean;
+  deleteThrows: boolean;
+  signFailure: SigningFailure | null;
+  changeOnSign: boolean;
+  refuseOnSign: GateCode | null;
+  balancesFail: boolean;
+  submitCode: SubmitFailure | null;
+  closed: boolean;
+  walletSol: bigint;
+  roleAll: boolean;
+  ownRole: boolean;
+  device: Address | null;
+  floatLamports: bigint | null;
+  mainLamports: bigint;
+  entries: JournalEntry[];
+  journal: () => Promise<JournalRead>;
+  recall: () => Promise<boolean>;
+  discover: 'account' | 'hang' | 'empty' | 'throw';
+  enabled: boolean;
+  journaled: boolean;
+  accepted: boolean;
+  verdict: FollowResult['verdict'];
+}
+
+function funds(lamports: bigint): AllowanceBalances {
+  return {
+    wallet: addressOf(9),
+    walletLamports: lamports,
+    rentExemptMinimum: 890_880n,
+    wrappedSol: null,
+    tokens: [],
+    stuck: [],
+  };
+}
+
+function observed(flags: Flags): ObservedChange {
+  return {
+    movements: [],
+    fee: { payer: WALLET, paidByUser: true, base: 5_000n, priority: 0n },
+    deposits: {
+      intoOwnAccounts: 0n,
+      refundedFromOwnAccounts: 0n,
+      openedForOthers: [],
+      openedOwnAccounts: [],
+    },
+    authorityChanges: [],
+    closedAccounts: [],
+    wallet: { lamportsBefore: flags.walletSol, lamportsAfter: flags.walletSol },
+    accounts: flags.closed ? [closedToken()] : [],
+  };
+}
+
+/** A token account that existed before the exit and is gone after. Not a main-wallet close. */
+function closedToken(): ObservedChange['accounts'][number] {
+  return {
+    address: addressOf(8),
+    before: {
+      lamports: 2_000_000n,
+      programOwner: addressOf(1),
+      executable: false,
+      dataLength: 165,
+      token: {
+        mint: addressOf(7),
+        owner: addressOf(9),
+        amount: 0n,
+        delegate: null,
+        delegatedAmount: 0n,
+        isNative: false,
+        closeAuthority: null,
+        extensions: new Uint8Array(),
+      },
+    },
+    after: null,
+    userControlled: true,
+  };
+}
+
+function oneRole(authority: Address | null, all: boolean) {
+  return {
+    id: 1,
+    authorityType: 0,
+    authority,
+    programs: [],
+    tokens: [],
+    contacts: [],
+    otherPermissions: all ? [Permission.All] : [],
+  };
+}
+
+function allowanceView(flags: Flags): AllowanceView {
+  const roles = flags.roleAll
+    ? [oneRole(null, true)]
+    : flags.ownRole
+      ? [oneRole(DEVICE, false)]
+      : [];
+  return {
+    root: WALLET,
+    rentClaimer: null,
+    nextRoleId: 2,
+    tailKinds: [],
+    slot: 1n,
+    roles,
+  };
+}
+
+function clock(start = 1_000_000) {
+  let now = start;
+  const tasks: { at: number; run: () => void; done: boolean }[] = [];
+  return {
+    now: () => now,
+    schedule(run: () => void, ms: number) {
+      const task = { at: now + ms, run, done: false };
+      tasks.push(task);
+      return () => {
+        task.done = true;
+      };
+    },
+    delay(ms: number) {
+      return new Promise<void>((resolve) => {
+        tasks.push({ at: now + ms, run: resolve, done: false });
+      });
+    },
+    advance(ms: number) {
+      now += ms;
+      const due = tasks.filter((task) => !task.done && task.at <= now);
+      for (const task of due) {
+        task.done = true;
+        task.run();
+      }
+    },
+  };
+}
+
+export function permitOf(
+  flags: Flags,
+  now: number,
+  operation: PermitSummary['operation'],
+): AllowancePermit {
+  const summary: PermitSummary = {
+    operation,
+    config: CONFIG,
+    signer: WALLET,
+    observed: observed(flags),
+    feeLamports: flags.fee,
+    leftBehind: [],
+    stuck: [],
+    staleAtMs: now + flags.staleIn,
+    removedRoleIds: flags.removed,
+    remainingRoleIds: flags.remaining,
+    rentTo: WALLET,
+    continues: flags.continues,
+  };
+  return { summary };
+}
+
+export function followed(verdict: FollowResult['verdict']): FollowResult {
+  return {
+    verdict,
+    pollAfterMs: verdict === 'undecided' ? POLL_INTERVAL_MS : null,
+    submitTimeoutMs: 15_000,
+  };
+}
+
+function wire(): SentAllowance {
+  return {
+    signature: 'sig-stop',
+    operation: 'stop',
+    config: CONFIG,
+    signedWire: new Uint8Array([1]),
+    lifeBound: 300n,
+  };
+}
+
+export function saved(): JournalEntry {
+  return {
+    userId: 'user',
+    operation: 'stop',
+    config: CONFIG,
+    signature: 'sig-stop',
+    signedWire: new Uint8Array([1]),
+    lastValidBlockHeight: 10n,
+    committedAtMs: 1,
+  };
+}
+
+export function keysOf(screen: ExitScreen): string[] {
+  if (screen.kind !== 'shown') return [];
+  return screen.statuses.map((status) => status.key);
+}
+
+export function activeOf(screen: ExitScreen) {
+  if (screen.kind !== 'shown') throw new Error(screen.kind);
+  const block = screen.blocks[0];
+  if (block?.kind !== 'active') throw new Error(block?.kind ?? 'none');
+  return block;
+}
+
+export function world(patch: Partial<Flags> = {}) {
+  const calls = {
+    discover: 0,
+    balance: 0,
+    delete: 0,
+    sign: 0,
+    submit: 0,
+    follow: 0,
+    resend: 0,
+    stop: 0,
+    home: 0,
+    both: 0,
+    order: [] as string[],
+    facts: null as ExitFacts | null,
+    permits: [] as AllowancePermit[],
+    submitted: [] as AllowancePermit[],
+    choices: [] as ExitChoices[],
+    handed: null as AllowancePermit | null,
+  };
+  const flags: Flags = {
+    roles: true,
+    spend: true,
+    height: 1000n,
+    fee: 5_000n,
+    continues: false,
+    remaining: [],
+    removed: [1],
+    sheet: 'stop',
+    staleIn: 1_000_000,
+    refusal: null,
+    throwGate: false,
+    reads: 1,
+    holdFollow: false,
+    holdGate: false,
+    holdDelete: false,
+    deleteThrows: false,
+    signFailure: null,
+    changeOnSign: false,
+    refuseOnSign: null,
+    balancesFail: false,
+    submitCode: null,
+    closed: false,
+    walletSol: 2_000_000_000n,
+    roleAll: false,
+    ownRole: true,
+    device: DEVICE,
+    floatLamports: 50_000n,
+    mainLamports: 2_000_000_000n,
+    entries: [],
+    journal: () => Promise.resolve({ status: 'empty' }),
+    recall: () => Promise.resolve(false),
+    discover: 'account',
+    enabled: false,
+    journaled: true,
+    accepted: true,
+    verdict: 'final',
+    ...patch,
+  };
+  if (patch.journal === undefined) {
+    flags.journal = () => {
+      if (flags.entries.length === 0) return Promise.resolve({ status: 'empty' });
+      return Promise.resolve({ status: 'ok', entries: [...flags.entries] });
+    };
+  }
+  const cleared = new Set<string>();
+  const time = clock();
+  let releaseFollow: (result: FollowResult) => void = () => undefined;
+  let releaseGate: (result: ExitResult) => void = () => undefined;
+  let finishDelete: () => void = () => undefined;
+  async function gated(
+    kind: 'stop' | 'home' | 'both',
+    read: () => Promise<ExitFacts | null>,
+    choices?: ExitChoices,
+  ): Promise<ExitResult> {
+    if (kind === 'stop') calls.stop += 1;
+    if (kind === 'home') calls.home += 1;
+    if (kind === 'both') calls.both += 1;
+    if (choices !== undefined) calls.choices.push(choices);
+    if (flags.holdGate)
+      return new Promise((resolve) => {
+        releaseGate = resolve;
+      });
+    if (flags.throwGate) throw new Error('gate');
+    for (let index = 0; index < flags.reads; index += 1) calls.facts = await read();
+    if (flags.refusal !== null) return { ok: false, code: flags.refusal };
+    const operation = kind === 'home' ? 'move_home' : flags.sheet;
+    const permit = permitOf(flags, time.now(), operation);
+    calls.permits.push(permit);
+    return { ok: true, permit };
+  }
+  const machine: ExitMachine = createExitMachine({
+    userId: 'user',
+    wallet: WALLET,
+    enabled: flags.enabled,
+    now: () => time.now(),
+    schedule: (run, ms) => time.schedule(run, ms),
+    delay: (ms) => time.delay(ms),
+    discover: () => {
+      calls.discover += 1;
+      if (flags.discover === 'hang') return new Promise<never>(() => undefined);
+      if (flags.discover === 'throw') return Promise.reject(new Error('rpc'));
+      if (flags.discover === 'empty') {
+        return Promise.resolve({ ok: true as const, accounts: [], nextAbsent: null });
+      }
+      return Promise.resolve({
+        ok: true as const,
+        accounts: [
+          {
+            kind: 'ours' as const,
+            n: 0,
+            config: CONFIG,
+            hasRoles: flags.roles,
+            rentClaimer: null,
+            view: allowanceView(flags),
+          },
+        ],
+        nextAbsent: null,
+      });
+    },
+    balances: () => {
+      calls.balance += 1;
+      if (flags.balancesFail)
+        return Promise.resolve({ ok: false as const, problem: 'unavailable' });
+      return Promise.resolve({
+        ok: true as const,
+        balances: funds(flags.spend ? 2_000_000_000n : 890_880n),
+        unexpected: [],
+      });
+    },
+    recall: () => flags.recall(),
+    deviceAddress: () => Promise.resolve(flags.device),
+    lamportsOf: (address) => {
+      if (address === WALLET) return Promise.resolve(flags.mainLamports);
+      if (flags.device !== null && address === flags.device) {
+        return Promise.resolve(flags.floatLamports);
+      }
+      return Promise.resolve(null);
+    },
+    journal: {
+      get: async () => {
+        const read = await flags.journal();
+        if (read.status === 'empty') return read;
+        const entries = read.entries.filter((entry) => !cleared.has(entry.signature));
+        if (read.status === 'corrupt') return { ...read, entries };
+        if (entries.length === 0) return { status: 'empty' as const };
+        return { status: 'ok' as const, entries };
+      },
+      remove: () => Promise.resolve(false),
+    },
+    deleteKey: () => {
+      calls.order.push('delete-started');
+      return new Promise<void>((resolve, reject) => {
+        const finish = () => {
+          if (flags.deleteThrows) {
+            reject(new Error('idb'));
+            return;
+          }
+          calls.order.push('delete');
+          calls.delete += 1;
+          resolve();
+        };
+        if (flags.holdDelete) {
+          finishDelete = finish;
+          return;
+        }
+        finish();
+      });
+    },
+    gateStop: (read) => gated('stop', read),
+    gateMoveHome: (read, choices) => gated('home', read, choices),
+    gateStopAndHome: (read, choices) => gated('both', read, choices),
+    sign: async (_permit, latest) => {
+      calls.order.push('sign');
+      calls.sign += 1;
+      if (flags.signFailure !== null) return { ok: false as const, failure: flags.signFailure };
+      if (flags.changeOnSign) flags.fee = 42_000n;
+      if (flags.refuseOnSign !== null) flags.refusal = flags.refuseOnSign;
+      const handed = await latest();
+      if (handed === null) return { ok: false as const, failure: 'withheld' as const };
+      calls.handed = handed;
+      return { ok: true as const, value: { permit: handed, bytes: new Uint8Array([2]) } };
+    },
+    submit: (permit) => {
+      calls.submit += 1;
+      calls.submitted.push(permit);
+      if (flags.submitCode !== null) {
+        return Promise.resolve({ ok: false as const, code: flags.submitCode });
+      }
+      return Promise.resolve({
+        ok: true as const,
+        sent: { ...wire(), operation: permit.summary.operation },
+        journaled: flags.journaled,
+        accepted: flags.accepted,
+      });
+    },
+    follow: (sent) => {
+      calls.follow += 1;
+      const finish = (result: FollowResult) => {
+        if (result.verdict !== 'undecided') {
+          cleared.add(sent.signature);
+          const index = flags.entries.findIndex((entry) => entry.signature === sent.signature);
+          if (index >= 0) flags.entries.splice(index, 1);
+        }
+        return result;
+      };
+      if (flags.holdFollow) {
+        return new Promise<FollowResult>((resolve) => {
+          releaseFollow = (result) => {
+            resolve(finish(result));
+          };
+        });
+      }
+      return Promise.resolve(finish(followed(flags.verdict)));
+    },
+    resend: () => {
+      calls.resend += 1;
+      return Promise.resolve({ ok: true as const, sent: wire(), accepted: true });
+    },
+    height: () => Promise.resolve(flags.height),
+    language: () => 'en',
+    prices: () => null,
+  });
+  return {
+    machine,
+    time,
+    calls,
+    flags,
+    releaseFollow: (result: FollowResult) => {
+      releaseFollow(result);
+    },
+    releaseGate: (result: ExitResult) => {
+      releaseGate(result);
+    },
+    releaseDelete: () => {
+      finishDelete();
+    },
+  };
+}
+
+export async function ready(
+  made: ReturnType<typeof world>,
+  ask: 'stop' | 'home' | 'both' = 'stop',
+) {
+  made.machine.start();
+  await made.machine.settled();
+  made.machine.begin(CONFIG, ask);
+  await made.machine.settled();
+}

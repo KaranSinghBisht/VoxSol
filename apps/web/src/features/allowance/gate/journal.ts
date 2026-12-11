@@ -29,7 +29,7 @@ export type JournalRead =
     };
 
 export interface Journal {
-  /** Every entry for this user. One bad row makes the read corrupt, and nothing is deleted. */
+  /** Every entry for this user. A damaged row that still has a signature is deleted. */
   get(userId: string): Promise<JournalRead>;
   put(entry: JournalEntry): Promise<void>;
   /** The only delete. One signature, so another entry for the same user stays. */
@@ -113,17 +113,38 @@ async function readRow(row: unknown): Promise<JournalEntry | null> {
   return entryOf(parsed.data, signedWire);
 }
 
+async function dropBroken(db: IDBDatabase, broken: readonly string[]): Promise<boolean> {
+  try {
+    for (const signature of broken) await removeJournal(db, signature);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function readJournal(db: IDBDatabase, userId: string): Promise<JournalRead> {
   const rows = await readRows(db, userId);
   if (rows.length === 0) return { status: 'empty' };
   const entries: JournalEntry[] = [];
   const broken: string[] = [];
+  let unnamed = false;
   for (const row of rows) {
     const entry = await readRow(row);
-    if (entry === null) broken.push(Keyed.parse(row).signature);
-    else entries.push(entry);
+    if (entry !== null) {
+      entries.push(entry);
+      continue;
+    }
+    const keyed = Keyed.safeParse(row);
+    if (!keyed.success) {
+      unnamed = true;
+      continue;
+    }
+    broken.push(keyed.data.signature);
   }
-  return broken.length > 0 ? { status: 'corrupt', entries, broken } : { status: 'ok', entries };
+  const dropped = await dropBroken(db, broken);
+  if (!dropped || unnamed) return { status: 'corrupt', entries, broken };
+  if (entries.length === 0) return { status: 'empty' };
+  return { status: 'ok', entries };
 }
 
 function removeJournal(db: IDBDatabase, signature: string): Promise<boolean> {

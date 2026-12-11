@@ -2,7 +2,15 @@
 
 import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { DeletionBanner } from '@/features/account-deletion/deletion-banner';
 import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
 import { InboxCard } from '@/features/agent-requests/inbox-card';
@@ -12,7 +20,14 @@ import { ActivitySection } from '@/features/activity/activity-section';
 import { ContactsSection } from '@/features/contacts/contacts-section';
 import { ConnectedAppsCard } from '@/features/mcp/apps/connected-apps-card';
 import { OnboardingGate } from '@/features/onboarding/onboarding-gate';
+import { allowanceShown } from '@/features/allowance/enabled';
+import { scanOnPortfolio } from '@/features/allowance/exit/when-ready';
 import { PortfolioCard } from '@/features/portfolio/portfolio-card';
+import {
+  portfolioSnapshot,
+  subscribePortfolio,
+  type PortfolioSnapshot,
+} from '@/features/portfolio/loaded-holdings';
 import type { SendController } from '@/features/send/send-controller';
 import { createSendSlot, type SendSlot } from '@/features/send/send-slot';
 import { SignatureSupportNotice } from '@/features/signing/signature-support-notice';
@@ -62,6 +77,73 @@ const SwapSection = lazy(() =>
     () => ({ default: SendUnreachable }),
   ),
 );
+
+/** The way out of an allowance, loaded after the portfolio has settled. */
+const ExitSection = lazy(() =>
+  import('@/features/allowance/exit/exit-section').then(
+    (module) => ({ default: module.ExitSection }),
+    () => ({ default: SendUnreachable }),
+  ),
+);
+
+/**
+ * Scan once the portfolio card has published. This effect is in the main
+ * bundle, after the home cards in the tree, so it runs after that card's
+ * first publish. Signed out, this component is not mounted.
+ */
+interface ReadyStore {
+  get(): boolean;
+  set(next: boolean): void;
+  subscribe(listener: () => void): () => void;
+}
+
+function readyStore(): ReadyStore {
+  let ready = false;
+  const listeners = new Set<() => void>();
+  const get = (): boolean => ready;
+  const set = (next: boolean): void => {
+    if (ready === next) return;
+    ready = next;
+    for (const listener of listeners) listener();
+  };
+  const subscribe = (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  return { get, set, subscribe };
+}
+
+function serverNotReady(): boolean {
+  return false;
+}
+
+function useExitReady(): boolean {
+  const store = useMemo(() => readyStore(), []);
+  const subscribe = useCallback((listener: () => void) => store.subscribe(listener), [store]);
+  const get = useCallback(() => store.get(), [store]);
+  useEffect(() => {
+    const update = (event: PortfolioSnapshot | null) => {
+      store.set(scanOnPortfolio(portfolioSnapshot(), event));
+    };
+    update(null);
+    return subscribePortfolio(() => {
+      update(portfolioSnapshot());
+    });
+  }, [store]);
+  return useSyncExternalStore(subscribe, get, serverNotReady);
+}
+
+function ExitMount({ userId, wallet }: { readonly userId: string; readonly wallet: string }) {
+  const ready = useExitReady();
+  if (!ready) return null;
+  return (
+    <Suspense fallback={null}>
+      <ExitSection userId={userId} wallet={wallet} />
+    </Suspense>
+  );
+}
 
 /** One slot per wallet: a new wallet, or signing out, disposes the old one's controller. */
 function useSlot<T extends { dispose: () => void }>(wallet: string | null): SendSlot<T> {
@@ -174,6 +256,13 @@ function AccountScreens(props: AccountScreensProps) {
             wallet={props.wallet}
             openSend={props.voice.openSend}
             openSwap={props.voice.openSwap}
+          />
+        )}
+        {allowanceShown() && props.canSwitch && props.wallet !== null && (
+          <ExitMount
+            key={`${props.userId}:${props.wallet}`}
+            userId={props.userId}
+            wallet={props.wallet}
           />
         )}
       </OnboardingGate>

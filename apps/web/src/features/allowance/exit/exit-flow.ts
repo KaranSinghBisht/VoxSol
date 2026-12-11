@@ -1,0 +1,523 @@
+import type { Address } from '@solana/kit';
+import { CHANGED_HOLD_MS, MAX_POLLS, POLL_INTERVAL_MS } from '@/features/send/send-state';
+import type { ClassifiedAccount } from '../discover';
+import type { ExitResult } from '../gate/commit';
+import { EXIT_NETWORK_FEE, type GateCode } from '../gate/constants';
+import type { AllowancePermit } from '../gate/permit';
+import type { PermitSummary } from '../gate/summary';
+import type { ExitFacts, SentAllowance } from '../gate/types';
+import { RECHECK_SLOTS, STALE_LEAD_MS } from './exit-clock';
+import { movesMoney, refusalKind } from './exit-refusal';
+import { scanNow, startScan } from './exit-scan';
+import type { ExitAsk, ExitStatus } from './exit-view';
+import { choicesKept, summaryChanged } from './sheet-lines';
+import {
+  blankMemory,
+  clearStale,
+  clearTimers,
+  hasMoney,
+  hasRoles,
+  later,
+  live,
+  notify,
+  render,
+  track,
+  type ExitBox,
+} from './exit-runtime';
+
+const KEPT: ReadonlySet<ExitStatus['key']> = new Set([
+  'mfa',
+  'tookAWhile',
+  'closeFailed',
+  'keyNotRemoved',
+]);
+
+/** A failed balance read is null balances, not a failed facts read. Stop still runs. */
+async function balancesFor(box: ExitBox, config: Address): Promise<ExitFacts['balances']> {
+  try {
+    const balances = await box.deps.balances(config);
+    return balances.ok ? balances.balances : null;
+  } catch {
+    return null;
+  }
+}
+
+function reader(box: ExitBox, config: Address): () => Promise<ExitFacts | null> {
+  return async () => {
+    let found: Awaited<ReturnType<ExitBox['deps']['discover']>>;
+    try {
+      found = await box.deps.discover();
+    } catch {
+      return null;
+    }
+    if (!found.ok) return null;
+    const account = found.accounts.find(
+      (item): item is Extract<ClassifiedAccount, { kind: 'ours' }> =>
+        item.kind === 'ours' && item.config === config,
+    );
+    if (account === undefined) return null;
+    const balances = await balancesFor(box, config);
+    return { account, balances, session: box.deps.wallet };
+  };
+}
+
+function askGate(box: ExitBox, config: Address, ask: ExitAsk): Promise<ExitResult> {
+  const read = reader(box, config);
+  if (ask === 'stop') return box.deps.gateStop(read);
+  if (ask === 'home') return box.deps.gateMoveHome(read, box.memory.choices);
+  return box.deps.gateStopAndHome(read, box.memory.choices);
+}
+
+export async function gated(
+  box: ExitBox,
+  config: Address,
+  ask: ExitAsk,
+): Promise<ExitResult | null> {
+  try {
+    return await askGate(box, config, ask);
+  } catch {
+    return null;
+  }
+}
+
+export function preferStop(box: ExitBox, config: Address | null): void {
+  if (config === null || box.memory.stopPreferred.includes(config)) return;
+  box.memory.stopPreferred.push(config);
+}
+
+function showPermit(box: ExitBox, permit: AllowancePermit): void {
+  box.memory.permit = permit;
+  box.memory.choices = choicesKept(box.memory.choices, permit.summary.leftBehind);
+  box.memory.phase = 'ready';
+  box.memory.refreshing = false;
+  box.memory.notices = box.memory.notices.filter((status) => KEPT.has(status.key));
+  notify(box);
+}
+
+function armStale(box: ExitBox, permit: AllowancePermit): void {
+  clearStale(box);
+  const wait = Math.max(0, permit.summary.staleAtMs - STALE_LEAD_MS - box.deps.now());
+  const epoch = box.memory.epoch;
+  box.staleCancel = later(box, wait, () => {
+    track(box, 'refresh', () => refresh(box, epoch));
+  });
+}
+
+function armHold(box: ExitBox): void {
+  const epoch = box.memory.epoch;
+  box.staleCancel = later(box, CHANGED_HOLD_MS, () => {
+    if (!live(box, epoch)) return;
+    box.memory.held = false;
+    notify(box);
+    if (box.memory.phase === 'ready' && box.memory.permit !== null)
+      armStale(box, box.memory.permit);
+  });
+}
+
+function refusalNotice(kind: 'chain' | 'wouldFail' | 'ours', code: GateCode): ExitStatus[] {
+  if (kind === 'chain') return [{ key: 'chain', code }];
+  if (kind === 'wouldFail') return [{ key: 'wouldFail', code }];
+  return [{ key: 'ourFault', code }];
+}
+
+async function walletLamports(box: ExitBox): Promise<bigint | null> {
+  try {
+    return await box.deps.lamportsOf(box.deps.wallet);
+  } catch {
+    return null;
+  }
+}
+
+export async function onRefusal(
+  box: ExitBox,
+  code: GateCode,
+  ask: ExitAsk,
+  config: Address,
+): Promise<void> {
+  box.memory.phase = 'idle';
+  box.memory.permit = null;
+  box.memory.refreshing = false;
+  box.memory.held = false;
+  clearStale(box);
+  const kind = refusalKind(code);
+  if (kind === 'quiet') {
+    box.memory.notices = [];
+    notify(box);
+    startScan(box);
+    return;
+  }
+  if (code === 'simulation_failed' && (await walletShort(box))) {
+    box.memory.notices = [{ key: 'feeShort' }];
+    notify(box);
+    return;
+  }
+  if (kind !== 'chain' && movesMoney(ask)) preferStop(box, config);
+  box.memory.notices = refusalNotice(kind, code);
+  notify(box);
+}
+
+/** Below the gate's own fee: one signature plus the priority cap. Not a literal. */
+async function walletShort(box: ExitBox): Promise<boolean> {
+  const lamports = await walletLamports(box);
+  return lamports !== null && lamports < EXIT_NETWORK_FEE;
+}
+
+export function unexpected(box: ExitBox, ask: ExitAsk, config: Address): void {
+  box.memory.phase = 'idle';
+  box.memory.permit = null;
+  box.memory.refreshing = false;
+  if (movesMoney(ask)) preferStop(box, config);
+  box.memory.notices = [{ key: 'ourFault', code: 'unexpected' }];
+  notify(box);
+}
+
+function refreshCurrent(box: ExitBox, epoch: number, id: number): boolean {
+  return live(box, epoch) && id === box.refreshId && box.memory.phase === 'ready';
+}
+
+export async function refresh(box: ExitBox, epoch: number): Promise<void> {
+  const id = box.refreshId + 1;
+  box.refreshId = id;
+  const ask = box.memory.ask;
+  const config = box.memory.config;
+  const previous = box.memory.permit;
+  if (!refreshCurrent(box, epoch, id) || previous === null) return;
+  if (ask === null || config === null) return;
+  box.memory.refreshing = true;
+  notify(box);
+  const result = await gated(box, config, ask);
+  if (!refreshCurrent(box, epoch, id)) return;
+  if (result === null) {
+    unexpected(box, ask, config);
+    return;
+  }
+  if (!result.ok) {
+    await onRefusal(box, result.code, ask, config);
+    return;
+  }
+  applyRefresh(box, previous.summary, result.permit);
+}
+
+function applyRefresh(box: ExitBox, previous: PermitSummary, permit: AllowancePermit): void {
+  const changed = summaryChanged(previous, permit.summary);
+  box.memory.changed = changed;
+  box.memory.held = changed;
+  showPermit(box, permit);
+  if (changed) armHold(box);
+  else armStale(box, permit);
+}
+
+/** The exit changed after the passkey. Hold the button and show the new facts. */
+export function showChanged(box: ExitBox, permit: AllowancePermit): void {
+  box.memory.changed = true;
+  box.memory.held = true;
+  showPermit(box, permit);
+  armHold(box);
+}
+
+export function begin(box: ExitBox, config: Address, ask: ExitAsk): void {
+  if (box.memory.phase !== 'idle' && box.memory.phase !== 'paused') return;
+  box.memory.phase = 'preparing';
+  box.memory.ask = ask;
+  box.memory.config = config;
+  box.memory.changed = false;
+  box.memory.held = false;
+  box.memory.closing = false;
+  box.memory.permit = null;
+  clearStale(box);
+  const epoch = box.memory.epoch;
+  notify(box);
+  track(box, 'gate', () => runGate(box, config, ask, epoch));
+}
+
+async function runGate(box: ExitBox, config: Address, ask: ExitAsk, epoch: number): Promise<void> {
+  const result = await gated(box, config, ask);
+  if (!live(box, epoch)) return;
+  if (result === null) {
+    unexpected(box, ask, config);
+    return;
+  }
+  if (!result.ok) {
+    await onRefusal(box, result.code, ask, config);
+    return;
+  }
+  showPermit(box, result.permit);
+  armStale(box, result.permit);
+}
+
+export function beginFollow(box: ExitBox, sent: SentAllowance, epoch: number): void {
+  box.memory.sent = sent;
+  box.memory.polls = 0;
+  box.memory.phase = 'following';
+  notify(box);
+  watch(box, sent, epoch);
+}
+
+function watch(box: ExitBox, sent: SentAllowance, epoch: number): void {
+  track(box, 'follow', () => oneLook(box, sent, epoch));
+}
+
+async function oneLook(box: ExitBox, sent: SentAllowance, epoch: number): Promise<void> {
+  const look = await box.deps.follow(sent);
+  if (!live(box, epoch)) return;
+  if (look.verdict === 'undecided') {
+    onUndecided(box, sent, epoch);
+    return;
+  }
+  await onVerdict(box, sent, look.verdict, epoch);
+}
+
+function openQuestion(operation: SentAllowance['operation']): ExitStatus {
+  if (operation === 'stop' || operation === 'stop_and_home') return { key: 'unknownStop' };
+  return { key: 'unknown' };
+}
+
+function onUndecided(box: ExitBox, sent: SentAllowance, epoch: number): void {
+  box.memory.polls += 1;
+  if (box.memory.polls >= MAX_POLLS) {
+    box.memory.phase = 'paused';
+    box.memory.notices = [openQuestion(sent.operation)];
+    notify(box);
+    return;
+  }
+  box.memory.phase = 'following';
+  notify(box);
+  later(box, POLL_INTERVAL_MS, () => {
+    if (live(box, epoch)) watch(box, sent, epoch);
+  });
+}
+
+function giveUp(
+  box: ExitBox,
+  sent: SentAllowance,
+  key: 'failedNothing' | 'failedFee' | 'closeFailed',
+): void {
+  if (key === 'closeFailed') {
+    box.memory.choices = { ...box.memory.choices, closeTokenAccounts: false };
+    if (box.memory.ask === 'both') preferStop(box, box.memory.config);
+  }
+  box.memory.closing = false;
+  box.memory.blocked.add(sent.signature);
+  box.memory.sent = null;
+  box.memory.phase = 'idle';
+  box.memory.permit = null;
+  box.memory.notices = [{ key }];
+  notify(box);
+  startScan(box);
+}
+
+async function onVerdict(
+  box: ExitBox,
+  sent: SentAllowance,
+  verdict: 'final' | 'landed_failed' | 'never' | 'unconfirmable',
+  epoch: number,
+): Promise<void> {
+  if (verdict === 'landed_failed') {
+    giveUp(box, sent, box.memory.closing ? 'closeFailed' : 'failedFee');
+    return;
+  }
+  if (verdict === 'never') {
+    giveUp(box, sent, 'failedNothing');
+    return;
+  }
+  if (verdict === 'unconfirmable') {
+    box.memory.sent = null;
+    box.memory.phase = 'idle';
+    box.memory.permit = null;
+    box.memory.notices = [openQuestion(sent.operation)];
+    notify(box);
+    startScan(box);
+    return;
+  }
+  await onFinal(box, epoch);
+}
+
+function noteHome(box: ExitBox, config: Address): void {
+  if (hasMoney(box, config)) return;
+  box.memory.homeDone = true;
+  if (box.memory.notices.some((status) => status.key === 'doneHome')) return;
+  box.memory.notices = [...box.memory.notices, { key: 'doneHome' }];
+}
+
+async function onFinal(box: ExitBox, epoch: number): Promise<void> {
+  const summary = box.memory.permit?.summary ?? null;
+  box.memory.sent = null;
+  box.memory.phase = 'idle';
+  box.memory.permit = null;
+  const removed = summary?.removedRoleIds.length ?? 0;
+  const remaining = summary?.remainingRoleIds.length ?? 0;
+  const partial = summary !== null && summary.operation !== 'move_home' && remaining > 0;
+  const notices: ExitStatus[] = partial
+    ? [{ key: 'partial', done: removed, total: removed + remaining }]
+    : [];
+  if (box.memory.keyLeft) notices.push({ key: 'keyNotRemoved' });
+  box.memory.notices = notices;
+  notify(box);
+  await scanNow(box, epoch);
+  if (!live(box, epoch) || summary === null || partial) return;
+  finishFinal(box, summary, epoch);
+}
+
+function finishFinal(box: ExitBox, summary: PermitSummary, epoch: number): void {
+  const remaining = summary.remainingRoleIds.length;
+  const off =
+    summary.operation !== 'move_home' && remaining === 0 && !hasRoles(box, summary.config);
+  if (off) startProof(box, summary.config, epoch);
+  const wantHome = box.memory.ask === 'both' && summary.continues && remaining === 0;
+  if (wantHome && !hasRoles(box, summary.config) && hasMoney(box, summary.config)) {
+    begin(box, summary.config, 'home');
+    return;
+  }
+  if (summary.operation === 'move_home' || summary.operation === 'stop_and_home')
+    noteHome(box, summary.config);
+  notify(box);
+}
+
+function startProof(box: ExitBox, config: Address, epoch: number): void {
+  if (!box.memory.proving.includes(config)) box.memory.proving.push(config);
+  notify(box);
+  track(box, 'proof', () => proofStart(box, epoch));
+}
+
+async function proofStart(box: ExitBox, epoch: number): Promise<void> {
+  const start = await box.deps.height();
+  if (!live(box, epoch)) return;
+  armProof(box, start === null ? null : start + RECHECK_SLOTS, epoch);
+}
+
+function armProof(box: ExitBox, target: bigint | null, epoch: number): void {
+  later(box, POLL_INTERVAL_MS, () => {
+    if (live(box, epoch)) track(box, 'proof', () => proofStep(box, target, epoch));
+  });
+}
+
+async function proofStep(box: ExitBox, target: bigint | null, epoch: number): Promise<void> {
+  if (!live(box, epoch)) return;
+  if (target === null) {
+    const start = await box.deps.height();
+    if (!live(box, epoch)) return;
+    armProof(box, start === null ? null : start + RECHECK_SLOTS, epoch);
+    return;
+  }
+  const height = await box.deps.height();
+  if (!live(box, epoch)) return;
+  if (height === null || height <= target) {
+    armProof(box, target, epoch);
+    return;
+  }
+  await scanNow(box, epoch);
+  if (!live(box, epoch)) return;
+  box.memory.proving = [];
+  if (box.memory.scan === 'failed') {
+    box.memory.notices = [...box.memory.notices, { key: 'couldNotCheck' }];
+    notify(box);
+    return;
+  }
+  const rolesRemain = box.memory.accounts.some(
+    (account) => account.kind === 'ours' && account.hasRoles,
+  );
+  if (!rolesRemain && !box.memory.notices.some((status) => status.key === 'doneStop')) {
+    box.memory.notices = [...box.memory.notices, { key: 'doneStop' }];
+  }
+  notify(box);
+}
+
+/** Follow a journal row that is still open. A paused follow keeps the signature it already has. */
+export function resumeOpen(box: ExitBox): void {
+  if (box.memory.phase !== 'idle') return;
+  const sent = box.memory.open.find((item) => !box.memory.blocked.has(item.signature));
+  if (sent === undefined) return;
+  beginFollow(box, sent, box.memory.epoch);
+}
+
+export function retry(box: ExitBox): void {
+  if (box.memory.phase === 'paused' && box.memory.sent !== null) {
+    const sent = box.memory.sent;
+    const epoch = box.memory.epoch;
+    box.memory.polls = 0;
+    box.memory.phase = 'following';
+    notify(box);
+    watch(box, sent, epoch);
+  } else {
+    resumeOpen(box);
+  }
+  startScan(box);
+}
+
+export function resend(box: ExitBox): void {
+  if (box.memory.phase !== 'paused' && box.memory.phase !== 'idle') return;
+  const sent =
+    box.memory.sent ?? box.memory.open.find((item) => !box.memory.blocked.has(item.signature));
+  if (sent === undefined || box.memory.blocked.has(sent.signature)) return;
+  box.memory.phase = 'sending';
+  box.memory.polls = 0;
+  const epoch = box.memory.epoch;
+  notify(box);
+  track(box, 'resend', () => resendSent(box, sent, epoch));
+}
+
+async function resendSent(box: ExitBox, sent: SentAllowance, epoch: number): Promise<void> {
+  const result = await box.deps.resend(sent);
+  if (!live(box, epoch)) return;
+  if (!result.ok) {
+    box.memory.phase = 'paused';
+    box.memory.notices =
+      result.code === 'chain_unavailable'
+        ? [{ key: 'chain', code: 'chain_unavailable' }]
+        : [openQuestion(sent.operation)];
+    notify(box);
+    return;
+  }
+  box.memory.sent = result.sent;
+  box.memory.phase = 'following';
+  notify(box);
+  watch(box, result.sent, epoch);
+}
+
+/** Close the sheet before a signature. While the passkey prompt is open there is nothing to cancel here. */
+export function back(box: ExitBox): void {
+  if (box.memory.phase !== 'ready') return;
+  clearStale(box);
+  box.refreshId += 1;
+  box.memory.phase = 'idle';
+  box.memory.permit = null;
+  box.memory.held = false;
+  box.memory.refreshing = false;
+  box.memory.changed = false;
+  notify(box);
+}
+
+export function choose(box: ExitBox, choices: ExitBox['memory']['choices']): void {
+  box.memory.choices = choices;
+  if (box.memory.phase !== 'ready') {
+    notify(box);
+    return;
+  }
+  clearStale(box);
+  const epoch = box.memory.epoch;
+  track(box, 'refresh', () => refresh(box, epoch));
+}
+
+export function forget(box: ExitBox): void {
+  const epoch = box.memory.epoch + 1;
+  const scanId = box.memory.scanId + 1;
+  clearTimers(box);
+  box.refreshId += 1;
+  box.started = false;
+  box.memory = blankMemory();
+  box.memory.epoch = epoch;
+  box.memory.scanId = scanId;
+  box.withhold = null;
+  notify(box);
+}
+
+export function start(box: ExitBox): void {
+  if (box.started) return;
+  box.started = true;
+  startScan(box);
+}
+
+export function focus(box: ExitBox): void {
+  const screen = render(box);
+  if (screen.kind === 'blank' && screen.retryOnFocus) startScan(box);
+}
