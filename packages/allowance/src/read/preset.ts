@@ -19,8 +19,15 @@ import {
   type TradeRole,
 } from '../presets';
 import { AuthorityType } from '../program';
-import { TailKind } from '../state';
-import type { AllowanceView, ContactView, RoleView, TokenView } from './allowance';
+import { decodeSwigState, TailKind, type SwigRole, type SwigState } from '../state';
+import {
+  readAllowance,
+  type AllowanceView,
+  type ContactView,
+  type RoleView,
+  type TokenView,
+} from './allowance';
+import { freshRoleCounters, setupByteDifference } from './setup-bytes';
 
 export const PRESET_DIFFERENCES = [
   'root_key',
@@ -40,6 +47,8 @@ export const PRESET_DIFFERENCES = [
   'total_above_preset',
   'contact_missing',
   'unexpected_contact',
+  'counter_not_zero',
+  'total_below_preset',
 ] as const;
 
 export type PresetDifferenceCode = (typeof PRESET_DIFFERENCES)[number];
@@ -254,4 +263,137 @@ export async function matchesPreset(
     return { ok: false, difference };
   }
   return { ok: true, roles: { trade: roles.trade?.id ?? 0, pay: roles.pay?.id ?? null } };
+}
+
+export interface SetupStepRoles {
+  readonly trade: boolean;
+  readonly pay: boolean;
+}
+
+export type SetupStepMatch =
+  | {
+      readonly ok: true;
+      readonly roles: { readonly trade: number | null; readonly pay: number | null };
+    }
+  | { readonly ok: false; readonly difference: PresetDifference };
+
+function classifyStep(view: AllowanceView): Sorted {
+  let trade: RoleView | null = null;
+  let pay: RoleView | null = null;
+  for (const role of view.roles) {
+    if (role.id === 0) continue;
+    const program = role.programs[0];
+    if (program === JUPITER_PROGRAM_ADDRESS && trade === null) {
+      trade = role;
+      continue;
+    }
+    if (program === TOKEN_PROGRAM_ADDRESS && pay === null) {
+      pay = role;
+      continue;
+    }
+    return { trade, pay, unexpected: role };
+  }
+  return { trade, pay, unexpected: null };
+}
+
+function storedRole(state: SwigState, role: RoleView): SwigRole | null {
+  return state.roles.find((item) => item.id === role.id) ?? null;
+}
+
+function tradeStep(role: RoleView, state: SwigState, preset: AllowancePreset): Found {
+  const stored = storedRole(state, role);
+  if (stored === null) return { code: 'unexpected_role', roleId: role.id };
+  const fresh = freshRoleCounters(stored);
+  if (fresh !== null) return fresh;
+  const found = checkTrade(role, preset);
+  if (found !== null) return found;
+  for (const token of role.tokens) {
+    const cap = preset.trade.caps.find((item) => item.mint === token.mint);
+    const below = cap !== undefined && token.total !== null && token.total < cap.total;
+    if (below) return belowTotal(role, token.mint);
+  }
+  return null;
+}
+
+function belowTotal(role: RoleView, mint: Address): PresetDifference {
+  return { code: 'total_below_preset', roleId: role.id, mint };
+}
+
+function payStep(
+  role: RoleView,
+  preset: AllowancePreset,
+  pay: ResolvedPay,
+  state: SwigState,
+): Found {
+  const stored = storedRole(state, role);
+  if (stored === null) return { code: 'unexpected_role', roleId: role.id };
+  const fresh = freshRoleCounters(stored);
+  if (fresh !== null) return fresh;
+  const found = checkPay(role, preset, pay);
+  if (found !== null) return found;
+  const totals = pay.totals ?? [];
+  for (const token of role.tokens) {
+    const set = totals.find((item) => item.mint === token.mint);
+    const below = set !== undefined && token.total !== null && token.total < set.total;
+    if (below) return belowTotal(role, token.mint);
+  }
+  return null;
+}
+
+function unexpected(roleId: number): PresetDifference {
+  return { code: 'unexpected_role', roleId };
+}
+
+function stepDifference(
+  preset: AllowancePreset,
+  expected: SetupStepRoles,
+  pay: ResolvedPay | null,
+  roles: Sorted,
+  state: SwigState,
+): Found {
+  if (roles.unexpected !== null) return unexpected(roles.unexpected.id);
+  if (!expected.trade && roles.trade !== null) return unexpected(roles.trade.id);
+  if (expected.trade && roles.trade === null) return { code: 'trade_role_missing' };
+  if (expected.trade && roles.trade !== null) {
+    const trade = tradeStep(roles.trade, state, preset);
+    if (trade !== null) return trade;
+  }
+  if (expected.pay && pay === null) return { code: 'pay_role_missing' };
+  if (!expected.pay && roles.pay !== null) return unexpected(roles.pay.id);
+  if (expected.pay && roles.pay === null) return { code: 'pay_role_missing' };
+  if (expected.pay && roles.pay !== null && pay !== null) {
+    const paid = payStep(roles.pay, preset, pay, state);
+    if (paid !== null) return paid;
+  }
+  return null;
+}
+
+/**
+ * Whether this setup transaction's post-state is the preset so far.
+ * The account is read at slot 0, so available is the stored current and
+ * windowStart is the stored lastReset. A role that should exist must store
+ * current equal to its limit, lastReset 0, a window longer than zero, and
+ * every total equal to the preset. A role that should not exist yet must not.
+ * matchesPreset still allows a spent counter and a lower total; this does not.
+ */
+export async function matchesSetupStep(
+  data: Uint8Array,
+  preset: AllowancePreset,
+  expected: SetupStepRoles,
+): Promise<SetupStepMatch> {
+  const shaped = setupByteDifference(data);
+  if (shaped !== null) return { ok: false, difference: shaped };
+  const view = readAllowance(data, 0n);
+  const root = checkRoot(view, preset);
+  if (root !== null) return { ok: false, difference: root };
+  const pay =
+    preset.pay === null
+      ? null
+      : { ...preset.pay, recipients: await resolveRecipients(preset.pay.recipients) };
+  const roles = classifyStep(view);
+  const difference = stepDifference(preset, expected, pay, roles, decodeSwigState(data));
+  if (difference !== null) return { ok: false, difference };
+  const tradeId = expected.trade ? (roles.trade?.id ?? null) : null;
+  const payId = expected.pay ? (roles.pay?.id ?? null) : null;
+  return { ok: true, roles: { trade: tradeId, pay: payId } };
 }

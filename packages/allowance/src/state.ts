@@ -66,13 +66,13 @@ function readRole(data: Uint8Array, start: number): [SwigRole, number] {
   return [{ id, authorityType, authority, actions }, end];
 }
 
-interface Tail {
+export interface SwigTail {
   readonly rentClaimer: Address | null;
   readonly kinds: readonly number[];
 }
 
 /** Walks the tail entries to the end of the account; anything that does not line up is refused. */
-function readTail(data: Uint8Array, start: number): Tail {
+export function readSwigTail(data: Uint8Array, start: number): SwigTail {
   const kinds: number[] = [];
   let rentClaimer: Address | null = null;
   let cursor = start;
@@ -108,11 +108,105 @@ export function decodeSwigState(data: Uint8Array): SwigState {
     roles.push(role);
     cursor = end;
   }
-  const tail = readTail(data, cursor);
+  const tail = readSwigTail(data, cursor);
   return { roleCount, nextRoleId, roles, rentClaimer: tail.rentClaimer, tailKinds: tail.kinds };
 }
 
 /** The roles a key holds. A device key should hold exactly roles 1 and 2. */
 export function rolesOf(state: SwigState, key: Address): readonly SwigRole[] {
   return state.roles.filter((role) => role.authority === key);
+}
+
+export interface SwigHeader {
+  readonly discriminator: number;
+  readonly bump: number;
+  /** The 32-byte Swig id. Comparing it is how two reads are known to be one account. */
+  readonly id: Uint8Array;
+  readonly roleCount: number;
+  readonly nextRoleId: number;
+  readonly walletBump: number;
+  /** Three padding bytes. Existing accounts also keep a zero sub-account counter after them. */
+  readonly padding: Uint8Array;
+  readonly subAccountCounter: number;
+}
+
+export interface RoleSpan {
+  readonly id: number;
+  /** First byte of the 16-byte position. */
+  readonly start: number;
+  /** First byte after the role. The boundary field is an offset from byte 48, not from `start`. */
+  readonly end: number;
+  readonly authorityType: number;
+  readonly authorityLength: number;
+  readonly actionCount: number;
+  readonly positionPadding: number;
+  readonly boundary: number;
+}
+
+export interface SwigLayout {
+  readonly header: SwigHeader;
+  readonly roles: readonly RoleSpan[];
+  /** First byte of the tail. Role bytes occupy [48, tailStart). */
+  readonly tailStart: number;
+}
+
+function copyBytes(data: Uint8Array, start: number, end: number): Uint8Array {
+  return data.slice(start, end);
+}
+
+function readHeader(data: Uint8Array): SwigHeader {
+  return {
+    discriminator: data[0] ?? 0,
+    bump: data[1] ?? 0,
+    id: copyBytes(data, 2, 34),
+    roleCount: readU16(data, 34),
+    nextRoleId: readU32(data, 36),
+    walletBump: data[40] ?? 0,
+    padding: copyBytes(data, 41, 44),
+    subAccountCounter: readU32(data, 44),
+  };
+}
+
+function readSpan(data: Uint8Array, start: number): RoleSpan {
+  const authorityType = readU16(data, start);
+  const authorityLength = readU16(data, start + 2);
+  const actionCount = readU16(data, start + 4);
+  const positionPadding = readU16(data, start + 6);
+  const id = readU32(data, start + 8);
+  const boundary = readU32(data, start + 12);
+  const end = HEADER_LENGTH + boundary;
+  const actionsStart = start + POSITION_LENGTH + authorityLength;
+  if (end > data.length || actionsStart > end || end <= start) {
+    throw new RangeError('Malformed Swig role');
+  }
+  return {
+    id,
+    start,
+    end,
+    authorityType,
+    authorityLength,
+    actionCount,
+    positionPadding,
+    boundary,
+  };
+}
+
+/**
+ * The bytes each role occupies, plus the header fields a removal may or may
+ * not change. `decodeSwigState` keeps the interpreted actions; this keeps the
+ * ranges, so a check can compare bytes the view drops.
+ */
+export function readSwigLayout(data: Uint8Array): SwigLayout {
+  if (data.length < HEADER_LENGTH || data[0] !== CONFIG_DISCRIMINATOR) {
+    throw new TypeError('Not a Swig config account');
+  }
+  const header = readHeader(data);
+  const roles: RoleSpan[] = [];
+  let cursor = HEADER_LENGTH;
+  for (let index = 0; index < header.roleCount; index += 1) {
+    const span = readSpan(data, cursor);
+    roles.push(span);
+    cursor = span.end;
+  }
+  return { header, roles, tailStart: cursor };
 }

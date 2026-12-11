@@ -54,8 +54,8 @@ export {
   SwigInstruction,
 } from './program';
 export type { SwigAccounts } from './program';
-export { decodeSwigState, rolesOf, TailKind } from './state';
-export type { SwigRole, SwigState } from './state';
+export { decodeSwigState, readSwigLayout, rolesOf, TailKind } from './state';
+export type { RoleSpan, SwigHeader, SwigLayout, SwigRole, SwigState } from './state';
 export { estimateSlotTime, REACHED_MARGIN_SLOTS, SLOT_TIME_UNKNOWN } from './clock';
 export type { SlotClockInput, SlotSample, SlotTime, SlotTimeUnknown } from './clock';
 export { availableAt, refillSlot, spend, windowSlots } from './windows';
@@ -66,5 +66,13 @@ export * from './check/index';
 
 export { readAllowance } from './read/allowance';
 export type { AllowanceView, ContactView, RoleView, TokenView, WindowView } from './read/allowance';
-export { matchesPreset, PRESET_DIFFERENCES } from './read/preset';
-export type { PresetDifference, PresetDifferenceCode, PresetMatch } from './read/preset';
+export { checkStoredCaps } from './read/stored';
+export type { StoredCapCheck } from './read/stored';
+export { matchesPreset, matchesSetupStep, PRESET_DIFFERENCES } from './read/preset';
+export type {
+  PresetDifference,
+  PresetDifferenceCode,
+  PresetMatch,
+  SetupStepMatch,
+  SetupStepRoles,
+} from './read/preset';
