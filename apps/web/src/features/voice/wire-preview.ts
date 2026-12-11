@@ -21,14 +21,16 @@ const WireValuation = z
   })
   .nullable();
 
-/** Only Jupiter: a venue is spoken, so it is never free text. */
+/** What a venue may be called: it is spoken, so it is never free text. */
+export const SPOKEN_VENUES = ['Jupiter', 'Jupiter Ultra'] as const;
+
 const WireCounterparty = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('contact'),
     name: z.string().min(1).max(MAX_CONTACT_NAME_LENGTH),
     address: Base58Address,
   }),
-  z.strictObject({ kind: z.literal('swap'), venue: z.literal('Jupiter') }),
+  z.strictObject({ kind: z.literal('swap'), venue: z.enum(SPOKEN_VENUES) }),
 ]);
 
 const WireMovement = z.discriminatedUnion('direction', [
@@ -71,7 +73,7 @@ function wireValue(value: Valuation | null): WirePreview['networkFee']['value'] 
 function wireCounterparty(counterparty: Counterparty) {
   return counterparty.kind === 'contact'
     ? { kind: 'contact' as const, name: counterparty.name, address: counterparty.address }
-    : { kind: 'swap' as const, venue: counterparty.venue as 'Jupiter' };
+    : { kind: 'swap' as const, venue: counterparty.venue as (typeof SPOKEN_VENUES)[number] };
 }
 
 /** The browser's side: the diff the screen's preview came from, as JSON for the speak route. */
