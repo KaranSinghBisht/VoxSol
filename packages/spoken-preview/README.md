@@ -2,7 +2,7 @@
 
 Turns a simulated balance change into sentences a person can check before they sign: in Hindi or English, as on-screen text or as words for text-to-speech.
 
-The package is private for now (`"private": true`). It will be published to npm under the MIT license once its API settles.
+The workspace package stays private (`"private": true`). The app imports this package's source (`./src/index.ts`), not a build. `pnpm --filter @voxsol/spoken-preview build:package` writes the public package, named `spoken-preview`, into `dist/`, which git ignores. The page npm will show is `npm/README.md`. This file is the one for people working in the repo.
 
 ## Example
 
@@ -51,7 +51,7 @@ A send to someone with no account for the token yet also opens one for them, and
 | Field                       | What it holds                                                                                                                                                                         |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `movements[]`               | Every token that leaves or arrives: `mint`, `baseUnits` (a `bigint`), `direction`, `value`                                                                                            |
-| `mint`                      | A mint from the token registry in `@voxsol/intents`. SOL, native or wrapped, uses `TOKENS.SOL.mint`                                                                                   |
+| `mint`                      | A mint from the token list in use. The default list is `@voxsol/intents`. SOL, native or wrapped, uses `WRAPPED_SOL_MINT`                                                             |
 | `direction: 'out'`          | Needs a `counterparty`: `{ kind: 'contact', name, address }` or `{ kind: 'swap', venue }`                                                                                             |
 | `direction: 'in'`           | The minimum the transaction guarantees. Takes no counterparty                                                                                                                         |
 | `value`                     | `{ amount, currency: 'INR' }`, an estimate read with "about", or `null` when no price is known                                                                                        |
@@ -59,7 +59,7 @@ A send to someone with no account for the token yet also opens one for them, and
 | `routingFee` (optional)     | `mint`, `baseUnits`, `value`                                                                                                                                                          |
 | `accountDeposit` (optional) | `{ lamports, value, holder, mint }`: SOL that opens a token account for `mint`. `holder` is `recipient` (the contact the tokens go to keeps it) or `you` (the user's own new account) |
 
-A token is named by its mint alone. The preview reads its symbol and decimals from the registry, so 1,000,000 base units of the USDC mint always read "1 USDC": no caller's metadata can make a payment sound 1,000 times smaller. An unknown mint is refused, and so is an amount that still carries a `symbol` or `decimals`.
+A token is named by its mint alone. The built-in preview reads its symbol and decimals from `@voxsol/intents`, and a describer reads the list it was given, so 1,000,000 base units of the USDC mint always read "1 USDC": no caller's metadata can make a payment sound 1,000 times smaller. An unknown mint is refused, and so is an amount that still carries a `symbol` or `decimals`.
 
 The contact must be the one verified against the user's signed address book, with its name as `ContactName` gives it. Its name must pass `contactNameProblem` from `@voxsol/intents`, the same rule the model's intent passed, so a contact that can be chosen can always be confirmed. Speech names a contact by its name alone, so contact names must be unique in the address book.
 
@@ -74,8 +74,11 @@ The contact must be the one verified against the user's signed address book, wit
 | `inrToWords(value, lang)`                    | `एक लाख पच्चीस हज़ार रुपये` (hi) or `one lakh twenty five thousand rupees` (en)                                |
 | `assertNoAddressLike(text, options?)`        | `text` unchanged, or throws `AddressLikeOutputError`. `options` lists allowed `shortAddresses` and `names` |
 | `shortAddress(address)`                      | `7xKX…gAsU`, the only form of an address a screen preview shows                                            |
+| `createDescriber(list)`                      | The same three readers, bound to `list` for their whole life                                               |
+| `defaultTokenList()`                         | A copy of SOL, USDC and USDT, so a caller can add tokens beside them                                       |
+| `WRAPPED_SOL_MINT`                           | Wrapped SOL. A non-zero network fee is lamports of this mint, at 9 decimals                                |
 
-`lang` is `en` or `hi`. Spoken ticker names are in `TICKERS`, whose keys must match `TOKEN_SYMBOLS` from `@voxsol/intents`.
+`lang` is `en` or `hi`. Spoken ticker names for the built-in tokens are in `TICKERS`, whose keys must match `TOKEN_SYMBOLS` from `@voxsol/intents`. A describer uses the spoken names on its own list.
 
 ## Rules it follows
 
@@ -91,5 +94,31 @@ The contact must be the one verified against the user's signed address book, wit
 - **Strict inputs.** A missing field or a wrong type throws a `TypeError`, and so does a `symbol` or `decimals` field on an amount; a negative or zero amount, an amount above the u64 maximum, a mint outside the registry, an unknown language, mode or currency, an invalid address, or a name that fails `contactNameProblem` throws a `RangeError`. A `null` valuation never throws. Errors never repeat a name, an address or a mint. `AddressLikeOutputError` is kept for output that fails the guard.
 - **One private copy.** `describeBalanceDiff` copies the diff once and validates and renders that copy, so an object whose fields answer differently on each read cannot show validation one token and the user another.
 - **Native and wrapped SOL share one mint.** Both read "SOL" and both use the wrapped SOL mint. The code that builds a diff from a simulation must net the native lamports against the wrapped SOL token account into one SOL movement, and keep the network fee out of that movement, or the preview states an amount twice.
+
+## Another token list
+
+`describeBalanceDiff`, `formatTokenAmount` and `tokenAmountToWords` keep the built-in registry, so a caller still cannot pass a symbol or decimals, and their sentences do not change. `createDescriber` is the one way to bind those three functions to a list supplied up front. Each entry is a mint, a ticker, decimals from 0 to 18, and spoken names in English and Hindi. The list is checked when the describer is made. The mint must be a Solana address. The ticker is an uppercase letter followed by up to nine uppercase letters or digits. A mint or a ticker cannot appear twice. Wrapped SOL, when the list includes it, must be the ticker `SOL` at 9 decimals, because a lamport is one billionth of a SOL. After that, an unknown mint throws, and a call still cannot pass a `symbol` or `decimals`.
+
+A non-zero network fee, or a deposit that opens a token account, needs `WRAPPED_SOL_MINT` in the list. A zero fee does not. `defaultTokenList()` returns a copy of SOL, USDC and USDT, so a caller can keep them and add a token. Changing an entry after `createDescriber` does not change the describer: it copied the decimals.
+
+```ts
+import { createDescriber, defaultTokenList } from '@voxsol/spoken-preview';
+
+const describe = createDescriber([
+  ...defaultTokenList(),
+  {
+    mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+    symbol: 'BONK',
+    decimals: 5,
+    spoken: { en: 'Bonk', hi: 'बोंक' },
+  },
+]);
+
+describe.formatTokenAmount({
+  mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+  baseUnits: 100_000n,
+});
+// 1 BONK
+```
 
 Number words come from [to-words](https://www.npmjs.com/package/to-words).

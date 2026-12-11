@@ -1,0 +1,38 @@
+{
+  "name": "spoken-preview",
+  "version": "0.1.0",
+  "description": "Sentences for a Solana simulation: Hindi or English, for the screen or for speech.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KaranSinghBisht/VoxSol.git",
+    "directory": "packages/spoken-preview"
+  },
+  "keywords": [
+    "solana",
+    "transaction",
+    "preview",
+    "speech",
+    "hindi",
+    "english"
+  ],
+  "files": [
+    "index.js",
+    "*.d.ts"
+  ],
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "types": "./index.d.ts",
+  "dependencies": {
+    "to-words": "7.5.1"
+  }
+}

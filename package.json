@@ -7,6 +7,7 @@
     "typecheck": "pnpm -r --if-present run typecheck",
     "lint": "pnpm --filter @voxsol/web run typegen && eslint . --max-warnings 0",
     "test": "pnpm -r --if-present run test",
+    "test:package": "pnpm --filter @voxsol/spoken-preview test:package",
     "build": "pnpm -r --if-present run build",
     "smoke": "pnpm --filter @voxsol/web smoke",
     "format": "prettier --write .",

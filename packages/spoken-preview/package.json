@@ -11,7 +11,9 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:package": "node scripts/build-package.mjs",
+    "test:package": "node scripts/pack-test.mjs"
   },
   "dependencies": {
     "@voxsol/intents": "workspace:*",

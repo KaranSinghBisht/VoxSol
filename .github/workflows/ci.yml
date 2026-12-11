@@ -56,6 +56,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      - run: pnpm test:package
       - run: pnpm --filter @voxsol/web build
 
       # Starts the production build with next start and checks over HTTP that
