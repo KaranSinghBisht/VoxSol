@@ -1,6 +1,6 @@
 # The AI allowance in the browser
 
-Two parts are built so far: finding and reading a user's allowance accounts, and the device key that will sign for them. Nothing in the app imports either yet (`ALLOWANCE_ENABLED` is false).
+Three parts are built so far: finding and reading a user's allowance accounts, the device key that will sign for them, and the gate that decides whether an exit may be signed. No screen calls the gate yet. `use-signer.ts` only type-imports `AllowancePermit`. `ALLOWANCE_ENABLED` is false.
 
 ## Finding and reading the allowance
 
@@ -17,12 +17,16 @@ by deriving an id for each index `n` from 0 through 255:
 1. `allowanceId(main, n)` is `SHA-256(ID_DOMAIN, the wallet address, one byte
 n)`, no separator. `ID_DOMAIN` is the bytes of `voxsol:allowance:v1`.
 2. The Swig config account for that id is a program derived address of the
-   Swig program (`findSwigAccounts`). Discovery reads all 256 config
-   addresses over the browser's own RPC connection. Agave allows 100
-   accounts in one `getMultipleAccounts`, so the read is three calls (100,
-   100, then 56). A gap does not end the scan: an earlier absent account can
-   hide a later allowance. Every account found is returned. `nextAbsent` is
-   the lowest absent id, or null when all 256 are present.
+   Swig program (`findSwigAccounts`). Discovery reads twenty ids at a time
+   over the browser's own RPC connection and stops after twenty in a row are
+   absent. Setup always takes the lowest absent id, so a gap only appears
+   where the user closed an account through some other app. Swig has
+   `CloseSwigV1`. VoxSol never sends it, and nobody closes twenty in a row,
+   so stopping there hides no account this app would open or still use.
+   PublicNode allows ten accounts in one `getMultipleAccounts`, and the chain
+   splits a longer read, so twenty ids are two calls. `nextAbsent` is the
+   lowest absent id in what was read, or null when every id through 255 is
+   present.
 
 The main wallet alone is enough: the id depends only on the wallet and `n`.
 A read that fails, comes back malformed, or pairs an account with a different
@@ -66,8 +70,10 @@ wrapped SOL, USDC and USDT. It answers `{ ok: true, ... }` or
 `{ ok: false, problem: 'unavailable' }`. It does not throw. A token account
 counts only when the classic token program owns it, `parseTokenAccount`
 reads it, and the mint and owner are the ones asked for. Wrapped SOL also
-has to be a native account. A frozen holding is listed on its own and is not
-spendable, so a later plan can leave it out and still bring the rest home.
+has to be a native account. A holding that can't come home is `stuck` and not
+spendable: the issuer froze it here, or the main wallet's own account for that
+token is frozen or no longer its own. A plan leaves it out and brings the rest
+home.
 The wallet counts only when it is a plain system account with no data. Any
 other account at these addresses is unexpected, not a balance. A missing
 account is absent, not unexpected.
@@ -102,7 +108,7 @@ One Ed25519 key pair per user, per browser profile, generated in the browser as 
 ### Where it lives
 
 - `device/key.ts`: create, load and delete, the capability probe, and the signer wrapper. Every rule lives here and is tested against the in-memory fake.
-- `device/store.ts`: the thin IndexedDB wrapper. It opens `voxsol-allowance` (version 1, one object store `device-keys`, keyed by user id), does get, put-if-absent and delete, and writes with `durability: 'strict'`. A closed connection is reopened, and every caller shares that one opening. A failure drops the stored connection only when it is still the one that failed, then the operation tries once more.
+- `device/store.ts`: the thin IndexedDB wrapper. It opens `voxsol-allowance` (version 2, object stores `device-keys`, `presets` and `journal`). `device-keys` and `presets` are keyed by user id. `journal` is keyed by signature, with an index on user id, so one user's exit cannot replace another transaction that has not landed. It does get, put-if-absent and delete, and writes with `durability: 'strict'`. A closed connection is reopened, and every caller shares that one opening. A failure drops the stored connection only when it is still the one that failed, then the operation tries once more.
 - `device/persistence.ts`: `navigator.storage.persist()` and `persisted()`.
 - `device/status.ts`: the problem codes and the result types.
 - `enabled.ts`: `ALLOWANCE_ENABLED`, off.
@@ -150,3 +156,57 @@ pnpm --filter @voxsol/web test src/features/allowance/test/device-key.test.ts sr
 ```
 
 The tests use real WebCrypto Ed25519 keys and an in-memory store that clones on put and on get. `device-store.test.ts` opens the real wrapper with a fake `IDBFactory`, so the shared reopen runs. No test runs a real IndexedDB. Still untested in `device/store.ts`: opening when `indexedDB` itself fails, an aborted read, the put-if-absent and delete transactions (so `durability: 'strict'` never runs), the version-change handler, and an operation error that is not `InvalidStateError`. `canHoldDeviceKey` is tested only through an injected store opener; its real-open path is not. The lane report lists the line numbers.
+
+## The gate
+
+The gate is the only place an allowance exit can be signed. A permit is a frozen summary plus a private record of the unsigned bytes. The summary is what a screen can show. The bytes leave only through `signAllowance`, after `consumePermit`, and only the bytes that were simulated.
+
+`summary.observed` is the simulation's own `ObservedChange`, copied and deep frozen. Screens describe it the way send and swap describe theirs. `leftBehind` comes from the plan, because the simulation does not say why an account stays, and `stuck` from the balances: tokens that can't come home, because the issuer froze them here or because the main wallet's own account can't take them. The plan leaves those out, so one bad token never keeps the others in. The fee comes from the ledger.
+
+### The checks, in order
+
+A later check never repairs an earlier refusal, and whatever throws on the way is a refusal too.
+
+1. Read the account and its balances. A null read, or a read that throws, is `chain_unavailable`. That result is not tried again. Balances that couldn't be read (`balances: null`) stop nobody from stopping the AI: asking for both then gives the stop alone, with `continues`.
+2. Before any simulation, the session has to be the root and the fee payer, and the wallet address has to match the config.
+3. Plan a stop, a move home, or both. Unwrap is off when wrapped SOL is absent on that read. Unwrap and close are both off when the rent claimer is a different address: Swig error 61 refuses rent freed inside SignV2 that does not reach that claimer. A claimer of null is not someone else.
+4. Compile the transaction. A throw from Kit is `malformed_transaction`.
+5. Run the static checks: the programs, the compute budget, one signer, an empty signature slot, and the instructions inside SignV2.
+6. Simulate those exact bytes, asking only about accounts the transaction names.
+7. Check the config, then the ledger. Rent for an account that is not really open is its exempt minimum minus the lamports already sitting there, and never below zero. The fee is capped at one signature and 10,000 lamports. A stranger must not gain lamports or tokens. There is no SOL reserve on an exit: the reserve is for a later fee, and leaving is what it was saved for.
+8. Mint the permit. A transient refusal, including `simulation_failed` and `simulation_unavailable`, is tried once more, and that second attempt reads the account again.
+
+### The passkey comes first
+
+A transaction lives about half a minute (150 blocks of 218 ms, measured 11 Dec 2026), and reading a sheet and finding a finger can take longer. So the permit on the sheet is for reading. The tap opens the passkey at once; when it has been given, `signAllowance` asks the screen for the permit to sign. The screen hands over the one on the sheet until its `summary.staleAtMs` (8 seconds), and otherwise makes a new one and hands that over if `sameExit` says it does and shows the same. If it doesn't, the screen hands over null, shows the new one, and waits for a new tap.
+
+A permit carries the gate's own clock (`now`, which is `Date.now`), and nobody who uses it brings another. It is never signed more than 15 seconds after it was minted, and its signature is never sent more than 28 seconds after (`stale`: ask again).
+
+### After the signature
+
+An unresolved journal, or a corrupt one, blocks a later operation such as pay. It does not block an exit. A journal write that fails, or that takes longer than two seconds, does not block an exit either: the exit is sent with `journaled` false. The same failure blocks anything else, that transaction is not sent, and a write that finishes late is taken back. No read, write or delete of the journal is waited on for longer than two seconds, and making a journal never throws, even in a browser with no IndexedDB. The lock is for later operations. An exit does not take it. The pin and the feature flag are not consulted.
+
+`ok: false` from submit means nothing was sent by that call; `already_sent` means an earlier call for the same permit did. `ok: true` means the transaction was posted, or may have been. Follow `sent` even when `journaled` or `accepted` is false, because the node can accept a transaction and then fail the reply. The signature comes from the signed bytes, not from the node's answer.
+
+When a journal is passed, a settled verdict (`final`, `landed_failed`, `never` or `unconfirmable`) removes that signature only. `unconfirmable` counts because a signature that old cannot land any more; whether it did is for a fresh read of the account to show. A delete that throws, or never answers, does not hide the verdict. Resend with `resendAllowance(chain, sent)` and the stored bytes. Do not show the signature the node returned as if it were the one that was signed.
+
+### From a screen
+
+```ts
+const gated = await gateStopAndHome(
+  read,
+  { unwrapSol, closeTokenAccounts },
+  { chain, now: Date.now },
+);
+// Show gated.permit.summary. On the tap, with nothing awaited before it:
+const signed = await signer.signAllowance(gated.permit, async () => {
+  if (Date.now() < gated.permit.summary.staleAtMs) return gated.permit;
+  const again = await gateStopAndHome(
+    read,
+    { unwrapSol, closeTokenAccounts },
+    { chain, now: Date.now },
+  );
+  return again.ok && sameExit(again.permit.summary, gated.permit.summary) ? again.permit : null;
+});
+// signed.value is { permit, bytes }: pass both to submitAllowance, then follow result.sent.
+```

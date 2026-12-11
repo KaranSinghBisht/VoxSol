@@ -4,6 +4,7 @@ import { createLookupTableLoader, type LookupTableLoader } from '@voxsol/solana/
 import { createObservationRpc, type ObservationRpc, type RawAccount } from '@voxsol/solana/observe';
 import type { CheckDependencies } from '@voxsol/solana/verify';
 import { historyWindowOf } from './endpoints';
+import { runSimulateExact, type ExactResult, type SimulateExactRequest } from './simulate-exact';
 import {
   callRpc,
   callRpcFrom,
@@ -85,6 +86,11 @@ export interface BrowserChain extends SwapReads {
   getRecentPerformanceSamples(): Promise<ChainResult<readonly PerformanceSample[]>>;
   /** getMinimumBalanceForRentExemption for a data length. */
   getMinimumBalanceForRentExemption(dataLength: number): Promise<ChainResult<bigint>>;
+  /**
+   * Read the accounts, then simulate this exact unsigned transaction at that
+   * read's slot. The config bytes and the observation come from that one simulation.
+   */
+  simulateExact(request: SimulateExactRequest): Promise<ExactResult>;
   /** sendTransaction for signed base64, skipPreflight off, at `confirmed`. */
   sendTransaction(encodedTransaction: string): Promise<ChainResult<string>>;
 }
@@ -268,6 +274,7 @@ export function createBrowserChain(urls: readonly string[], deps: JsonRpcDeps = 
     getRecentPerformanceSamples: () => callRpc(urls, 'getRecentPerformanceSamples', [30], deps),
     getMinimumBalanceForRentExemption: (dataLength) =>
       callRpc(urls, 'getMinimumBalanceForRentExemption', [dataLength], deps),
+    simulateExact: (request) => runSimulateExact(rpcForCheck, request),
     sendTransaction: (encodedTransaction) => submitTransaction(urls, deps, encodedTransaction),
     // A swap's reads (swap-reads.ts): the oracle, and finding a transaction by its signature.
     ...createSwapReads(urls, deps),

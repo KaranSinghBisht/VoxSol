@@ -94,7 +94,10 @@ describe('buildContentSecurityPolicy and the browser’s Solana RPC', () => {
     const urls = readSolanaRpcUrls({
       NEXT_PUBLIC_SOLANA_RPC_URLS: 'https://attacker.example.invalid/',
     });
-    expect(connectSrc(rpcOriginsOf(urls))).toEqual(PRIVY_ONLY);
+    expect(connectSrc(rpcOriginsOf(urls))).toEqual([
+      ...PRIVY_ONLY,
+      'https://solana-rpc.publicnode.com',
+    ]);
     expect(connectSrc(['https://attacker.example.invalid'])).toEqual(PRIVY_ONLY);
   });
 
@@ -111,9 +114,13 @@ describe('buildContentSecurityPolicy and the browser’s Solana RPC', () => {
     expect(policy).toBe(buildContentSecurityPolicy(NONCE, false, false, []));
   });
 
-  it('adds no RPC origin when the configured list is malformed', () => {
+  it('uses the compiled default when the configured list is malformed', () => {
     const urls = readSolanaRpcUrls({ NEXT_PUBLIC_SOLANA_RPC_URLS: 'http://plain.invalid' });
-    expect(connectSrc(rpcOriginsOf(urls))).toEqual(PRIVY_ONLY);
+    expect(connectSrc(rpcOriginsOf(urls))).toEqual([
+      ...PRIVY_ONLY,
+      'https://solana-rpc.publicnode.com',
+    ]);
+    expect(urls.join(' ')).not.toContain('plain.invalid');
   });
 
   it('changes only connect-src: every other directive is the same with or without RPC origins', () => {

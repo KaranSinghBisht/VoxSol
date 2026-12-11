@@ -1,7 +1,13 @@
 import type { Address } from '@solana/kit';
 import { findAllowanceTokenAccount, findSwigWalletAddress } from '@voxsol/allowance';
 import { SYSTEM_PROGRAM, TOKEN_PROGRAM } from '@voxsol/solana/check';
-import { parseTokenAccount, type RawAccount } from '@voxsol/solana/observe';
+import {
+  accountState,
+  associatedTokenAddress,
+  isUnopened,
+  parseTokenAccount,
+  type RawAccount,
+} from '@voxsol/solana/observe';
 import { ALLOWANCE_TOKENS, type AllowanceToken } from './constants';
 
 /**
@@ -12,9 +18,10 @@ import { ALLOWANCE_TOKENS, type AllowanceToken } from './constants';
  *
  * A holding is counted only when it can come home. The classic token program
  * must own the token account (Token-2022 is not counted). Wrapped SOL counts
- * only when the account is native. A frozen holding is listed on its own, is
- * not spendable, and can be left out of a plan so the rest can still come
- * home. The wallet counts only when it is a plain system account with no
+ * only when the account is native. A holding that can't come home, because
+ * it is frozen or because the main wallet's own account for that token
+ * can't take it, is `stuck`: a plan leaves it out, so one bad token never
+ * keeps the others in. The wallet counts only when it is a plain system account with no
  * data and is not executable. Anything else at these addresses is
  * unexpected, never read as a balance. No account there is not unexpected:
  * it is simply absent.
@@ -49,13 +56,27 @@ export interface AllowanceBalances {
     readonly account: Address;
     readonly state: 'initialized';
   }[];
+  readonly stuck: readonly StuckHolding[];
+}
+
+/**
+ * A token that stays where it is whatever we do: the issuer froze it here
+ * (`frozen`), or the main wallet's own account for it is frozen, or is no
+ * longer the main wallet's (`cannot_receive`).
+ */
+export interface StuckHolding {
+  readonly mint: Address;
+  readonly decimals: number;
+  readonly amount: bigint;
+  readonly account: Address;
+  readonly reason: 'frozen' | 'cannot_receive';
 }
 
 /** The reads balances makes, injected so tests can answer without a network. */
 export interface BalancesRead {
   /** getAccountInfo for one address (the wallet). */
   account(address: Address): Promise<RawAccount | null>;
-  /** getMultipleAccounts for the token accounts, with the slot they were read at. */
+  /** getMultipleAccounts, with the slot they were read at: the allowance's token accounts, then the main wallet's. */
   accounts(
     addresses: readonly Address[],
   ): Promise<{ readonly slot: bigint; readonly accounts: readonly (RawAccount | null)[] }>;
@@ -68,21 +89,11 @@ export type UnexpectedAccount =
   | { readonly kind: 'wallet'; readonly account: Address }
   | { readonly kind: 'token'; readonly account: Address; readonly mint: Address };
 
-/** A frozen holding: reported, not spendable, and omissible from a later plan. */
-export interface FrozenHolding {
-  readonly mint: Address;
-  readonly decimals: number;
-  readonly amount: bigint;
-  readonly account: Address;
-  readonly state: 'frozen';
-}
-
 export type BalancesResult =
   | {
       readonly ok: true;
       readonly balances: AllowanceBalances;
       readonly unexpected: readonly UnexpectedAccount[];
-      readonly frozen: readonly FrozenHolding[];
     }
   | { readonly ok: false; readonly problem: 'unavailable' };
 
@@ -90,7 +101,7 @@ interface Holdings {
   readonly tokens: AllowanceBalances['tokens'][number][];
   wrappedSol: AllowanceBalances['wrappedSol'];
   readonly unexpected: UnexpectedAccount[];
-  readonly frozen: FrozenHolding[];
+  readonly stuck: StuckHolding[];
 }
 
 /** A plain wallet: System program, no data, not a program. */
@@ -128,11 +139,19 @@ function rememberUnexpected(holdings: Holdings, account: Address, mint: Address)
   holdings.unexpected.push({ kind: 'token', account, mint });
 }
 
+/** Whether the main wallet's own account for a token can take it: not open yet, or open and plainly its own. */
+function takes(raw: RawAccount | null, token: AllowanceToken, main: Address): boolean {
+  if (raw === null || isUnopened(accountState(raw))) return true;
+  if (counted(raw, token, main) === 'unexpected') return false;
+  return raw.data[TOKEN_STATE_OFFSET] === TOKEN_INITIALIZED;
+}
+
 function placeHolding(
   raw: RawAccount,
   account: Address,
   token: AllowanceToken,
   wallet: Address,
+  comesHome: boolean,
   holdings: Holdings,
 ): void {
   const holding = counted(raw, token, wallet);
@@ -143,7 +162,7 @@ function placeHolding(
   const state = raw.data[TOKEN_STATE_OFFSET];
   const row = { mint: token.mint, decimals: token.decimals, amount: holding.amount, account };
   if (state === TOKEN_FROZEN) {
-    holdings.frozen.push({ ...row, state: 'frozen' });
+    holdings.stuck.push({ ...row, reason: 'frozen' });
     return;
   }
   if (state !== TOKEN_INITIALIZED) {
@@ -154,36 +173,57 @@ function placeHolding(
     holdings.wrappedSol = { account, lamports: raw.lamports, state: 'initialized' };
     return;
   }
+  if (!comesHome && holding.amount > 0n) {
+    holdings.stuck.push({ ...row, reason: 'cannot_receive' });
+    return;
+  }
   holdings.tokens.push({ ...row, state: 'initialized' });
 }
 
-function holdingsOf(
-  raws: readonly (RawAccount | null)[],
-  accounts: readonly Address[],
-  wallet: Address,
-): Holdings | 'short' {
-  const holdings: Holdings = { tokens: [], wrappedSol: null, unexpected: [], frozen: [] };
+/** The token accounts of an allowance, beside the main wallet's own for the same tokens. */
+interface TokenReads {
+  readonly accounts: readonly Address[];
+  readonly raws: readonly (RawAccount | null)[];
+  readonly mainRaws: readonly (RawAccount | null)[];
+}
+
+function holdingsOf(reads: TokenReads, wallet: Address, main: Address): Holdings | 'short' {
+  const holdings: Holdings = { tokens: [], wrappedSol: null, unexpected: [], stuck: [] };
   for (const [index, token] of ALLOWANCE_TOKENS.entries()) {
-    const account = accounts[index];
-    const raw = raws[index];
-    if (account === undefined || raw === undefined) return 'short';
-    if (raw !== null) placeHolding(raw, account, token, wallet, holdings);
+    const account = reads.accounts[index];
+    const raw = reads.raws[index];
+    const mainRaw = reads.mainRaws[index];
+    if (account === undefined || raw === undefined || mainRaw === undefined) return 'short';
+    if (raw === null) continue;
+    placeHolding(raw, account, token, wallet, takes(mainRaw, token, main), holdings);
   }
   return holdings;
 }
 
-async function balancesOf(config: Address, read: BalancesRead): Promise<BalancesResult> {
+async function balancesOf(
+  config: Address,
+  main: Address,
+  read: BalancesRead,
+): Promise<BalancesResult> {
   const wallet = await findSwigWalletAddress(config);
   const walletRead = walletOf(await read.account(wallet));
   const rentExemptMinimum = await read.rentExemption(walletRead.dataLength);
-  const tokenAccounts = await Promise.all(
+  const accounts = await Promise.all(
     ALLOWANCE_TOKENS.map((token) => findAllowanceTokenAccount(wallet, token.mint)),
   );
-  const readResult = await read.accounts(tokenAccounts);
-  if (readResult.accounts.length !== tokenAccounts.length) {
+  const mainAccounts = await Promise.all(
+    ALLOWANCE_TOKENS.map((token) => associatedTokenAddress(main, token.mint)),
+  );
+  const { accounts: raws } = await read.accounts([...accounts, ...mainAccounts]);
+  if (raws.length !== accounts.length + mainAccounts.length) {
     return { ok: false, problem: 'unavailable' };
   }
-  const held = holdingsOf(readResult.accounts, tokenAccounts, wallet);
+  const reads = {
+    accounts,
+    raws: raws.slice(0, accounts.length),
+    mainRaws: raws.slice(accounts.length),
+  };
+  const held = holdingsOf(reads, wallet, main);
   if (held === 'short') return { ok: false, problem: 'unavailable' };
   const walletUnexpected: UnexpectedAccount[] = walletRead.unexpected
     ? [{ kind: 'wallet', account: wallet }]
@@ -196,9 +236,9 @@ async function balancesOf(config: Address, read: BalancesRead): Promise<Balances
       rentExemptMinimum,
       wrappedSol: held.wrappedSol,
       tokens: held.tokens,
+      stuck: held.stuck,
     },
     unexpected: [...walletUnexpected, ...held.unexpected],
-    frozen: held.frozen,
   };
 }
 
@@ -208,9 +248,13 @@ async function balancesOf(config: Address, read: BalancesRead): Promise<Balances
  * compiled constant. A read that fails is unavailable, which is not an empty
  * allowance.
  */
-export async function readBalances(config: Address, read: BalancesRead): Promise<BalancesResult> {
+export async function readBalances(
+  config: Address,
+  main: Address,
+  read: BalancesRead,
+): Promise<BalancesResult> {
   try {
-    return await balancesOf(config, read);
+    return await balancesOf(config, main, read);
   } catch {
     return { ok: false, problem: 'unavailable' };
   }
@@ -219,7 +263,7 @@ export async function readBalances(config: Address, read: BalancesRead): Promise
 /**
  * True when there is anything the AI could spend: a listed token amount above
  * zero, an initialized wrapped SOL account, or wallet lamports above the
- * rent-exempt minimum. Frozen holdings are not in those fields. The wallet
+ * rent-exempt minimum. What is stuck is not in those fields. The wallet
  * account's own rent is not funds: treating it as funds would offer Move home
  * forever.
  */

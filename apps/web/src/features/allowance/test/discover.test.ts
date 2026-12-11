@@ -81,25 +81,39 @@ describe('allowanceId', () => {
 });
 
 describe('discoverAllowances: the four kinds', () => {
-  it('reads every id in three batches and still returns a later allowance after a gap', async () => {
+  it('reads twenty ids at a time and stops after twenty absents in a row', async () => {
     const main = addressOf(1);
     const config0 = await derivedConfig(main, 0);
-    const config150 = await derivedConfig(main, 150);
-    const later = await owned(main, 150, [rootRole(main)]);
-    const { read, asked } = readStub(100n, (address) => (address === config150 ? later : null));
+    const config25 = await derivedConfig(main, 25);
+    const later = await owned(main, 25, [rootRole(main)]);
+    const { read, asked } = readStub(100n, (address) => (address === config25 ? later : null));
     const result = await discoverAllowances(main, read);
-    expect(asked.map((batch) => batch.length)).toEqual([100, 100, 56]);
+    expect(asked.map((batch) => batch.length)).toEqual([20]);
     if (!result.ok) throw new Error('expected a successful scan');
-    expect(result.accounts).toHaveLength(256);
+    expect(result.accounts).toHaveLength(20);
     expect(result.accounts[0]).toEqual({ kind: 'absent', n: 0, config: config0 });
-    expect(result.accounts[150]).toMatchObject({
-      kind: 'ours',
-      n: 150,
-      config: config150,
-      hasRoles: false,
-      rentClaimer: null,
-    });
+    expect(result.accounts.some((account) => account.config === config25)).toBe(false);
     expect(result.nextAbsent).toEqual({ n: 0, config: config0 });
+  });
+
+  it('keeps reading while fewer than twenty ids in a row are absent', async () => {
+    const main = addressOf(1);
+    const config0 = await derivedConfig(main, 0);
+    const config20 = await derivedConfig(main, 20);
+    const early = await owned(main, 0, [rootRole(main)]);
+    const later = await owned(main, 20, [rootRole(main)]);
+    const { read, asked } = readStub(100n, (address) => {
+      if (address === config0) return early;
+      if (address === config20) return later;
+      return null;
+    });
+    const result = await discoverAllowances(main, read);
+    expect(asked.map((batch) => batch.length)).toEqual([20, 20, 20]);
+    if (!result.ok) throw new Error('expected a successful scan');
+    expect(
+      result.accounts.filter((account) => account.kind === 'ours').map((account) => account.n),
+    ).toEqual([0, 20]);
+    expect(result.nextAbsent).toEqual({ n: 1, config: await derivedConfig(main, 1) });
   });
 
   it('classifies a Swig account rooted in the wallet with roles as ours', async () => {
@@ -261,7 +275,7 @@ describe('discoverAllowances: the scan', () => {
       });
     };
     const result = await discoverAllowances(main, read);
-    expect(asked).toEqual([100, 100, 56]);
+    expect(asked).toEqual([20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 16]);
     if (!result.ok) throw new Error('expected a successful scan');
     expect(result.accounts).toHaveLength(256);
     expect(result.accounts.every((account) => account.kind === 'ours')).toBe(true);

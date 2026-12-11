@@ -1,6 +1,7 @@
 import { getAddressEncoder, type Address } from '@solana/kit';
 import { findAllowanceTokenAccount, findSwigWalletAddress } from '@voxsol/allowance';
 import { SYSTEM_PROGRAM, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from '@voxsol/solana/check';
+import { associatedTokenAddress } from '@voxsol/solana/observe';
 import { describe, expect, it } from 'vitest';
 import {
   hasSpendableFunds,
@@ -14,8 +15,8 @@ import { addressOf, rawAccount } from './helpers';
 
 /**
  * Reading what one ours account holds: the wallet, its rent-exempt minimum,
- * and the three derived token accounts. A missing account is absent. A frozen
- * holding is listed apart and is not spendable. Anything else at that address
+ * and the three derived token accounts. A missing account is absent. A
+ * holding that can't come home is stuck, and is not spendable. Anything else at that address
  * is unexpected and not counted. A failed read is unavailable, not a throw.
  * hasSpendableFunds treats the wallet's own rent as not funds.
  */
@@ -44,6 +45,10 @@ function tokenData(
   return data;
 }
 
+const main = addressOf(6);
+const mainAccounts = await Promise.all(
+  ALLOWANCE_TOKENS.map((token) => associatedTokenAddress(main, token.mint)),
+);
 const wallet = await findSwigWalletAddress(addressOf(5));
 const tokenAccounts = await Promise.all(
   ALLOWANCE_TOKENS.map((token) => findAllowanceTokenAccount(wallet, token.mint)),
@@ -68,11 +73,12 @@ interface TokenFixture {
   readonly programOwner: Address;
 }
 
-/** A read that answers the wallet, the rent and one token account per mint. */
+/** A read that answers the wallet, the rent, and for each mint the allowance's account and the main wallet's. */
 function readWith(
   walletAccount: WalletFixture,
   rent: bigint,
   perAccount: (account: Address, mint: Address) => TokenFixture | null,
+  perMainAccount: (mint: Address) => TokenFixture | null = () => null,
 ): BalancesRead {
   return {
     account(address) {
@@ -87,13 +93,14 @@ function readWith(
       );
     },
     accounts(addresses) {
-      expect(addresses).toEqual(tokenAccounts);
+      expect(addresses).toEqual([...tokenAccounts, ...mainAccounts]);
       return Promise.resolve({
         slot: 100n,
         accounts: addresses.map((account, index) => {
-          const mint = ALLOWANCE_TOKENS[index]?.mint;
+          const mint = ALLOWANCE_TOKENS[index % ALLOWANCE_TOKENS.length]?.mint;
           if (mint === undefined) return null;
-          const answer = perAccount(account, mint);
+          const answer =
+            index < tokenAccounts.length ? perAccount(account, mint) : perMainAccount(mint);
           return answer === null ? null : rawAccount(answer);
         }),
       });
@@ -128,7 +135,7 @@ function ownedToken(
 }
 
 async function opened(read: BalancesRead): Promise<Extract<BalancesResult, { ok: true }>> {
-  const result = await readBalances(addressOf(5), read);
+  const result = await readBalances(addressOf(5), main, read);
   if (!result.ok) throw new Error('expected balances');
   return result;
 }
@@ -142,7 +149,7 @@ describe('readBalances', () => {
     });
     const result = await opened(read);
     expect(result.unexpected).toEqual([]);
-    expect(result.frozen).toEqual([]);
+    expect(result.balances.stuck).toEqual([]);
     expect(result.balances.wallet).toBe(wallet);
     expect(result.balances.walletLamports).toBe(5_000_000n);
     expect(result.balances.rentExemptMinimum).toBe(890_880n);
@@ -197,7 +204,7 @@ describe('readBalances', () => {
     const read = readWith({ lamports: 890_880n }, 890_880n, () => null);
     const result = await opened(read);
     expect(result.unexpected).toEqual([]);
-    expect(result.frozen).toEqual([]);
+    expect(result.balances.stuck).toEqual([]);
     expect(result.balances.wrappedSol).toBeNull();
     expect(result.balances.tokens).toEqual([]);
     expect(hasSpendableFunds(result.balances)).toBe(false);
@@ -265,23 +272,71 @@ describe('readBalances', () => {
     expect(hasSpendableFunds(result.balances)).toBe(false);
   });
 
-  it('lists a frozen token apart from spendable holdings', async () => {
+  it('lists a frozen token as stuck, apart from spendable holdings', async () => {
     const read = readWith({ lamports: 890_880n }, 890_880n, (account, mint) => {
       if (mint !== usdcMint) return null;
       return ownedToken(account, mint, 1_000_000n, 2_039_280n, { state: 2 });
     });
     const result = await opened(read);
     expect(result.balances.tokens).toEqual([]);
-    expect(result.frozen).toEqual([
+    expect(result.balances.stuck).toEqual([
       {
         mint: usdcMint,
         decimals: 6,
         amount: 1_000_000n,
         account: tokenAccounts[1],
-        state: 'frozen',
+        reason: 'frozen',
       },
     ]);
     expect(hasSpendableFunds(result.balances)).toBe(false);
+  });
+
+  describe('when the main wallet cannot take a token', () => {
+    /** USDC and USDT in the allowance, and this at the main wallet's own USDC address. */
+    async function withMainUsdc(fixture: TokenFixture | null, usdc = 1_000_000n) {
+      const read = readWith(
+        { lamports: 890_880n },
+        890_880n,
+        (account, mint) =>
+          mint === solMint ? null : ownedToken(account, mint, mint === usdcMint ? usdc : 7n, 1n),
+        (mint) => (mint === usdcMint ? fixture : null),
+      );
+      const { balances } = await opened(read);
+      return {
+        home: balances.tokens.map((token) => token.mint),
+        stuck: balances.stuck.map((token) => [token.mint, token.reason]),
+      };
+    }
+    const token = (data: Uint8Array, programOwner: Address = TOKEN_PROGRAM): TokenFixture => ({
+      lamports: 2_039_280n,
+      programOwner,
+      data,
+    });
+    const both = { home: [usdcMint, usdtMint], stuck: [] };
+    const onlyUsdt = { home: [usdtMint], stuck: [[usdcMint, 'cannot_receive']] };
+
+    it('leaves that one out and brings the others', async () => {
+      const frozen = token(tokenData(usdcMint, main, 0n, { state: 2 }));
+      const handedOver = token(tokenData(usdcMint, addressOf(8), 0n));
+      const otherMint = token(tokenData(usdtMint, main, 0n));
+      const other2022 = token(tokenData(usdcMint, main, 0n), TOKEN_2022_PROGRAM);
+      for (const fixture of [frozen, handedOver, otherMint, other2022]) {
+        expect(await withMainUsdc(fixture)).toEqual(onlyUsdt);
+      }
+    });
+
+    it('is not so when the account is plainly its own, not open yet, or only dusted', async () => {
+      const dusted = { lamports: 1n, programOwner: SYSTEM_PROGRAM, data: new Uint8Array() };
+      const own = token(tokenData(usdcMint, main, 5n));
+      for (const fixture of [own, dusted, null]) {
+        expect(await withMainUsdc(fixture)).toEqual(both);
+      }
+    });
+
+    it('does not matter for a token there is none of: its account can still be closed', async () => {
+      const frozen = token(tokenData(usdcMint, main, 0n, { state: 2 }));
+      expect(await withMainUsdc(frozen, 0n)).toEqual(both);
+    });
   });
 
   it('does not count a frozen native wrapped SOL account as wrapped SOL', async () => {
@@ -291,13 +346,13 @@ describe('readBalances', () => {
     });
     const result = await opened(read);
     expect(result.balances.wrappedSol).toBeNull();
-    expect(result.frozen).toEqual([
+    expect(result.balances.stuck).toEqual([
       {
         mint: solMint,
         decimals: 9,
         amount: 1n,
         account: tokenAccounts[0],
-        state: 'frozen',
+        reason: 'frozen',
       },
     ]);
     expect(hasSpendableFunds(result.balances)).toBe(false);
@@ -340,7 +395,7 @@ describe('readBalances', () => {
     });
     const result = await opened(read);
     expect(result.balances.tokens).toEqual([]);
-    expect(result.frozen).toEqual([]);
+    expect(result.balances.stuck).toEqual([]);
     expect(result.unexpected).toEqual([
       { kind: 'token', account: tokenAccounts[1], mint: usdcMint },
     ]);
@@ -350,10 +405,13 @@ describe('readBalances', () => {
   it('is unavailable when the token read answers more accounts than it was asked', async () => {
     const read: BalancesRead = {
       account: () => Promise.resolve(rawAccount({ lamports: 1n })),
-      accounts: () => Promise.resolve({ slot: 100n, accounts: [null, null, null, null] }),
+      accounts: () => Promise.resolve({ slot: 100n, accounts: Array<null>(7).fill(null) }),
       rentExemption: () => Promise.resolve(1n),
     };
-    expect(await readBalances(addressOf(5), read)).toEqual({ ok: false, problem: 'unavailable' });
+    expect(await readBalances(addressOf(5), main, read)).toEqual({
+      ok: false,
+      problem: 'unavailable',
+    });
   });
 
   it('is unavailable, not an empty allowance, when a read throws', async () => {
@@ -362,7 +420,7 @@ describe('readBalances', () => {
       accounts: () => Promise.resolve({ slot: 100n, accounts: [] }),
       rentExemption: () => Promise.resolve(1n),
     };
-    await expect(readBalances(addressOf(5), read)).resolves.toEqual({
+    await expect(readBalances(addressOf(5), main, read)).resolves.toEqual({
       ok: false,
       problem: 'unavailable',
     });
@@ -376,6 +434,7 @@ describe('hasSpendableFunds', () => {
     rentExemptMinimum: 890_880n,
     wrappedSol: null,
     tokens: [],
+    stuck: [],
   };
 
   it('is false when lamports equal the rent minimum, amounts are 0 and wrapped SOL is absent', () => {

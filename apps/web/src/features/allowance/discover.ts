@@ -11,15 +11,23 @@ import { ID_DOMAIN } from './constants';
 /**
  * Finding a user's allowance accounts from the main wallet alone. An id is
  * SHA-256(ID_DOMAIN, the wallet, one byte n), and the config account for that
- * id is a program derived address of the Swig program. Discovery derives
- * every n from 0 through 255 and reads each config address over the browser's
- * own connection. Agave allows 100 accounts in one getMultipleAccounts
- * (MAX_MULTIPLE_ACCOUNTS), so the 256 ids are three reads. A gap does not
- * end the scan: an earlier absent account can hide a later allowance.
+ * id is a program derived address of the Swig program. Discovery reads twenty
+ * ids at a time and stops after twenty in a row are absent.
+ *
+ * Setup always takes the lowest absent id, so a gap only appears where the
+ * user closed an account through some other app. Swig has CloseSwigV1.
+ * VoxSol never sends it, and nobody closes twenty in a row, so stopping
+ * there hides no account this app would open or still use.
+ *
+ * PublicNode allows ten accounts in one getMultipleAccounts. The chain
+ * splits a longer read, so twenty ids are two calls rather than one call
+ * for every id through 255.
  */
 
-/** Agave's getMultipleAccounts limit (MAX_MULTIPLE_ACCOUNTS). */
-const BATCH = 100;
+/** How many ids one discovery read asks for. The chain splits that into the node's own limit. */
+const READ_AT_ONCE = 20;
+/** Stop once this many ids in a row have no account. See the note above. */
+const ABSENT_RUN_LIMIT = 20;
 /** One byte of index: n is 0 to 255. */
 const MAX_IDS = 256;
 /**
@@ -198,45 +206,60 @@ function classify(
   };
 }
 
-/** Classifies one batch. The first absent id in it, or unavailable when a row disagrees with its id. */
+interface BatchStep {
+  readonly absentRun: number;
+  readonly firstAbsent: DerivedId | null;
+}
+
+/** Classifies every row of a batch, and counts the absent ones it ends on. A bad id makes the scan unavailable. */
 function readRows(
   found: ClassifiedAccount[],
   raws: readonly (RawAccount | null)[],
   batch: readonly DerivedId[],
   main: Address,
   slot: bigint,
-): DerivedId | null | 'unavailable' {
-  let absent: DerivedId | null = null;
+  absentRun: number,
+): BatchStep | 'unavailable' {
+  let run = absentRun;
+  let firstAbsent: DerivedId | null = null;
   for (const [index, entry] of batch.entries()) {
     const raw = raws[index];
     if (raw === undefined) return 'unavailable';
     const row = classify(raw, entry, main, slot);
     if (row === 'inconsistent') return 'unavailable';
     found.push(row);
-    if (row.kind === 'absent' && absent === null) absent = entry;
+    if (row.kind === 'absent') {
+      run += 1;
+      if (firstAbsent === null) firstAbsent = entry;
+    } else {
+      run = 0;
+    }
   }
-  return absent;
+  return { absentRun: run, firstAbsent };
 }
 
 /**
- * Finds the user's allowance accounts from `main`. Every id from 0 through
- * 255 is read, and every account found is returned. nextAbsent is the lowest
- * absent id, or null when all 256 are present. A read that throws, whose
- * slot or accounts are not the shape asked for, or that pairs an account
- * with a different id than the one derived for that index, is `unavailable`.
- * That is a different answer from a scan that found no accounts.
+ * Finds the user's allowance accounts from `main`. Ids are read twenty at a
+ * time, and the scan stops after twenty in a row are absent. nextAbsent is
+ * the lowest absent id in what was read, or null when every id through 255
+ * is present. A read that throws, whose slot or accounts are not the shape
+ * asked for, or that pairs an account with a different id than the one
+ * derived for that index, is `unavailable`. That is a different answer from
+ * a scan that found no accounts.
  */
 export async function discoverAllowances(main: Address, read: DiscoveryRead): Promise<Discovery> {
   const accounts: ClassifiedAccount[] = [];
   let nextAbsent: DerivedId | null = null;
-  for (let start = 0; start < MAX_IDS; start += BATCH) {
-    const count = Math.min(BATCH, MAX_IDS - start);
+  let absentRun = 0;
+  for (let start = 0; start < MAX_IDS && absentRun < ABSENT_RUN_LIMIT; start += READ_AT_ONCE) {
+    const count = Math.min(READ_AT_ONCE, MAX_IDS - start);
     const batch = await deriveRange(main, start, count);
     const readResult = await readBatch(read, batch);
     if (readResult === null) return { ok: false, problem: 'unavailable' };
-    const absent = readRows(accounts, readResult.raws, batch, main, readResult.slot);
-    if (absent === 'unavailable') return { ok: false, problem: 'unavailable' };
-    if (nextAbsent === null) nextAbsent = absent;
+    const step = readRows(accounts, readResult.raws, batch, main, readResult.slot, absentRun);
+    if (step === 'unavailable') return { ok: false, problem: 'unavailable' };
+    nextAbsent ??= step.firstAbsent;
+    absentRun = step.absentRun;
   }
   return {
     ok: true,

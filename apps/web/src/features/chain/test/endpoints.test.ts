@@ -35,16 +35,20 @@ describe('readSolanaRpcUrls', () => {
   });
 
   it('drops a configured endpoint whose origin is not on the compiled list', () => {
-    expect(read('https://attacker.example.invalid/')).toEqual([]);
+    expect(read('https://attacker.example.invalid/')).toEqual(DEFAULT_SOLANA_RPC_URLS);
+    expect(read('https://attacker.example.invalid/')).not.toContain(
+      'https://attacker.example.invalid/',
+    );
     expect(read(`https://attacker.example.invalid/,${PUBLICNODE}/x`)).toEqual([`${PUBLICNODE}/x`]);
-    expect(read(`${PUBLICNODE}:8443/`)).toEqual([]);
-    expect(read('https://solana-rpc.publicnode.com.attacker.invalid/')).toEqual([]);
+    expect(read(`${PUBLICNODE}:8443/`)).toEqual(DEFAULT_SOLANA_RPC_URLS);
+    expect(read('https://solana-rpc.publicnode.com.attacker.invalid/')).toEqual(
+      DEFAULT_SOLANA_RPC_URLS,
+    );
   });
 
-  it(`keeps at most ${String(MAX_SOLANA_RPC_URLS)} entries: a longer list is refused whole`, () => {
-    expect(
-      read(Array.from({ length: 4 }, (_, n) => `${PUBLICNODE}/${String(n)}`).join(',')),
-    ).toEqual([]);
+  it(`keeps at most ${String(MAX_SOLANA_RPC_URLS)} entries: a longer list falls back to the default`, () => {
+    const urls = read(Array.from({ length: 4 }, (_, n) => `${PUBLICNODE}/${String(n)}`).join(','));
+    expect(urls).toEqual(DEFAULT_SOLANA_RPC_URLS);
   });
 
   it.each([
@@ -54,8 +58,10 @@ describe('readSolanaRpcUrls', () => {
     ['a fragment', `${PUBLICNODE}/#key`],
     ['an empty entry', `${PUBLICNODE},,${PUBLICNODE}/b`],
     ['something that is no URL', 'solana-rpc.publicnode.com'],
-  ])('refuses the whole list over %s, so the check fails closed', (_case, value) => {
-    expect(read(`${PUBLICNODE}/good,${value}`)).toEqual([]);
+  ])('voids the configured list over %s and uses the compiled default', (_case, value) => {
+    const urls = read(`${PUBLICNODE}/good,${value}`);
+    expect(urls).toEqual(DEFAULT_SOLANA_RPC_URLS);
+    expect(urls).not.toContain(value);
   });
 });
 

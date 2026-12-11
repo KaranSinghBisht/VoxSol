@@ -1,3 +1,5 @@
+import { allowanceConnection, DEVICE_STORE } from '../database';
+
 /** One user's device key, keyed by the user id. The private key never leaves IndexedDB. */
 export interface DeviceKeyRecord {
   readonly userId: string;
@@ -14,24 +16,7 @@ export interface DeviceKeyStore {
   delete(userId: string): Promise<void>;
 }
 
-const DB_NAME = 'voxsol-allowance';
-const DB_VERSION = 1;
-const STORE_NAME = 'device-keys';
-
-function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = factory.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore(STORE_NAME, { keyPath: 'userId' });
-    };
-    request.onsuccess = () => {
-      resolve(request.result);
-    };
-    request.onerror = () => {
-      reject(request.error ?? new Error('could not open the device key store'));
-    };
-  });
-}
+const STORE_NAME = DEVICE_STORE;
 
 function getRecord(db: IDBDatabase, userId: string): Promise<DeviceKeyRecord | null> {
   return new Promise((resolve, reject) => {
@@ -90,72 +75,18 @@ function deleteRecord(db: IDBDatabase, userId: string): Promise<void> {
   });
 }
 
-function isInvalidStateError(error: unknown): error is DOMException {
-  return error instanceof DOMException && error.name === 'InvalidStateError';
-}
-
 /**
- * Opens `voxsol-allowance` (version 1, one object store `device-keys`).
- * A closed connection is reopened, and every caller shares that one opening.
- * A failure clears the stored connection only when it is still the one that
- * failed, then the operation tries once more.
+ * Opens `voxsol-allowance` (version 2: `device-keys`, `presets`, `journal`).
+ * A closed connection is reopened, and every caller of this function shares
+ * that one opening. A failure clears the stored connection only when it is
+ * still the one that failed, then the operation tries once more.
  */
 export async function openDeviceKeyStore(factory: IDBFactory = indexedDB): Promise<DeviceKeyStore> {
-  const connection = sharedConnection(factory);
+  const connection = allowanceConnection(() => factory);
   await connection.open();
   return {
     get: (userId) => connection.run((open) => getRecord(open, userId)),
     putIfAbsent: (record) => connection.run((open) => putIfAbsentRecord(open, record)),
     delete: (userId) => connection.run((open) => deleteRecord(open, userId)),
   };
-}
-
-/**
- * One opening at a time. Two operations that both find the connection closed
- * await the same promise, so the second open cannot replace the first.
- */
-function sharedConnection(factory: IDBFactory): {
-  open: () => Promise<IDBDatabase>;
-  run: <T>(operation: (open: IDBDatabase) => Promise<T>) => Promise<T>;
-} {
-  let db: IDBDatabase | null = null;
-  let opening: Promise<IDBDatabase> | null = null;
-
-  const wire = (current: IDBDatabase): void => {
-    current.onversionchange = () => {
-      current.close();
-      if (db === current) db = null;
-    };
-    current.onclose = () => {
-      if (db === current) db = null;
-    };
-  };
-
-  const open = (): Promise<IDBDatabase> => {
-    if (db !== null) return Promise.resolve(db);
-    if (opening !== null) return opening;
-    opening = openDatabase(factory)
-      .then((opened) => {
-        wire(opened);
-        db = opened;
-        return opened;
-      })
-      .finally(() => {
-        opening = null;
-      });
-    return opening;
-  };
-
-  const run = async <T>(operation: (current: IDBDatabase) => Promise<T>): Promise<T> => {
-    const current = await open();
-    try {
-      return await operation(current);
-    } catch (error) {
-      if (!isInvalidStateError(error)) throw error;
-      if (db === current) db = null;
-      return operation(await open());
-    }
-  };
-
-  return { open, run };
 }

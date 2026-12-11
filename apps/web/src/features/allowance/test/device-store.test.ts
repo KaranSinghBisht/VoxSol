@@ -35,14 +35,20 @@ class FakeDatabase {
   private closed = false;
   private readonly started: FakeTransaction[] = [];
   private waiting: ((transaction: FakeTransaction) => void) | null = null;
+  private readonly storeNames = new Set<string>();
 
   close(): void {
     this.closed = true;
     this.onclose?.call(this as unknown as IDBDatabase, new Event('close'));
   }
 
-  createObjectStore(): object {
-    return {};
+  get objectStoreNames(): { contains(name: string): boolean } {
+    return { contains: (name: string) => this.storeNames.has(name) };
+  }
+
+  createObjectStore(name: string): { createIndex: () => object } {
+    this.storeNames.add(name);
+    return { createIndex: () => ({}) };
   }
 
   transaction(): IDBTransaction {
@@ -84,9 +90,11 @@ function fakeIndexedDb(): { factory: IDBFactory; connections: FakeDatabase[] } {
         onerror: null as ((this: IDBOpenDBRequest, ev: Event) => void) | null,
       };
       queueMicrotask(() => {
+        const upgrade = new Event('upgradeneeded');
+        Object.defineProperty(upgrade, 'oldVersion', { value: 0 });
         request.onupgradeneeded?.call(
           request as unknown as IDBOpenDBRequest,
-          new Event('upgradeneeded') as IDBVersionChangeEvent,
+          upgrade as IDBVersionChangeEvent,
         );
         request.onsuccess?.call(request as unknown as IDBOpenDBRequest, new Event('success'));
       });

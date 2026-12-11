@@ -10,8 +10,14 @@ import {
 import { isAddress, type Address } from '@solana/kit';
 import type { SignedMessage } from '@voxsol/solana/message';
 import type { CheckedTransaction } from '@voxsol/solana/verify';
+import type { AllowancePermit } from '@/features/allowance/gate/permit';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
 import { mfaEnrolledOf } from './mfa-enrolled';
+import {
+  signAllowance as runSignAllowance,
+  type LatestPermit,
+  type SignedPermit,
+} from './sign-allowance';
 import {
   signMessageSteps,
   signTransactionSteps,
@@ -47,6 +53,11 @@ export interface Signer {
     checked: CheckedTransaction,
     latest: LatestCopy,
   ) => Promise<Signed<string>>;
+  /** Signs an allowance permit the gate minted, or the one `latest` hands over after the passkey. */
+  readonly signAllowance: (
+    permit: AllowancePermit,
+    latest?: LatestPermit,
+  ) => Promise<Signed<SignedPermit>>;
 }
 
 function statusOf(support: SignatureSupport, signer: WalletSigner | null): Signer['status'] {
@@ -129,5 +140,6 @@ export function useSigner(): Signer {
     wallet: address,
     signMessage: (message) => signMessageSteps(deps, message),
     signCheckedTransaction: (checked, latest) => signTransactionSteps(deps, checked, latest),
+    signAllowance: (permit, latest) => runSignAllowance(deps, permit, latest),
   };
 }

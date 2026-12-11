@@ -1,0 +1,89 @@
+import { ROOT_REFUSALS, type RootRefusal } from '@voxsol/allowance';
+
+/**
+ * What an exit asks for: 200,000 units at 50,000 micro-lamports, so the
+ * priority fee is 10,000 lamports. The biggest exit there is used 89,000.
+ */
+export const PASSKEY_COMPUTE = { unitLimit: 200_000, unitPrice: 50_000n } as const;
+
+/** The most priority fee an exit may set. A lower fee is allowed. A higher one is refused before simulation. */
+export const PASSKEY_PRIORITY_FEE = 10_000n;
+
+export const EXIT_OPERATIONS = ['stop', 'move_home', 'stop_and_home'] as const;
+export type ExitOperation = (typeof EXIT_OPERATIONS)[number];
+
+/** A later operation, so this slice can prove a journal failure blocks it. */
+export const LATER_OPERATIONS = ['pay'] as const;
+export type AllowanceOperation = ExitOperation | (typeof LATER_OPERATIONS)[number];
+
+export function operationIsExit(operation: AllowanceOperation): boolean {
+  return (EXIT_OPERATIONS as readonly string[]).includes(operation);
+}
+
+/** An exit is sent even when the journal cannot record it. Anything else is not. */
+export function journalFailureBlocks(operation: AllowanceOperation): boolean {
+  return !operationIsExit(operation);
+}
+
+const GATE_EXTRA = [
+  'nothing_to_do',
+  'invalid_input',
+  'too_large',
+  'too_many_accounts',
+  'chain_unavailable',
+  'malformed_transaction',
+  'extra_signer',
+  'signature_present',
+  'program_not_allowed',
+  'inner_program',
+  'compute_budget_invalid',
+  'simulation_failed',
+  'simulation_unavailable',
+  'observation_incomplete',
+  'state_changed',
+  'fee_mismatch',
+  'lookup_table_mismatch',
+  'config_missing',
+  'wallet_mismatch',
+] as const;
+
+export type GateCode = (typeof GATE_EXTRA)[number] | RootRefusal;
+
+const KNOWN: ReadonlySet<string> = new Set<string>([...GATE_EXTRA, ...ROOT_REFUSALS]);
+
+/** A reason this gate will say out loud. Anything else becomes a fixed code, so a library string cannot leak. */
+export function gateCode(reason: string): GateCode {
+  if (KNOWN.has(reason)) return reason as GateCode;
+  return 'simulation_unavailable';
+}
+
+/**
+ * Tried once more, from a fresh read. A balance can move between the read
+ * and the simulation, and a simulation that fails or cannot be read can be
+ * that same race. A bad fee or a bad signer is not.
+ */
+export const TRANSIENT_CODES: ReadonlySet<GateCode> = new Set([
+  'state_changed',
+  'fee_mismatch',
+  'wrong_amount',
+  'unexpected_lamports',
+  'unexpected_tokens',
+  'simulation_failed',
+  'simulation_unavailable',
+]);
+
+/*
+ * A transaction lands within 150 blocks of its blockhash or never, and a
+ * block takes about 218 ms (11 Dec 2026): 32 seconds. So a permit is taken
+ * after the passkey, not before, and these three count from its minting.
+ */
+
+/** From then on a screen makes a new permit instead of signing this one (`summary.staleAtMs`). */
+export const FRESH_PERMIT_MS = 8_000;
+/** A permit older than this is never signed, whatever the screen thinks. */
+export const SIGN_PERMIT_WITHIN_MS = 15_000;
+/** A signature older than this is never sent: it is all but dead, and asking again at once is kinder. */
+export const SEND_WITHIN_MS = 28_000;
+
+/** Nothing waits longer than this for IndexedDB, which in some browsers never answers. */
+export const JOURNAL_WAIT_MS = 2_000;

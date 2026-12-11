@@ -46,14 +46,15 @@ export interface SigningDeps {
 }
 
 /** The signer, or the failure that stops signing before the wallet is asked anything. */
-function signerOf(deps: SigningDeps): WalletSigner | Signed<never> {
+export function signerOf(deps: SigningDeps): WalletSigner | Signed<never> {
   if (!deps.supported) return fail('not_supported');
   if (deps.signer === null) return fail('wallet_unavailable');
   if (!deps.signer.mfaEnrolled) return fail('mfa_not_enrolled');
   return deps.signer;
 }
 
-function stepsFor(deps: SigningDeps, signer: WalletSigner) {
+/** The steps every signature shares: the prompt, the clock and the deadline. */
+export function stepsFor(deps: SigningDeps, signer: WalletSigner) {
   return {
     promptMfa: signer.promptMfa,
     cancelMfa: signer.cancelMfa,

@@ -128,19 +128,31 @@ export function allowedRpcUrls(entries: readonly unknown[]): string[] {
 }
 
 /**
- * The endpoints to try, in order. Unset or blank: PublicNode's. A list:
- * comma-separated, at most three. Any malformed entry makes the whole list
- * empty, so a typo never sends the check somewhere unintended; an entry on
- * an origin outside ALLOWED_RPC_ORIGINS is dropped. With no endpoint left
- * every check fails closed.
+ * The configured list, or empty when it cannot be used: more than three
+ * entries, or any entry that is not a safe https URL. One malformed entry
+ * voids the whole configured list. A disallowed origin is dropped here, and
+ * an empty result is not yet the fallback.
  */
-export function readSolanaRpcUrls(env: RpcEnvSource): readonly string[] {
-  const raw = env[SOLANA_RPC_URLS_ENV]?.trim() ?? '';
-  if (raw === '') return DEFAULT_SOLANA_RPC_URLS;
+function configuredRpcUrls(raw: string): readonly string[] {
   const entries = raw.split(',').map((entry) => entry.trim());
   if (entries.length > MAX_SOLANA_RPC_URLS) return [];
   if (entries.some((entry) => endpointOf(entry) === null)) return [];
   return allowedRpcUrls(entries);
+}
+
+/**
+ * The endpoints to try, in order. Unset or blank: PublicNode's. A list is
+ * comma-separated, at most three. Any malformed entry voids the configured
+ * list, and a malformed entry is never itself included. An entry on an
+ * origin outside ALLOWED_RPC_ORIGINS is dropped. When that leaves nothing,
+ * the compiled default is used, so a bad variable cannot leave an exit with
+ * no node to read. The variable's text is never logged: it can hold a key.
+ */
+export function readSolanaRpcUrls(env: RpcEnvSource): readonly string[] {
+  const raw = env[SOLANA_RPC_URLS_ENV]?.trim() ?? '';
+  if (raw === '') return DEFAULT_SOLANA_RPC_URLS;
+  const configured = configuredRpcUrls(raw);
+  return configured.length === 0 ? DEFAULT_SOLANA_RPC_URLS : configured;
 }
 
 /**
