@@ -97,14 +97,22 @@
     "actionFailed": "यह पूरा नहीं हुआ। कृपया फिर से कोशिश करें।",
     "manage": "प्रबंधित करें",
     "changeBackupEmail": "बैकअप ईमेल बदलें",
-    "googleBackupNote": "बैकअप Google खाता बदलने के लिए <link>{email}</link> पर लिखें।"
+    "googleBackupNote": "बैकअप Google खाता बदलने के लिए <link>{email}</link> पर लिखें।",
+    "keyTitle": "आपकी private key",
+    "keyIsTheWallet": "Private key ही आपका wallet है। जिसे यह दिख जाए, वह इसमें रखा सब ले सकता है।",
+    "keyNeverSeen": "VoxSol यह key कभी नहीं देखता, और आपसे कभी नहीं माँगता।",
+    "keyWhenNeeded": "यह तभी चाहिए जब आप दूसरे wallet app में जाना चाहें, या VoxSol बंद हो जाए।",
+    "keyShow": "मेरी private key दिखाएँ",
+    "keyNeedsFactor": "Key निकालने से पहले ऊपर passkey या authenticator app लगाइए।",
+    "keyNoWallet": "आपका Solana wallet अभी तैयार नहीं है।"
   },
   "PrivyGuide": {
     "title": "अगली स्क्रीन अंग्रेज़ी में होगी",
     "signIn": "Google चुनें, अपनी पासकी इस्तेमाल करें, या अपना ईमेल लिखकर भेजा गया 6 अंकों का कोड डालें।",
     "mfa": "Passkey चुनें और फ़िंगरप्रिंट या स्क्रीन लॉक से पुष्टि करें, या Authenticator app चुनकर QR कोड स्कैन करें।",
     "email": "ईमेल लिखें, फिर उस पर भेजा गया 6 अंकों का कोड डालें।",
-    "approve": "अपनी पासकी (फ़िंगरप्रिंट, चेहरा या स्क्रीन लॉक) से मंज़ूरी दें, या अपने ऑथेंटिकेटर ऐप का 6 अंकों का कोड डालें।"
+    "approve": "अपनी पासकी (फ़िंगरप्रिंट, चेहरा या स्क्रीन लॉक) से मंज़ूरी दें, या अपने ऑथेंटिकेटर ऐप का 6 अंकों का कोड डालें।",
+    "export": "Privy पहले passkey या authenticator माँगता है, फिर key अपनी विंडो में दिखाता है। Key वहीं रहती है। VoxSol को वह कभी नहीं मिलती।"
   },
   "PrivySheet": {
     "header": "VoxSol में साइन इन करें",

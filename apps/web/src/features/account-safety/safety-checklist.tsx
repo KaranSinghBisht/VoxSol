@@ -6,6 +6,7 @@ import { useId, useState } from 'react';
 import { PrivyGuide } from '@/features/auth/privy-guide';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import { BackupSignInItem } from './backup-sign-in';
+import { KeyExportItem } from './key-export-item';
 import { SafetyItem } from './safety-item';
 import { readSafetyStatus } from './safety-status';
 
@@ -46,6 +47,7 @@ function Checklist({ user }: { readonly user: User }) {
         />
         <BackupSignInItem backup={status.backupSignIn} />
       </ul>
+      <KeyExportItem user={user} />
     </section>
   );
 }

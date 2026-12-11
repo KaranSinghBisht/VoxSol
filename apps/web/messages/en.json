@@ -97,14 +97,22 @@
     "actionFailed": "That didn't finish. Please try again.",
     "manage": "Manage",
     "changeBackupEmail": "Change backup email",
-    "googleBackupNote": "To change your backup Google account, contact <link>{email}</link>."
+    "googleBackupNote": "To change your backup Google account, contact <link>{email}</link>.",
+    "keyTitle": "Your private key",
+    "keyIsTheWallet": "Your private key is the wallet. Anyone who sees it can take everything in it.",
+    "keyNeverSeen": "VoxSol never sees this key and never asks you for it.",
+    "keyWhenNeeded": "You only need it to move to another wallet app, or if VoxSol disappears.",
+    "keyShow": "Show my private key",
+    "keyNeedsFactor": "Set up a passkey or an authenticator app above before you can take this key out.",
+    "keyNoWallet": "Your Solana wallet is not ready yet."
   },
   "PrivyGuide": {
     "title": "The next screen is in English",
     "signIn": "Choose Google, use your passkey, or type your email and enter the 6-digit code we send you.",
     "mfa": "Pick Passkey and confirm with your fingerprint or screen lock, or pick Authenticator app and scan the QR code.",
     "email": "Type the email, then enter the 6-digit code sent to it.",
-    "approve": "Approve with your passkey (fingerprint, face or screen lock), or type the 6-digit code from your authenticator app."
+    "approve": "Approve with your passkey (fingerprint, face or screen lock), or type the 6-digit code from your authenticator app.",
+    "export": "Privy asks for your passkey or authenticator, then shows the key in its own window. The key stays there. VoxSol never receives it."
   },
   "PrivySheet": {
     "header": "Sign in to VoxSol",
