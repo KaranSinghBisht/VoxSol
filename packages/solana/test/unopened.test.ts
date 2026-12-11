@@ -172,6 +172,46 @@ describe('a swap with dust at the user’s unopened address', () => {
     expect(verifySwapOutcome(change, usdcToSol)).toEqual({ ok: true, value: null });
   });
 
+  it('passes while wrapped SOL stays open over much dust, and states the other deposit whole', async () => {
+    const change = await observed([
+      wallet(ONE_SOL - 500_000_000n - RENT - FEE),
+      { address: WALLET_USDC, before: null, after: usdc(WALLET, 41_200_000n) },
+      {
+        address: WALLET_SOL,
+        before: walletAccount(MUCH_DUST),
+        after: tokenAccount({ mint: SOL_MINT, owner: WALLET, amount: MUCH_DUST - RENT }),
+      },
+    ]);
+    expect(verifySwapOutcome(change, solToUsdc)).toEqual({ ok: true, value: null });
+    const diff = toBalanceDiff(
+      change,
+      { kind: 'swap', venue: 'Jupiter', output: { mint: USDC_MINT, minimum: 41_000_000n } },
+      () => null,
+    );
+    expect(diff.accountDeposit).toMatchObject({ lamports: RENT, holder: 'you', mint: USDC_MINT });
+  });
+
+  it.each([
+    ['one nobody has opened', null, walletAccount(DUST)],
+    ['one already dusted', walletAccount(DUST), walletAccount(2n * DUST)],
+    [
+      'an account they already have',
+      usdc(WALLET, 0n, { mint: SOL_MINT }),
+      usdc(WALLET, 0n, { mint: SOL_MINT, lamports: RENT + DUST }),
+    ],
+  ])('refuses SOL left at another of the user’s addresses: %s', async (_label, before, after) => {
+    const change = await observed([
+      wallet(ONE_SOL - 500_000_000n - DUST - FEE),
+      { address: WALLET_USDC, before: usdc(WALLET, 0n), after: usdc(WALLET, 41_200_000n) },
+      { address: WALLET_SOL, before, after },
+    ]);
+    expect(change.deposits.intoOwnAccounts).toBe(DUST);
+    expect(verifySwapOutcome(change, solToUsdc)).toEqual({
+      ok: false,
+      reason: 'unexpected_movement',
+    });
+  });
+
   it('never counts the dust as output: one lamport short is still refused', async () => {
     const change = await observed([
       wallet(ONE_SOL + 399_999_999n + DUST - FEE),

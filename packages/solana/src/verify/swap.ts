@@ -13,6 +13,18 @@ import {
 
 const SOL_MINT = mintOf('SOL');
 
+/**
+ * SOL goes into the user's own accounts only to open them, and only up to the
+ * approved deposit. Left anywhere else of theirs it would still be theirs,
+ * but the preview would say nothing about it.
+ */
+function checkDeposits(observed: ObservedChange, approval: SwapApproval): Checked<null> {
+  const { intoOwnAccounts, openedOwnAccounts } = observed.deposits;
+  const opening = openedOwnAccounts.reduce((sum, each) => sum + each.lamports, 0n);
+  if (intoOwnAccounts > opening) return refuse('unexpected_movement');
+  return intoOwnAccounts > approval.maxAccountDeposit ? refuse('deposit_too_high') : passes(null);
+}
+
 /** Only wrapped SOL accounts may close in a swap: that is how a route unwraps SOL. */
 function checkClosures(observed: ObservedChange): Checked<null> {
   const unexpected = observed.closedAccounts.some((each) => each.mint !== SOL_MINT);
@@ -61,11 +73,11 @@ function checkOtherSol(
  * Checks what a swap actually did against the approval: nothing the user
  * controls changes hands (`authority_changed`) or closes except wrapped SOL
  * (`account_closed`); fees and tips stay under the cap (`fee_too_high`);
- * deposits into the user's new accounts stay under theirs
- * (`deposit_too_high`); only the input, the output and SOL move
- * (`unexpected_movement`); at most the input leaves (`input_too_high`); at
- * least the minimum arrives (`output_too_low`); and the wallet keeps its SOL
- * reserve (`sol_reserve`).
+ * deposits go only into the user's new accounts (`unexpected_movement`) and
+ * stay under theirs (`deposit_too_high`); only the input, the output and SOL
+ * move (`unexpected_movement`); at most the input leaves (`input_too_high`);
+ * at least the minimum arrives (`output_too_low`); and the wallet keeps its
+ * SOL reserve (`sol_reserve`).
  */
 export function verifySwapOutcome(observed: ObservedChange, approval: SwapApproval): Checked<null> {
   const fee = feePaidByUser(observed);
@@ -74,10 +86,7 @@ export function verifySwapOutcome(observed: ObservedChange, approval: SwapApprov
     () => checkAuthorities(observed),
     () => checkClosures(observed),
     () => (fee > approval.maxFeesAndTips ? refuse('fee_too_high') : passes(null)),
-    () =>
-      observed.deposits.intoOwnAccounts > approval.maxAccountDeposit
-        ? refuse('deposit_too_high')
-        : passes(null),
+    () => checkDeposits(observed, approval),
     () => onlyMints(observed, mints),
     () => checkInput(observed, approval, fee),
     () => checkOutput(observed, approval),
