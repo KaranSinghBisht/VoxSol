@@ -20,7 +20,7 @@
   },
   "Auth": {
     "betaLabel": "Invite-only beta",
-    "betaToday": "Working today: your portfolio and receiving money. Voice, sending and swaps come next.",
+    "betaToday": "Working today: your portfolio, receiving, sending and swapping. Voice and the AI allowance come next.",
     "betaInvite": "No invitation yet? Write to <link>{email}</link>.",
     "signInHint": "Invited? Sign in with Google, email or a passkey.",
     "signIn": "Sign in",
@@ -138,7 +138,7 @@
   "Legal": {
     "home": "Back to home",
     "noticeLead": "Not final.",
-    "notice": "This is a beta draft dated 2 December 2026. It is still under legal review and may change. It describes VoxSol as planned for the beta: some features it covers, such as swaps, sending, voice commands and the AI allowance, are not live yet. Today you can sign in, see your portfolio and receive money.",
+    "notice": "This is a beta draft dated 2 December 2026. It is still under legal review and may change. It describes VoxSol as planned for the beta: some features it covers, such as voice commands and the AI allowance, are not live yet. Today you can sign in, see your portfolio, and receive, send and swap SOL, USDC and USDT.",
     "tableLabel": "Table. Scroll sideways if it is wider than the screen.",
     "termsTitle": "Terms of Service",
     "privacyTitle": "Privacy Notice",
