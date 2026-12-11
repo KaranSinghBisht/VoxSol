@@ -12,7 +12,7 @@ export { planSetup } from './setup';
 export type { SetupInput, SetupPlan } from './setup';
 export { planStopAi } from './stop';
 export type { StopInput } from './stop';
-export { planTrade } from './trade';
+export { planTrade, TRADE_EXCLUDED_DEXES, TRADE_MAX_ACCOUNTS } from './trade';
 export type { TradeInput } from './trade';
 export { PLAN_REFUSALS, TRANSACTION_SIZE_LIMIT } from './types';
 export type {

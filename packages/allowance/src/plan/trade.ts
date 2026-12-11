@@ -35,12 +35,33 @@ import { refused, type PlannedTransaction, type PlanRefusalCode, type PlanResult
 
 const ASSOCIATED_TOKEN_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL' as Address;
 
+/** The most accounts a route may list, some of them more than once. */
+const MOST_ROUTE_ACCOUNTS = 64;
+
+/**
+ * What to ask /build for (`maxAccounts`), so that its route fits. Jupiter
+ * takes the number as a rough guide: asked for 64 or nothing it lists up to
+ * 99, for 44 up to 77, and for 34 up to 49, within 0.06% of the best price
+ * (measured on 11 Dec 2026, all six beta pairs but one).
+ */
+export const TRADE_MAX_ACCOUNTS = 34;
+
+/**
+ * Exchanges to leave out of /build (`excludeDexes`). HumidiFi gives no
+ * price to a call that comes through another program ("replay: unsigned" in
+ * its log), so a trade through it always fails. BisonFi and ZeroFi can't be
+ * run on a fork at all, so nothing says whether they are the same. A trade
+ * that fails costs only a refusal, and leaving the three out about 0.1% of
+ * the price (11 Dec 2026, live/trade.live.ts).
+ */
+export const TRADE_EXCLUDED_DEXES = ['HumidiFi', 'BisonFi', 'ZeroFi'] as const;
+
 /** An instruction as the Jupiter client in @voxsol/solana returns it (BuildInstruction). */
 const BuildInstructionSchema = z.object({
   programAddress: AddressSchema,
   accounts: z
     .array(z.object({ address: AddressSchema, isSigner: z.boolean(), isWritable: z.boolean() }))
-    .max(64),
+    .max(MOST_ROUTE_ACCOUNTS),
   data: z.custom<Uint8Array>((data) => data instanceof Uint8Array),
 });
 

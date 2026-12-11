@@ -12,7 +12,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:live": "node scripts/live.ts"
+    "test:live": "node scripts/live.ts",
+    "rehearse": "vitest run --config vitest.live.config.ts"
   },
   "dependencies": {
     "@solana-program/system": "catalog:",

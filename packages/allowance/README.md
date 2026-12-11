@@ -183,7 +183,7 @@ From the security review of this library. The screens lane must not:
 - **run two refills at once** (above).
 - **leave a half-finished setup unrecovered:** if a setup transaction fails, read the chain, run `matchesPreset`, and either finish the missing roles or Stop AI and Move home; never leave funds in an allowance whose roles do not match.
 
-**Before the first rupee:** a mainnet-fork run of real Jupiter routes of both kinds (`route_v2` and `shared_accounts_route_v2`) through `planTrade`, both checks and a simulation, with the actual balance changes compared to what the checks passed; the library's tests on the live program, with the browser pausing the AI when the program changes; and an outside review of the check, the refill and Swig's `sign_v2.rs` at the deployed commit.
+**Before the first rupee:** the mainnet-fork run of real Jupiter routes passing again (`pnpm --filter @voxsol/allowance rehearse`, below); the library's tests on the live program, with the browser pausing the AI when the program changes; and an outside review of the check, the refill and Swig's `sign_v2.rs` at the deployed commit.
 
 ## What the tests establish
 
@@ -332,6 +332,12 @@ Yes, with room to spare. Wrapping cost 115 bytes in the test: about 50 in the in
 
 `planTrade` applies the conditions for this to hold with the real Jupiter: `/build` with `wrapAndUnwrapSol=false` (a cleanup instruction is refused), every token account opened at setup (the only setup instruction it accepts is Jupiter's idempotent reopening of one of the allowance's own accounts, which it drops), nothing else returned, no signer but the wallet address, the caller's compute budget outside the wrapper, and only the swap instruction inside it.
 
+**On a fork of mainnet** (`live/trade.live.ts`, run with `pnpm --filter @voxsol/allowance rehearse` and a Helius and a Jupiter key in the environment): real quotes, run by Jupiter's own program on real pools, inside the trade role on the real Swig program, through both checks. Nothing reaches mainnet. On 11 Dec 2026, 29 of 30 trades across all six pairs went through, in 550 to 924 bytes, 17 to 44 accounts and 41,000 to 190,000 compute units; the other was turned down by the pool it chose. A trade a unit over the window's cap was refused by Swig itself. Three things came out of it that no stand-in could show:
+
+- **Ask for a small route** (`TRADE_MAX_ACCOUNTS`). Left to itself Jupiter lists up to 99 accounts, and this plan takes 64.
+- **Leave three exchanges out** (`TRADE_EXCLUDED_DEXES`). HumidiFi gives no price to a call that comes through another program.
+- **The minimum Jupiter states is a unit too high.** It rounds up what its program rounds down, so every trade was refused as `output_too_low`. `build()` in `@voxsol/solana/jupiter` now reads the minimum from the route.
+
 ## Swig's TypeScript SDK and Kit 8
 
 `@swig-wallet/kit` 3.0.0 (3 Nov 2026, Apache-2.0, the latest) depends on `@solana/kit` `^2.1.0`, and so do `@swig-wallet/lib` and `@swig-wallet/coder`. Version 3.0.0's source is not in the public `swig-ts` repository, whose main branch is at 2.1.0.
@@ -376,9 +382,8 @@ Yes, with room to spare. Wrapping cost 115 bytes in the test: about 50 in the in
 
 ## What is still untested
 
-- **A real Jupiter route.** The trade plan has run only with the stand-in at Jupiter's address; the check's route tests use bytes laid out as Jupiter's IDL lays them out, never executed. A real `/build` route through the trade role on a mainnet fork (Surfpool) is next, with its setup instructions, table coverage and compute.
-- **A real cluster:** fees, priority, landing, blockhash expiry across setup's three transactions and the refill's two, and Swig's compute under real routes.
-- **The outcome check on a real simulation:** its tests observe real runs in LiteSVM through `observeChange`; the browser's simulation RPC (the screens lane's) and a real route's balance changes are untested.
+- **A real cluster:** fees, priority, landing, blockhash expiry across setup's three transactions and the refill's two, and an exchange's own rules about who calls it, which a fork shows only in part.
+- **The outcome check on a real simulation:** its tests observe real runs in LiteSVM through `observeChange`, real routes among them; the browser's simulation RPC (the screens lane's) is untested.
 - **The device key's storage in the browser** (a non-exportable key kept with `navigator.storage.persist()`, and what happens when iOS clears it): another lane. These functions take public keys only.
 - **Whether one passkey approval can cover several transactions** (setup's three, the refill's two): Privy's 2-minute MFA window, for the Privy spike.
 - **The clock against a day of real samples:** the band is built from the 7 Dec spread (208 to 218 ms) plus a 1% drift allowance; how slot time drifts over a day was never measured.
@@ -406,6 +411,7 @@ Yes, with room to spare. Wrapping cost 115 bytes in the test: about 50 in the in
 ```sh
 pnpm --filter @voxsol/allowance test                       # against the committed release
 pnpm --filter @voxsol/allowance test:live                  # against the live program (network)
+pnpm --filter @voxsol/allowance rehearse                   # real trades on a fork (network, two keys)
 VOXSOL_SWIG_SO=/path/to/swig.so pnpm --filter @voxsol/allowance test   # against any other build
 ```
 
