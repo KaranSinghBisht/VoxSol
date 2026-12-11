@@ -398,6 +398,17 @@ const CASES: Record<string, () => Promise<void>> = {
       requests: [],
     }),
   listSendSwapActivity: () => sees(db.listSendSwapActivity(database.app, mallory.id), []),
+  requestAccountDeletion: async () => {
+    const due = await db.requestAccountDeletion(database.app, mallory.id);
+    expect(due === null || due instanceof Date).toBe(true);
+  },
+  keepAccount: async () => {
+    expect(typeof (await db.keepAccount(database.app, mallory.id))).toBe('boolean');
+  },
+  readDeletionDue: async () => {
+    const due = await db.readDeletionDue(database.app, mallory.id);
+    expect(due === null || due instanceof Date).toBe(true);
+  },
 };
 
 async function notFound(call: Promise<unknown>): Promise<void> {

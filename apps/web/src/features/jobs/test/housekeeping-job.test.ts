@@ -11,7 +11,13 @@ import {
   type Db,
 } from '@voxsol/db';
 import { describe, expect, it, vi } from 'vitest';
-import { housekeepingJob, type HousekeepingDeps } from '../server/housekeeping-job';
+import {
+  ERASE_BATCH,
+  ERASE_CALLS,
+  eraseInBatches,
+  housekeepingJob,
+  type HousekeepingDeps,
+} from '../server/housekeeping-job';
 
 const POOL = { fake: true } as unknown as Db;
 
@@ -28,6 +34,9 @@ function setup(overrides: Partial<HousekeepingDeps> = {}) {
   const pruneAgentRequests = vi.fn<HousekeepingDeps['pruneAgentRequests']>(() =>
     Promise.resolve(6),
   );
+  const eraseDue = vi.fn<HousekeepingDeps['eraseDue']>(() =>
+    Promise.resolve({ erased: 3, failed: 0, overdue: 0 }),
+  );
   const deps: HousekeepingDeps = {
     access: () => ({ ok: true, db: POOL }),
     expire,
@@ -38,6 +47,7 @@ function setup(overrides: Partial<HousekeepingDeps> = {}) {
     settleSwaps,
     expireAgentRequests,
     pruneAgentRequests,
+    eraseDue,
     ...overrides,
   };
   return {
@@ -50,6 +60,7 @@ function setup(overrides: Partial<HousekeepingDeps> = {}) {
     settleSwaps,
     expireAgentRequests,
     pruneAgentRequests,
+    eraseDue,
   };
 }
 
@@ -68,6 +79,8 @@ describe('the housekeeping job', () => {
         settledSwaps: 1,
         expiredAgentRequests: 4,
         prunedAgentRequests: 6,
+        erasedAccounts: 3,
+        stuckAccounts: 0,
       },
       log: {
         expiredProposals: 2,
@@ -78,6 +91,8 @@ describe('the housekeeping job', () => {
         settledSwaps: 1,
         expiredAgentRequests: 4,
         prunedAgentRequests: 6,
+        erasedAccounts: 3,
+        stuckAccounts: 0,
         expireFailure: null,
         pruneFailure: null,
         pruneKeysFailure: null,
@@ -86,6 +101,8 @@ describe('the housekeeping job', () => {
         settleSwapsFailure: null,
         expireAgentRequestsFailure: null,
         pruneAgentRequestsFailure: null,
+        eraseFailure: null,
+        stuckFailure: null,
       },
     });
     for (const work of [expire, prune, pruneKeys, pruneOAuthRows]) {
@@ -129,6 +146,7 @@ describe('the housekeeping job', () => {
       settle,
       expireAgentRequests,
       pruneAgentRequests,
+      eraseDue,
     } = setup({
       access: () => ({ ok: false, reason: 'certificate_missing' }),
     });
@@ -141,6 +159,7 @@ describe('the housekeeping job', () => {
       settle,
       expireAgentRequests,
       pruneAgentRequests,
+      eraseDue,
     ]) {
       expect(work).not.toHaveBeenCalled();
     }
@@ -170,6 +189,7 @@ describe('the housekeeping job', () => {
       settleSwaps: out,
       expireAgentRequests: out,
       pruneAgentRequests: out,
+      eraseDue: out,
     });
     expect(await job.run({})).toMatchObject({
       kind: 'alert',
@@ -190,6 +210,8 @@ describe('the housekeeping job', () => {
         'expire_agent_requests_failed',
         'db_unavailable',
         'prune_agent_requests_failed',
+        'db_unavailable',
+        'erase_failed',
         'db_unavailable',
       ],
     });
@@ -225,6 +247,10 @@ describe('the housekeeping job', () => {
       .fn<HousekeepingDeps['pruneAgentRequests']>()
       .mockResolvedValueOnce(3)
       .mockResolvedValue(0);
+    const eraseDue = vi
+      .fn<HousekeepingDeps['eraseDue']>()
+      .mockResolvedValueOnce({ erased: 5, failed: 0, overdue: 0 })
+      .mockResolvedValue({ erased: 0, failed: 0, overdue: 0 });
     const { job } = setup({
       expire,
       prune,
@@ -234,6 +260,7 @@ describe('the housekeeping job', () => {
       settleSwaps,
       expireAgentRequests,
       pruneAgentRequests: pruneAgentRequestRows,
+      eraseDue,
     });
     await job.run({});
     expect(await job.run({})).toMatchObject({
@@ -247,8 +274,66 @@ describe('the housekeeping job', () => {
         settledSwaps: 0,
         expiredAgentRequests: 0,
         prunedAgentRequests: 0,
+        erasedAccounts: 0,
+        stuckAccounts: 0,
       },
     });
+  });
+  it('still runs the other steps when erasure fails, and names it in the alert', async () => {
+    const { job, expire } = setup({
+      eraseDue: () => Promise.reject(new DbError('unavailable')),
+    });
+    expect(await job.run({})).toMatchObject({
+      kind: 'alert',
+      reasons: ['erase_failed', 'db_unavailable'],
+      status: 503,
+      summary: { expiredProposals: 2, erasedAccounts: null },
+    });
+    expect(expire).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an erasure failed', { erased: 2, failed: 1, overdue: 0 }, 'failed 1, overdue 0'],
+    ['an ask is more than 8 days old', { erased: 0, failed: 0, overdue: 2 }, 'failed 0, overdue 2'],
+  ])('raises the alarm, in counts only, when %s', async (_name, batch, failure) => {
+    const { job } = setup({ eraseDue: () => Promise.resolve(batch) });
+    expect(await job.run({})).toMatchObject({
+      kind: 'alert',
+      reasons: ['erasure_stuck', failure],
+      status: 500,
+      summary: { erasedAccounts: batch.erased, stuckAccounts: null },
+    });
+  });
+});
+
+describe('erasing in batches', () => {
+  const batch = (erased: number, failed = 0, overdue = 0) => ({ erased, failed, overdue });
+  const eraser = () => vi.fn<(db: Db, most: number) => Promise<ReturnType<typeof batch>>>();
+
+  it('asks for 10 at a time until a call finds fewer, and adds them up', async () => {
+    const erase = eraser()
+      .mockResolvedValueOnce(batch(10))
+      .mockResolvedValueOnce(batch(9, 1))
+      .mockResolvedValueOnce(batch(3, 1, 1));
+    // The same failed account is met by every call: counted once, not per attempt.
+    expect(await eraseInBatches(POOL, erase)).toEqual(batch(22, 1, 1));
+    expect(erase.mock.calls.map(([, most]) => most)).toEqual([
+      ERASE_BATCH,
+      ERASE_BATCH,
+      ERASE_BATCH,
+    ]);
+  });
+
+  it('stops when a call erases nobody: the failing accounts in front would only fail again', async () => {
+    const erase = eraser().mockResolvedValue(batch(0, ERASE_BATCH));
+    expect(await eraseInBatches(POOL, erase)).toEqual(batch(0, ERASE_BATCH));
+    expect(erase).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops after ERASE_CALLS calls even when every call is full', async () => {
+    const erase = eraser().mockResolvedValue(batch(ERASE_BATCH));
+    expect(await eraseInBatches(POOL, erase)).toEqual(batch(ERASE_BATCH * ERASE_CALLS));
+    expect(erase).toHaveBeenCalledTimes(ERASE_CALLS);
   });
 });
 
@@ -272,6 +357,7 @@ describe('the housekeeping job with the real @voxsol/db functions', () => {
       settleSwaps: (pool) => listSubmittedProposals(pool, 'swap', 25).then((swaps) => swaps.length),
       expireAgentRequests: (pool) => expireAllAgentRequests(pool),
       pruneAgentRequests: (pool) => pruneAgentRequests(pool),
+      eraseDue: (pool) => eraseInBatches(pool),
     });
     const outcome = await job.run({});
     expect(outcome).toMatchObject({
@@ -293,6 +379,8 @@ describe('the housekeeping job with the real @voxsol/db functions', () => {
         'expire_agent_requests_failed',
         'db_unavailable',
         'prune_agent_requests_failed',
+        'db_unavailable',
+        'erase_failed',
         'db_unavailable',
       ],
     });

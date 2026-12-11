@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import type { PortfolioSnapshot } from '@/features/portfolio/loaded-holdings';
+import { heldTokens } from '../holdings-notice';
+
+function ready(amounts: readonly string[]): PortfolioSnapshot {
+  return {
+    status: 'ready',
+    currency: 'USD',
+    pricesUnavailable: false,
+    tokens: amounts.map((amount) => ({
+      symbol: 'SOL',
+      amount: amount as `${number}`,
+      price: null,
+    })),
+  };
+}
+
+describe('what the sheet says is still held', () => {
+  it('says nothing until the portfolio has loaded', () => {
+    expect(heldTokens({ status: 'pending' }, 'en')).toBeNull();
+  });
+
+  it('says nothing when every amount is zero', () => {
+    expect(heldTokens(ready(['0', '0.00']), 'en')).toBeNull();
+  });
+
+  it("names a token that is not zero, with the portfolio's own grouping", () => {
+    expect(heldTokens(ready(['0', '1234.5']), 'en')).toEqual([{ symbol: 'SOL', text: '1,234.5' }]);
+  });
+});

@@ -92,7 +92,7 @@ describe('POST /api/onboarding', () => {
     ]);
   });
 
-  it('pins the versions to the 2 December 2026 beta drafts', () => {
-    expect([CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION]).toEqual(['2026-12-02', '2026-12-02']);
+  it('pins the versions to the 12 December 2026 drafts (deletion, PublicNode, connected apps)', () => {
+    expect([CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION]).toEqual(['2026-12-12', '2026-12-12']);
   });
 });

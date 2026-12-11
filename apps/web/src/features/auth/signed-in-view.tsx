@@ -3,6 +3,7 @@
 import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { DeletionBanner } from '@/features/account-deletion/deletion-banner';
 import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
 import { InboxCard } from '@/features/agent-requests/inbox-card';
 import { AgentInboxProvider } from '@/features/agent-requests/inbox-provider';
@@ -142,6 +143,7 @@ interface AccountScreensProps {
 function AccountScreens(props: AccountScreensProps) {
   return (
     <VoiceStatusProvider status={props.voice.status}>
+      {props.signedIn && <DeletionBanner userId={props.userId} />}
       {props.signedIn && <SignatureSupportNotice />}
       <OnboardingGate active={props.signedIn}>
         {props.canSwitch && (

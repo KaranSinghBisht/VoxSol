@@ -123,6 +123,25 @@
     "keyNeedsFactor": "Set up a passkey or an authenticator app above before you can take this key out.",
     "keyNoWallet": "Your Solana wallet is not ready yet."
   },
+  "Deletion": {
+    "rowTitle": "Delete my VoxSol account",
+    "sheetTitle": "Delete my VoxSol account",
+    "willDeleteTitle": "What will be deleted",
+    "willDeleteBody": "Your VoxSol account, your address book, your activity in the app, and the record of what you approved. Connected apps are cut off at once.",
+    "willKeepTitle": "What will not be deleted",
+    "willKeepBody": "Your wallet and your money stay on the blockchain, which keeps them forever. VoxSol never holds them. To remove the login at Privy as well, write to support@voxsol.app after you move the money or export the key. Server logs stay for 180 days.",
+    "waitTitle": "Seven days",
+    "waitBody": "The account is deleted once 7 days have passed. Until then you can keep it, with one tap, and you can still see your money, export your key, and move it.",
+    "holdingsTitle": "You still hold",
+    "holdingsAdvice": "Export your key or move this first. VoxSol cannot move it for you.",
+    "confirm": "Delete my account",
+    "cancel": "Cancel",
+    "wordLabel": "Type {word} to confirm",
+    "failed": "That didn't finish. Please try again.",
+    "banner": "This account will be deleted on {date}.",
+    "keep": "Keep my account",
+    "alreadyDeleted": "This account was already deleted. Reload the page to start again."
+  },
   "PrivyGuide": {
     "title": "The next screen is in English",
     "signIn": "Choose Google, use your passkey, or type your email and enter the 6-digit code we send you.",

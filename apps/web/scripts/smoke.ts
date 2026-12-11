@@ -303,6 +303,7 @@ const WRITE_ROUTES = [
   `/api/swaps/${SOME_PROPOSAL}/cancel`,
   '/api/agent/pause',
   '/api/agent/resume',
+  '/api/me/deletion',
   `/api/agent/requests/${SOME_PROPOSAL}/decline`,
 ];
 
@@ -512,6 +513,7 @@ const BASE_CHECKS: readonly Check[] = [
   api('GET', '/api/swaps', 401, 'unauthorized'),
   api('GET', `/api/swaps/${SOME_PROPOSAL}`, 401, 'unauthorized'),
   ...WRITE_ROUTES.flatMap((path) => [api('POST', path, 401, 'unauthorized'), foreignWrite(path)]),
+  api('DELETE', '/api/me/deletion', 401, 'unauthorized'),
   api('GET', '/api', 404, 'not_found'),
   api('GET', '/api/missing', 404, 'not_found'),
   api('POST', '/api/missing', 404, 'not_found'),

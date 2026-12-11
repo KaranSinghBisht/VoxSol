@@ -77,6 +77,8 @@ Words never approve anything. They fill in a form. No language model is in this 
 
 Either one is not enough: signing needs your passkey or your authenticator code. The other danger is losing both yourself, because Privy cannot let you back in. So the app asks you to set up a second sign-in and a second factor, and lets you export your key.
 
+Your sign-in alone (Google, an email code or a passkey) can ask for your VoxSol account to be deleted: the server never sees the word you type or your passkey. That is accepted on purpose. No money moves, the account waits seven days with a line across the top of every page, and keeping it is one tap. What is deleted is VoxSol's record of you; your wallet and your money stay where they are.
+
 ### Another VoxSol user
 
 Every route takes _who you are_ from a checked Privy token, never from the request, and every query is limited to that user. The database allows only the app's own login. It does **not** limit that login to one user's rows, so a mistake in a query would not be caught there.

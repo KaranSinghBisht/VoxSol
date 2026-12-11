@@ -28,6 +28,14 @@ export {
 export type { User } from './users/user-row.ts';
 export { recordFirstUse, type FirstUseInput, type RecordedFirstUse } from './users/first-use.ts';
 export { eraseUser } from './users/erase.ts';
+export {
+  eraseDueUsers,
+  type ErasedBatch,
+  keepAccount,
+  readDeletionDue,
+  readDeletionDueByPrivy,
+  requestAccountDeletion,
+} from './users/deletion.ts';
 
 export {
   createInvite,

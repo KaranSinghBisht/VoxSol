@@ -16,8 +16,8 @@ import {
  */
 
 /** The versions a user accepts today: the beta drafts of 2 December 2026 (content/legal). */
-export const CURRENT_TERMS_VERSION = '2026-12-02';
-export const CURRENT_PRIVACY_VERSION = '2026-12-02';
+export const CURRENT_TERMS_VERSION = '2026-12-12';
+export const CURRENT_PRIVACY_VERSION = '2026-12-12';
 
 /**
  * Whether the user still has to confirm first use. The server sends

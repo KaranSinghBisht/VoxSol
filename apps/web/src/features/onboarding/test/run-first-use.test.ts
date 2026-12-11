@@ -57,8 +57,8 @@ describe('runFirstUse', () => {
         kind: 'first_use',
         wallet,
         userId: USER,
-        termsVersion: '2026-12-02',
-        privacyVersion: '2026-12-02',
+        termsVersion: '2026-12-12',
+        privacyVersion: '2026-12-12',
         signedAt: '2026-12-07T10:15:30.123Z',
       },
     ]);

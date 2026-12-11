@@ -19,6 +19,7 @@ export const UserRow = z
     privacy_accepted_at: nullableDate,
     created_at: z.date(),
     last_seen_at: z.date(),
+    deletion_requested_at: nullableDate,
   })
   .transform((row) => ({
     id: row.id,
@@ -36,6 +37,8 @@ export const UserRow = z
     privacyAcceptedAt: row.privacy_accepted_at,
     createdAt: row.created_at,
     lastSeenAt: row.last_seen_at,
+    /** When the user asked to delete the account. Null until then, and after they keep it. */
+    deletionRequestedAt: row.deletion_requested_at,
   }));
 
 export type User = z.output<typeof UserRow>;

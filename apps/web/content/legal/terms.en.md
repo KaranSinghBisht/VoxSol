@@ -1,6 +1,6 @@
 # VoxSol Terms of Service
 
-Last updated: 2 December 2026
+Last updated: 12 December 2026
 
 These Terms govern your use of VoxSol at voxsol.app (the "Service"). By signing in, you agree to them. If you do not agree, do not use VoxSol.
 
@@ -71,7 +71,7 @@ You can connect VoxSol to Claude as a custom connector (MCP, with OAuth).
 
 ## 9. Third-party services
 
-VoxSol depends on services we do not control, including Privy, Google, Sarvam AI, Amazon Web Services, Helius, Jupiter, Supabase, Vercel, Cloudflare, Upstash and Sentry, and the Solana network itself. They can fail, change, be attacked or stop. Their own terms apply when you use them. We are not responsible for them. See the Privacy Notice for how data flows to them.
+VoxSol depends on services we do not control, including Privy, Google, Sarvam AI, Amazon Web Services, Helius, PublicNode, Jupiter, Supabase, Vercel, Cloudflare, Upstash and Sentry, and the Solana network itself. They can fail, change, be attacked or stop. Their own terms apply when you use them. We are not responsible for them. See the Privacy Notice for how data flows to them.
 
 ## 10. Who can use VoxSol
 
@@ -122,7 +122,7 @@ Nothing here excludes liability that cannot be excluded by law.
 
 ## 17. Ending your use
 
-- You can stop using VoxSol at any time. You can delete your account (see the Privacy Notice). Your wallet and funds stay yours on-chain, and you can export or move them.
+- You can stop using VoxSol at any time. You can delete your account in the app: it is removed once 7 days have passed, and you can undo that until then (see the Privacy Notice). Your wallet and your money stay yours on-chain, and you can export or move them.
 - We can suspend or end access at any time, including if you break these Terms, or if we stop the beta. We will try to give notice and time to move your funds where we can.
 - Sections that should survive (including 3, 4, 13, 15, 16, 18 and 19) continue after you leave.
 

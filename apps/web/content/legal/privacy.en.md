@@ -1,6 +1,6 @@
 # VoxSol Privacy Notice
 
-Last updated: 2 December 2026
+Last updated: 12 December 2026
 
 This notice explains what personal data VoxSol collects, why, who sees it, and your rights. It follows India's Digital Personal Data Protection Act, 2023 ("DPDP Act").
 
@@ -20,6 +20,7 @@ This notice explains what personal data VoxSol collects, why, who sees it, and y
 | Error reports                                                 | Fix bugs                                                    |
 | Your age and country confirmation, and invite code            | Check you may use the beta                                  |
 | Connected apps you approve                                    | Let them work, and let you revoke them                      |
+| Payments and swaps a connected app asks you to approve        | Show them to you, so you can check or decline them          |
 
 We do not collect your wallet key. We do not use your voice to identify you, and we do not use voice to approve anything.
 
@@ -33,26 +34,28 @@ We do not sell your data. We do not use it for advertising.
 
 These services process data for us. The Service needs them to work.
 
-| Service                       | What it does                        | Where                                               |
-| ----------------------------- | ----------------------------------- | --------------------------------------------------- |
-| Privy                         | Wallet and login                    | USA                                                 |
-| Google                        | Sign-in                             | USA                                                 |
-| Sarvam AI                     | Speech to text, and voice           | India                                               |
-| Amazon Web Services (Bedrock) | Runs the Claude AI model            | Mumbai where the model is available, otherwise USA  |
-| Helius                        | Solana data and transaction sending | USA                                                 |
-| Jupiter                       | Swap quotes and routing             | Global service                                      |
-| Supabase                      | Database                            | India (Mumbai)                                      |
-| Vercel                        | Hosting                             | Served globally, with the voice functions in Mumbai |
-| Cloudflare                    | Domain, DNS, email forwarding       | Global                                              |
-| Upstash                       | Rate limiting                       | India (Mumbai)                                      |
-| Sentry                        | Error reports                       | USA                                                 |
+| Service                       | What it does                                                                        | Where                                               |
+| ----------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Privy                         | Wallet and login                                                                    | USA                                                 |
+| Google                        | Sign-in                                                                             | USA                                                 |
+| Sarvam AI                     | Speech to text, and voice                                                           | India                                               |
+| Amazon Web Services (Bedrock) | Runs the Claude AI model                                                            | Mumbai where the model is available, otherwise USA  |
+| Helius                        | Solana data and transaction sending                                                 | USA                                                 |
+| PublicNode                    | Your browser reads Solana through it, to check every transaction before you approve | Global                                              |
+| Jupiter                       | Swap quotes and routing                                                             | Global service                                      |
+| Supabase                      | Database                                                                            | India (Mumbai)                                      |
+| Vercel                        | Hosting                                                                             | Served globally, with the voice functions in Mumbai |
+| Cloudflare                    | Domain, DNS, email forwarding                                                       | Global                                              |
+| Upstash                       | Rate limiting                                                                       | India (Mumbai)                                      |
+| Sentry                        | Error reports                                                                       | USA                                                 |
 
 What each sees:
 
 - Sarvam AI sees your audio and text for the assistant's voice.
 - Claude on Bedrock sees the text of your request and needed context, to make a structured command. It never sees your keys.
 - Jupiter and Helius see wallet addresses and transaction data.
-- If you connect an app such as Claude, that app sees what you allow it to read. It is run by another company under its own policy.
+- PublicNode sees your IP address and your wallet address, because your browser reads Solana through it to check every transaction before you approve. When you approve a send or a swap, your browser gives the signed transaction to VoxSol's server, which passes it to Helius.
+- If you connect an app such as Claude, that app sees what you allow it to read: your balances, your contacts' names with shortened addresses, your recent activity, and the status of what it asked for. It can ask you to approve a payment or a swap, which you check in VoxSol and approve or decline. It is run by another company under its own policy.
 
 Your data goes outside India to some of these services. Where we can, we pick India regions.
 
@@ -64,13 +67,16 @@ Solana transactions, your wallet address and your balances are public on the blo
 
 ## 5. How long we keep data
 
-| Data         | Kept                                                                                                                                                                     |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Voice audio  | Not stored. Discarded right after transcription                                                                                                                          |
-| Transcripts  | Up to 30 days for safety review, or until you delete them sooner                                                                                                         |
-| Audit log    | A hash of each transcript, plus the intent, simulation summary and transaction signature. Kept while your account exists, and removed within 30 days after you delete it |
-| Server logs  | 180 days, in India                                                                                                                                                       |
-| Account data | Until you delete your account, then removed within 30 days                                                                                                               |
+| Data                         | Kept                                                                                                                                                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Voice audio                  | Not stored. Discarded right after transcription                                                                                                                                                                    |
+| Transcripts                  | Up to 30 days for safety review, or until you delete them sooner                                                                                                                                                   |
+| Audit log                    | A hash of each transcript, plus the intent, simulation summary and transaction signature. Kept while your account exists. After you ask to delete it, it is removed once 7 days have passed, usually the day after |
+| Server logs                  | 180 days, in India                                                                                                                                                                                                 |
+| Requests from connected apps | About 30 days after they are made                                                                                                                                                                                  |
+| Account data                 | Until you delete your account. After you ask, it is removed once 7 days have passed, usually the day after                                                                                                         |
+
+Deleting your account in VoxSol does not delete your login and wallet at Privy, so that you can still reach your money. To remove those too, write to support@voxsol.app after you move your money or export your key.
 
 We may keep data longer where the law requires it.
 
@@ -84,7 +90,7 @@ Under the DPDP Act you can:
 
 - ask for access to your data and a summary of how it is used;
 - ask us to correct or complete it;
-- ask us to delete it (delete your account in the app, or write to us);
+- ask us to delete it (delete your account in the app, which takes 7 days and can be undone until then, or write to us);
 - withdraw your consent;
 - nominate another person to exercise your rights if you die or cannot act; and
 - raise a grievance.

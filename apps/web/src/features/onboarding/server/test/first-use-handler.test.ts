@@ -48,7 +48,7 @@ describe('POST /api/onboarding: a valid statement', () => {
     const { user, statements } = await stored(database.app, privyUserId);
     expect(user.walletAddress).toBe(wallet.address);
     expect(user.adultConfirmedAt).toBeInstanceOf(Date);
-    expect([user.termsVersion, user.privacyVersion]).toEqual(['2026-12-02', '2026-12-02']);
+    expect([user.termsVersion, user.privacyVersion]).toEqual(['2026-12-12', '2026-12-12']);
     expect(statements).toEqual([{ wallet_address: wallet.address, signature: body.signature }]);
     expect(await auditOf(database.app, user.id)).toEqual([
       {
@@ -56,8 +56,8 @@ describe('POST /api/onboarding: a valid statement', () => {
         data: {
           decision: 'stored',
           wallet: wallet.address,
-          termsVersion: '2026-12-02',
-          privacyVersion: '2026-12-02',
+          termsVersion: '2026-12-12',
+          privacyVersion: '2026-12-12',
           signedAt: body.signedAt,
           signature: body.signature,
           screening: 'clear',

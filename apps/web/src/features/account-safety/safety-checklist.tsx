@@ -3,6 +3,7 @@
 import { useMfaEnrollment, usePrivy, type User } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
+import { DeleteAccountRow } from '@/features/account-deletion/delete-account-row';
 import { PrivyGuide } from '@/features/auth/privy-guide';
 import { CARD, SECONDARY_BUTTON, TEXT_BUTTON } from '@/ui/styles';
 import { BackupSignInItem } from './backup-sign-in';
@@ -60,6 +61,7 @@ function Checklist({ user }: { readonly user: User }) {
         items
       )}
       <KeyExportItem user={user} />
+      <DeleteAccountRow />
     </section>
   );
 }

@@ -126,3 +126,34 @@ export async function ageAgentRequest(
     await sql`alter table voxsol.agent_requests enable trigger agent_requests_check_transition`;
   });
 }
+
+/**
+ * Moves a deletion ask into the past, as the owner, with the stamp trigger
+ * off for that one transaction. `due` is exactly seven days ago by the
+ * database clock. `too_soon` is one minute short of that.
+ */
+export async function ageDeletionRequest(
+  database: TestDatabase,
+  userId: string,
+  when: 'due' | 'too_soon',
+): Promise<void> {
+  await database.asOwner(async (sql) => {
+    await sql`alter table voxsol.users disable trigger users_stamp`;
+    if (when === 'due') {
+      await sql`
+        update voxsol.users
+        set deletion_requested = true,
+            deletion_requested_at = voxsol.clock() - interval '7 days'
+        where id = ${userId}::uuid
+      `;
+    } else {
+      await sql`
+        update voxsol.users
+        set deletion_requested = true,
+            deletion_requested_at = voxsol.clock() - interval '7 days' + interval '1 minute'
+        where id = ${userId}::uuid
+      `;
+    }
+    await sql`alter table voxsol.users enable trigger users_stamp`;
+  });
+}
