@@ -6,7 +6,7 @@ Found a hole? [SECURITY.md](../SECURITY.md) says how to tell us privately. If yo
 
 ## VoxSol in one page
 
-A Solana wallet in the browser. You sign in with Google, Privy makes you a wallet, and you can hold, send and swap SOL, USDC and USDT. You can say or type what you want, and (switched off today) let Claude read your account. Before anything is signed, the browser works out for itself what the transaction will do, says so in your language, and asks for your passkey.
+A Solana wallet in the browser. You sign in with Google, Privy makes you a wallet, and you can hold, send and swap SOL, USDC and USDT. You can say or type what you want, and (switched off today) let Claude read your account and ask you to approve a payment. Before anything is signed, the browser works out for itself what the transaction will do, says so in your language, and asks for your passkey.
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,7 @@ flowchart LR
   server[VoxSol's server, Mumbai] --- db[(Postgres)]
   server --> jup[Jupiter's API]
   server --> helius[Helius]
-  claude[Claude] -. read only, off .-> server
+  claude[Claude] -. reads and asks, off .-> server
   page -- asks for a transaction --> server
   page -- checks it for itself --> rpc[The browser's own Solana node]
   page -- passkey --> privy
@@ -65,9 +65,9 @@ Anyone can send tokens or a few lamports to any address. Spam is hidden. You can
 
 ### Claude, or a web page talking to Claude
 
-Switched off today. When on: Claude can read balances and contacts' names, with every address shortened. It cannot move money, loosen a limit or see a full address. Next it will be able to _ask_ for a swap or a payment, and a request will start nothing until you press the button yourself.
+Switched off today. When on: Claude can read balances, contacts' names and your latest payments, with every address shortened. If you let it, it can also _ask_ you to approve a swap, or a payment to a saved contact: a typed amount that waits ten minutes, three at a time and ten in an hour. Opening one fills in the form and nothing more; from there it is the same check, the same sheet and the same passkey as a payment of your own. Claude can pause its own asking, and only you can undo that. It cannot move money, loosen a limit or see a full address.
 
-**Known hole:** somebody could send you a link that, if you follow it and tap Allow, connects _their_ Claude to _your_ account to read it. Only Claude's side can refuse that. Until a test with two accounts shows that it does, the connection stays off for everyone but the owner (`features/mcp/README.md`).
+**Known hole:** somebody could send you a link that, if you follow it and tap Allow, connects _their_ Claude to _your_ account, to read it and to put asks in front of you. Only Claude's side can refuse that. Until a test with two accounts shows that it does, the connection stays off for everyone but the owner (`features/mcp/README.md`).
 
 ### Somebody's voice, or words you did not mean
 
@@ -103,7 +103,7 @@ Each of these should be true. If you can make one false, that is the report we w
 | 3   | The server cannot add, change, swap or bring back a contact on a device that has seen your address book                     | `features/contacts`, `packages/solana/src/message`                |
 | 4   | One user cannot read or change anything of another's                                                                        | `apps/web/src/server`, `packages/db`                              |
 | 5   | A signed transaction is never signed a second time while the first might still land                                         | `features/send/send-follow-view.ts`, `features/swap/README.md`    |
-| 6   | Claude can do nothing the same user could not already read, and can loosen nothing                                          | `features/mcp`                                                    |
+| 6   | Claude can read nothing its user could not, start nothing without their approval, and loosen nothing                        | `features/mcp`                                                    |
 | 7   | No paid call is made before its cost is reserved, so nobody can run up our bills                                            | `packages/db/src/spend`, `features/voice/server`                  |
 | 8   | An allowance's device key, even stolen, cannot spend past its limits, add a role or touch the main wallet                   | `packages/allowance/test` (on the real Swig program)              |
 | 9   | A main wallet signature that sets up, stops or empties an allowance does exactly that                                       | `packages/allowance/src/check/root-*.ts`                          |
