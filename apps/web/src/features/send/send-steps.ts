@@ -16,6 +16,8 @@ import { CHANGED_HOLD_MS, IDLE, type PreparedSend, type SendState } from './send
 export interface StartContext {
   readonly bookChange: number;
   readonly language: Language;
+  /** Set only while the form still says what the ask said. Absent, the plan is unchanged. */
+  readonly requestId?: string;
 }
 
 type Answer<T> =
@@ -45,7 +47,7 @@ export function drop(flow: Flow, proposalId: string): void {
 }
 
 function planRequest(choice: SendChoice, flow: Flow, context: StartContext): PlanRequest {
-  return {
+  const request: PlanRequest = {
     intent: {
       type: 'send',
       contact: choice.contact.name,
@@ -56,6 +58,8 @@ function planRequest(choice: SendChoice, flow: Flow, context: StartContext): Pla
     bookChange: context.bookChange,
     language: context.language,
   };
+  if (context.requestId === undefined) return request;
+  return { ...request, requestId: context.requestId };
 }
 
 interface Offer {

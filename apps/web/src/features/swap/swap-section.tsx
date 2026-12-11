@@ -4,7 +4,18 @@ import { usePrivy } from '@privy-io/react-auth';
 import type { Address } from '@solana/kit';
 import type { UnknownReason } from '@voxsol/intents';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useId, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
+import { useSwapAsk, type SwapAsk } from '@/features/agent-requests/ask-fill';
+import { serverErrorCode } from '@/features/agent-requests/plan-settlement';
+import { useReportSettlement } from '@/features/agent-requests/use-report-settlement';
 import { useBrowserChain } from '@/features/chain/chain-provider';
 import type { SendSlot } from '@/features/send/send-slot';
 import { useSigner, type Signer } from '@/features/signing/use-signer';
@@ -79,6 +90,26 @@ function CommandBox({
   );
 }
 
+type CommandFill = { readonly choice: SwapChoice; readonly n: number };
+
+function useCommandFill(generation: number, handoff: CommandHandoff, userId: string | null) {
+  const [filled, setFilled] = useState<CommandFill | null>(null);
+  // A new ask (a new generation) replaces a command fill. The first keystroke
+  // creates a draft at the generation already showing, so it must not.
+  const [seen, setSeen] = useState(generation);
+  if (seen !== generation) {
+    setSeen(generation);
+    setFilled(null);
+  }
+  // The heard words, read once (peek is pure) and cleared only after this
+  // section has mounted, so a discarded render loses nothing.
+  const [initialText] = useState(() => handoff.peek(userId, 'swap') ?? '');
+  useEffect(() => {
+    handoff.clear(userId, 'swap');
+  }, [handoff, userId]);
+  return { filled, setFilled, initialText };
+}
+
 function SwapBody({
   signer,
   slot,
@@ -94,14 +125,12 @@ function SwapBody({
   const language = useLocale() === 'hi' ? 'hi' : 'en';
   const chain = useBrowserChain();
   const { controller, state } = useSwapController({ wallet: signer.wallet, chain, slot });
-  // A command fills the form anew each time: the key remounts it with the choice.
-  const [filled, setFilled] = useState<{ choice: SwapChoice; n: number } | null>(null);
-  // The heard words, read once (peek is pure) and cleared only after this
-  // section has mounted, so a discarded render loses nothing.
-  const [initialText] = useState(() => handoff.peek(userId, 'swap') ?? '');
-  useEffect(() => {
-    handoff.clear(userId, 'swap');
-  }, [handoff, userId]);
+  const ask = useSwapAsk();
+  const armed = useRef(false);
+  useReportSettlement(state.phase, serverErrorCode(state), armed, (settlement) => {
+    ask?.onSettled(settlement);
+  });
+  const fill = useCommandFill(ask?.generation ?? 0, handoff, userId);
   return (
     <>
       {signer.status === 'no-mfa' && <p role="note">{t('mfa_not_enrolled')}</p>}
@@ -113,22 +142,55 @@ function SwapBody({
         }}
       />
       {canStart(state) && (
-        <>
-          <SwapForm
-            key={filled?.n ?? 0}
-            filled={filled?.choice ?? null}
-            onSwap={(choice) => {
-              controller.start(choice, language);
-            }}
-          />
-          <CommandBox
-            initialText={initialText}
-            onRead={(choice) => {
-              setFilled({ choice, n: (filled?.n ?? 0) + 1 });
-            }}
-          />
-        </>
+        <SwapReady
+          ask={ask}
+          language={language}
+          controller={controller}
+          armed={armed}
+          fill={fill}
+        />
       )}
+    </>
+  );
+}
+
+function SwapReady({
+  ask,
+  language,
+  controller,
+  armed,
+  fill,
+}: {
+  readonly ask: SwapAsk | null;
+  readonly language: 'en' | 'hi';
+  readonly controller: SwapController;
+  readonly armed: RefObject<boolean>;
+  readonly fill: {
+    readonly filled: CommandFill | null;
+    readonly setFilled: Dispatch<SetStateAction<CommandFill | null>>;
+    readonly initialText: string;
+  };
+}) {
+  const { filled, setFilled, initialText } = fill;
+  return (
+    <>
+      {ask !== null && ask.note !== null && <p>{ask.note}</p>}
+      <SwapForm
+        key={`${String(ask?.generation ?? 0)}-${String(filled?.n ?? 0)}`}
+        filled={filled?.choice ?? ask?.filled ?? null}
+        pinnedUnit={filled === null ? (ask?.pinnedUnit ?? null) : null}
+        onEdit={ask?.onEdit}
+        onSwap={(choice) => {
+          startAsked(controller, language, ask, armed, choice);
+        }}
+      />
+      <CommandBox
+        initialText={initialText}
+        onRead={(choice) => {
+          setFilled({ choice, n: (filled?.n ?? 0) + 1 });
+          ask?.onEdit(choice);
+        }}
+      />
     </>
   );
 }
@@ -173,4 +235,17 @@ export function SwapSection({
       )}
     </section>
   );
+}
+
+/** The form's own button. A command only fills the form; it does not plan. */
+function startAsked(
+  controller: SwapController,
+  language: 'en' | 'hi',
+  ask: SwapAsk | null,
+  armed: RefObject<boolean>,
+  choice: SwapChoice,
+): void {
+  const requestId = ask?.requestIdFor(choice);
+  armed.current = requestId !== undefined;
+  controller.start(choice, language, requestId);
 }

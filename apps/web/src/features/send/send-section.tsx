@@ -1,14 +1,18 @@
 'use client';
 
 import { usePrivy } from '@privy-io/react-auth';
+import type { Language } from '@voxsol/spoken-preview';
 import type { Address } from '@solana/kit';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { RetryNotice } from '@/features/auth/retry-notice';
 import { useBrowserChain } from '@/features/chain/chain-provider';
 import { useAddressBook } from '@/features/contacts/use-address-book';
 import { useCurrency } from '@/features/portfolio/use-currency';
 import { useSigner, type Signer } from '@/features/signing/use-signer';
+import { useReportSettlement } from '@/features/agent-requests/use-report-settlement';
+import { useSendAsk, type SendAsk } from '@/features/agent-requests/ask-fill';
+import { serverErrorCode } from '@/features/agent-requests/plan-settlement';
 import type { CommandHandoff } from '@/features/voice/command-handoff';
 import { CARD } from '@/ui/styles';
 import type { SendChoice } from './approval';
@@ -26,6 +30,8 @@ interface SendStartProps {
   readonly wallet: Address;
   readonly controller: SendController;
   readonly handoff: CommandHandoff;
+  readonly ask: SendAsk | null;
+  readonly armed: RefObject<boolean>;
 }
 
 /**
@@ -33,7 +39,7 @@ interface SendStartProps {
  * browser lets the user pay, or why there are none. The book's change
  * number and the page's language go with each start.
  */
-function SendStart({ userId, wallet, controller, handoff }: SendStartProps) {
+function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStartProps) {
   const t = useTranslations('Send');
   const language = useLocale();
   const [currency] = useCurrency();
@@ -61,15 +67,45 @@ function SendStart({ userId, wallet, controller, handoff }: SendStartProps) {
   if (book.status === 'unusable') return <p role="alert">{t('unusableBook')}</p>;
   const payable = book.entries.filter((entry) => entry.setAside === null);
   if (payable.length === 0) return <p>{t('noContacts')}</p>;
-  const start = (choice: SendChoice) => {
+  const byHand = (choice: SendChoice) => {
     controller.start(choice, { bookChange: book.change, language });
   };
   return (
     <>
-      <SendForm contacts={payable} currency={currency} onSend={start} />
-      <CommandBox contacts={payable} onSend={start} initialText={initialText} />
+      {ask !== null && ask.note !== null && <p>{ask.note}</p>}
+      <SendForm
+        key={ask?.generation ?? 0}
+        contacts={payable}
+        currency={currency}
+        filled={ask?.filled ?? null}
+        pinnedUnit={ask?.pinnedUnit ?? null}
+        onEdit={ask?.onEdit}
+        onMissingContact={ask?.onMissingContact}
+        onSend={(choice) => {
+          startAsked(controller, book.change, language, ask, armed, choice);
+        }}
+      />
+      <CommandBox contacts={payable} onSend={byHand} initialText={initialText} />
     </>
   );
+}
+
+/** The form's own button. The command box never carries a request id. */
+function startAsked(
+  controller: SendController,
+  bookChange: number,
+  language: Language,
+  ask: SendAsk | null,
+  armed: RefObject<boolean>,
+  choice: SendChoice,
+): void {
+  const requestId = ask?.requestIdFor(choice);
+  armed.current = requestId !== undefined;
+  controller.start(choice, {
+    bookChange,
+    language,
+    ...(requestId === undefined ? {} : { requestId }),
+  });
 }
 
 interface SendBodyProps {
@@ -84,6 +120,11 @@ function SendBody({ userId, signer, slot, handoff }: SendBodyProps) {
   const t = useTranslations('SigningFailure');
   const chain = useBrowserChain();
   const { controller, state } = useSendController({ wallet: signer.wallet, chain, slot });
+  const ask = useSendAsk();
+  const armed = useRef(false);
+  useReportSettlement(state.phase, serverErrorCode(state), armed, (settlement) => {
+    ask?.onSettled(settlement);
+  });
   return (
     <>
       {signer.status === 'no-mfa' && <p role="note">{t('mfa_not_enrolled')}</p>}
@@ -108,6 +149,8 @@ function SendBody({ userId, signer, slot, handoff }: SendBodyProps) {
           wallet={signer.wallet}
           controller={controller}
           handoff={handoff}
+          ask={ask}
+          armed={armed}
         />
       )}
     </>

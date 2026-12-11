@@ -36,3 +36,17 @@ export function formChoice(
   const amount = Amount.safeParse({ value: value.trim(), unit });
   return amount.success ? { contact, token, amount: amount.data } : null;
 }
+
+/**
+ * The units the form offers, plus a prefilled unit the list would otherwise
+ * drop. Without that, a rupee amount of SOL would be shown and sent as tokens.
+ */
+export function unitsOffered(
+  currency: CurrencyCode,
+  token: TokenSymbol,
+  pinned: AmountUnit | null,
+): readonly AmountUnit[] {
+  const units = unitsFor(currency, token);
+  if (pinned === null || units.includes(pinned)) return units;
+  return [...units, pinned];
+}

@@ -116,6 +116,7 @@ export async function startSwap(
   flow: SwapFlow,
   choice: SwapChoice,
   language: Language,
+  requestId?: string,
 ): Promise<void> {
   const token = flow.step();
   flow.set(token, { phase: 'planning', choice });
@@ -123,6 +124,7 @@ export async function startSwap(
     intent: { type: 'swap' as const, from: choice.from, to: choice.to, amount: choice.amount },
     wallet: flow.deps.wallet,
     language,
+    ...(requestId === undefined ? {} : { requestId }),
   };
   const answer = valueOf(await flow.deps.api.plan(request));
   if (!flow.isCurrent(token)) {

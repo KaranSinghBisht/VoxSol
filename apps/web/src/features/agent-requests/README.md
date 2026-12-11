@@ -17,8 +17,12 @@ Caps, counted under the user's ask lock: 3 pending unlinked unexpired requests, 
 
 `list_contacts` adds `ref`, the contact row id. `propose_send` takes that ref. No tool takes a contact name.
 
-## Phase 2 (the inbox, not built here)
+## Phase 2 (the inbox)
 
-A request is untrusted. The inbox must not make approval easier than a payment the user typed. The browser re-checks the intent against the address book it verified. No model text on screen. Poll only when `canAsk` is true. Pause and resume are the user's. Do not skip the existing send or swap check, preview, or passkey.
+A request is untrusted. The inbox must not make approval easier than a payment the user typed. The browser re-checks the intent against the address book it verified. No model text on screen. Pause and resume are the user's. Do not skip the existing send or swap check, preview, or passkey.
 
-The switch stays off until the owner tests a real Claude. Do not set `MCP_ENABLED` or `VOICE_ENABLED` to try this.
+The browser reads `GET /api/agent`. While `canAsk` is true it polls every 10 seconds, only while the page is visible, and again as soon as the page is shown. While `canAsk` is false it reads once after sign-in and again when the page is shown. A failed read is tried again after 20 seconds, doubling to two minutes, or after the server's Retry-After if longer. A refusal (signed out, not onboarded, or any other 4xx but 429) drops the rows and stops reading until the page is next shown. The countdowns tick once a second only while a row is on the card. Rows go stale when the page was hidden, so a phone that slept is not shown as live until that fresh read. The countdown uses `performance.now()` from the moment the answer arrived, never `Date.now()` against `expiresAt`.
+
+The home card sits under the balance. One row per waiting request, newest first. The sentence is built here from the typed fields. A send can be reviewed only when this browser's signed address book has the same name and the same address. Review opens Send or Swap already filled, and waits for that form's own button. Nothing is planned, quoted, or signed before that tap. The `requestId` travels only while the fields still match the ask. Editing one drops it for good, even if the asked value is put back: the payment is the user's own from then on. A second ask of the other kind clears an untouched prefill of the first, so a form never shows fields a model chose without saying so. Once a plan carrying it has been answered, it is spent. The server checks the link again (`sameAsk`), so only the payment that was asked for can carry the id.
+
+Where connected apps are listed, "Let connected apps ask" pauses and resumes. The app's own pause disables that switch. The home card offers "Turn back on" only for the user's own pause: a pause Claude set is lifted from that switch, never from under the balance. The switch stays off until the owner tests a real Claude. Do not set `MCP_ENABLED` or `VOICE_ENABLED` to try this.

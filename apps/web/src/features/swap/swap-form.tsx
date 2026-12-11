@@ -4,9 +4,9 @@ import { DecimalAmount } from '@voxsol/intents';
 import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
-import { takesCurrencyAmount } from '@/features/send/rate-bands';
 import { FIELD, PRIMARY_BUTTON } from '@/ui/styles';
 import type { SwapChoice } from './approval';
+import { swapUnitAccepted, swapUnits } from './swap-units';
 
 type Unit = SwapChoice['amount']['unit'];
 
@@ -14,6 +14,10 @@ interface SwapFormProps {
   /** A choice a typed command read, filled into the form for the user to check first. */
   readonly filled: SwapChoice | null;
   readonly onSwap: (choice: SwapChoice) => void;
+  /** Kept in the unit list so a prefilled rupee amount is not rewritten as tokens. */
+  readonly pinnedUnit?: Unit | null;
+  /** A change the user made. Not called when the form first shows a fill. */
+  readonly onEdit?: (choice: SwapChoice) => void;
 }
 
 function TokenSelect(props: {
@@ -94,40 +98,79 @@ function AmountFields({ from, value, unit, units, onValue, onUnit }: AmountProps
   );
 }
 
+function useSwapDraft(filled: SwapChoice | null, pinnedUnit: Unit | null) {
+  const [from, setFrom] = useState<TokenSymbol>(filled?.from ?? 'USDC');
+  const [to, setTo] = useState<TokenSymbol>(filled?.to ?? 'SOL');
+  const [value, setValue] = useState(filled?.amount.value ?? '');
+  const [unit, setUnit] = useState<Unit>(filled?.amount.unit ?? 'token');
+  const [problem, setProblem] = useState<string | null>(null);
+  const units = swapUnits(from, pinnedUnit);
+  const shownUnit = units.includes(unit) ? unit : 'token';
+  const choice = { from, to, amount: { value, unit: shownUnit } };
+  return {
+    from,
+    setFrom,
+    to,
+    setTo,
+    value,
+    setValue,
+    unit,
+    setUnit,
+    problem,
+    setProblem,
+    units,
+    shownUnit,
+    choice,
+  };
+}
+
 /**
  * The swap form: the token given, the token got, the amount and its unit.
  * Rupees and dollars are offered only for USDC and USDT given (the browser
  * converts them inside compiled bands); SOL is given by its own amount.
  * Nothing starts until the user presses Check.
  */
-export function SwapForm({ filled, onSwap }: SwapFormProps) {
+export function SwapForm({ filled, onSwap, pinnedUnit = null, onEdit }: SwapFormProps) {
   const t = useTranslations('Swap');
-  const [from, setFrom] = useState<TokenSymbol>(filled?.from ?? 'USDC');
-  const [to, setTo] = useState<TokenSymbol>(filled?.to ?? 'SOL');
-  const [value, setValue] = useState(filled?.amount.value ?? '');
-  const [unit, setUnit] = useState<Unit>(filled?.amount.unit ?? 'token');
-  const [problem, setProblem] = useState<string | null>(null);
-  const units: readonly Unit[] = takesCurrencyAmount(from) ? ['token', 'inr', 'usd'] : ['token'];
-  const shownUnit = units.includes(unit) ? unit : 'token';
+  const draft = useSwapDraft(filled, pinnedUnit);
+  const { from, to, value, unit, problem, units, shownUnit, choice } = draft;
   const submit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
-    let found: string | null = null;
-    if (from === to) found = t('sameToken');
-    else if (!DecimalAmount.safeParse(value).success) found = t('amountProblem');
-    setProblem(found);
-    if (found === null) onSwap({ from, to, amount: { value, unit: shownUnit } });
+    const found = problemWith(t, from, to, value, shownUnit);
+    draft.setProblem(found);
+    if (found === null) onSwap(choice);
   };
   return (
     <form aria-label={t('formLabel')} className="flex flex-col gap-3" onSubmit={submit}>
-      <TokenSelect label={t('fromLabel')} value={from} onChange={setFrom} />
-      <TokenSelect label={t('toLabel')} value={to} onChange={setTo} />
+      <TokenSelect
+        label={t('fromLabel')}
+        value={from}
+        onChange={(token) => {
+          draft.setFrom(token);
+          onEdit?.(edited(token, to, value, unit, pinnedUnit));
+        }}
+      />
+      <TokenSelect
+        label={t('toLabel')}
+        value={to}
+        onChange={(token) => {
+          draft.setTo(token);
+          onEdit?.(edited(from, token, value, unit, pinnedUnit));
+        }}
+      />
       <AmountFields
         from={from}
         value={value}
         unit={shownUnit}
         units={units}
-        onValue={setValue}
-        onUnit={setUnit}
+        onValue={(next) => {
+          draft.setValue(next);
+          onEdit?.(edited(from, to, next, unit, pinnedUnit));
+        }}
+        onUnit={(next) => {
+          draft.setUnit(next);
+          onEdit?.(edited(from, to, value, next, pinnedUnit));
+        }}
       />
       {problem !== null && <p role="alert">{problem}</p>}
       <button type="submit" className={PRIMARY_BUTTON}>
@@ -135,4 +178,28 @@ export function SwapForm({ filled, onSwap }: SwapFormProps) {
       </button>
     </form>
   );
+}
+
+function edited(
+  from: TokenSymbol,
+  to: TokenSymbol,
+  value: string,
+  unit: Unit,
+  pinned: Unit | null,
+): SwapChoice {
+  const units = swapUnits(from, pinned);
+  return { from, to, amount: { value, unit: units.includes(unit) ? unit : 'token' } };
+}
+
+function problemWith(
+  t: (key: 'sameToken' | 'amountProblem') => string,
+  from: TokenSymbol,
+  to: TokenSymbol,
+  value: string,
+  unit: Unit,
+): string | null {
+  if (from === to) return t('sameToken');
+  if (!swapUnitAccepted(from, unit) || !DecimalAmount.safeParse(value).success)
+    return t('amountProblem');
+  return null;
 }

@@ -4,6 +4,8 @@ import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
+import { InboxCard } from '@/features/agent-requests/inbox-card';
+import { AgentInboxProvider } from '@/features/agent-requests/inbox-provider';
 import { AskCard } from '@/features/ask/ask-card';
 import { ActivitySection } from '@/features/activity/activity-section';
 import { ContactsSection } from '@/features/contacts/contacts-section';
@@ -84,7 +86,8 @@ function useSlot<T extends { dispose: () => void }>(wallet: string | null): Send
  * another section shows. A refused session always shows the home cards, where
  * the session panel offers "Sign in again". The home cards keep their place
  * in the tree across sign-in and sign-out, so the session panel isn't
- * remounted (it returns focus to "Sign in").
+ * remounted (it returns focus to "Sign in"). Claude's asks are held above
+ * the switch, so a review in progress stays while another section shows.
  */
 export function SignedInView(props: SessionPanelProps) {
   const { ready, authenticated, user } = usePrivy();
@@ -103,20 +106,22 @@ export function SignedInView(props: SessionPanelProps) {
   const voice = useVoiceEntry(canSwitch ? user.id : null, setChosen);
   const section = voice.shown(signedIn && chosen?.userId === user.id ? chosen.section : 'home');
   return (
-    <AccountScreens
-      signedIn={signedIn}
-      canSwitch={canSwitch}
-      section={section}
-      userId={signedIn ? user.id : ''}
-      wallet={wallet}
-      voice={voice}
-      sendSlot={sendSlot}
-      swapSlot={swapSlot}
-      session={props}
-      onSection={(next) => {
-        if (user !== null) setChosen({ userId: user.id, section: next });
-      }}
-    />
+    <AgentInboxProvider userId={signedIn ? user.id : null}>
+      <AccountScreens
+        signedIn={signedIn}
+        canSwitch={canSwitch}
+        section={section}
+        userId={signedIn ? user.id : ''}
+        wallet={wallet}
+        voice={voice}
+        sendSlot={sendSlot}
+        swapSlot={swapSlot}
+        session={props}
+        onSection={(next) => {
+          if (user !== null) setChosen({ userId: user.id, section: next });
+        }}
+      />
+    </AgentInboxProvider>
   );
 }
 
@@ -160,7 +165,14 @@ function AccountScreens(props: AccountScreensProps) {
         {props.canSwitch && props.section === 'activity' && <ActivitySection />}
         {props.canSwitch && props.section === 'contacts' && <ContactsSection />}
         {(!props.canSwitch || props.section === 'home') && (
-          <HomeCards session={props.session} signedIn={props.signedIn} ask={homeAsk(props)} />
+          <HomeCards
+            session={props.session}
+            signedIn={props.signedIn}
+            ask={homeAsk(props)}
+            wallet={props.wallet}
+            openSend={props.voice.openSend}
+            openSwap={props.voice.openSwap}
+          />
         )}
       </OnboardingGate>
     </VoiceStatusProvider>
@@ -183,6 +195,9 @@ function HomeCards({
   session,
   signedIn,
   ask,
+  wallet,
+  openSend,
+  openSwap,
 }: {
   readonly session: SessionPanelProps;
   readonly signedIn: boolean;
@@ -193,10 +208,14 @@ function HomeCards({
     readonly openSend: VoiceEntry['openSend'];
     readonly openSwap: VoiceEntry['openSwap'];
   } | null;
+  readonly wallet: string | null;
+  readonly openSend: VoiceEntry['openSend'];
+  readonly openSwap: VoiceEntry['openSwap'];
 }) {
   return (
     <>
       <PortfolioCard />
+      <InboxCard wallet={wallet} openSend={openSend} openSwap={openSwap} />
       {ask !== null && (
         <AskCard
           userId={ask.userId}

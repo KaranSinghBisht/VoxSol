@@ -2,12 +2,15 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useId } from 'react';
+import { useInbox } from '@/features/agent-requests/inbox-provider';
+import { pauseView, type PauseView } from '@/features/agent-requests/pause-copy';
+import { AskPauseSwitch } from '@/features/agent-requests/pause-switch';
 import { RetryNotice } from '@/features/auth/retry-notice';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import type { AppEvent, AppsResponse, ConnectedApp } from './apps-api';
 import { cardShows, eventKey } from './apps-model';
 import { ConnectToClaude } from './connect-to-claude';
-import { useConnectedApps, type DisconnectState } from './use-connected-apps';
+import { useConnectedApps, type AppsView, type DisconnectState } from './use-connected-apps';
 
 /** A date and time in the page's language. */
 function useWhen(): (iso: string) => string {
@@ -21,20 +24,31 @@ function useWhen(): (iso: string) => string {
  * name, when it was made and last used, and Disconnect, which ends it on
  * the server before the list reloads; the latest connection events; and,
  * while the Claude connection is switched on, how to connect Claude.
- * Hidden when there is nothing to show or no database to ask.
+ * Hidden when there is nothing to show or no database to ask, unless
+ * asks are paused: that switch still has to be reachable.
  */
 export function ConnectedAppsCard() {
   const t = useTranslations('ConnectedApps');
   const auth = useTranslations('Auth');
   const titleId = useId();
   const { view, disconnecting, disconnect, reload } = useConnectedApps();
-  if (view.state === 'loading' || view.state === 'hidden') return null;
-  if (view.state === 'ready' && !cardShows(view.apps)) return null;
+  const inbox = useInbox();
+  const pause =
+    inbox === null ? null : pauseView(hasApp(view), inbox.inbox.paused, inbox.inbox.known);
+  if (!showsCard(view, pause)) return null;
   return (
     <section aria-labelledby={titleId} className={CARD}>
       <h2 id={titleId} className="text-xl font-bold">
         {t('title')}
       </h2>
+      {pause !== null && inbox !== null && (
+        <AskPauseSwitch
+          view={pause}
+          working={inbox.pauseWorking}
+          failed={inbox.pauseFailed}
+          onAction={inbox.turnPause}
+        />
+      )}
       {view.state === 'failed' ? (
         <RetryNotice
           message={auth('serverError')}
@@ -43,10 +57,25 @@ export function ConnectedAppsCard() {
           onRetry={reload}
         />
       ) : (
-        <AppsBody apps={view.apps} disconnecting={disconnecting} disconnect={disconnect} />
+        view.state === 'ready' &&
+        cardShows(view.apps) && (
+          <AppsBody apps={view.apps} disconnecting={disconnecting} disconnect={disconnect} />
+        )
       )}
     </section>
   );
+}
+
+function hasApp(view: AppsView): boolean {
+  return view.state === 'ready' && view.apps.apps.length > 0;
+}
+
+/** The list as before, or the pause switch alone when that is the only reason to show. */
+function showsCard(view: AppsView, pause: PauseView | null): boolean {
+  if (pause !== null) return true;
+  if (view.state === 'loading' || view.state === 'hidden') return false;
+  if (view.state === 'ready') return cardShows(view.apps);
+  return true;
 }
 
 interface AppsBodyProps {

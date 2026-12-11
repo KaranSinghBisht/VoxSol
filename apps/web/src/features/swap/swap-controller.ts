@@ -26,7 +26,7 @@ export interface SwapController {
   readonly getState: () => SwapState;
   readonly subscribe: (listener: () => void) => () => void;
   readonly resume: () => void;
-  readonly start: (choice: SwapChoice, language: Language) => void;
+  readonly start: (choice: SwapChoice, language: Language, requestId?: string) => void;
   readonly review: (language: Language) => void;
   /** Call straight from the tap: `sign` is called before anything is awaited. */
   readonly approve: (sign: SignChecked) => void;
@@ -46,8 +46,9 @@ export function createSwapController(deps: SwapControllerDeps): SwapController {
     resume: () => {
       flow.track('open swaps', () => resumeSwaps(flow));
     },
-    start: (choice, language) => {
-      if (canStart(flow.state())) flow.track('plan', () => startSwap(flow, choice, language));
+    start: (choice, language, requestId) => {
+      if (canStart(flow.state()))
+        flow.track('plan', () => startSwap(flow, choice, language, requestId));
     },
     review: (language) => {
       flow.track('review', () => reviewWaiting(flow, language));

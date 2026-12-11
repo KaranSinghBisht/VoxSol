@@ -2,70 +2,136 @@
 
 import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
 import { useTranslations } from 'next-intl';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { CurrencyCode } from '@/features/portfolio/currencies';
 import { FIELD, PRIMARY_BUTTON } from '@/ui/styles';
 import type { SendChoice } from './approval';
 import type { PayableContact } from './command';
-import { formChoice, unitsFor, type AmountUnit } from './form-choice';
+import { formChoice, unitsOffered, type AmountUnit } from './form-choice';
 
 const LABELLED = 'flex flex-col gap-1';
 
-interface SendFormProps {
-  /** The contacts the verified book lets the user pay. */
-  readonly contacts: readonly PayableContact[];
-  /** The portfolio's display currency, which decides the units offered. */
-  readonly currency: CurrencyCode;
-  readonly onSend: (choice: SendChoice) => void;
+/** The fields as the user has them, including a contact that is no longer in the book. */
+export interface SendDraft {
+  readonly contact: PayableContact | null;
+  readonly token: TokenSymbol;
+  readonly value: string;
+  readonly unit: AmountUnit;
 }
 
-function useSendForm({ contacts, currency, onSend }: SendFormProps) {
-  const [contact, setContact] = useState(0);
-  const [token, setToken] = useState<TokenSymbol>('USDC');
-  const [value, setValue] = useState('');
-  const [unit, setUnit] = useState<AmountUnit>('token');
+interface SendFormProps {
+  readonly contacts: readonly PayableContact[];
+  readonly currency: CurrencyCode;
+  readonly onSend: (choice: SendChoice) => void;
+  /** A choice to show. Absent, the form starts empty, as a payment typed by hand. */
+  readonly filled?: SendChoice | null;
+  /** Kept in the unit list so a prefilled rupee amount is not rewritten as tokens. */
+  readonly pinnedUnit?: AmountUnit | null;
+  readonly onEdit?: (draft: SendDraft) => void;
+  readonly onMissingContact?: () => void;
+}
+
+interface Fields {
+  readonly contact: number;
+  readonly token: TokenSymbol;
+  readonly value: string;
+  readonly unit: AmountUnit;
+}
+
+function contactIndex(contacts: readonly PayableContact[], filled: SendChoice | null): number {
+  if (filled === null) return 0;
+  return contacts.findIndex(
+    (each) => each.name === filled.contact.name && each.address === filled.contact.address,
+  );
+}
+
+function emit(props: SendFormProps, fields: Fields): void {
+  if (props.onEdit === undefined) return;
+  const units = unitsOffered(props.currency, fields.token, props.pinnedUnit ?? null);
+  const unit = units.includes(fields.unit) ? fields.unit : 'token';
+  props.onEdit({
+    contact: props.contacts[fields.contact] ?? null,
+    token: fields.token,
+    value: fields.value.trim(),
+    unit,
+  });
+}
+
+function useSendForm(props: SendFormProps) {
+  const filled = props.filled ?? null;
+  const [contact, setContact] = useState(() => contactIndex(props.contacts, filled));
+  const [token, setToken] = useState<TokenSymbol>(filled?.token ?? 'USDC');
+  const [value, setValue] = useState(filled?.amount.value ?? '');
+  const [unit, setUnit] = useState<AmountUnit>(filled?.amount.unit ?? 'token');
   const [problem, setProblem] = useState(false);
-  const units = unitsFor(currency, token);
+  const units = unitsOffered(props.currency, token, props.pinnedUnit ?? null);
+  const fields = { contact, token, value, unit };
   const submit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
     const offered = units.includes(unit) ? unit : 'token';
-    const choice = formChoice(contacts[contact], token, value, offered);
+    const choice = formChoice(props.contacts[contact], token, value, offered);
     setProblem(choice === null);
-    if (choice !== null) onSend(choice);
+    if (choice !== null) props.onSend(choice);
   };
   return {
     contact,
-    setContact,
     token,
-    setToken,
     value,
-    setValue,
     unit,
-    setUnit,
     problem,
     units,
+    fields,
+    setContact,
+    setToken,
+    setValue,
+    setUnit,
     submit,
+    props,
   };
 }
 
 type Form = ReturnType<typeof useSendForm>;
 
+function bind(form: Form) {
+  return {
+    ...form,
+    setContact: (next: number) => {
+      form.setContact(next);
+      emit(form.props, { ...form.fields, contact: next });
+    },
+    setToken: (next: TokenSymbol) => {
+      form.setToken(next);
+      emit(form.props, { ...form.fields, token: next });
+    },
+    setValue: (next: string) => {
+      form.setValue(next);
+      emit(form.props, { ...form.fields, value: next });
+    },
+    setUnit: (next: AmountUnit) => {
+      form.setUnit(next);
+      emit(form.props, { ...form.fields, unit: next });
+    },
+  };
+}
+
 interface ContactSelectProps {
-  readonly form: Form;
+  readonly form: ReturnType<typeof bind>;
   readonly contacts: readonly PayableContact[];
 }
 
 function ContactSelect({ form, contacts }: ContactSelectProps) {
   const t = useTranslations('Send');
+  const missing = form.contact < 0;
   return (
     <Select
       id={useId()}
       label={t('contactLabel')}
-      value={String(form.contact)}
+      value={missing ? '' : String(form.contact)}
       onChange={(next) => {
-        form.setContact(Number(next));
+        if (next !== '') form.setContact(Number(next));
       }}
     >
+      {missing && <option value="">{t('contactLabel')}</option>}
       {contacts.map((each, index) => (
         <option key={`${each.name} ${each.address}`} value={index}>
           {each.name}
@@ -75,7 +141,7 @@ function ContactSelect({ form, contacts }: ContactSelectProps) {
   );
 }
 
-function TokenSelect({ form }: { readonly form: Form }) {
+function TokenSelect({ form }: { readonly form: ReturnType<typeof bind> }) {
   const t = useTranslations('Send');
   return (
     <Select
@@ -94,7 +160,7 @@ function TokenSelect({ form }: { readonly form: Form }) {
 }
 
 /** The amount's unit, when the display currency offers one besides the token. */
-function UnitSelect({ form }: { readonly form: Form }) {
+function UnitSelect({ form }: { readonly form: ReturnType<typeof bind> }) {
   const t = useTranslations('Send');
   const id = useId();
   if (form.units.length < 2) return null;
@@ -121,7 +187,8 @@ function UnitSelect({ form }: { readonly form: Form }) {
 /** The send form: a saved contact, a token, and an amount in the token or the display currency. */
 export function SendForm(props: SendFormProps) {
   const t = useTranslations('Send');
-  const form = useSendForm(props);
+  const form = bind(useSendForm(props));
+  useMissingContact((props.filled ?? null) !== null && form.contact < 0, props.onMissingContact);
   return (
     <form
       aria-label={t('formLabel')}
@@ -144,6 +211,16 @@ export function SendForm(props: SendFormProps) {
       </button>
     </form>
   );
+}
+
+/** Tells the parent once when a prefilled contact is no longer one this form can pay. */
+function useMissingContact(missing: boolean, onMissing: (() => void) | undefined): void {
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!missing || sent.current || onMissing === undefined) return;
+    sent.current = true;
+    onMissing();
+  }, [missing, onMissing]);
 }
 
 interface AmountFieldProps {
