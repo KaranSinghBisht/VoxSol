@@ -4,6 +4,8 @@ import { useLogin, usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
+import type { InAppNoticeState } from './in-app-browser';
+import { InAppNotice } from './in-app-notice';
 import { RetryNotice } from './retry-notice';
 import { SessionEnded } from './session-ended';
 import { signInProblemAfter, type SignInProblem } from './sign-in-error';
@@ -18,6 +20,8 @@ export interface SessionPanelProps {
    * tapped "Sign in" before Privy had loaded, or tapped "Sign in again".
    */
   readonly loginPending: boolean;
+  /** The in-app browser guess. The signed-in wallet never shows it. */
+  readonly inApp: InAppNoticeState;
   /** Called once that login has opened, so it opens only once. */
   readonly onLoginOpened: () => void;
   /** Signs out, then opens Privy's login: for a session VoxSol's server refused. */
@@ -33,7 +37,7 @@ export function SessionPanel(props: SessionPanelProps) {
   );
 }
 
-function SessionState({ loginPending, onLoginOpened, onSignInAgain }: SessionPanelProps) {
+function SessionState({ loginPending, onLoginOpened, onSignInAgain, inApp }: SessionPanelProps) {
   const t = useTranslations('Auth');
   const { ready, authenticated, error } = usePrivy();
   // Set once a session has existed in this page view, so signing out can
@@ -68,7 +72,12 @@ function SessionState({ loginPending, onLoginOpened, onSignInAgain }: SessionPan
   return authenticated ? (
     <SignedIn onSignInAgain={onSignInAgain} />
   ) : (
-    <SignedOut hadSession={hadSession} autoOpen={loginPending} onAutoOpened={onLoginOpened} />
+    <SignedOutGate
+      hadSession={hadSession}
+      autoOpen={loginPending}
+      onAutoOpened={onLoginOpened}
+      inApp={inApp}
+    />
   );
 }
 
@@ -76,9 +85,27 @@ interface SignedOutProps {
   readonly hadSession: RefObject<boolean>;
   readonly autoOpen: boolean;
   readonly onAutoOpened: () => void;
+  readonly inApp: InAppNoticeState;
 }
 
-function SignedOut({ hadSession, autoOpen, onAutoOpened }: SignedOutProps) {
+/** The in-app notice, or the sign-in button once they choose to continue. */
+function SignedOutGate({ inApp, ...rest }: SignedOutProps) {
+  const [continued, setContinued] = useState(false);
+  if (inApp.kind !== 'none' && !continued) {
+    return (
+      <InAppNotice
+        kind={inApp.kind}
+        pageUrl={inApp.pageUrl}
+        onContinue={() => {
+          setContinued(true);
+        }}
+      />
+    );
+  }
+  return <SignedOut {...rest} />;
+}
+
+function SignedOut({ hadSession, autoOpen, onAutoOpened }: Omit<SignedOutProps, 'inApp'>) {
   const t = useTranslations('Auth');
   const [problem, setProblem] = useState<SignInProblem>('none');
   const signInButton = useRef<HTMLButtonElement>(null);

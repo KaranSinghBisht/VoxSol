@@ -1,5 +1,8 @@
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
+import { headers } from 'next/headers';
 import { HomeAccount } from '@/features/auth/home-account';
+import { inAppBrowserOf } from '@/features/auth/in-app-browser';
+import { pageUrlOf } from '@/features/auth/page-url';
 import { readPrivyPublicEnv } from '@/features/auth/public-env';
 import { readSolanaRpcUrls } from '@/features/chain/endpoints';
 import { HearExample } from '@/features/hear-example/hear-example';
@@ -8,9 +11,19 @@ import { LanguageSwitch } from '@/i18n/language-switch';
 
 export default async function HomePage() {
   const t = await getTranslations('Home');
+  const locale = await getLocale();
+  const headerList = await headers();
   // Per request, like the layout, which shows the setup notice instead of
   // this page when the IDs are missing.
   const privy = readPrivyPublicEnv(process.env);
+  const inApp = {
+    kind: inAppBrowserOf(headerList.get('user-agent')),
+    pageUrl: pageUrlOf(
+      headerList.get('x-forwarded-host') ?? headerList.get('host'),
+      headerList.get('x-forwarded-proto'),
+      locale,
+    ),
+  };
   // Per request too, like the policy proxy.ts sends: the browser's own Solana RPC.
   const rpcUrls = readSolanaRpcUrls(process.env);
 
@@ -29,6 +42,7 @@ export default async function HomePage() {
             appId={privy.appId}
             clientId={privy.clientId}
             rpcUrls={rpcUrls}
+            inApp={inApp}
             signedOutContent={<HearExample />}
           />
         )}

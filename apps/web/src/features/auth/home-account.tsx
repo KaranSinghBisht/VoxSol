@@ -3,6 +3,8 @@
 import { useTranslations } from 'next-intl';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { CARD } from '@/ui/styles';
+import { type InAppNoticeState } from './in-app-browser';
+import { InAppNotice } from './in-app-notice';
 import { RetryNotice } from './retry-notice';
 import { showsSignedOutContent } from './signed-out-content';
 import { readSignedInFlag } from './signed-in-flag';
@@ -14,6 +16,8 @@ export interface HomeAccountProps {
   readonly clientId?: string;
   /** The browser's own Solana RPC endpoints, read by the page for this request. */
   readonly rpcUrls: readonly string[];
+  /** Set on the server from the user agent, so the first paint does not flash the sign-in button. */
+  readonly inApp: InAppNoticeState;
   /**
    * Shown under the account card to signed-out visitors only, such as the
    * spoken example. The page renders it on the server and passes it in, so
@@ -32,7 +36,13 @@ export interface HomeAccountProps {
  * The signed-out content keeps one place in the tree, after the account,
  * so it stays mounted (and keeps speaking) while Privy takes over the card.
  */
-export function HomeAccount({ appId, clientId, rpcUrls, signedOutContent }: HomeAccountProps) {
+export function HomeAccount({
+  appId,
+  clientId,
+  rpcUrls,
+  inApp,
+  signedOutContent,
+}: HomeAccountProps) {
   // Null on the server and while hydrating: only the browser knows.
   const signedInBefore = useSyncExternalStore(subscribeToNothing, readSignedInFlag, unknown);
   const [requested, setRequested] = useState(false);
@@ -48,6 +58,7 @@ export function HomeAccount({ appId, clientId, rpcUrls, signedOutContent }: Home
           clientId={clientId}
           rpcUrls={rpcUrls}
           openLogin={requested}
+          inApp={inApp}
           onSignedInChange={setPrivySignedIn}
         />
       ) : (
@@ -56,6 +67,7 @@ export function HomeAccount({ appId, clientId, rpcUrls, signedOutContent }: Home
             signedInBefore={signedInBefore}
             requested={requested}
             privy={privy}
+            inApp={inApp}
             onSignIn={() => {
               setRequested(true);
             }}
@@ -80,6 +92,7 @@ interface BeforePrivyProps {
   readonly signedInBefore: boolean | null;
   readonly requested: boolean;
   readonly privy: PrivyAccountLoad;
+  readonly inApp: InAppNoticeState;
   readonly onSignIn: () => void;
 }
 
@@ -89,9 +102,22 @@ interface BeforePrivyProps {
  * again if Privy's chunks don't arrive. The tapped button stays on screen
  * while Privy loads (aria-disabled), so keyboard focus stays on it.
  */
-function BeforePrivy({ signedInBefore, requested, privy, onSignIn }: BeforePrivyProps) {
+function BeforePrivy({ signedInBefore, requested, privy, inApp, onSignIn }: BeforePrivyProps) {
   const t = useTranslations('Auth');
   const { status } = privy;
+  const [continued, setContinued] = useState(false);
+  // Only a known signed-out visit. Someone already signed in loads Privy instead.
+  if (signedInBefore === false && !requested && inApp.kind !== 'none' && !continued) {
+    return (
+      <InAppNotice
+        kind={inApp.kind}
+        pageUrl={inApp.pageUrl}
+        onContinue={() => {
+          setContinued(true);
+        }}
+      />
+    );
+  }
   if (requested || signedInBefore === false) {
     return (
       <SignInPrompt

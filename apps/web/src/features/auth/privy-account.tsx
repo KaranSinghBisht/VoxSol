@@ -4,6 +4,7 @@ import { useLogin, usePrivy } from '@privy-io/react-auth';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChainProvider } from '@/features/chain/chain-provider';
 import { AuthProvider } from './auth-provider';
+import type { InAppNoticeState } from './in-app-browser';
 import { SessionReportsProvider } from './session-reports';
 import { rememberSignedIn } from './signed-in-flag';
 import { SignedInView } from './signed-in-view';
@@ -15,6 +16,8 @@ export interface PrivyAccountProps {
   readonly rpcUrls: readonly string[];
   /** Open Privy's login as soon as it is ready: "Sign in" was tapped before it loaded. */
   readonly openLogin: boolean;
+  /** The in-app browser guess from the request. Signed-in screens ignore it. */
+  readonly inApp: InAppNoticeState;
   /** Told whether someone is signed in, each time Privy's answer is new. */
   readonly onSignedInChange: (signedIn: boolean) => void;
 }
@@ -29,12 +32,13 @@ export function PrivyAccount({
   clientId,
   rpcUrls,
   openLogin,
+  inApp,
   onSignedInChange,
 }: PrivyAccountProps) {
   return (
     <AuthProvider appId={appId} clientId={clientId}>
       <ChainProvider rpcUrls={rpcUrls}>
-        <Account openLogin={openLogin} onSignedInChange={onSignedInChange} />
+        <Account openLogin={openLogin} inApp={inApp} onSignedInChange={onSignedInChange} />
       </ChainProvider>
     </AuthProvider>
   );
@@ -42,8 +46,9 @@ export function PrivyAccount({
 
 function Account({
   openLogin,
+  inApp,
   onSignedInChange,
-}: Pick<PrivyAccountProps, 'openLogin' | 'onSignedInChange'>) {
+}: Pick<PrivyAccountProps, 'openLogin' | 'inApp' | 'onSignedInChange'>) {
   const { ready, authenticated, user, logout } = usePrivy();
   const [loginPending, setLoginPending] = useState(openLogin);
   // Privy also reports here a user who was already signed in when it
@@ -83,6 +88,7 @@ function Account({
     <SessionReportsProvider userId={ready && authenticated ? user?.id : undefined}>
       <SignedInView
         loginPending={loginPending}
+        inApp={inApp}
         onLoginOpened={loginOpened}
         onSignInAgain={signInAgain}
       />

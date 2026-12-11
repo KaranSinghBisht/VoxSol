@@ -42,7 +42,15 @@
     "checkAgain": "Check again",
     "walletMissing": "We couldn't find a wallet VoxSol can use.",
     "createWallet": "Create my Solana wallet",
-    "createFailed": "The wallet couldn't be created. Please try again."
+    "createFailed": "The wallet couldn't be created. Please try again.",
+    "inAppWhy": "Google can't sign you in inside this app's browser.",
+    "inAppAndroid": "Open this page in Chrome, or copy the link and paste it into Chrome.",
+    "inAppIos": "Copy the link. Then open this app's menu (the three dots or the share button) and tap Open in Safari.",
+    "openInChrome": "Open in Chrome",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied",
+    "copyLinkFailed": "Couldn't copy. Copy the link from the address bar yourself.",
+    "continueAnyway": "Continue anyway"
   },
   "Portfolio": {
     "title": "Portfolio",
