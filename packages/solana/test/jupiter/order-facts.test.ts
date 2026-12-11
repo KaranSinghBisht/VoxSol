@@ -306,7 +306,22 @@ describe('summarizeOrder: an order with a routing fee', () => {
     expect(failure(() => parseShape(OrderResponse, tooFine)).code).toBe('shape');
   });
 
-  it('is refused when a fee is charged but its amount is not stated', () => {
+  it('is stated as a rate when Jupiter gives no amount, as its live API does', () => {
+    const platformFee = { feeBps: 2, feeMint: SOL };
+    expect(summarize({ ...ROUTING_FEE_ORDER, platformFee }).facts.routingFee).toEqual({
+      mint: SOL,
+      symbol: 'SOL',
+      platform: { bps: '2', amount: null },
+      total: { kind: 'rate_only', bps: '2' },
+    });
+  });
+
+  it('is none when Jupiter gives no amount and no rate', () => {
+    const none = { feeBps: 0, platformFee: { feeBps: 0, feeMint: SOL } };
+    expect(summarize({ ...ROUTING_FEE_ORDER, ...none }).facts.routingFee).toBeNull();
+  });
+
+  it('is refused when a fee is charged but no platform fee is stated', () => {
     expect(codeOf({ ...ROUTING_FEE_ORDER, platformFee: undefined })).toBe('fee_unreadable');
   });
 
@@ -467,8 +482,9 @@ describe('summarizeOrder: other refusals', () => {
 
   it('refuses a minimum more than 300 bps below the quote, such as 1 base unit', () => {
     // 3% of 73,185,204 is 2,195,556.12: a minimum of 70,989,648 is just within it, 70,989,647 is not.
+    // What is promised is that less the 2 bps fee.
     const atCap = { ...ROUTING_FEE_ORDER, otherAmountThreshold: '70989648' };
-    expect(summarize(atCap).facts.output.minimum).toBe(70_989_648n);
+    expect(summarize(atCap).facts.output.minimum).toBe(70_975_450n);
     expect(codeOf({ ...ROUTING_FEE_ORDER, otherAmountThreshold: '70989647' })).toBe(
       'slippage_too_high',
     );

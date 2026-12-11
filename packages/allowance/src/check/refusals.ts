@@ -21,6 +21,8 @@ export const ALLOWANCE_REFUSALS = [
   'compute_budget_invalid',
   /** The priority fee the device key would pay is over the approved most. */
   'fee_too_high',
+  /** A payment that uses a lookup table, or a swap that names one of the allowance's accounts only in one. */
+  'account_from_lookup_table',
 
   // The Swig instruction
   /** A Swig instruction other than SignV2 (adding or removing a role, closing...). */
@@ -59,7 +61,7 @@ export const ALLOWANCE_REFUSALS = [
   // A swap
   /** The instruction is not one of Jupiter's v2 exact-in routes. */
   'not_a_route',
-  /** The route's fixed accounts (token programs, event authority, program) are not Jupiter's. */
+  /** The route's fixed accounts (the token programs, Jupiter's own program) are not what they must be. */
   'route_accounts',
   /** The route spends for someone other than the allowance's wallet address. */
   'wrong_route_authority',

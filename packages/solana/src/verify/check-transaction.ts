@@ -87,6 +87,24 @@ async function checkRecipientOnChain(
   return checkRecipient(approval.wallet, approval.recipient, account);
 }
 
+/**
+ * What a lookup table holds is the RPC's word, while the transaction's own
+ * addresses are in the bytes the wallet signs. So the accounts the check
+ * rests on may not come from a table: a send names none at all, and in a
+ * swap none of the user's own accounts does. An honest transaction loses
+ * nothing, since tables are shared and hold nobody's own accounts. Without
+ * this, an RPC working with whoever built the transaction could pass a
+ * stranger's account off as the user's.
+ */
+async function namesOwnAccounts(
+  transaction: DecodedTransaction,
+  approval: Approval,
+): Promise<boolean> {
+  if (approval.kind === 'send') return transaction.lookupTables.length === 0;
+  const own = [approval.wallet, ...(await userTokenAccountsOf(approval.wallet))];
+  return !transaction.accounts.some((each) => each.fromLookupTable && own.includes(each.address));
+}
+
 async function checkSend(
   transaction: DecodedTransaction,
   allowed: AllowedInstructions,
@@ -157,9 +175,10 @@ async function checkSwap(
 /**
  * The whole browser check, before any signature: validate the approval,
  * decode the transaction (lookup tables through the browser's own loader),
- * allow only the instructions this action needs, check the signers and fee
- * payer, bind a send's transfer to the approval, simulate on the browser's
- * own RPC and compare what actually changes with what the user approved.
+ * allow only the instructions this action needs, require the user's accounts
+ * to be named in the transaction itself, check the signers and fee payer,
+ * bind a send's transfer to the approval, simulate on the browser's own RPC
+ * and compare what actually changes with what the user approved.
  * The answer is "passes" with what the transaction does, or one refusal
  * reason from REFUSAL_REASONS. It never throws for a bad transaction.
  */
@@ -175,6 +194,9 @@ export async function checkTransaction(
   const transaction = decoded.value;
   const allowed = checkInstructions(transaction, approval.value.kind);
   if (!allowed.ok) return allowed;
+  if (!(await namesOwnAccounts(transaction, approval.value))) {
+    return refuse('account_from_lookup_table');
+  }
   const observed =
     approval.value.kind === 'send'
       ? await checkSend(transaction, allowed.value, approval.value, dependencies.rpc)

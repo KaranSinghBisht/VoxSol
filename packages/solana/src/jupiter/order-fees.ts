@@ -11,9 +11,10 @@ import { rateMicros } from './primitives';
  *
  * From the docs (7 Dec 2026, https://developers.jup.ag/docs/swap/order-and-execute.md#fees
  * and https://developers.jup.ag/docs/swap/advanced/gasless.md):
- * - `platformFee` is Jupiter's platform fee: its amount, rate and mint. The
- *   rate is 0 bps between stablecoins, 2 bps between SOL and a stablecoin,
- *   10 bps for most pairs and 50 bps for tokens under a day old.
+ * - `platformFee` is Jupiter's platform fee: its rate, its mint and, by the
+ *   docs, its amount, which the live API has stopped sending (read 11 Dec
+ *   2026). The rate is 0 bps between stablecoins, 2 bps between SOL and a
+ *   stablecoin, 10 bps for most pairs and 50 bps for tokens under a day old.
  * - `feeBps` is the total rate charged: the platform fee plus "additional
  *   charges, such as gasless support cost recoup" (their example: 5 bps
  *   plus 7 bps of recoup). Jupiter recoups what its own gas sponsor pays,
@@ -60,19 +61,19 @@ export interface RoutingFee {
   /** The one mint the fee is collected in: the swap's input or output. */
   readonly mint: string;
   readonly symbol: TokenSymbol;
-  /** Jupiter's platform fee as stated: rate in basis points (an exact decimal) and amount. */
-  readonly platform: { readonly bps: string; readonly amount: bigint };
+  /** Jupiter's platform fee as stated: rate in basis points (an exact decimal) and amount, if given. */
+  readonly platform: { readonly bps: string; readonly amount: bigint | null };
   /**
-   * The total. 'amount' when the total rate equals the platform rate (the
-   * amount is the platform amount); otherwise 'rate_only', because the docs
-   * don't say whether the rate applies to the input or the output, before
-   * or after the fee, so the preview must state the rate.
+   * The total. 'amount' when Jupiter states the platform fee's amount and the
+   * total rate equals the platform rate; otherwise 'rate_only', because the
+   * docs don't say whether the rate applies to the input or the output,
+   * before or after the fee, so the preview must state the rate.
    */
   readonly total: TotalFee;
 }
 
 interface PlatformFeeFields {
-  readonly amount: bigint;
+  readonly amount?: bigint | undefined;
   readonly feeBps: string;
   readonly feeMint?: string | undefined;
 }
@@ -90,8 +91,8 @@ export interface FeeFields {
  * platform rate on an order that isn't gasless, where the sponsor pays
  * nothing, or worth plainly more than what the sponsor pays;
  * 'fee_too_high' above `MAX_TOTAL_FEE_BPS`; and
- * 'fee_unreadable' when a fee is charged but its amount or mint can't be
- * stated, or a rate and its amount disagree about whether there is a fee.
+ * 'fee_unreadable' when a fee is charged but its rate or mint can't be
+ * stated, or a rate and a stated amount disagree about whether there is a fee.
  */
 export function routingFee(
   fields: FeeFields,
@@ -109,19 +110,20 @@ export function routingFee(
   const platform = fields.platformFee ?? null;
   if (platform === null) {
     if (total === 0n) return null;
-    throw new JupiterError('fee_unreadable', { detail: 'no fee amount' });
+    throw new JupiterError('fee_unreadable', { detail: 'no platform fee' });
   }
   const platformRate = rateMicros(platform.feeBps);
-  checkRates(total, platformRate, platform.amount, networkFees.gasless);
+  const amount = platform.amount ?? null;
+  checkRates(total, platformRate, amount, networkFees.gasless);
   if (total === 0n) return null;
   const token = feeToken(fields.feeMint, platform.feeMint, swap);
   if (total > platformRate) checkRecoup(total - platformRate, token.mint, swap, networkFees);
   return {
     ...token,
-    platform: { bps: platform.feeBps, amount: platform.amount },
+    platform: { bps: platform.feeBps, amount },
     total:
-      total === platformRate
-        ? { kind: 'amount', bps: fields.feeBps, amount: platform.amount }
+      amount !== null && total === platformRate
+        ? { kind: 'amount', bps: fields.feeBps, amount }
         : { kind: 'rate_only', bps: fields.feeBps },
   };
 }
@@ -129,14 +131,14 @@ export function routingFee(
 function checkRates(
   total: bigint,
   platformRate: bigint,
-  platformAmount: bigint,
+  platformAmount: bigint | null,
   gasless: boolean,
 ): void {
   if (platformRate > total) {
     throw new JupiterError('fee_unreadable', { detail: 'platform rate above the total' });
   }
-  // A rate with no amount would be shown as a free swap; an amount with no rate is unexplained.
-  if (platformRate > 0n !== platformAmount > 0n) {
+  // A rate on an amount of zero would be shown as a free swap; an amount with no rate is unexplained.
+  if (platformAmount !== null && platformRate > 0n !== platformAmount > 0n) {
     throw new JupiterError('fee_unreadable', { detail: 'platform rate and amount disagree' });
   }
   if (total > platformRate && !gasless) {

@@ -2,6 +2,7 @@ import { JupiterError, type NotBuildableReason } from './errors';
 import { orderExpiry } from './order-expiry';
 import { routingFee, type RoutingFee } from './order-fees';
 import type { OrderResponse, Router } from './order-schema';
+import { sureMinimum } from './order-minimum';
 import { orderSigners, type NetworkFees, type OrderSigner } from './order-signers';
 import { checkQuotedSwap, type CheckedSwap, type SwapRequest } from './pair';
 import { deepFreeze, venueLabels } from './primitives';
@@ -22,7 +23,7 @@ export interface OrderFacts extends CheckedSwap {
   readonly engine: typeof ORDER_ENGINE_LABEL;
   /** Which router won the quote: metis, jupiterz (RFQ market makers), dflow or okx. */
   readonly router: Router;
-  /** "ultra" when no optional parameter changed routing, which is always VoxSol's case. */
+  /** "ultra" when no optional parameter changed routing; VoxSol leaves two routers out, so "manual". */
   readonly mode: 'ultra' | 'manual' | null;
   readonly taker: string;
   /** Jupiter's stated slippage in basis points, an exact decimal; the minimum output is what binds. */
@@ -68,15 +69,17 @@ export function summarizeOrder(
     ...response,
     taker: request.taker,
   });
+  const fee = routingFee(response, swap, networkFees);
   const facts: OrderFacts = {
-    ...swap,
+    input: swap.input,
+    output: { ...swap.output, minimum: sureMinimum(swap.output.minimum, response.router, fee) },
     requestId: response.requestId,
     engine: ORDER_ENGINE_LABEL,
     router: response.router,
     mode: response.mode === 'ultra' || response.mode === 'manual' ? response.mode : null,
     taker: request.taker,
     slippageBps: response.slippageBps ?? null,
-    routingFee: routingFee(response, swap, networkFees),
+    routingFee: fee,
     venues: venueLabels((response.routePlan ?? []).map((step) => step.swapInfo.label)),
     networkFees,
     signers,

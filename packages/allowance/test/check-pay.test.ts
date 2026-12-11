@@ -300,6 +300,22 @@ describe('checkAllowanceTransaction for a payment', () => {
     expect(await check(f)).toEqual({ ok: false, reason });
   });
 
+  it('refuses a payment that uses a lookup table, whoever it names', async () => {
+    const f = await fields();
+    const tables = { [stranger]: [contactUsdc()] };
+    const decoded = await decodeInstructions(
+      beta.svm,
+      f.feePayer,
+      [...f.budget, signV2(f)],
+      tables,
+    );
+    expect(decoded.lookupTables).toEqual([stranger]);
+    expect(await checkAllowanceTransaction(decoded, expected())).toEqual({
+      ok: false,
+      reason: 'account_from_lookup_table',
+    });
+  });
+
   it('refuses a Swig instruction that is not SignV2', async () => {
     const remove = getRemoveRoleInstruction({
       swig: beta.plan.accounts.config,

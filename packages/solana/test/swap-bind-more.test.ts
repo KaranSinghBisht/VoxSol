@@ -127,13 +127,14 @@ describe('verifySwapRoute: each binding refuses on its own', () => {
     ).toBe('wrong_token');
   });
 
-  it.each([
-    ['event authority', 8],
-    ['program account', 9],
-  ])('refuses a route naming another %s', async (_label, index) => {
-    expect(await routeReason(replacing(await route(), index, ATTACKER), SOL_FOR_USDC)).toBe(
+  it('refuses a route naming another program account', async () => {
+    expect(await routeReason(replacing(await route(), 9, ATTACKER), SOL_FOR_USDC)).toBe(
       'instruction_not_allowed',
     );
+  });
+
+  it('holds the event authority, which signs only Jupiter’s log, to nothing', async () => {
+    expect(await routeReason(replacing(await route(), 8, MAKER), SOL_FOR_USDC)).toBe('passes');
   });
 });
 

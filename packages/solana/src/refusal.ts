@@ -61,6 +61,8 @@ export const REFUSAL_REASONS = [
   'fee_mismatch',
 
   // Against the approval (@voxsol/solana/verify)
+  /** One of the accounts the check relies on is named only by a lookup table. */
+  'account_from_lookup_table',
   /** The approval itself is malformed: a bad address, an unknown token, a zero amount. */
   'invalid_approval',
   /** The tokens go somewhere other than the contact, or the contact's own token account. */

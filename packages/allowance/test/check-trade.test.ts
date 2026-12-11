@@ -173,20 +173,11 @@ const MUTATIONS: Mutation[] = [
     'wrong_recipient',
   ],
   ['Token-2022 for the output', set('destinationTokenProgram', () => TOKEN_2022), 'route_accounts'],
-  ['another event authority', set('eventAuthority', () => stranger), 'route_accounts'],
   ['Token-2022 for the input', set('sourceTokenProgram', () => TOKEN_2022), 'route_accounts'],
   ['another program account', set('programAccount', () => stranger), 'route_accounts'],
   [
     'a route cut short before its arguments end',
     (f) => void (f.inner = [{ ...route(f.route), data: route(f.route).data?.subarray(0, 33) }]),
-    'not_a_route',
-  ],
-  [
-    'bytes after the route plan, which the program would never read',
-    (f) => {
-      const r = route(f.route);
-      f.inner = [{ ...r, data: Uint8Array.from([...(r.data ?? []), 0]) }];
-    },
     'not_a_route',
   ],
   [
@@ -248,6 +239,28 @@ describe('checkAllowanceTransaction for a swap', () => {
     expect(await check(f)).toEqual({ ok: false, reason });
   });
 
+  it.each([
+    ['the account it is paid into', () => base.destination],
+    ['the account it spends from', () => base.source],
+    ['its wallet address', () => beta.plan.accounts.wallet],
+    ['its Swig account', () => beta.plan.accounts.config],
+  ])('refuses a lookup table naming %s', async (_name, own) => {
+    const f = fields();
+    const sign = getSignInstruction({
+      swig: beta.plan.accounts.config,
+      wallet: beta.plan.accounts.wallet,
+      roleId: f.roleId,
+      authority: beta.device.address,
+      inner: [route(f.route)],
+    });
+    const named = { [TABLE]: [...(tables[TABLE] ?? []), own()] };
+    const decoded = await decodeInstructions(beta.svm, f.feePayer, [...f.budget, sign], named);
+    expect(await checkAllowanceTransaction(decoded, expected())).toEqual({
+      ok: false,
+      reason: 'account_from_lookup_table',
+    });
+  });
+
   it('refuses an approval with no minimum, no maximum, or one token on both sides', async () => {
     const f = fields();
     const sign = getSignInstruction({
@@ -274,8 +287,8 @@ describe('checkAllowanceTransaction for a swap', () => {
 
   it('reads accounts from the browser’s own table, not the server’s', async () => {
     const plan = await planned(base);
-    // The server said the event authority; the browser's read of the table says otherwise.
-    const own = (tables[TABLE] ?? []).map((at) => (at === JUPITER_EVENT_AUTHORITY ? stranger : at));
+    // The server said the token program; the browser's read of the table says otherwise.
+    const own = (tables[TABLE] ?? []).map((at) => (at === TOKEN_PROGRAM_ADDRESS ? stranger : at));
     const decoded = await decodePlanned(beta.svm, plan, { [TABLE]: own });
     expect(await checkAllowanceTransaction(decoded, expected())).toEqual({
       ok: false,

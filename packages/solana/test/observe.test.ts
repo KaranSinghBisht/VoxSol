@@ -1,6 +1,6 @@
 import type { Address } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
-import { observeChange, observedAddresses } from '../src/observe/index';
+import { observeChange, observedAddresses, type RawAccount } from '../src/observe/index';
 import { TOKEN_2022_PROGRAM } from '../src/programs';
 import {
   ONE_SOL,
@@ -392,5 +392,25 @@ describe('observeChange: the RPC’s extras must agree with the check’s own re
     ['another fee', { fee: FEE + 1n }, 'fee_mismatch'],
   ] as const)('refuses %s', async (_label, simulation, reason) => {
     expect(await reasonFor({ ...scenario, simulation })).toBe(reason);
+  });
+
+  // Message order: wallet, the USDC account, the third account, then the System program.
+  const third = (before: RawAccount | null, after: RawAccount | null, simulation: object) =>
+    reasonFor({
+      wallet: WALLET,
+      changes: [wallet, walletUsdc, { address: FRIEND_USDC, before, after }],
+      simulation,
+    });
+
+  it.each([
+    ['lamports', { preBalances: [ONE_SOL, RENT, RENT + 7n, 1n] }],
+    ['tokens', { preTokenBalances: [{ accountIndex: 2, amount: 4n }] }],
+  ])('lets a busy pool’s %s move in between', async (_label, simulation) => {
+    expect(await third(usdc(FRIEND, 9n), usdc(FRIEND, 3n), simulation)).toBe('observed');
+  });
+
+  it('does not let an account the transaction opens appear in between', async () => {
+    const simulation = { preBalances: [ONE_SOL, RENT, 1n, 1n] };
+    expect(await third(null, usdc(FRIEND, 5n), simulation)).toBe('state_changed');
   });
 });

@@ -18,9 +18,12 @@ export type Router = (typeof ROUTERS)[number];
 /** A route step. Only the venue label is read, for the swap screen. */
 const RouteStep = z.object({ swapInfo: z.object({ label: z.string() }) });
 
-/** Jupiter's own platform fee: the "routing fee" every preview shows. */
+/**
+ * Jupiter's own platform fee: the "routing fee" every preview shows. The
+ * docs give an `amount`, and on 11 Dec 2026 the live API sent none.
+ */
 const PlatformFee = z.object({
-  amount: U64String,
+  amount: U64String.optional(),
   feeBps: Rate,
   feeMint: z.string().optional(),
 });

@@ -34,17 +34,19 @@ async function rejection(promise: Promise<unknown>): Promise<JupiterError> {
 }
 
 describe('order: the request', () => {
-  it('sends the pair, the exact input and the taker, and nothing else', async () => {
+  it('sends the pair, the exact input, the taker and the routers to leave out, and nothing else', async () => {
     const { client, calls } = setup([{ status: 200, body: ROUTING_FEE_ORDER }]);
     await client.order(SOL_TO_USDC);
     const url = new URL(calls[0]?.url ?? '');
     expect(`${url.origin}${url.pathname}`).toBe('https://api.jup.ag/swap/v2/order');
     expect([...url.searchParams.keys()].sort()).toEqual([
       'amount',
+      'excludeRouters',
       'inputMint',
       'outputMint',
       'taker',
     ]);
+    expect(url.searchParams.get('excludeRouters')).toBe('dflow,okx');
     expect(url.searchParams.get('amount')).toBe('1000000000');
     expect(url.searchParams.get('inputMint')).toBe(SOL);
     expect(url.searchParams.get('outputMint')).toBe(USDC);
@@ -93,7 +95,8 @@ describe('order: the answer', () => {
   it('returns the facts, stamped with the time it arrived', async () => {
     const { client, clock } = setup([{ status: 200, body: ROUTING_FEE_ORDER }]);
     const order = await client.order(SOL_TO_USDC);
-    expect(order.facts.output.minimum).toBe(73_148_611n);
+    // Jupiter's 73,148,611 less its 2 bps fee (order-minimum.ts).
+    expect(order.facts.output.minimum).toBe(73_133_981n);
     expect(order.facts.expiry.receivedAtMs).toBe(clock.now());
   });
 

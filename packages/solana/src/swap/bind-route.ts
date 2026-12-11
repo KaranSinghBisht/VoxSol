@@ -11,7 +11,6 @@ import { passes, refuse, type Checked } from '../refusal';
 import type { SwapApproval } from '../verify/approval';
 import {
   FILL_ACCOUNTS,
-  JUPITER_EVENT_AUTHORITY,
   ROUTE_ACCOUNTS,
   guaranteedOutput,
   parseFillArgs,
@@ -78,8 +77,7 @@ function checkRouteAccounts(
     return refuse('wrong_token');
   }
   if (!programs.every((program) => program === TOKEN_PROGRAM)) return refuse('wrong_token');
-  const fixed = account(position.eventAuthority) === JUPITER_EVENT_AUTHORITY;
-  return fixed && account(position.program) === JUPITER_AGGREGATOR_V6
+  return account(position.program) === JUPITER_AGGREGATOR_V6
     ? passes(null)
     : refuse('instruction_not_allowed');
 }

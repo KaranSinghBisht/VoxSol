@@ -301,15 +301,17 @@ describe('checkTransaction: lookup tables', () => {
     expect(result).toEqual({ ok: false, reason: 'instruction_not_allowed' });
   });
 
-  it('reads the destination as the browser’s table says, and refuses it', async () => {
+  it.each([
+    ['as the friend’s account', (c: Chain) => c.friendUsdc],
+    ['as someone else’s', (c: Chain) => c.attackerUsdc],
+  ])('refuses a destination only a table names, read %s', async (_label, read) => {
     const c = await chain();
     const wire = wireWithTable(honestUsdc(c).slice(3), [c.friendUsdc]);
-    const loader = tablesLoader({ [TABLE]: [c.attackerUsdc] });
     const result = await checkTransaction(wire, USDC_APPROVAL, {
-      loadLookupTables: loader,
+      loadLookupTables: tablesLoader({ [TABLE]: [read(c)] }),
       rpc: chainRpc(c.svm),
     });
-    expect(result).toEqual({ ok: false, reason: 'wrong_recipient' });
+    expect(result).toEqual({ ok: false, reason: 'account_from_lookup_table' });
   });
 
   it('refuses when the RPC loaded other addresses than the browser’s loader', async () => {

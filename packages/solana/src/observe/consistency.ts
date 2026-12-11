@@ -4,7 +4,7 @@ import { passes, refuse, type Checked } from '../refusal';
 import { parseTokenAccount, type RawAccount } from './accounts';
 import type { SimulationAnswer } from './types';
 
-/** The pre-state the check read itself, keyed by address. */
+/** What the check read itself of the accounts its answer rests on, keyed by address. */
 export type PreState = ReadonlyMap<Address, RawAccount | null>;
 
 function sameList(a: readonly Address[], b: readonly Address[]): boolean {
@@ -59,9 +59,10 @@ function samePreTokenBalances(
 
 /**
  * The extras a newer RPC returns must agree with what the check read itself:
- * the lookup tables (`lookup_table_mismatch`), the starting balances
- * (`state_changed`: something moved between the read and the simulation;
- * try again) and the fee (`fee_mismatch`). Missing extras are skipped.
+ * the lookup tables (`lookup_table_mismatch`), the starting balances of the
+ * accounts its answer rests on (`state_changed`: one moved between the read
+ * and the simulation; try again) and the fee (`fee_mismatch`). Missing
+ * extras are skipped.
  */
 export function checkConsistency(
   transaction: DecodedTransaction,

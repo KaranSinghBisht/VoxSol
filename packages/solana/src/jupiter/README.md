@@ -28,11 +28,11 @@ const outcome = await jupiter.execute({ order, signedTransaction, claim });
 
 | Call        | Method and path | VoxSol sends                                                                                                                              | VoxSol reads                                                                                                                                                                                                                                                                                                                                                      |
 | ----------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `order()`   | `GET /order`    | `inputMint`, `outputMint`, `amount`, `taker`. Nothing else.                                                                               | `inputMint`, `outputMint`, `inAmount`, `outAmount`, `otherAmountThreshold`, `swapMode`, `slippageBps`, `routePlan[].swapInfo.label`, `referralAccount`, `feeMint`, `feeBps`, `platformFee`, `signatureFeePayer`, `gasless`, `router`, `mode`, `transactionVersion`, `transaction`, `lastValidBlockHeight`, `requestId`, `taker`, `maker`, `expireAt`, `errorCode` |
+| `order()`   | `GET /order`    | `inputMint`, `outputMint`, `amount`, `taker`, and `excludeRouters=dflow,okx`. Nothing else.                                               | `inputMint`, `outputMint`, `inAmount`, `outAmount`, `otherAmountThreshold`, `swapMode`, `slippageBps`, `routePlan[].swapInfo.label`, `referralAccount`, `feeMint`, `feeBps`, `platformFee`, `signatureFeePayer`, `gasless`, `router`, `mode`, `transactionVersion`, `transaction`, `lastValidBlockHeight`, `requestId`, `taker`, `maker`, `expireAt`, `errorCode` |
 | `execute()` | `POST /execute` | JSON `{ signedTransaction, requestId }`                                                                                                   | HTTP status, `status`, `code`, `signature`, `slot`, `totalInputAmount`, `totalOutputAmount`, `inputAmountResult`, `outputAmountResult`. Never `error`.                                                                                                                                                                                                            |
 | `build()`   | `GET /build`    | `inputMint`, `outputMint`, `amount`, `taker`; optional `slippageBps` (0 to 10,000 or `rtse`), `maxAccounts` (1 to 64), `wrapAndUnwrapSol` | the same pair and amounts, `computeBudgetInstructions`, `setupInstructions`, `swapInstruction`, `cleanupInstruction`, `otherInstructions`, `tipInstruction` (must be absent), `addressesByLookupTableAddress`, `transactionVersion`, `blockhashWithMetadata`                                                                                                      |
 
-Never sent, on purpose: `referralAccount`, `referralFee`, `platformFeeBps`, `feeAccount` (no VoxSol fee), `payer` (no server fee payer), `tipAmount`, priority fee and router options (they switch `/order` to "manual" mode and narrow routing), and the transaction-version options (v0 is the default and every wallet signs it).
+Never sent, on purpose: `referralAccount`, `referralFee`, `platformFeeBps`, `feeAccount` (no VoxSol fee), `payer` (no server fee payer), `tipAmount`, priority fee options, and the transaction-version options (v0 is the default and every wallet signs it).
 
 Docs: [order](https://developers.jup.ag/docs/api-reference/swap/order.md), [execute](https://developers.jup.ag/docs/api-reference/swap/execute.md), [build](https://developers.jup.ag/docs/api-reference/swap/build.md), [order and execute](https://developers.jup.ag/docs/swap/order-and-execute.md), [gasless](https://developers.jup.ag/docs/swap/advanced/gasless.md), [rate limits](https://developers.jup.ag/docs/portal/rate-limits.md), [RFQ quoting](https://developers.jup.ag/docs/swap/routing/rfq/v1/quoting.md).
 
@@ -161,16 +161,15 @@ Jupiter's estimator sets the slippage on `/order`. An order whose guaranteed min
 
 ## Open questions for a live call
 
-The shapes come from the docs; these need a real response (`jupiter:shape`) or a real swap on a throwaway wallet.
+The shapes came from the docs, and five things about real orders turned out otherwise when the first ones were read on 11 Dec 2026: `platformFee` has no `amount`; Dflow wins about a quarter of small swaps, so it and OKX are left out of the auction; routes pass through exchanges newer than any table of them; shared routes name another event authority; and the stated minimum is before the fee. Each is handled where it arises. These still need a real response (`jupiter:shape`) or a real swap on a throwaway wallet.
 
 - The format of `expireAt` (Unix seconds, milliseconds or ISO 8601), and whether JupiterZ orders carry `lastValidBlockHeight`.
 - Whether `outAmount` is before or after the fee when the fee is in the output mint.
-- Whether `platformFee` appears on 0 bps pairs, and whether `referralAccount` is absent or `""` without a referral.
+- Whether `referralAccount` is absent or `""` without a referral.
 - Whether a 429 carries `Retry-After`.
 - On JupiterZ: the signer order, whether `maker` equals `signatureFeePayer`, whether any slot is filled before `/execute`, and whether a fill through Metis (`rfq_v2`) adds a maker signer.
 - **Whether a JupiterZ fee can appear only in the fill instruction and not in the order response.** The docs say the RFQ fee is "contained in the message both taker and maker sign" (the fill's `fee_bps` and `integrator_fee_bps`), and this client reads only the response; a fee there that the response leaves out would go unreported. Needs a live call; until then the browser check's simulation is what shows the real output.
 - How long `/execute` takes, what a repeated `requestId` returns, and what a transaction that landed but failed on chain returns.
-- The program IDs of the Dflow and OKX routers, for the checker's allowlist.
 
 ## `/build` (the AI allowance, a later week)
 

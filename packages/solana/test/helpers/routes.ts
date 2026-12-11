@@ -5,9 +5,11 @@ import {
   SYSTEM_PROGRAM,
   TOKEN_PROGRAM,
 } from '../../src/programs';
-import { JUPITER_EVENT_AUTHORITY } from '../../src/swap/jupiter-route';
 import { hex } from './instructions';
 import { addressOf } from './transactions';
+
+/** The PDA Jupiter signs its event log with. No check rests on it. */
+export const JUPITER_EVENT_AUTHORITY = 'D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf' as Address;
 
 const u64 = (value: bigint) =>
   Array.from({ length: 8 }, (_, index) => Number((value >> BigInt(8 * index)) & 0xffn));
@@ -20,8 +22,6 @@ export interface RouteArgsInput {
   readonly platformFeeBps?: number;
   readonly positiveSlippageBps?: number;
   readonly shared?: boolean;
-  /** Bytes after the route plan, which the program would never read. */
-  readonly trailing?: readonly number[];
 }
 
 /**
@@ -40,7 +40,6 @@ export function routeV2Data(args: RouteArgsInput): Uint8Array {
     ...u16(args.platformFeeBps ?? 0),
     ...u16(args.positiveSlippageBps ?? 0),
     ...[1, 0, 0, 0, 26, 0x10, 0x27, 0, 1],
-    ...(args.trailing ?? []),
   ]);
 }
 

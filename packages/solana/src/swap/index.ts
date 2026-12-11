@@ -4,7 +4,6 @@
 // an approval for the main wallet stays in bind-route.ts.
 export {
   guaranteedOutput,
-  JUPITER_EVENT_AUTHORITY,
   parseRouteArgs,
   ROUTE_ACCOUNTS,
   type RouteArgs,

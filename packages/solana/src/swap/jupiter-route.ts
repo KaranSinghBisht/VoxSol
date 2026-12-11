@@ -1,6 +1,3 @@
-import type { Address } from '@solana/kit';
-import { routePlanEnd } from './borsh';
-
 /** The aggregator routes the swap allowlist accepts. */
 export type RouteKind = 'jupiter.route_v2' | 'jupiter.shared_accounts_route_v2';
 
@@ -27,6 +24,10 @@ const BPS = 10_000n;
  * program_destination_token_account, destination_token_account, source_mint,
  * destination_mint, source_token_program, destination_token_program,
  * event_authority, program.
+ *
+ * The event authority isn't listed, because no check rests on it: it signs
+ * only Jupiter's own event log, and the program deployed on 10 Dec 2026
+ * has shared routes name their program authority there instead.
  */
 export const ROUTE_ACCOUNTS: Readonly<
   Record<
@@ -40,7 +41,6 @@ export const ROUTE_ACCOUNTS: Readonly<
       readonly sourceTokenProgram: number;
       readonly destinationTokenProgram: number;
       readonly optionalDestination: number | null;
-      readonly eventAuthority: number;
       readonly program: number;
     }
   >
@@ -54,7 +54,6 @@ export const ROUTE_ACCOUNTS: Readonly<
     sourceTokenProgram: 5,
     destinationTokenProgram: 6,
     optionalDestination: 7,
-    eventAuthority: 8,
     program: 9,
   },
   'jupiter.shared_accounts_route_v2': {
@@ -66,26 +65,33 @@ export const ROUTE_ACCOUNTS: Readonly<
     sourceTokenProgram: 8,
     destinationTokenProgram: 9,
     optionalDestination: null,
-    eventAuthority: 10,
     program: 11,
   },
 };
 
-/** The event authority PDA every v2 route names, fixed in the IDL. */
-export const JUPITER_EVENT_AUTHORITY = 'D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf' as Address;
+/** The least a step of a route plan takes: which exchange (u8), its share (u16), two account indexes. */
+const SMALLEST_STEP = 5;
 
 /**
  * Reads a v2 route's arguments from the front: [shared routes only: id u8],
  * in_amount u64, quoted_out_amount u64, slippage_bps u16, platform_fee_bps
  * u16, positive_slippage_bps u16, then route_plan, a Vec<RoutePlanStepV2>
- * parsed to its end. Anchor ignores bytes after the last argument, so data
- * that runs past the route plan (or stops inside it) is refused: null.
+ * with at least one step and room for as many as it claims. Null when the
+ * data can't hold that.
+ *
+ * The steps themselves are not decoded. They name the exchanges a route
+ * passes through, Jupiter adds exchanges most weeks, and reading them
+ * refused every route through a new one (found 11 Dec 2026). Nothing that
+ * protects the user is in them: what may leave, the floor and the fee are
+ * the fixed fields in front, and who is paid is bound by account position.
  */
 export function parseRouteArgs(kind: RouteKind, data: Uint8Array): RouteArgs | null {
   const start = kind === 'jupiter.shared_accounts_route_v2' ? 9 : 8;
-  if (data.length < start + 22 + 4) return null;
+  const plan = start + 22;
+  if (data.length < plan + 4) return null;
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  if (routePlanEnd(data, start + 22) !== data.length) return null;
+  const steps = view.getUint32(plan, true);
+  if (steps === 0 || steps * SMALLEST_STEP > data.length - plan - 4) return null;
   return {
     inAmount: view.getBigUint64(start, true),
     quotedOutAmount: view.getBigUint64(start + 8, true),

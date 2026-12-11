@@ -6,15 +6,14 @@
 //
 // Routes are read with @voxsol/solana's own reader (identifyInstruction,
 // parseRouteArgs, ROUTE_ACCOUNTS, guaranteedOutput), the one the main
-// wallet's swaps use, which also parses the route plan to its end. The fee
-// rule here is stricter than the main wallet's: no platform fee at all.
+// wallet's swaps use. The fee rule here is stricter than the main wallet's:
+// no platform fee at all.
 
 import type { Address } from '@solana/kit';
 import { identifyInstruction } from '@voxsol/solana/check';
 import type { DecodedInstruction } from '@voxsol/solana/decode';
 import {
   guaranteedOutput,
-  JUPITER_EVENT_AUTHORITY,
   parseRouteArgs,
   ROUTE_ACCOUNTS,
   type RouteKind,
@@ -104,7 +103,6 @@ function checkRouteAccounts(
   const fixed =
     at(p.sourceTokenProgram) === TOKEN_PROGRAM_ADDRESS &&
     at(p.destinationTokenProgram) === TOKEN_PROGRAM_ADDRESS &&
-    at(p.eventAuthority) === JUPITER_EVENT_AUTHORITY &&
     at(p.program) === JUPITER_PROGRAM_ADDRESS;
   return fixed ? passes(null) : refuse('route_accounts');
 }

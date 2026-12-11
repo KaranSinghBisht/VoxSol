@@ -2,10 +2,10 @@ import type { Address } from '@solana/kit';
 import type { ComputeBudget } from '../check/compute-budget';
 import type { DecodedTransaction } from '../decode/types';
 import { passes, refuse, type Checked } from '../refusal';
-import { accountState, type RawAccount } from './accounts';
+import { accountState, isUnopened, type RawAccount } from './accounts';
 import { authorityChangesOf, closedAccountsOf } from './authority';
 import { depositsOf, lamportsOf, movementsOf, type BalanceInput } from './balances';
-import { checkConsistency } from './consistency';
+import { checkConsistency, type PreState } from './consistency';
 import type { ObservedAccount, ObservedChange, ObservedFee, SimulationAnswer } from './types';
 
 /** The base fee: 5,000 lamports for each required signature. */
@@ -72,6 +72,21 @@ function split(input: ObservationInput, accounts: readonly ObservedAccount[], fe
 }
 
 /**
+ * The check's own reads of the accounts its answer rests on: the user's,
+ * and any account the transaction opens. The simulation has to start from
+ * these. Nothing is worked out from a pool's balances, and those of a busy
+ * one move between the read and the simulation.
+ */
+function restsOn(input: ObservationInput, accounts: readonly ObservedAccount[]): PreState {
+  const pre = new Map<Address, RawAccount | null>();
+  accounts.forEach(({ address, before, after, userControlled }, index) => {
+    const opened = isUnopened(before) && after?.token;
+    if (userControlled || opened) pre.set(address, input.before[index] ?? null);
+  });
+  return pre;
+}
+
+/**
  * The observation must cover the wallet and every account the transaction
  * can write, once each: an account left out could change unseen.
  */
@@ -102,10 +117,10 @@ export function observeChange(input: ObservationInput): Checked<ObservedChange> 
     return refuse('simulation_unavailable');
   }
   const fee = feeOf(input);
-  const pre = new Map(addresses.map((address, index) => [address, before[index] ?? null]));
+  const accounts = observedAccounts(input, after);
+  const pre = restsOn(input, accounts);
   const consistent = checkConsistency(input.transaction, simulation, pre, fee.base + fee.priority);
   if (!consistent.ok) return consistent;
-  const accounts = observedAccounts(input, after);
   const balances = split(input, accounts, fee);
   return passes({
     movements: movementsOf(balances),

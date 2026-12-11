@@ -4,7 +4,15 @@ import {
   getCreateAssociatedTokenIdempotentInstruction,
   getSyncNativeInstruction,
 } from '@solana-program/token';
-import { AccountRole, createNoopSigner, type Address, type Instruction } from '@solana/kit';
+import {
+  AccountRole,
+  compileTransaction,
+  compressTransactionMessageUsingAddressLookupTables,
+  createNoopSigner,
+  getBase64EncodedWireTransaction,
+  type Address,
+  type Instruction,
+} from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 import { associatedTokenAddress } from '../src/observe/index';
 import { JUPITER_GAS_SPONSOR, JUPITER_ORDER_ENGINE } from '../src/programs';
@@ -26,7 +34,7 @@ import {
   type RouteParties,
 } from './helpers/routes';
 import { scriptedRpc, type AccountChange } from './helpers/scenario';
-import { NO_TABLES, addressOf, wireOf } from './helpers/transactions';
+import { NO_TABLES, addressOf, messageOf, tablesLoader, wireOf } from './helpers/transactions';
 
 const WALLET = addressOf(1);
 const MAKER = addressOf(70);
@@ -170,12 +178,6 @@ describe('checkTransaction: Jupiter routes are bound to the approval', () => {
     expect(
       await routeReason((a) => routeV2(parties(a), { ...HONEST_ARGS, inAmount: 500_000_001n })),
     ).toBe('input_too_high');
-  });
-
-  it('refuses bytes after the route plan', async () => {
-    expect(await routeReason((a) => routeV2(parties(a), { ...HONEST_ARGS, trailing: [0] }))).toBe(
-      'instruction_not_allowed',
-    );
   });
 
   it.each([
@@ -325,5 +327,36 @@ describe('checkTransaction: JupiterZ fills are bound to the approval', () => {
     expect(
       await fillReason({ input: 50_000_000n, output: 410_000_000n }, { taker: ATTACKER }),
     ).toBe('unexpected_movement');
+  });
+});
+
+describe('checkTransaction: a swap’s lookup tables', () => {
+  const TABLE = addressOf(90);
+
+  /** The honest swap, with any of its accounts that are in `table` named only there. */
+  async function reasonWithTable(table: (a: Accounts) => Address) {
+    const a = await accounts();
+    const tables = { [TABLE]: [table(a)] };
+    const message = compressTransactionMessageUsingAddressLookupTables(
+      messageOf(WALLET, metisSwap(a, routeV2(parties(a), HONEST_ARGS))),
+      tables,
+    );
+    const wire = getBase64EncodedWireTransaction(compileTransaction(message));
+    const result = await checkTransaction(wire, APPROVAL, {
+      loadLookupTables: tablesLoader(tables),
+      rpc: scriptedRpc(metisOutcome(a)),
+    });
+    return result.ok ? 'passes' : result.reason;
+  }
+
+  it('may name anyone else’s account', async () => {
+    expect(await reasonWithTable(() => USDC_MINT)).toBe('passes');
+  });
+
+  it.each([
+    ['the account it pays into', (a: Accounts) => a.usdc],
+    ['the account it spends from', (a: Accounts) => a.wsol],
+  ])('may not name %s, which would rest on the RPC’s word', async (_label, table) => {
+    expect(await reasonWithTable(table)).toBe('account_from_lookup_table');
   });
 });

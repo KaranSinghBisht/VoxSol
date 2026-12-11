@@ -8,7 +8,8 @@
 //   approved role, authenticated by the device key;
 // - inside it, exactly one instruction, for the role's one program, naming
 //   neither the device key nor the Swig account;
-// - that instruction is the approved payment or swap (./inner.ts).
+// - that instruction is the approved payment or swap (./inner.ts);
+// - no account of the allowance's is named only by a lookup table.
 // The decoded transaction must come from @voxsol/solana's decodeTransaction,
 // with lookup tables read over the browser's own connection.
 
@@ -17,7 +18,7 @@ import { checkInstructions, type ComputeBudget } from '@voxsol/solana/check';
 import type { DecodedInstruction, DecodedTransaction } from '@voxsol/solana/decode';
 
 import { JUPITER_PROGRAM_ADDRESS, TOKEN_PROGRAM_ADDRESS } from '../presets';
-import { findSwigWalletAddress, SWIG_PROGRAM_ADDRESS } from '../program';
+import { findAllowanceTokenAccount, findSwigWalletAddress, SWIG_PROGRAM_ADDRESS } from '../program';
 import { COMPUTE_BUDGET_PROGRAM_ADDRESS } from '../plan/message';
 import { isValidApproval } from './expected';
 import { checkPayInner, checkTradeInner, type ExpectedPay, type ExpectedTrade } from './inner';
@@ -101,6 +102,29 @@ function checkSign(
   return named ? refuse('inner_names_device') : passes(inner);
 }
 
+/**
+ * What a lookup table holds is the RPC's word, while the transaction's own
+ * addresses are in the bytes the device key signs. So the accounts this
+ * check rests on may not come from a table: a payment uses none at all, and
+ * in a swap none of the allowance's own accounts is in one (a table is
+ * shared and holds nobody's). Without this, an RPC working with whoever
+ * built the route could pass a stranger's account off as the allowance's.
+ */
+async function namesOwnAccounts(
+  tx: DecodedTransaction,
+  expected: ExpectedAllowanceTransaction,
+  wallet: Address,
+): Promise<boolean> {
+  if (expected.kind === 'pay') return tx.lookupTables.length === 0;
+  const own = [
+    expected.config,
+    wallet,
+    await findAllowanceTokenAccount(wallet, expected.inputMint),
+    await findAllowanceTokenAccount(wallet, expected.outputMint),
+  ];
+  return !tx.accounts.some((each) => each.fromLookupTable && own.includes(each.address));
+}
+
 /** Refuses anything but exactly the approved payment or swap, through the approved role. */
 export async function checkAllowanceTransaction(
   tx: DecodedTransaction,
@@ -114,6 +138,7 @@ export async function checkAllowanceTransaction(
   const sign = decodeSignV2(split.value.swig);
   if (!sign.ok) return sign;
   const wallet = await findSwigWalletAddress(expected.config);
+  if (!(await namesOwnAccounts(tx, expected, wallet))) return refuse('account_from_lookup_table');
   const inner = checkSign(sign.value, expected, wallet);
   if (!inner.ok) return inner;
   const bound =

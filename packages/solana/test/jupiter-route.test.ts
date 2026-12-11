@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { associatedTokenAddress } from '../src/observe/index';
 import { JUPITER_AGGREGATOR_V6, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from '../src/programs';
 import {
-  JUPITER_EVENT_AUTHORITY,
   ROUTE_ACCOUNTS,
   guaranteedOutput,
   parseRouteArgs,
@@ -74,9 +73,39 @@ const MAINNET = [
       positiveSlippageBps: 0,
     },
   },
+  {
+    // Not landed: an order Jupiter returned on 11 Dec 2026, unsigned, for a wallet of Binance's.
+    // Its first step goes through an exchange (0xd6) newer than the IDL the others were read with,
+    // and it names the program authority where the event authority was.
+    signature: 'an order of 11 Dec 2026',
+    kind: 'jupiter.shared_accounts_route_v2' as RouteKind,
+    signer: '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM',
+    data: 'd19853937cfed8e90880841e0000000000018a1e000000000016000000000004000000d6102700019cd71d01021a102702041a39090104',
+    accounts: [
+      'HFqp6ErWHY6Uzhj8rFyjYuDya2mXUpYEk8VW75K9PSiY',
+      '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM',
+      'FGETo8T8wMcN2wCjav8VK6eh3dLk63evNDPxzLSJra8B',
+      '5SPztfEn1VAaWDBAXjQKwVrGbr6e8g3F6JJnUc9eCuSe',
+      '3saCCUgPAZFXvZXFyFi8ce8LYmSx7pbi7gGEWfi4ptyF',
+      'TB5FCqbNsnuLQgEjUuPaT9qtVPTT4U1A8rvi7qzEj2M',
+      'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+      'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+      'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+      'HFqp6ErWHY6Uzhj8rFyjYuDya2mXUpYEk8VW75K9PSiY',
+      'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4',
+    ],
+    args: {
+      inAmount: 2_000_000n,
+      quotedOutAmount: 2_001_409n,
+      slippageBps: 22,
+      platformFeeBps: 0,
+      positiveSlippageBps: 0,
+    },
+  },
 ] as const;
 
-describe('parseRouteArgs on landed mainnet routes', () => {
+describe('parseRouteArgs on real routes', () => {
   it.each(MAINNET)('reads $kind in $signature', (fixture) => {
     expect(parseRouteArgs(fixture.kind, fromHex(fixture.data))).toEqual(fixture.args);
   });
@@ -103,21 +132,10 @@ describe('parseRouteArgs on landed mainnet routes', () => {
           tokenProgramOf(position.destinationTokenProgram),
         ),
       );
-      expect(account(position.eventAuthority)).toBe(JUPITER_EVENT_AUTHORITY);
       expect(account(position.program)).toBe(JUPITER_AGGREGATOR_V6);
       expect([TOKEN_PROGRAM, TOKEN_2022_PROGRAM]).toContain(account(position.sourceTokenProgram));
     },
   );
-
-  it.each(MAINNET)('refuses $kind with one byte added after the route plan', (fixture) => {
-    const data = Uint8Array.from([...fromHex(fixture.data), 0]);
-    expect(parseRouteArgs(fixture.kind, data)).toBeNull();
-  });
-
-  it.each(MAINNET)('refuses $kind cut one byte short', (fixture) => {
-    const data = fromHex(fixture.data).slice(0, -1);
-    expect(parseRouteArgs(fixture.kind, data)).toBeNull();
-  });
 });
 
 describe('parseRouteArgs', () => {
@@ -137,20 +155,26 @@ describe('parseRouteArgs', () => {
     });
   });
 
-  it('refuses an unknown swap variant in the route plan', () => {
+  it('reads a route through an exchange nobody here has heard of', () => {
     const data = routeV2Data(args);
     data[34] = 250;
-    expect(parseRouteArgs('jupiter.route_v2', data)).toBeNull();
+    expect(parseRouteArgs('jupiter.route_v2', data)).toMatchObject(args);
+  });
+
+  it.each([false, true])('refuses a route plan with no steps (shared: %s)', (shared) => {
+    const data = routeV2Data({ ...args, shared });
+    data[shared ? 31 : 30] = 0;
+    const kind: RouteKind = shared ? 'jupiter.shared_accounts_route_v2' : 'jupiter.route_v2';
+    expect(parseRouteArgs(kind, data)).toBeNull();
+  });
+
+  it('refuses data that stops before the route plan', () => {
+    expect(parseRouteArgs('jupiter.route_v2', routeV2Data(args).slice(0, 33))).toBeNull();
   });
 
   it('refuses a route plan that claims more steps than the data holds', () => {
     const data = routeV2Data(args);
-    data[30] = 200;
-    expect(parseRouteArgs('jupiter.route_v2', data)).toBeNull();
-  });
-
-  it('reads the shared route’s id byte as the id, not as part of the amount', () => {
-    const data = routeV2Data({ ...args, shared: true });
+    data[30] = 2;
     expect(parseRouteArgs('jupiter.route_v2', data)).toBeNull();
   });
 });
@@ -189,46 +213,5 @@ describe('guaranteedOutput: the conservative on-chain floor', () => {
         positiveSlippageBps: 0,
       }),
     ).toBe(0n);
-  });
-});
-
-describe('parseRouteArgs: route plans with every shape the schema uses', () => {
-  const head = routeV2Data({ inAmount: 1n, quotedOutAmount: 1n, slippageBps: 0 }).slice(0, 30);
-  const u32 = (value: number) => [value & 0xff, (value >> 8) & 0xff, 0, 0];
-  /** A route_v2 whose plan is the given steps, each `swap` bytes then 100% from token 0 to 1. */
-  const withPlan = (...swaps: number[][]) =>
-    Uint8Array.from([
-      ...head,
-      ...u32(swaps.length),
-      ...swaps.flatMap((swap) => [...swap, 0x10, 0x27, 0, 1]),
-    ]);
-  const zeros = (count: number) => new Array<number>(count).fill(0);
-  const parses = (data: Uint8Array) => parseRouteArgs('jupiter.route_v2', data) !== null;
-
-  it('parses a fixed array of u64s (Swap variant 123)', () => {
-    expect(parses(withPlan([123, ...zeros(5 * 8), ...zeros(8)]))).toBe(true);
-  });
-
-  it('parses fixed byte arrays and a bool (Swap variant 185)', () => {
-    expect(parses(withPlan([185, ...zeros(8), ...zeros(32), ...zeros(16), 1]))).toBe(true);
-  });
-
-  it('parses nesting nine deep: a DynamicV1 candidate carrying remaining-accounts info', () => {
-    // Swap 111 (DynamicV1): one CandidateSwap of variant 10 (bool, Some(RemainingAccountsInfo
-    // with one slice)), then best_position None.
-    const candidate = [10, 1, 1, ...u32(1), 2, 3];
-    expect(parses(withPlan([111, ...u32(1), ...candidate, 0]))).toBe(true);
-  });
-
-  it('refuses a bool that is neither 0 nor 1', () => {
-    expect(parses(withPlan([8, 1]))).toBe(true);
-    expect(parses(withPlan([8, 7]))).toBe(false);
-  });
-
-  it('refuses an option tag that is neither 0 nor 1', () => {
-    // Followed by an empty RemainingAccountsInfo, so tag 2 read as "some" would parse to the end.
-    expect(parses(withPlan([47, 0, 0]))).toBe(true);
-    expect(parses(withPlan([47, 0, 1, 0, 0, 0, 0]))).toBe(true);
-    expect(parses(withPlan([47, 0, 2, 0, 0, 0, 0]))).toBe(false);
   });
 });
