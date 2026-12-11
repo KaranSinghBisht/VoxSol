@@ -8,9 +8,10 @@ import { simulationAudit } from '@/features/send/server/records';
 import { SWAP_FEE_CEILING } from '../bounds';
 import type { PlanRequest, PlanResponseJson } from '../contract';
 import { buildSwapPreview } from '../swap-preview';
-import { checkOrder, type CheckedOrder } from './check';
+import type { CheckedOrder } from './check';
+import { checkedOrder } from './checked-order';
 import type { PlanAnswer, SwapDraft, SwapServerDeps, SwapUser } from './deps';
-import { quoteSwap, type SwapSpec } from './order';
+import type { SwapSpec } from './order';
 import { checkFunds, screenWallet, valueSwap, walletFor, type ValuedSwap } from './plan-steps';
 import { swapRebuildJson } from './records';
 import { answer, guarded, refuse, type SwapResult } from './result';
@@ -108,9 +109,7 @@ async function plan(
   const ready = await before(user, input, deps);
   if (!ready.ok) return ready.result;
   const { spec, valued } = ready;
-  const order = await quoteSwap(deps, spec);
-  if (!order.ok) return { ok: false, body: order.body };
-  const checked = await checkOrder(deps, spec, order.value);
+  const checked = await checkedOrder(deps, spec);
   if (!checked.ok) return { ok: false, body: checked.body };
   const draft = draftOf(input, valued, checked.value, ready.height);
   if (draft === null) return refuse('check_refused');
@@ -126,9 +125,11 @@ async function plan(
  * to the beta cap; the wallet holds it and keeps the SOL reserve; Jupiter's
  * /order quotes it with the wallet as taker and no integrator fee, held to
  * the routers and payers VoxSol can follow and to the app's fee bound; the
- * server runs the browser's check on the transaction; and the proposal,
- * its audit entries and the issued transaction (with its order's request
- * ID and minimum) are stored together. No model is called in this flow.
+ * server runs the browser's check on the transaction, and asks for another
+ * order if this one fails for what Jupiter picked (checked-order.ts); and
+ * the proposal, its audit entries and the issued transaction (with its
+ * order's request ID and minimum) are stored together. No model is called
+ * in this flow.
  */
 export function planSwap(
   user: SwapUser,

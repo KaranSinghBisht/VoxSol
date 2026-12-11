@@ -202,7 +202,7 @@ describe('prepareSwap refuses a hostile or wrong server', () => {
       accounts: [{ address: bytesAddress(89), role: AccountRole.WRITABLE }],
       data: new Uint8Array([1]),
     };
-    expect(await refusalOf({}, { extra })).toEqual({
+    expect(await refusalOf({}, { extra: [extra] })).toEqual({
       kind: 'check',
       reason: 'program_not_allowed',
     });

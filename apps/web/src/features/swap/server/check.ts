@@ -1,5 +1,4 @@
 import 'server-only';
-import { TOKENS } from '@voxsol/intents/tokens';
 import type { Order } from '@voxsol/solana/jupiter';
 import type { ObservedChange } from '@voxsol/solana/observe';
 import { checkTransaction, type RefusalReason, type SwapApproval } from '@voxsol/solana/verify';
@@ -8,7 +7,7 @@ import { ceilBps, SWAP_DEPOSIT_CEILING, SWAP_FEE_CEILING } from '../bounds';
 import type { SwapErrorBody, SwapFactsJson } from '../contract';
 import type { IssuedSwap, SwapServerDeps } from './deps';
 import { payerOf, type SwapSpec } from './order';
-import { fromChain, type Issue } from './result';
+import { fromChain } from './result';
 
 /**
  * The server runs the browser's own check on Jupiter's transaction before
@@ -29,6 +28,20 @@ export interface CheckedOrder {
   readonly facts: SwapFactsJson;
 }
 
+/** A refused order also says whether another may well pass (ANOTHER_MAY_PASS). */
+export type OrderCheck =
+  | { readonly ok: true; readonly value: CheckedOrder }
+  | { readonly ok: false; readonly body: SwapErrorBody; readonly another: boolean };
+
+/** Refusals of what Jupiter picked for this order: its exchanges, its priority fee, the moment. */
+const ANOTHER_MAY_PASS: ReadonlySet<RefusalReason> = new Set([
+  'fee_too_high',
+  'instruction_not_allowed',
+  'program_not_allowed',
+  'simulation_failed',
+  'state_changed',
+]);
+
 function approvalOf(spec: SwapSpec, order: Order): SwapApproval | null {
   const fee = order.facts.routingFee;
   const maxRoutingFeeBps = fee === null ? 0 : ceilBps(fee.total.bps);
@@ -44,7 +57,7 @@ function approvalOf(spec: SwapSpec, order: Order): SwapApproval | null {
   };
 }
 
-function refusalBody(reason: RefusalReason, log: SwapServerDeps['log']): SwapErrorBody {
+function refusalBody(reason: RefusalReason): SwapErrorBody {
   if (reason === 'simulation_unavailable' || reason === 'lookup_table_unavailable') {
     return { error: 'chain_unavailable' };
   }
@@ -55,8 +68,6 @@ function refusalBody(reason: RefusalReason, log: SwapServerDeps['log']): SwapErr
   if (reason === 'program_not_allowed' || reason === 'instruction_not_allowed') {
     return { error: 'order_unsupported' };
   }
-  // Jupiter's transaction failing the check is worth a line: a fixed code only.
-  log('swap.server_check_refused', { reason });
   return { error: 'check_refused' };
 }
 
@@ -106,14 +117,19 @@ export async function checkOrder(
   deps: SwapServerDeps,
   spec: SwapSpec,
   order: Order,
-): Promise<Issue<CheckedOrder>> {
+): Promise<OrderCheck> {
   const approval = approvalOf(spec, order);
-  if (approval === null) return { ok: false, body: { error: 'check_refused' } };
+  if (approval === null) return { ok: false, body: { error: 'check_refused' }, another: false };
   const checked = await checkTransaction(order.transaction, approval, {
     loadLookupTables: deps.chain.loadLookupTables,
     rpc: deps.chain.observation,
   });
-  if (!checked.ok) return { ok: false, body: refusalBody(checked.reason, deps.log) };
+  if (!checked.ok) {
+    const { reason } = checked;
+    // Always worth a line, and only ever a fixed code: a refusal nobody sees is how swaps stay broken.
+    deps.log('swap.server_check_refused', { reason });
+    return { ok: false, body: refusalBody(reason), another: ANOTHER_MAY_PASS.has(reason) };
+  }
   const { observed, transaction } = checked.value;
   const facts = factsOf(order, observed, spec);
   const issued: IssuedSwap = {
@@ -125,9 +141,4 @@ export async function checkOrder(
     minOutput: order.facts.output.minimum,
   };
   return { ok: true, value: { order, observed, issued, facts } };
-}
-
-/** The intent's output mint, for the stored proposal's bounds. */
-export function outputMintOf(spec: SwapSpec): string {
-  return TOKENS[spec.to].mint;
 }

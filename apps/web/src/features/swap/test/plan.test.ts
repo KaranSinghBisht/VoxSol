@@ -1,8 +1,12 @@
+import type { Blockhash } from '@solana/kit';
 import { TOKENS } from '@voxsol/intents/tokens';
 import { describe, expect, it } from 'vitest';
+import { bytesAddress } from '@/features/send/test/chain-fixtures';
+import { SWAP_FEE_CEILING } from '../bounds';
 import { planSwap } from '../server/plan';
-import { MINIMUM, QUOTED } from './swap-fixtures';
-import { makeSwapWorld, swapRequest } from './swap-world';
+import { requoteSwap } from '../server/requote';
+import { MINIMUM, priorityFee, QUOTED, swapWire, type SwapShape } from './swap-fixtures';
+import { makeSwapWorld, swapRequest, type SwapWorld } from './swap-world';
 
 describe('planSwap: a quote from Jupiter, checked and stored', () => {
   it('stores the proposal, its intent and simulation, and the issued transaction with its order', async () => {
@@ -45,6 +49,82 @@ describe('planSwap: a quote from Jupiter, checked and stored', () => {
     const result = await planSwap(world.user, swapRequest(world), world.deps);
     if (!result.ok) throw new Error(result.body.error);
     expect([result.value.facts.payer, result.value.facts.networkFee]).toEqual(['jupiter', '0']);
+  });
+});
+
+describe('planSwap: an order the server’s check refuses', () => {
+  const STRANGE = { extra: [{ programAddress: bytesAddress(120), data: new Uint8Array(1) }] };
+  const DEAR = { extra: priorityFee(SWAP_FEE_CEILING + 1n) };
+  const ELSEWHERE = { destination: TOKENS.USDT.mint as never };
+
+  /** Jupiter's next orders, each with something about it; a plain one is `{}`. */
+  async function nextOrders(world: SwapWorld, ...orders: Partial<SwapShape>[]) {
+    const wires = await Promise.all(orders.map((each) => swapWire({ ...world.shape, ...each })));
+    world.jupiter.orders = wires.map((wire) => ({ wallet: world.wallet.address, wire }));
+  }
+  const reasons = (world: SwapWorld) => world.logs.map((line) => line.fields.reason);
+
+  it.each([
+    ['a program the check doesn’t know', STRANGE, 'program_not_allowed'],
+    ['a priority fee over the ceiling', DEAR, 'fee_too_high'],
+  ] as const)('asks for another when it has %s', async (_name, order, reason) => {
+    const world = await makeSwapWorld();
+    await nextOrders(world, order, {});
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    if (!result.ok) throw new Error(result.body.error);
+    expect(world.store.issued.get(result.value.proposalId)?.[0]?.orderRequestId).toBe('req-2');
+    expect(reasons(world)).toEqual([reason]);
+  });
+
+  it('asks for another when the first one’s simulation failed', async () => {
+    const world = await makeSwapWorld();
+    const { observation } = world.chain;
+    let simulated = 0;
+    const moody: SwapWorld['deps'] = {
+      ...world.deps,
+      chain: {
+        ...world.chain,
+        observation: {
+          getAccounts: (asked) => observation.getAccounts(asked),
+          simulate: async (...asked) => {
+            simulated += 1;
+            const answer = await observation.simulate(...asked);
+            return simulated === 1 ? { ...answer, failed: true } : answer;
+          },
+        },
+      },
+    };
+    expect((await planSwap(world.user, swapRequest(world), moody)).ok).toBe(true);
+    expect(reasons(world)).toEqual(['simulation_failed']);
+  });
+
+  it('asks no more than twice, and stores nothing', async () => {
+    const world = await makeSwapWorld();
+    await nextOrders(world, STRANGE);
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    expect(result).toEqual({ ok: false, body: { error: 'order_unsupported' } });
+    expect(world.jupiter.requestIds).toEqual(['req-1', 'req-2']);
+    expect(world.store.proposals.size).toBe(0);
+  });
+
+  it('asks for no other when the order tried to take the money elsewhere', async () => {
+    const world = await makeSwapWorld();
+    await nextOrders(world, ELSEWHERE, {});
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    expect(result).toEqual({ ok: false, body: { error: 'check_refused' } });
+    expect(world.jupiter.requestIds).toHaveLength(1);
+  });
+
+  it('asks for another at a re-quote too, and hands over the one that passed', async () => {
+    const world = await makeSwapWorld();
+    const planned = await planSwap(world.user, swapRequest(world), world.deps);
+    if (!planned.ok) throw new Error(planned.body.error);
+    await nextOrders(world, STRANGE, { blockhash: bytesAddress(10) as string as Blockhash });
+    const passing = world.jupiter.orders[1]?.wire;
+    const fresh = await requoteSwap(world.user, planned.value.proposalId, world.deps);
+    expect(fresh.ok && fresh.value.transaction).toBe(passing);
+    const issued = world.store.issued.get(planned.value.proposalId) ?? [];
+    expect(issued.map((each) => each.orderRequestId)).toEqual(['req-1', 'req-3']);
   });
 });
 

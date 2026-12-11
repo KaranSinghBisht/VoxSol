@@ -71,14 +71,14 @@ export interface SimulatedSend {
 }
 
 function refusalBody(reason: RefusalReason, log: ServerLog): SendErrorBody {
+  // Always worth a line, and only ever a fixed code: a refusal nobody sees is how sends stay broken.
+  log('send.server_check_refused', { reason });
   if (reason === 'simulation_unavailable') return { error: 'chain_unavailable' };
   if (reason === 'simulation_failed' || reason === 'state_changed') {
     return { error: 'simulation_failed' };
   }
   if (reason === 'sol_reserve') return { error: 'sol_reserve' };
   if (RECIPIENT_REFUSALS.has(reason)) return { error: 'recipient_invalid' };
-  // The server's own transaction failing its own check is a bug or a hostile RPC: worth a line.
-  log('send.server_check_refused', { reason });
   return { error: 'check_refused' };
 }
 

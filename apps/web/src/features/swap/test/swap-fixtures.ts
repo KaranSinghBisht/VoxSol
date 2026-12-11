@@ -34,6 +34,7 @@ import {
 export const JUPITER = 'JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4' as Address;
 export const EVENT_AUTHORITY = 'D8cy77BBepLMngZx6ZukaTff5hCt1HrWyKk3Hnd9oitf' as Address;
 export const GAS_SPONSOR = 'gasTzr94Pmp4Gf8vknQnqxeYxdgwFjbgdJa4msYRpnB' as Address;
+const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111' as Address;
 
 /** 10 USDC in, 9.99 USDT quoted, at least 9.98 USDT (10 bps of slippage). */
 export const AMOUNT = 10_000_000n;
@@ -54,7 +55,8 @@ export interface SwapShape {
   /** Where the route sends the output: the wallet's own account unless a test says otherwise. */
   readonly destination?: Address;
   readonly swapMints?: boolean;
-  readonly extra?: Instruction;
+  /** Instructions ahead of the route. */
+  readonly extra?: readonly Instruction[];
   readonly blockhash?: Blockhash;
   /** The message's version: 0 unless a test says otherwise. */
   readonly version?: 'legacy' | 0;
@@ -77,6 +79,14 @@ function routeData(shape: SwapShape): Uint8Array {
     ...u16(0),
     ...[1, 0, 0, 0, 26, 0x10, 0x27, 0, 1],
   ]);
+}
+
+/** What an order adds to pay `lamports` to land sooner: a limit of a million units, and their price. */
+export function priorityFee(lamports: bigint): readonly Instruction[] {
+  return [
+    { programAddress: COMPUTE_BUDGET, data: Uint8Array.from([2, 0x40, 0x42, 0x0f, 0]) },
+    { programAddress: COMPUTE_BUDGET, data: Uint8Array.from([3, ...u64(lamports)]) },
+  ];
 }
 
 export async function walletAccounts(wallet: Address, from: TokenSymbol, to: TokenSymbol) {
@@ -114,7 +124,7 @@ async function routeInstruction(shape: SwapShape): Promise<Instruction> {
 /** The unsigned order transaction, base64, version 0 unless the shape says legacy. */
 export async function swapWire(shape: SwapShape): Promise<string> {
   const payer = shape.payer === 'jupiter' ? GAS_SPONSOR : shape.wallet;
-  const instructions = [await routeInstruction(shape), ...(shape.extra ? [shape.extra] : [])];
+  const instructions = [...(shape.extra ?? []), await routeInstruction(shape)];
   const message = pipe(
     createTransactionMessage({ version: shape.version ?? 0 }),
     (draft) => setTransactionMessageFeePayer(payer, draft),
