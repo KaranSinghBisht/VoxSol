@@ -1,8 +1,8 @@
 // Swig's custom error codes that the allowance tests observe, from
 // program/src/error.rs (SwigError, from 0) and state/src/lib.rs
-// (SwigStateError from 1000, SwigAuthenticateError from 3000) at release
-// upgrade-11. A refusal the app shows the user should map one of these to its
-// own words, never show a log line.
+// (SwigStateError from 1000, SwigAuthenticateError from 3000) in the build
+// swig-live.json pins. A refusal the app shows the user should map one of
+// these to its own words, never show a log line.
 //
 // Not every refusal is a Swig code: a recurring limit that runs out fails with
 // Solana's built-in InsufficientFunds, and the token program's own checks
@@ -15,7 +15,7 @@ export const SwigErrorCode = {
   AccountDataModifiedUnexpectedly: 43,
   /** SetRentClaimerV1 on a Swig that already has one: it is set once. */
   RentClaimerAlreadySet: 59,
-  /** The rent claimer was not passed (writable) where freed rent must go. */
+  /** Freed rent would not reach the rent claimer: it was not passed, or not paid. */
   InvalidRentClaimerDestination: 61,
   /** The wallet address's owner or size changed during the call. */
   WalletAddressInvariantViolation: 71,

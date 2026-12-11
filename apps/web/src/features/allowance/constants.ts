@@ -14,8 +14,8 @@ import { TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
 /** The Swig program's data account, whose deployment slot is the pin. */
 export const SWIG_PROGRAM_DATA: Address = address('Bb6gN8CtkMXf7cfXKnWysmdBg5B8EZfP5kus5TsyH5Es');
 
-/** The slot at which the pinned Swig build was deployed (swig-live.json, 7 Dec 2026). */
-export const SWIG_DEPLOY_SLOT = 478_660_419n;
+/** The slot at which the pinned Swig build was deployed (swig-live.json, 10 Dec 2026). */
+export const SWIG_DEPLOY_SLOT = 479_889_722n;
 
 /** The BPF upgradeable loader, which owns the Swig program and its data account. */
 export const UPGRADEABLE_LOADER: Address = address('BPFLoaderUpgradeab1e11111111111111111111111');

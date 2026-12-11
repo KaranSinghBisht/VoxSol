@@ -5,9 +5,12 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { generateKeyPairSigner, type Address } from '@solana/kit';
+
 import {
   getRemoveRoleInstruction,
   getSetRentClaimerInstruction,
+  planMoveHome,
   SwigErrorCode,
   type RemoveRoleInput,
 } from '../src';
@@ -21,6 +24,8 @@ import {
   makeContacts,
   type Allowance,
 } from './harness/allowance';
+import { COMPUTE } from './harness/beta';
+import { expectPlanned, sendPlanned } from './harness/plan';
 import { PRIORITY_FEE, send } from './harness/svm';
 import { lamportsOf } from './harness/tokens';
 
@@ -35,13 +40,13 @@ beforeEach(async () => {
   );
 });
 
-function setClaimer() {
+function setClaimer(rentClaimer: Address = a.main.address) {
   const ix = getSetRentClaimerInstruction({
     swig: a.swig.config,
     payer: a.main,
     actingRoleId: 0,
     actingAuthority: a.main,
-    rentClaimer: a.main.address,
+    rentClaimer,
   });
   return send(a.svm, a.main, [ix]);
 }
@@ -108,5 +113,32 @@ describe('with the main wallet as rent claimer', () => {
       }),
     );
     expectOk(await send(a.svm, a.main, removals));
+  });
+});
+
+describe('unwrapping SOL home', () => {
+  async function unwrapHome() {
+    const home = await planMoveHome({
+      config: a.swig.config,
+      main: a.main.address,
+      tokens: [],
+      unwrapSol: true,
+      closeTokenAccounts: false,
+      walletLamports: lamportsOf(a.svm, a.swig.wallet),
+      rentExemptMinimum: a.svm.minimumBalanceForRentExemption(0n),
+      computeBudget: COMPUTE,
+    });
+    return sendPlanned(a.svm, expectPlanned(home), a.main);
+  }
+
+  it('works while the main wallet is the rent claimer', async () => {
+    expectOk(await setClaimer());
+    expectOk(await unwrapHome());
+  });
+
+  it('is refused under any other claimer, whose rent it would take', async () => {
+    const stranger = await generateKeyPairSigner();
+    expectOk(await setClaimer(stranger.address));
+    expectRefused(await unwrapHome(), { custom: SwigErrorCode.InvalidRentClaimerDestination });
   });
 });

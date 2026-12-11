@@ -3,9 +3,9 @@
 // account count, the compute it used, and, if it failed, which program failed
 // and with what error.
 //
-// The Swig binary defaults to the committed fixture (Swig's published release
-// upgrade-11). VOXSOL_SWIG_SO points the same tests at another binary, such
-// as the program dumped from mainnet (see the README for how).
+// The Swig binary defaults to the committed fixture, the build swig-live.json
+// pins. VOXSOL_SWIG_SO points the same tests at another binary, such as the
+// program read from mainnet by test:live.
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +69,7 @@ export function fixturePath(name: string): string {
   return fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
 }
 
-export const SWIG_SO = process.env.VOXSOL_SWIG_SO ?? fixturePath('swig-upgrade-11.so');
+export const SWIG_SO = process.env.VOXSOL_SWIG_SO ?? fixturePath('swig.so');
 
 /**
  * Swig at its mainnet address, and the swap stand-in at Jupiter's, so the

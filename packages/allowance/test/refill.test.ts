@@ -1,13 +1,9 @@
-// Refilling the trade role's total (the "monthly budget") without touching
-// its daily window. Swig's update has four operations: replace all actions,
-// add actions, remove actions by type, remove actions by index. The last
-// three keep the other actions' bytes, counters included, but run them through
-// the replace-all path, which re-checks every action's layout as if it were
-// new. A trade role's daily limit passes only if its counter equals its cap
-// and its last_reset is 0, so once the trade role has spent, only replace-all
-// works, and it restarts the daily window too. A pay role's contact limits
-// accept any counter at or below the cap, so partial updates keep working
-// there and keep the counters.
+// Refilling the trade role's total (the "monthly budget"). Swig's update has
+// four operations: replace all actions, add actions, remove actions by type,
+// remove actions by index. The last three keep the other actions' bytes,
+// counters included, so a total can be refilled without restarting the daily
+// window. Builds before 10 December 2026 checked those kept bytes as if they
+// were new, and so refused all three once a trade role had spent.
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -96,33 +92,37 @@ function usdcLimits() {
   return actions.filter((x) => 'mint' in x && x.mint === USDC);
 }
 
+/** Add an action to the role, then take it off again by its index. */
+async function addAndRemoveOne() {
+  const extra = encodeActions([{ kind: 'tokenLimit', mint: OTHER, amount: 1n }]);
+  expectOk(await send(a.svm, a.main, [updateRole(target(), UpdateOperation.AddActions, extra)]));
+  const last = Uint8Array.from([7, 0]);
+  expectOk(await send(a.svm, a.main, [updateRole(target(), UpdateOperation.RemoveByIndex, last)]));
+}
+
 describe('refilling the total', () => {
-  it('works without touching the window while the role has never spent', async () => {
+  it('leaves the window alone while the role has never spent', async () => {
     expectOk(await refillTotalsOnly(40n * DOLLAR));
     expect(usdcLimits()).toMatchObject([
       { kind: 'tokenRecurringLimit', current: 10n * DOLLAR },
       { kind: 'tokenLimit', remaining: 40n * DOLLAR },
     ]);
-    // The same two partial operations the next test sees refused, on a fresh role.
-    const extra = encodeActions([{ kind: 'tokenLimit', mint: OTHER, amount: 1n }]);
-    expectOk(await send(a.svm, a.main, [updateRole(target(), UpdateOperation.AddActions, extra)]));
-    const last = Uint8Array.from([7, 0]);
-    expectOk(
-      await send(a.svm, a.main, [updateRole(target(), UpdateOperation.RemoveByIndex, last)]),
-    );
+    await addAndRemoveOne();
   });
 
-  it('is refused by every partial update once the role has spent', async () => {
+  it('leaves what the window has counted alone once the role has spent', async () => {
     expectOk(await spendUsdc(DOLLAR));
-    expectRefused(await refillTotalsOnly(40n * DOLLAR), { builtin: 'InvalidInstructionData' });
-    const byIndex = updateRole(target(), UpdateOperation.RemoveByIndex, Uint8Array.from([2, 0]));
-    expectRefused(await send(a.svm, a.main, [byIndex]), { builtin: 'InvalidInstructionData' });
-    const extra = encodeActions([{ kind: 'tokenLimit', mint: OTHER, amount: 1n }]);
-    const add = updateRole(target(), UpdateOperation.AddActions, extra);
-    expectRefused(await send(a.svm, a.main, [add]), { builtin: 'InvalidInstructionData' });
+    expectOk(await refillTotalsOnly(40n * DOLLAR));
+    await addAndRemoveOne();
+    expect(usdcLimits()).toMatchObject([
+      { kind: 'tokenRecurringLimit', current: 9n * DOLLAR },
+      { kind: 'tokenLimit', remaining: 40n * DOLLAR },
+    ]);
+    expectOk(await spendUsdc(9n * DOLLAR));
+    expectRefused(await spendUsdc(DOLLAR), { builtin: 'InsufficientFunds' });
   });
 
-  it('works only as replace-all, which also hands back a full daily cap at once', async () => {
+  it('hands back a full daily cap at once when the whole role is replaced', async () => {
     expectOk(await spendUsdc(10n * DOLLAR));
     expectRefused(await spendUsdc(DOLLAR), { builtin: 'InsufficientFunds' });
     const refill = getUpdateRoleInstruction({
