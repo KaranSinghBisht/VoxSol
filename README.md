@@ -73,6 +73,12 @@ To check a deployment, run the HTTP smoke test against it. It only reads:
 pnpm smoke https://voxsol.app
 ```
 
+To rehearse sends and swaps on mainnet, run them up to the passkey with your own Helius and Jupiter keys in the environment. It plans, quotes, checks and simulates for a public wallet, and signs and sends nothing:
+
+```bash
+pnpm rehearse
+```
+
 ## Security
 
 Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).

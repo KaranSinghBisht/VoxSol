@@ -14,7 +14,8 @@
     "voice:shape": "node src/features/voice/cli/sarvam-shape.ts",
     "typegen": "next typegen",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "rehearse": "vitest run --config vitest.live.config.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "catalog:",

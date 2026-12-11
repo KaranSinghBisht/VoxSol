@@ -10,6 +10,7 @@
     "test:package": "pnpm --filter @voxsol/spoken-preview test:package",
     "build": "pnpm -r --if-present run build",
     "smoke": "pnpm --filter @voxsol/web smoke",
+    "rehearse": "pnpm --filter @voxsol/web rehearse",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
