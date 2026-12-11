@@ -116,7 +116,7 @@ function heldBack(
   if (signedInBefore !== false) return null;
   const entry = signedOutEntry(regionAllowed, inApp.kind, continued || requested);
   if (entry.show === 'region') return <RegionNotice />;
-  if (entry.show === 'in-app' && !requested) {
+  if (entry.show === 'in-app') {
     return <InAppNotice kind={entry.kind} pageUrl={inApp.pageUrl} onContinue={onContinue} />;
   }
   return null;

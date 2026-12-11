@@ -9,14 +9,14 @@ import { useId, useState, useSyncExternalStore } from 'react';
 import { useAddressBook } from '@/features/contacts/use-address-book';
 import { formatMoney } from '@/features/portfolio/currencies';
 import { formatTokenAmount } from '@/features/portfolio/display';
-import type { CommandHandoff } from '@/features/voice/command-handoff';
-import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import {
   portfolioServerSnapshot,
   portfolioSnapshot,
   subscribePortfolio,
   type PortfolioSnapshot,
-} from './loaded-holdings';
+} from '@/features/portfolio/loaded-holdings';
+import type { CommandHandoff } from '@/features/voice/command-handoff';
+import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { handoffOf, payableNames, readAsk, type AskReading } from './read-ask';
 import { spotAnswer, type SpotAnswer } from './spot-answer';
 
@@ -82,7 +82,10 @@ function AskBox({ names, namesReady, loading, handoff, openSend, openSwap }: Ask
       <p className="text-sm text-muted-foreground">{t('intro')}</p>
       <AskForm
         text={text}
-        onText={setText}
+        onText={(next) => {
+          setText(next);
+          setReading(null);
+        }}
         onRead={() => {
           setReading(readAsk(text, { contacts: [...names] }, namesReady));
         }}

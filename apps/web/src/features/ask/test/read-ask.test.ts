@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Holdings } from '@/features/portfolio/holdings';
+import { snapshotOf, type PortfolioSnapshot } from '@/features/portfolio/loaded-holdings';
 import type { PortfolioView } from '@/features/portfolio/portfolio-view';
-import { snapshotOf, type PortfolioSnapshot } from '../loaded-holdings';
 import { handoffOf, payableNames, readAsk } from '../read-ask';
 import { spotAnswer } from '../spot-answer';
 

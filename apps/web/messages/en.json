@@ -129,7 +129,7 @@
     "mfa": "Pick Passkey and confirm with your fingerprint or screen lock, or pick Authenticator app and scan the QR code.",
     "email": "Type the email, then enter the 6-digit code sent to it.",
     "approve": "Approve with your passkey (fingerprint, face or screen lock), or type the 6-digit code from your authenticator app.",
-    "export": "Privy asks for your passkey or authenticator, then shows the key in its own window. The key stays there. VoxSol never receives it."
+    "export": "Privy asks for your passkey or authenticator code, then lets you copy the key. VoxSol never receives it."
   },
   "PrivySheet": {
     "header": "Sign in to VoxSol",
@@ -242,13 +242,13 @@
   },
   "Ask": {
     "title": "Ask VoxSol",
-    "intro": "This reads your words in this browser. Nothing moves until you continue in Send or Swap.",
+    "intro": "Type what you want to do. Nothing moves until you approve it in Send or Swap.",
     "placeholder": "Send 1 SOL to Mummy, or ask the price of SOL",
-    "read": "Read",
-    "namesLoading": "Contacts are still loading, so names aren't recognised yet.",
-    "namesUnavailable": "Contacts aren't available, so names aren't recognised yet.",
-    "portfolioNotLoaded": "Your portfolio hasn't loaded yet, so this can't be answered.",
-    "priceMissing": "The portfolio that loaded has no price for {symbol}.",
+    "read": "Ask",
+    "namesLoading": "Your contacts are still loading, so names won't work yet. Try again in a moment.",
+    "namesUnavailable": "Your contacts couldn't be loaded, so names won't work right now.",
+    "portfolioNotLoaded": "Your balances haven't loaded yet. Try again in a moment.",
+    "priceMissing": "There's no price for {symbol} right now.",
     "balanceLine": "{amount} {symbol}"
   },
   "Sections": {

@@ -100,9 +100,13 @@ interface SignedOutProps {
   readonly regionAllowed: boolean;
 }
 
-/** Region, the in-app notice, or the sign-in button once they continue. */
+/**
+ * Region, the in-app notice, or the sign-in button once they continue. A
+ * visitor who has already tapped "Sign in" has seen the notice, so the login
+ * opens without showing it again.
+ */
 function SignedOutGate({ inApp, regionAllowed, ...rest }: SignedOutProps) {
-  const [continued, setContinued] = useState(false);
+  const [continued, setContinued] = useState(rest.autoOpen);
   const entry = signedOutEntry(regionAllowed, inApp.kind, continued);
   if (entry.show === 'region') return <RegionNotice />;
   if (entry.show === 'in-app') {

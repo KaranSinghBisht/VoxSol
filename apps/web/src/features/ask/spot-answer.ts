@@ -1,7 +1,7 @@
 import type { Intent, TokenSymbol } from '@voxsol/intents';
 import type { CurrencyCode } from '@/features/portfolio/currencies';
 import type { DecimalString } from '@/features/portfolio/holdings';
-import type { PortfolioSnapshot } from './loaded-holdings';
+import type { PortfolioSnapshot } from '@/features/portfolio/loaded-holdings';
 
 export type SpotAnswer =
   | { readonly kind: 'none' }

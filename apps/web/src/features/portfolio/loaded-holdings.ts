@@ -1,7 +1,7 @@
 import type { TokenSymbol } from '@voxsol/intents';
-import type { CurrencyCode } from '@/features/portfolio/currencies';
-import type { DecimalString, Holdings } from '@/features/portfolio/holdings';
-import type { PortfolioView } from '@/features/portfolio/portfolio-view';
+import type { CurrencyCode } from './currencies';
+import type { DecimalString, Holdings } from './holdings';
+import type { PortfolioView } from './portfolio-view';
 
 /** One loaded token, enough to answer a balance or a price without asking again. */
 export interface LoadedToken {

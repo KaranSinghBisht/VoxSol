@@ -3,12 +3,12 @@
 import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId } from 'react';
-import { publishPortfolio, snapshotOf } from '@/features/ask/loaded-holdings';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
 import { useSessionReports } from '@/features/auth/session-reports';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import { CurrencySelect } from './currency-select';
 import { HoldingsView } from './holdings-view';
+import { publishPortfolio, snapshotOf } from './loaded-holdings';
 import type { PortfolioProblem, PortfolioView } from './portfolio-view';
 import { useCurrency } from './use-currency';
 import { usePortfolio } from './use-portfolio';
