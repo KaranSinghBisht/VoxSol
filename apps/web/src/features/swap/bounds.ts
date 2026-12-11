@@ -41,6 +41,18 @@ export const SWAP_DEPOSIT_CEILING = 4_078_560n;
 export const SOL_RATE_MARGIN_BPS = 100n;
 export const STABLE_RATE_MARGIN_BPS = 30n;
 
+/**
+ * How far below Jupiter's own minimum the sheet's "at least" is, in basis
+ * points. What gets signed is often a quote fetched after the passkey (a
+ * transaction lives about half a minute), and without this room half of
+ * those would be a hair worse than the figure approved, each asking for
+ * another passkey. Eight quotes over 70 seconds (11 Dec 2026) moved up to 9
+ * with SOL and 0.3 between USDC and USDT. Nothing is given away: what
+ * arrives is what Jupiter delivers, and only the promise is lower.
+ */
+export const SOL_DRIFT_BPS = 10n;
+export const STABLE_DRIFT_BPS = 2n;
+
 /** The sheet shows the minimum's gap to the oracle's rate when it is over this. */
 export const ORACLE_GAP_SHOWN_BPS = 100n;
 

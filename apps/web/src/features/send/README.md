@@ -29,6 +29,10 @@ The server's price could otherwise decide how much leaves, and the preview's "ab
 
 **Follow-up that lifts the limit:** read a price on chain over the browser's own RPC (an oracle account, or a pool's reserves), so a rupee amount of SOL can be converted without trusting the server's price.
 
+## What the passkey signs
+
+A transaction lands within 150 blocks of its blockhash or never, and a block took 218 ms on 11 Dec 2026: about 30 seconds in all, less than some people need to read the sheet and find their finger. So the passkey comes first. Tapping Approve opens it; once it has been given, the copy on the sheet is signed if it is under 10 seconds old (`SIGN_WITHIN_MS`), and otherwise a fresh one is fetched, checked from scratch against the same approval, and signed, as long as it shows and says exactly the same. If it doesn't, nothing is signed and the sheet says what changed, for a new tap. The wallet signs inside the window the passkey opened, so nobody is asked twice.
+
 ## After a signature
 
 Once the wallet has signed, only the browser's own RPC decides the outcome. It starts reading the chain as soon as the signature exists, alongside the submit, and every route call while following gives up after 15 seconds:
@@ -91,11 +95,11 @@ What the routes hold to, from the security reviews (7 Dec 2026):
 1. `pnpm dev`, sign in with your test account. Under Contacts, add "Test SOL" (a second throwaway wallet holding SOL) and "Test New" (a fresh wallet with no USDC).
 2. **SOL by amount only.** Send: pick SOL. The unit menu offers only SOL. In the command box type "Test SOL ko 50 rupaye ka SOL bhejo": it asks for the amount in SOL. Send 0.001 SOL to Test SOL: the sheet shows the exact SOL, the fee and the estimate note; tap Hear it; approve with your passkey; "Sent, and final" appears only after the network confirms; Home shows the new balance at once.
 3. **Rupees in USDC.** Send ₹10 in USDC to Test New: the sheet shows "You typed ₹10.00", "Rate used 1 USDC = ₹…", the exact USDC, the deposit sentence and row, and the freeze warning. Approve; check an explorer: Test New holds the USDC.
-4. **Cancel.** Start a send and tap Cancel: "Cancelled. Nothing was sent." Start another, tap Approve, close the passkey prompt: the sheet stays with the reason, and has no Cancel while the prompt is open.
+4. **Cancel.** Start a send and tap Cancel: "Cancelled. Nothing was sent." Start another, tap Approve, close the passkey prompt: the sheet stays with the reason, and has no Cancel while the prompt is open (only while a fresh copy is fetched after the passkey, when nothing has been signed yet).
 5. **Over the cap.** Command "Test New ko 10001 rupaye bhejo": the ₹10,000 cap refusal with the value.
 6. **Switch away mid-send.** Approve a 0.001 SOL send and switch to Home at once; come back to Send: it still shows the send, which ends in "Sent, and final".
 7. **Offline after Approve.** Approve a send and turn the network off right after the passkey: the screen never says "nothing was sent"; it says still confirming. Turn the network back on: it ends in sent, or after about two minutes in "didn't go through, nothing left your wallet".
-8. **Slow passkey.** Open a sheet, tap Approve and wait more than a minute in the passkey prompt before finishing it: the screen says still confirming, then either sent or, after about two minutes, a fresh sheet to approve again. Check on an explorer that only one transfer left the wallet.
+8. **Slow passkey.** Open a sheet, tap Approve and wait more than a minute in the passkey prompt before finishing it: the screen says it is checking a fresh copy, then sends it, and no second passkey is asked for. Check on an explorer that only one transfer left the wallet.
 9. **Backgrounded.** Approve a 0.001 SOL send, then switch to another app (or lock the phone) for five minutes. Come back: it reads "Sent, and final" or "VoxSol couldn't confirm this send", never "nothing left your wallet".
 10. **Reload mid-send.** Approve a 0.001 SOL send and reload the page while it says confirming. Open Send: it shows that send confirming, and it ends as in step 2. Reload again while it is still confirming and try to send another: "A send of yours is still on its way" (`send_in_flight`), and nothing else is planned.
 11. **Reload while sending.** Approve a 0.001 SOL send and reload the page while it still says "Sending…". Open Send: it follows that send ("Sent, and final", or as in step 7), and never shows "You have a send waiting" or an approval sheet for it. Check on an explorer that only one transfer left the wallet.

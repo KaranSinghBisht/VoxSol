@@ -14,7 +14,10 @@
  * - changed_after_signing: what came back is not a valid signature of
  *   exactly what was asked, by this wallet;
  * - not_checked: a transaction that checkTransaction did not pass, or that
- *   isn't the session wallet's, which is never sent to the wallet at all.
+ *   isn't the session wallet's, which is never sent to the wallet at all;
+ * - withheld: after the passkey, the fresh copy to sign was not what the
+ *   user had approved, or there was none. The screen that asked for the
+ *   signature has already said so.
  */
 export const SIGNING_FAILURES = [
   'cancelled',
@@ -25,6 +28,7 @@ export const SIGNING_FAILURES = [
   'not_supported',
   'changed_after_signing',
   'not_checked',
+  'withheld',
 ] as const;
 
 export type SigningFailure = (typeof SIGNING_FAILURES)[number];

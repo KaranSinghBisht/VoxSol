@@ -53,11 +53,10 @@ function signerOf(deps: SigningDeps): WalletSigner | Signed<never> {
   return deps.signer;
 }
 
-function stepsFor(deps: SigningDeps, signer: WalletSigner, sign: () => Promise<Uint8Array>) {
+function stepsFor(deps: SigningDeps, signer: WalletSigner) {
   return {
     promptMfa: signer.promptMfa,
     cancelMfa: signer.cancelMfa,
-    sign,
     now: deps.now,
     deadlineMs: deps.deadlineMs ?? STEP_DEADLINE_MS,
   };
@@ -84,7 +83,11 @@ export async function signMessageSteps(
   const built = buildSignedMessage(message);
   if (!built.ok || message.wallet !== signer.wallet) return fail('not_checked');
   const bytes = built.value;
-  const signed = await promptThenSign(stepsFor(deps, signer, () => signer.signMessage(bytes)));
+  const signed = await promptThenSign({
+    ...stepsFor(deps, signer),
+    bytes: () => Promise.resolve(bytes),
+    sign: signer.signMessage,
+  });
   if (!signed.ok) return signed;
   const expected = { kind: message.kind, wallet: signer.wallet };
   const verified = await verifySignedMessage(bytes, signed.value, expected);
@@ -93,26 +96,45 @@ export async function signMessageSteps(
 }
 
 /**
- * Signs a transaction the browser check passed, and only such a one. Privy
- * returns the whole transaction (its servers sign TEE wallets), so before it
- * is used confirmSignedTransaction must find the same message, only the
- * wallet's slot changed, and the wallet's valid signature in it. Returns the
- * signed transaction as base64 wire bytes.
+ * Hands over the copy to sign, once the passkey has been given: the one on
+ * the sheet, a fresh one the same check passed, or null to sign nothing
+ * after all. A transaction lives about half a minute, and reading a sheet
+ * and finding a finger can take longer.
+ */
+export type LatestCopy = () => Promise<CheckedTransaction | null>;
+
+/**
+ * Signs a transaction the browser check passed, and only such a one: the
+ * one given, or the copy `latest` hands over after the passkey, checked the
+ * same way. Privy returns the whole transaction (its servers sign TEE
+ * wallets), so before it is used confirmSignedTransaction must find the
+ * same message, only the wallet's slot changed, and the wallet's valid
+ * signature in it. Returns the signed transaction as base64 wire bytes.
  */
 export async function signTransactionSteps(
   deps: SigningDeps,
   checked: CheckedTransaction,
+  latest: LatestCopy,
 ): Promise<Signed<string>> {
   const signer = signerOf(deps);
   if ('ok' in signer) return signer;
   // Synchronous, so nothing is awaited between the tap and the MFA prompt.
   if (!isCheckedAndUnsigned(checked, signer.wallet)) return fail('not_checked');
-  const unsigned = Uint8Array.from(getBase64Encoder().encode(checked.transaction.wire));
-  const sign = () => signer.signTransaction(unsigned);
-  const signed = await promptThenSign(stepsFor(deps, signer, sign));
+  const copy = { signed: checked };
+  const signed = await promptThenSign({
+    ...stepsFor(deps, signer),
+    bytes: async () => {
+      const handed = await latest();
+      if (handed === null) return 'withheld';
+      if (!isCheckedAndUnsigned(handed, signer.wallet)) return 'not_checked';
+      copy.signed = handed;
+      return Uint8Array.from(getBase64Encoder().encode(handed.transaction.wire));
+    },
+    sign: signer.signTransaction,
+  });
   if (!signed.ok) return signed;
   const signedWire = getBase64Decoder().decode(signed.value);
-  const confirmed = await confirmSignedTransaction(checked, signedWire);
+  const confirmed = await confirmSignedTransaction(copy.signed, signedWire);
   if (!confirmed.ok) return fail('changed_after_signing');
   return { ok: true, value: signedWire, timing: signed.timing };
 }

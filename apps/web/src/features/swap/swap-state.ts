@@ -11,6 +11,13 @@ import type { SwapPreview } from './swap-preview';
 export const FRESH_FOR_MS = 40_000;
 /** PLAN.md section 3: sign only with at least 15 seconds left on the quote. */
 export const SIGNING_MARGIN_MS = 15_000;
+/** How old a quote may be when the passkey has been given and still be the one signed (send-state.ts). */
+export const SIGN_WITHIN_MS = 10_000;
+/**
+ * How old a quote's signature may be when it comes back and still be posted:
+ * Jupiter's transactions have lived as little as 22 seconds from the quote.
+ */
+export const POST_WITHIN_MS = 18_000;
 export const POLL_INTERVAL_MS = 2_000;
 export const MAX_POLLS = 90;
 export const SUBMIT_TIMEOUT_MS = 15_000;
@@ -50,6 +57,10 @@ export interface PreparedSwap {
   readonly expiresAt: number;
   /** When it is replaced by a fresh quote: 40 seconds, or 15 before an RFQ quote runs out. */
   readonly freshUntil: number;
+  /** Until when this quote itself may be signed: SIGN_WITHIN_MS, and never past freshUntil. */
+  readonly signableUntil: number;
+  /** Until when its signature may be posted (POST_WITHIN_MS); after it, it is dropped unposted. */
+  readonly postableUntil: number;
 }
 
 export type ConfirmView = 'sending' | 'submitted' | 'unknown' | 'server_final';
@@ -110,7 +121,8 @@ export type SwapState =
       readonly problem: SigningFailure | null;
     }
   | { readonly phase: 'refreshing'; readonly swap: PreparedSwap; readonly changed: boolean }
-  | { readonly phase: 'signing'; readonly swap: PreparedSwap }
+  /** The passkey prompt is open; or, once `renewing`, it was given and a fresh quote is being checked. */
+  | { readonly phase: 'signing'; readonly swap: PreparedSwap; readonly renewing: boolean }
   | {
       readonly phase: 'confirming';
       readonly target: FollowTarget;

@@ -8,7 +8,14 @@ import type { PriceSnapshot } from '@/features/send/amount';
 import { rateOf, swapApprovalFor, type SwapChoice } from './approval';
 import type { SwapFacts } from './contract';
 import { buildSwapPreview } from './swap-preview';
-import { FRESH_FOR_MS, SIGNING_MARGIN_MS, type PreparedSwap, type SwapRefusal } from './swap-state';
+import {
+  FRESH_FOR_MS,
+  POST_WITHIN_MS,
+  SIGN_WITHIN_MS,
+  SIGNING_MARGIN_MS,
+  type PreparedSwap,
+  type SwapRefusal,
+} from './swap-state';
 
 /** What preparing a swap needs from the browser: all of it its own, never the server's. */
 export interface PrepareSwapDeps {
@@ -107,14 +114,16 @@ async function checked(
  * transaction and compared with what the server said; the minimum held to
  * the oracle's rate, read after the check from a node at least as far
  * along; the life bound on its own RPC; the preview from its own
- * simulation. Any refusal is final for this quote.
+ * simulation. Any refusal is final for this quote. `atLeast` is the minimum
+ * the user has just approved, for the quote that replaces that one.
  */
 export async function prepareSwap(
   choice: SwapChoice,
   offer: Offer,
   deps: PrepareSwapDeps,
+  atLeast = 0n,
 ): Promise<PreparedOutcome> {
-  const approved = swapApprovalFor(choice, deps.wallet, offer);
+  const approved = swapApprovalFor(choice, deps.wallet, offer, atLeast);
   if (!approved.ok) return refused({ kind: 'approval', refusal: approved.refusal });
   const { approval } = approved;
   const passed = await checked(offer, approval, deps);
@@ -148,6 +157,8 @@ export async function prepareSwap(
       lifeBound,
       expiresAt: offer.expiresAt,
       freshUntil: until,
+      signableUntil: Math.min(until, now + SIGN_WITHIN_MS),
+      postableUntil: Math.min(until, now + POST_WITHIN_MS),
     },
   };
 }

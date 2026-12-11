@@ -50,8 +50,8 @@ function heldSigners(world: World): [SignChecked, SignChecked] {
     letGo = resolve;
   });
   let signedSoFar = 0;
-  const held: SignChecked = async (checked) => {
-    const signed = await walletSigner(world)(checked);
+  const held: SignChecked = async (checked, latest) => {
+    const signed = await walletSigner(world)(checked, latest);
     signedSoFar += 1;
     if (signedSoFar === 2) letGo();
     await gate;

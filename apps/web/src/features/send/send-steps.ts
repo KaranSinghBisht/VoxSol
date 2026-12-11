@@ -1,12 +1,13 @@
 import type { Language } from '@voxsol/spoken-preview';
 import type { ApiOutcome } from '@/features/auth/api-outcome';
 import type { SigningFailure } from '@/features/signing/signing-failure';
-import type { Signed } from '@/features/signing/sign-steps';
+import type { LatestCopy, Signed } from '@/features/signing/sign-steps';
 import type { SendChoice } from './approval';
 import type { PlanRequest } from './contract';
 import { prepareFromPlan, prepareFromReissue, type Prepared } from './prepare-send';
 import { samePreview, type SendPreview } from './preview';
 import type { SendAnswer } from './send-api';
+import type { SignChecked } from './send-controller';
 import type { Flow } from './send-flow';
 import { checkAgain, followOwnSignature, submitSigned, unprovenSignature } from './send-follow';
 import { CHANGED_HOLD_MS, IDLE, type PreparedSend, type SendState } from './send-state';
@@ -171,6 +172,8 @@ const TRY_AGAIN: ReadonlySet<SigningFailure> = new Set([
 
 function afterSigning(flow: Flow, token: number, send: PreparedSend, signed: Signed<string>): void {
   if (!flow.isCurrent(token)) return;
+  // latestCopy has already put on screen why nothing was signed.
+  if (!signed.ok && signed.failure === 'withheld') return;
   if (signed.ok) {
     submitSigned(flow, token, send, signed.value, refresh);
     return;
@@ -185,16 +188,44 @@ function afterSigning(flow: Flow, token: number, send: PreparedSend, signed: Sig
 }
 
 /**
+ * What the passkey just given will sign: the copy the user approved while
+ * it is young (SIGN_WITHIN_MS), or a fresh one, checked from scratch
+ * against the same approval, that shows and says exactly the same. Null to
+ * sign nothing: the sheet then shows what changed, for a new tap, or why
+ * the send stopped.
+ */
+async function latestCopy(
+  flow: Flow,
+  token: number,
+  approved: PreparedSend,
+): Promise<PreparedSend | null> {
+  if (!flow.isCurrent(token)) return null;
+  if (flow.deps.now() < approved.signableUntil) return approved;
+  const { proposalId, preview } = approved;
+  flow.set(token, { phase: 'signing', send: approved, renewing: true });
+  const answer = valueOf(await flow.deps.api.reissue(proposalId));
+  if (!flow.isCurrent(token)) return null;
+  if (!answer.ok) {
+    drop(flow, proposalId);
+    flow.set(token, answer.state);
+    return null;
+  }
+  const prepared = await prepareFromReissue(approved, answer.value, flow.deps);
+  if (!flow.isCurrent(token)) return null;
+  if (prepared.ok && samePreview(preview, prepared.send.preview)) return prepared.send;
+  settle(flow, token, prepared, proposalId, { preview, changed: false });
+  return null;
+}
+
+/**
  * Approve: signs the checked transaction with the passkey. It must run
  * straight from the tap: `sign` is called before anything is awaited, so
  * the passkey prompt opens inside the tap. A held sheet ignores the tap; a
- * transaction already too old is replaced first, for a new tap. Approving
- * ends the "changed" notice: the user has read this copy.
+ * sheet already too old is replaced first, for a new tap. Approving ends
+ * the "changed" notice: the user has read this copy. What is signed is
+ * settled once the passkey has been given (latestCopy).
  */
-export function approveSend(
-  flow: Flow,
-  sign: (checked: PreparedSend['checked']) => Promise<Signed<string>>,
-): void {
+export function approveSend(flow: Flow, sign: SignChecked): void {
   const state = flow.state();
   if (state.phase !== 'ready' || state.held) return;
   const { send } = state;
@@ -215,10 +246,16 @@ export function approveSend(
     return;
   }
   const token = flow.step();
-  flow.set(token, { phase: 'signing', send });
+  flow.set(token, { phase: 'signing', send, renewing: false });
+  let copy = send;
+  const latest: LatestCopy = async () => {
+    const found = await latestCopy(flow, token, send);
+    if (found !== null) copy = found;
+    return found?.checked ?? null;
+  };
   flow.track('signing', () =>
-    sign(send.checked).then((signed) => {
-      afterSigning(flow, token, send, signed);
+    sign(send.checked, latest).then((signed) => {
+      afterSigning(flow, token, copy, signed);
     }),
   );
 }
@@ -243,6 +280,9 @@ function cancellable(state: SendState): string | null {
     case 'ready':
     case 'refreshing':
       return state.send.proposalId;
+    case 'signing':
+      // Only while the fresh copy is fetched: nothing has been signed yet.
+      return state.renewing ? state.send.proposalId : null;
     case 'waiting':
       return state.waiting.proposalId;
     default:

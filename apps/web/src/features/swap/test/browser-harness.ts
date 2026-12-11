@@ -84,7 +84,9 @@ export function browserFor(world: SwapWorld, overrides: Partial<SwapControllerDe
     timers,
     memory,
     signs: 0,
-    sign: async (checked): Promise<Signed<string>> => {
+    sign: async (_shown, latest): Promise<Signed<string>> => {
+      const checked = await latest();
+      if (checked === null) return { ok: false, failure: 'withheld' };
       browser.signs += 1;
       const wire = await signedBy(world, checked.transaction.wire);
       const confirmed = await confirmSignedTransaction(checked, wire);

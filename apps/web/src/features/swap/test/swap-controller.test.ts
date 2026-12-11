@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { bytesAddress } from '@/features/send/test/chain-fixtures';
 import type { SwapChoice } from '../approval';
 import { browserFor, type Browser } from './browser-harness';
-import { MINIMUM, swapWire } from './swap-fixtures';
+import { MINIMUM, PROMISED, swapWire } from './swap-fixtures';
 import { landedOf, makeSwapWorld, type SwapWorld, type SwapWorldOptions } from './swap-world';
 
 const CHOICE: SwapChoice = { from: 'USDC', to: 'USDT', amount: { value: '10', unit: 'token' } };
@@ -45,7 +45,7 @@ describe('the swap controller, whole path, against the server steps and a faked 
     const { world, browser } = await ready();
     const sheet = browser.controller.getState();
     if (sheet.phase !== 'ready') throw new Error(sheet.phase);
-    expect(sheet.swap.approval.output.minAmount).toBe(MINIMUM);
+    expect(sheet.swap.approval.output.minAmount).toBe(PROMISED);
     expect(sheet.swap.walletPays).toBe(true);
     expect(sheet.swap.preview.text.length).toBeGreaterThan(0);
     await approve(browser);

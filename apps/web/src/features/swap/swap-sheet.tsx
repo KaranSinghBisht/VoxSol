@@ -110,6 +110,7 @@ export function SwapSheet({ state, onApprove, onCancel }: SwapSheetProps) {
   );
   const ready = state.phase === 'ready' ? state : null;
   const changed = state.phase === 'signing' ? false : state.changed;
+  const renewing = state.phase === 'signing' && state.renewing;
   let notice: string | null = null;
   if (ready?.problem) notice = signing(ready.problem);
   else if (changed) notice = t('changed');
@@ -119,10 +120,10 @@ export function SwapSheet({ state, onApprove, onCancel }: SwapSheetProps) {
       details={<SwapDetails swap={swap} />}
       warnings={warnings}
       notice={notice}
-      busy={state.phase === 'ready' ? null : t(state.phase)}
+      busy={state.phase === 'ready' ? null : t(renewing ? 'refreshing' : state.phase)}
       canApprove={ready !== null && !ready.held}
       onApprove={onApprove}
-      onCancel={state.phase === 'signing' ? null : onCancel}
+      onCancel={state.phase === 'signing' && !renewing ? null : onCancel}
     />
   );
 }

@@ -5,7 +5,13 @@ import type { PriceSnapshot } from './amount';
 import { approvalFor, sameSend, type SendChoice } from './approval';
 import type { PlanResponse, ReissueResponse, SendFacts } from './contract';
 import { buildSendPreview } from './preview';
-import { FRESH_FOR_MS, type PreparedSend, type SendRefusal, type WaitingSend } from './send-state';
+import {
+  FRESH_FOR_MS,
+  SIGN_WITHIN_MS,
+  type PreparedSend,
+  type SendRefusal,
+  type WaitingSend,
+} from './send-state';
 
 /** What preparing a send needs from the browser. */
 export interface PrepareDeps {
@@ -61,6 +67,7 @@ async function checkAndPreview(
   const { observed } = checked.value;
   const preview = buildSendPreview(observed, choice.contact, offer.prices, offer.language);
   if (preview === null) return refused({ kind: 'preview' });
+  const now = deps.now();
   return {
     ok: true,
     send: {
@@ -73,7 +80,8 @@ async function checkAndPreview(
       prices: offer.prices,
       lifeBound,
       expiresAt: offer.expiresAt,
-      freshUntil: deps.now() + FRESH_FOR_MS,
+      freshUntil: now + FRESH_FOR_MS,
+      signableUntil: now + SIGN_WITHIN_MS,
     },
   };
 }

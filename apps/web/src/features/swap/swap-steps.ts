@@ -1,16 +1,21 @@
+import { TOKENS } from '@voxsol/intents/tokens';
 import type { Language } from '@voxsol/spoken-preview';
 import type { CheckedTransaction } from '@voxsol/solana/verify';
 import type { ApiOutcome } from '@/features/auth/api-outcome';
 import type { SigningFailure } from '@/features/signing/signing-failure';
-import type { Signed } from '@/features/signing/sign-steps';
-import { worseThan, type SwapChoice } from './approval';
+import type { LatestCopy, Signed } from '@/features/signing/sign-steps';
+import { worseThan, type SwapChoice, type SwapCost } from './approval';
 import { prepareSwap, type Offer, type PreparedOutcome } from './prepare-swap';
 import type { SwapAnswer } from './swap-api';
 import type { Refresh, SwapFlow } from './swap-flow';
 import { followOwnSignature, holdStale, submitSigned, unprovenSignature } from './swap-follow';
 import { CHANGED_HOLD_MS, IDLE, type PreparedSwap, type SwapState } from './swap-state';
 
-export type SignChecked = (checked: CheckedTransaction) => Promise<Signed<string>>;
+/** useSigner's signCheckedTransaction: what is signed is what `latest` hands over after the passkey. */
+export type SignChecked = (
+  checked: CheckedTransaction,
+  latest: LatestCopy,
+) => Promise<Signed<string>>;
 
 type Answer<T> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly state: SwapState };
@@ -51,6 +56,23 @@ function offer(flow: SwapFlow, token: number, swap: PreparedSwap, changed: boole
   });
 }
 
+/** What the sheet said a quote costs: from the simulation the preview was written from. */
+function costOf({ walletPays, preview: { diff } }: PreparedSwap): SwapCost {
+  const sol = diff.movements.find(
+    (each) => each.direction === 'out' && each.mint === TOKENS.SOL.mint,
+  );
+  return {
+    walletPays,
+    solOut: diff.networkFee.lamports + (sol?.baseUnits ?? 0n),
+    deposit: diff.accountDeposit?.lamports ?? 0n,
+  };
+}
+
+/** Whether a fresh quote is worse than the one on the sheet (approval.ts, worseThan). */
+function worse(next: PreparedSwap, shown: PreparedSwap): boolean {
+  return worseThan(next.approval, shown.approval, { next: costOf(next), shown: costOf(shown) });
+}
+
 /**
  * A prepared quote goes to the sheet; a refusal stops and calls off the
  * proposal. A fresh quote worse than the one shown (approval.ts,
@@ -69,14 +91,9 @@ export function settle(
     return;
   }
   const { swap } = prepared;
-  const worse =
-    shown !== null &&
-    worseThan(swap.approval, shown.swap.approval, {
-      next: swap.walletPays,
-      shown: shown.swap.walletPays,
-    });
+  const changed = shown !== null && worse(swap, shown.swap);
   if (!flow.isCurrent(token)) return;
-  offer(flow, token, swap, worse || (shown?.changed ?? false), worse);
+  offer(flow, token, swap, changed || (shown?.changed ?? false), changed);
 }
 
 function offerOf(
@@ -143,24 +160,34 @@ export async function refreshSwap(
     return;
   }
   flow.set(token, { phase: 'refreshing', swap, changed });
+  const prepared = await freshQuote(flow, token, swap);
+  if (prepared !== null) settle(flow, token, prepared, swap.proposalId, { swap, changed });
+}
+
+/**
+ * A fresh quote for the same proposal, prepared as any other; null when
+ * this step is over, or the server refused and the screen says so.
+ */
+async function freshQuote(
+  flow: SwapFlow,
+  token: number,
+  swap: PreparedSwap,
+  atLeast = 0n,
+): Promise<PreparedOutcome | null> {
   const answer = valueOf(await flow.deps.api.requote(swap.proposalId));
-  if (!flow.isCurrent(token)) return;
+  if (!flow.isCurrent(token)) return null;
   if (!answer.ok) {
     drop(flow, swap.proposalId);
     flow.set(token, answer.state);
-    return;
+    return null;
   }
   const offered = {
     ...answer.value,
     proposalId: swap.proposalId,
     expiresAt: new Date(swap.expiresAt).toISOString(),
   };
-  const prepared = await prepareSwap(
-    swap.choice,
-    offerOf(offered, swap.prices, swap.language),
-    flow.deps,
-  );
-  settle(flow, token, prepared, swap.proposalId, { swap, changed });
+  const offer = offerOf(offered, swap.prices, swap.language);
+  return prepareSwap(swap.choice, offer, flow.deps, atLeast);
 }
 
 export const refresh: Refresh = (flow, swap) => {
@@ -181,10 +208,12 @@ function afterSigning(
   signed: Signed<string>,
 ): void {
   if (!flow.isCurrent(token)) return;
+  // latestQuote has already put on screen why nothing was signed.
+  if (!signed.ok && signed.failure === 'withheld') return;
   if (signed.ok) {
-    // The 15-second rule again after the passkey: a signature whose quote went
-    // stale meanwhile is dropped here, unposted and unremembered.
-    if (flow.deps.now() >= swap.freshUntil) holdStale(flow, token, swap, refresh);
+    // A signature that comes back after its quote is all but dead is dropped
+    // here, unposted and unremembered (POST_WITHIN_MS).
+    if (flow.deps.now() >= swap.postableUntil) holdStale(flow, token, swap, refresh);
     else submitSigned(flow, token, swap, signed.value, refresh);
     return;
   }
@@ -199,10 +228,33 @@ function afterSigning(
 }
 
 /**
+ * What the passkey just given will sign: the quote the user approved while
+ * it is young (signableUntil), or a fresh one, checked from scratch, that
+ * is no worse than what they approved. Null to sign nothing: the sheet
+ * then shows the worse quote, for a new tap, or why the swap stopped.
+ */
+async function latestQuote(
+  flow: SwapFlow,
+  token: number,
+  approved: PreparedSwap,
+): Promise<PreparedSwap | null> {
+  if (!flow.isCurrent(token)) return null;
+  if (flow.deps.now() < approved.signableUntil) return approved;
+  flow.set(token, { phase: 'signing', swap: approved, renewing: true });
+  const { minAmount } = approved.approval.output;
+  const prepared = await freshQuote(flow, token, approved, minAmount);
+  if (prepared === null || !flow.isCurrent(token)) return null;
+  if (prepared.ok && !worse(prepared.swap, approved)) return prepared.swap;
+  settle(flow, token, prepared, approved.proposalId, { swap: approved, changed: false });
+  return null;
+}
+
+/**
  * Approve, straight from the tap. A held sheet ignores it; a quote with
  * under 15 seconds left (freshUntil) is replaced first, for a new tap; a
  * signature this browser already made for the proposal is followed, never
- * a second one.
+ * a second one. What is signed is settled once the passkey has been given
+ * (latestQuote).
  */
 export function approveSwap(flow: SwapFlow, sign: SignChecked): void {
   const state = flow.state();
@@ -223,10 +275,16 @@ export function approveSwap(flow: SwapFlow, sign: SignChecked): void {
     return;
   }
   const token = flow.step();
-  flow.set(token, { phase: 'signing', swap });
+  flow.set(token, { phase: 'signing', swap, renewing: false });
+  let quote = swap;
+  const latest: LatestCopy = async () => {
+    const found = await latestQuote(flow, token, swap);
+    if (found !== null) quote = found;
+    return found?.checked ?? null;
+  };
   flow.track('signing', () =>
-    sign(swap.checked).then((signed) => {
-      afterSigning(flow, token, swap, signed);
+    sign(swap.checked, latest).then((signed) => {
+      afterSigning(flow, token, quote, signed);
     }),
   );
 }
@@ -234,6 +292,8 @@ export function approveSwap(flow: SwapFlow, sign: SignChecked): void {
 function cancellable(state: SwapState): string | null {
   if (state.phase === 'checking') return state.proposalId;
   if (state.phase === 'ready' || state.phase === 'refreshing') return state.swap.proposalId;
+  // Only while the fresh quote is fetched: nothing has been signed yet.
+  if (state.phase === 'signing') return state.renewing ? state.swap.proposalId : null;
   return state.phase === 'waiting' ? state.waiting.proposalId : null;
 }
 

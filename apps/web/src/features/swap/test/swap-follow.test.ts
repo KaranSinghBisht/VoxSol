@@ -165,10 +165,11 @@ describe('the 15-second rule, after the passkey too', () => {
   it('drops a signature whose quote went stale meanwhile: nothing posted or kept, a fresh quote, a new tap, one post', async () => {
     const { world, browser } = await ready();
     const sign = browser.sign;
-    browser.controller.approve(async (checked) => {
+    browser.controller.approve(async (checked, latest) => {
+      const signed = await sign(checked, latest);
       world.now += 41_000;
       await freshOrder(world, 15);
-      return sign(checked);
+      return signed;
     });
     await browser.controller.settled();
     const state = browser.controller.getState();
@@ -211,11 +212,12 @@ function followed(browser: Browser): { signature: string; lifeBound: bigint } {
 }
 
 /**
- * Two tabs on one proposal's sheet sharing this browser's memory and lock:
- * B's quote from NOW, A's from 30 seconds later, so at NOW + 45 s B's is
- * stale and A's fresh. /execute never answers, so a post stays unproven.
+ * Two tabs on one proposal's sheet sharing this browser's memory and lock,
+ * both tapped: B's signature is of a quote from NOW, A's of one from 30
+ * seconds later, so at NOW + 45 s B's is stale and A's fresh. /execute
+ * never answers, so a post stays unproven.
  */
-async function twoTabs() {
+async function twoTabs(before?: (world: SwapWorld) => Promise<void>) {
   const world = await makeSwapWorld();
   const memory = pageSwapMemory();
   const shared = { memory, lock: memoryLock() };
@@ -228,16 +230,20 @@ async function twoTabs() {
   await b.controller.settled();
   b.controller.review('en');
   await b.controller.settled();
+  const answerB = tapWithHeldSignature(b, () => before?.(world) ?? Promise.resolve());
   world.now += 30_000;
   world.chain.base.heights.confirmed += 50n;
   await freshOrder(world, 17);
-  await read(a);
+  a.timers.runAll();
+  await a.controller.settled();
+  const answerA = tapWithHeldSignature(a);
+  world.now += 15_000;
   world.jupiter.execute = 'network';
-  return { world, memory, a, b };
+  return { world, memory, a, b, answerA, answerB };
 }
 
-/** Taps Approve on `browser`; its passkey signs only once the returned `answer` is called. */
-function tapWithHeldPasskey(
+/** Taps Approve on `browser`: it signs at once, and the signature comes back when `answer` is called. */
+function tapWithHeldSignature(
   browser: Browser,
   before: () => Promise<void> = () => Promise.resolve(),
 ) {
@@ -245,20 +251,18 @@ function tapWithHeldPasskey(
   const answered = new Promise<void>((resolve) => {
     answer = resolve;
   });
-  browser.controller.approve(async (checked) => {
+  browser.controller.approve(async (checked, latest) => {
+    const signed = await browser.sign(checked, latest);
     await answered;
     await before();
-    return browser.sign(checked);
+    return signed;
   });
   return answer;
 }
 
-describe('two tabs tap Approve on one proposal; B’s passkey answers after its quote went stale', () => {
+describe('two tabs tap Approve on one proposal; B’s signature comes back after its quote went stale', () => {
   it('B first: B’s signature is dropped for a fresh quote, A posts, and B’s new tap follows A’s', async () => {
-    const { world, memory, a, b } = await twoTabs();
-    const answerA = tapWithHeldPasskey(a);
-    const answerB = tapWithHeldPasskey(b, () => freshOrder(world, 18));
-    world.now += 15_000;
+    const { world, memory, a, b, answerA, answerB } = await twoTabs((each) => freshOrder(each, 18));
     answerB();
     await b.controller.settled();
     const sheet = b.controller.getState();
@@ -276,10 +280,7 @@ describe('two tabs tap Approve on one proposal; B’s passkey answers after its 
   });
 
   it('A first: A posts, and B’s stale signature is dropped while B follows A’s until A can’t land', async () => {
-    const { world, memory, a, b } = await twoTabs();
-    const answerA = tapWithHeldPasskey(a);
-    const answerB = tapWithHeldPasskey(b);
-    world.now += 15_000;
+    const { world, memory, a, b, answerA, answerB } = await twoTabs();
     answerA();
     await a.controller.settled();
     const posted = followed(a);
@@ -331,17 +332,31 @@ describe('worseThan', () => {
     maxRoutingFeeBps: 2,
   };
 
-  it('asks again when the wallet now pays a fee someone else paid, and not the other way', () => {
-    expect(worseThan(approval, approval, { next: true, shown: false })).toBe(true);
-    expect(worseThan(approval, approval, { next: false, shown: true })).toBe(false);
-    expect(worseThan(approval, approval, { next: true, shown: true })).toBe(false);
+  const cost = { walletPays: false, solOut: 5_000n, deposit: 0n };
+  const costs = (next: Partial<typeof cost>, shown: Partial<typeof cost> = {}) => ({
+    next: { ...cost, ...next },
+    shown: { ...cost, ...shown },
   });
 
-  it('asks again for a lower minimum or a higher fee', () => {
-    const pays = { next: false, shown: false };
+  it('asks again when the wallet now pays a fee someone else paid, and not the other way', () => {
+    expect(worseThan(approval, approval, costs({ walletPays: true }))).toBe(true);
+    expect(worseThan(approval, approval, costs({}, { walletPays: true }))).toBe(false);
+    expect(worseThan(approval, approval, costs({ walletPays: true }, { walletPays: true }))).toBe(
+      false,
+    );
+  });
+
+  it('asks again for a lower minimum or a higher fee rate', () => {
     expect(
-      worseThan({ ...approval, output: { token: 'USDT', minAmount: 8n } }, approval, pays),
+      worseThan({ ...approval, output: { token: 'USDT', minAmount: 8n } }, approval, costs({})),
     ).toBe(true);
-    expect(worseThan({ ...approval, maxRoutingFeeBps: 3 }, approval, pays)).toBe(true);
+    expect(worseThan({ ...approval, maxRoutingFeeBps: 3 }, approval, costs({}))).toBe(true);
+  });
+
+  it('asks again when more SOL would leave, or more go into new accounts, and not for less', () => {
+    expect(worseThan(approval, approval, costs({ solOut: 5_001n }))).toBe(true);
+    expect(worseThan(approval, approval, costs({ deposit: 1n }))).toBe(true);
+    expect(worseThan(approval, approval, costs({ solOut: 4_999n }))).toBe(false);
+    expect(worseThan(approval, approval, costs({}, { deposit: 2_039_280n }))).toBe(false);
   });
 });

@@ -7,12 +7,18 @@ import type { Mismatch, SendChoice, ValuationRefusal } from './approval';
 import type { SendErrorBody } from './contract';
 import type { SendPreview } from './preview';
 
-/**
- * How long a checked transaction is offered for approval before the
- * browser fetches a fresh one. A blockhash lives 150 blocks, about a
- * minute; this leaves time for the passkey and the submit.
- */
+/** How long the sheet shows one copy of a transaction before the browser fetches a fresh one. */
 export const FRESH_FOR_MS = 40_000;
+
+/**
+ * How old a copy may be when the passkey has been given and still be the
+ * one signed; an older one is replaced and checked first. A transaction
+ * lands within 150 blocks of its blockhash or never, and a block takes
+ * about 218 ms (11 Dec 2026): 30 seconds for a send, and as little as 22
+ * for a swap, whose blockhash Jupiter chose. The signature, the post and
+ * the server's own margin need what this leaves.
+ */
+export const SIGN_WITHIN_MS = 10_000;
 
 /** How often a signed send's status is read, on this browser's own RPC and from the server. */
 export const POLL_INTERVAL_MS = 2_000;
@@ -38,7 +44,7 @@ export const SUBMIT_TIMEOUT_MS = 15_000;
 /**
  * Blocks added to the life bound for the browser's RPC lagging the
  * server's: a transaction's blockhash can be from a block up to this far
- * past the newest one this browser has seen. About 30 seconds.
+ * past the newest one this browser has seen. About 16 seconds.
  */
 export const LIFE_LAG_BLOCKS = 75n;
 
@@ -86,8 +92,10 @@ export interface PreparedSend {
   readonly lifeBound: bigint;
   /** When the proposal stops accepting an approval, epoch milliseconds. */
   readonly expiresAt: number;
-  /** When this transaction should be replaced by a fresh one, on the controller's clock. */
+  /** When the sheet should show a fresh copy instead, on the controller's clock. */
   readonly freshUntil: number;
+  /** Until when this copy itself may be signed (SIGN_WITHIN_MS). */
+  readonly signableUntil: number;
 }
 
 /**
@@ -199,7 +207,8 @@ export type SendState =
       readonly problem: SigningFailure | null;
     }
   | { readonly phase: 'refreshing'; readonly send: PreparedSend; readonly changed: boolean }
-  | { readonly phase: 'signing'; readonly send: PreparedSend }
+  /** The passkey prompt is open; or, once `renewing`, it was given and a fresh copy is being checked. */
+  | { readonly phase: 'signing'; readonly send: PreparedSend; readonly renewing: boolean }
   | {
       readonly phase: 'confirming';
       readonly target: FollowTarget;

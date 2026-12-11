@@ -8,10 +8,10 @@ import {
   SOL_USD_FEED_ID,
 } from '@/features/chain/sol-usd-oracle';
 import { bytesAddress } from '@/features/send/test/chain-fixtures';
-import type { SwapChoice } from '../approval';
+import { swapApprovalFor, type SwapChoice } from '../approval';
 import type { SwapFacts } from '../contract';
 import { prepareSwap, type Offer, type PrepareSwapDeps } from '../prepare-swap';
-import { AMOUNT, MINIMUM, QUOTED, swapWire, type SwapShape } from './swap-fixtures';
+import { AMOUNT, MINIMUM, PROMISED, QUOTED, swapWire, type SwapShape } from './swap-fixtures';
 import { makeSwapWorld, NOW, type SwapWorld } from './swap-world';
 
 const CHOICE: SwapChoice = { from: 'USDC', to: 'USDT', amount: { value: '10', unit: 'token' } };
@@ -115,10 +115,11 @@ describe('prepareSwap: what the user approves is what gets signed', () => {
     if (!prepared.ok) throw new Error(JSON.stringify(prepared.refusal));
     expect(prepared.swap.approval).toMatchObject({
       input: { token: 'USDC', maxAmount: AMOUNT },
-      output: { token: 'USDT', minAmount: MINIMUM },
+      output: { token: 'USDT', minAmount: PROMISED },
       maxRoutingFeeBps: 0,
     });
     expect(prepared.swap.freshUntil).toBe(NOW + 40_000);
+    expect(prepared.swap.signableUntil).toBe(NOW + 10_000);
   });
 
   it('refuses a legacy transaction the check passes: the searches find only version 0', async () => {
@@ -143,6 +144,7 @@ describe('prepareSwap: what the user approves is what gets signed', () => {
       depsOf(world),
     );
     expect(prepared.ok && prepared.swap.freshUntil).toBe(NOW + 5_000);
+    expect(prepared.ok && prepared.swap.signableUntil).toBe(NOW + 5_000);
     const late = new Date(NOW + 14_000).toISOString();
     const refused = await prepareSwap(
       CHOICE,
@@ -150,6 +152,57 @@ describe('prepareSwap: what the user approves is what gets signed', () => {
       depsOf(world),
     );
     expect(refused.ok).toBe(false);
+  });
+});
+
+describe('what the sheet promises', () => {
+  it.each([
+    ['SOL', 'USDC', '1000000000', 999_000n],
+    ['USDC', 'SOL', '1000000', 999_000n],
+    ['USDC', 'USDT', '1000000', 999_800n],
+  ] as const)(
+    'from %s to %s is a little under the quote’s minimum',
+    (from, to, amount, promise) => {
+      const facts = { ...FACTS, from, to, amount, quoted: '1000000', minimum: '1000000' };
+      const choice: SwapChoice = { from, to, amount: { value: '1', unit: 'token' } };
+      const prices = { usdPrices: { SOL: 60, USDC: 1, USDT: 1 }, inrPerUsd: 90 };
+      const approved = swapApprovalFor(choice, bytesAddress(1), { facts, prices });
+      expect(approved.ok && approved.approval.output.minAmount).toBe(promise);
+    },
+  );
+});
+
+describe('prepareSwap: a quote that replaces one just approved', () => {
+  /** What `minimum` is promised as, when at least `atLeast` was approved. */
+  async function promisedFor(minimum: bigint, atLeast: bigint) {
+    const world = await makeSwapWorld();
+    const offer = await offerOf(world, { minimum: minimum.toString() });
+    const prepared = await prepareSwap(CHOICE, offer, depsOf(world), atLeast);
+    if (!prepared.ok) throw new Error(JSON.stringify(prepared.refusal));
+    return prepared.swap.approval.output.minAmount;
+  }
+
+  it('is held to what was approved when its own minimum covers it', async () => {
+    expect(await promisedFor(MINIMUM, MINIMUM - 1n)).toBe(MINIMUM - 1n);
+    expect(await promisedFor(MINIMUM, MINIMUM)).toBe(MINIMUM);
+  });
+
+  it('promises what it can when that is better, or when it falls short', async () => {
+    expect(await promisedFor(MINIMUM, PROMISED - 1n)).toBe(PROMISED);
+    const less = MINIMUM - 5_000n;
+    expect(await promisedFor(less, MINIMUM)).toBe(less - (less * 2n) / 10_000n);
+  });
+
+  it('is refused when the transaction guarantees less than the user approved', async () => {
+    const world = await makeSwapWorld();
+    // The server says MINIMUM; its transaction's floor is a little lower.
+    const shape = { slippageBps: 12 };
+    const offer = await offerOf(world, {}, shape);
+    expect((await prepareSwap(CHOICE, offer, depsOf(world))).ok).toBe(true);
+    expect(await prepareSwap(CHOICE, offer, depsOf(world), MINIMUM)).toEqual({
+      ok: false,
+      refusal: { kind: 'check', reason: 'output_too_low' },
+    });
   });
 });
 
@@ -246,16 +299,16 @@ describe('prepareSwap refuses a hostile or wrong server', () => {
       });
       return prepared.ok ? 'passed' : prepared.refusal;
     };
-    // $6.00 of SOL: 5.94 is 100 bps below and passes; 5.00 is far below.
+    // $6.00 of SOL: 5.946, promised as 10 bps less, is 100 bps below and passes; 5.00 is far below.
     oracleReads.length = 0;
-    expect(await refusalWith({ quoted: '6000000', minimum: '5940000' })).toBe('passed');
+    expect(await refusalWith({ quoted: '6000000', minimum: '5946000' })).toBe('passed');
     // Read after the check, from a node at least as far along as its simulation.
     expect(oracleReads).toEqual([990n]);
     expect(await refusalWith({ quoted: '5000000', minimum: '5000000' })).toEqual({
       kind: 'approval',
       refusal: { kind: 'rate', reason: 'out_of_bound' },
     });
-    expect(await refusalWith({ quoted: '6000000', minimum: '5940000' }, false)).toEqual({
+    expect(await refusalWith({ quoted: '6000000', minimum: '5946000' }, false)).toEqual({
       kind: 'oracle',
       reason: 'oracle_unavailable',
     });

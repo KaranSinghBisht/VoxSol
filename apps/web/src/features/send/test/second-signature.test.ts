@@ -149,9 +149,9 @@ describe('the live controller makes no second signature for a proposal', () => {
     const world = await makeWorld();
     const { signed, second, api } = await twoTabsOnOneSheet(world);
     const id = world.store.proposals.keys().next().value ?? '';
-    const racing: SignChecked = async (checked) => {
+    const racing: SignChecked = async (checked, latest) => {
       signed.remember(id, { signature: OTHER, lifeBound: boundNow(world), verdict: null });
-      return walletSigner(world)(checked);
+      return walletSigner(world)(checked, latest);
     };
     second.approve(racing);
     await until(second, 'confirming');

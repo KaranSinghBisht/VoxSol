@@ -15,6 +15,7 @@ import { mfaEnrolledOf } from './mfa-enrolled';
 import {
   signMessageSteps,
   signTransactionSteps,
+  type LatestCopy,
   type MessageSignature,
   type Signed,
   type WalletSigner,
@@ -42,7 +43,10 @@ export interface Signer {
    * before: each opens Privy's MFA prompt first (see below).
    */
   readonly signMessage: (message: SignedMessage) => Promise<Signed<MessageSignature>>;
-  readonly signCheckedTransaction: (checked: CheckedTransaction) => Promise<Signed<string>>;
+  readonly signCheckedTransaction: (
+    checked: CheckedTransaction,
+    latest: LatestCopy,
+  ) => Promise<Signed<string>>;
 }
 
 function statusOf(support: SignatureSupport, signer: WalletSigner | null): Signer['status'] {
@@ -76,7 +80,8 @@ function connectedEmbedded(
  * first thing the tap does. A browser that refuses a passkey prompt without
  * a fresh tap shows it inside Privy's screen, whose retry button is one.
  * The signature itself then runs inside the MFA window, with Privy's sheet
- * hidden (`showWalletUIs: false`).
+ * hidden (`showWalletUIs: false`): of the transaction given, or of the copy
+ * the caller hands over once the passkey has been given (`latest`).
  */
 export function useSigner(): Signer {
   const { user } = usePrivy();
@@ -123,6 +128,6 @@ export function useSigner(): Signer {
     status,
     wallet: address,
     signMessage: (message) => signMessageSteps(deps, message),
-    signCheckedTransaction: (checked) => signTransactionSteps(deps, checked),
+    signCheckedTransaction: (checked, latest) => signTransactionSteps(deps, checked, latest),
   };
 }

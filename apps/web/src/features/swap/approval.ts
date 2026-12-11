@@ -14,6 +14,8 @@ import {
   ceilBps,
   feeOverBound,
   feePercentOf,
+  SOL_DRIFT_BPS,
+  STABLE_DRIFT_BPS,
   SWAP_DEPOSIT_CEILING,
   SWAP_FEE_CEILING,
 } from './bounds';
@@ -68,6 +70,18 @@ function feeOf(choice: SwapChoice, facts: SwapFacts): number | ApprovalRefusal {
 }
 
 /**
+ * What the sheet promises: the quote's minimum, less room for the price to
+ * move before the signature (bounds.ts). A quote that replaces one the user
+ * has just approved (`atLeast`) promises no less than that one did, as long
+ * as its own minimum covers it.
+ */
+function promised(choice: SwapChoice, minimum: bigint, atLeast: bigint): bigint {
+  const drift = choice.from === 'SOL' || choice.to === 'SOL' ? SOL_DRIFT_BPS : STABLE_DRIFT_BPS;
+  const lowered = minimum - (minimum * drift) / 10_000n;
+  return lowered < atLeast && atLeast <= minimum ? atLeast : lowered;
+}
+
+/**
  * The approval the browser checks Jupiter's transaction against, and the
  * one the user approves (PLAN.md section 2, "What you approve is what gets
  * signed"). Built from the user's input (the pair and the amount as
@@ -81,6 +95,7 @@ export function swapApprovalFor(
   choice: SwapChoice,
   wallet: Address,
   quote: { readonly facts: SwapFacts; readonly prices: PriceSnapshot },
+  atLeast = 0n,
 ): SwapApprovalOutcome {
   const { facts } = quote;
   if (facts.from !== choice.from || facts.to !== choice.to) {
@@ -103,7 +118,7 @@ export function swapApprovalFor(
       kind: 'swap',
       wallet,
       input: { token: choice.from, maxAmount: amount.baseUnits },
-      output: { token: choice.to, minAmount: minimum },
+      output: { token: choice.to, minAmount: promised(choice, minimum, atLeast) },
       maxFeesAndTips: SWAP_FEE_CEILING,
       maxAccountDeposit: SWAP_DEPOSIT_CEILING,
       maxRoutingFeeBps: fee,
@@ -134,17 +149,31 @@ export function rateOf(
   return { refusal: { kind: 'rate', reason: reading.verdict }, gapBps: reading.gapBps };
 }
 
+/** What a quote costs the wallet besides the swap itself, from this browser's own simulation. */
+export interface SwapCost {
+  readonly walletPays: boolean;
+  /** SOL that leaves the wallet: the network fee, any tip, and the input when it is SOL. */
+  readonly solOut: bigint;
+  /** What opening the wallet's own token accounts puts into them. */
+  readonly deposit: bigint;
+}
+
 /**
  * Whether a fresh quote is worse than the one on the sheet (the re-quote
- * rule): a lower minimum, a higher fee rate, or the wallet now paying a
- * network fee someone else paid. Only then does the sheet ask for a new tap.
+ * rule): a lower minimum, a higher fee rate, another input, more SOL out or
+ * more put into new accounts, or the wallet now paying a network fee
+ * someone else paid. Only then does the sheet ask for a new tap.
  */
 export function worseThan(
   next: SwapApproval,
   shown: SwapApproval,
-  walletPays: { next: boolean; shown: boolean },
+  cost: { readonly next: SwapCost; readonly shown: SwapCost },
 ): boolean {
   if (next.output.minAmount < shown.output.minAmount) return true;
   if (next.maxRoutingFeeBps > shown.maxRoutingFeeBps) return true;
-  return next.input.maxAmount !== shown.input.maxAmount || (walletPays.next && !walletPays.shown);
+  if (cost.next.solOut > cost.shown.solOut || cost.next.deposit > cost.shown.deposit) return true;
+  return (
+    next.input.maxAmount !== shown.input.maxAmount ||
+    (cost.next.walletPays && !cost.shown.walletPays)
+  );
 }

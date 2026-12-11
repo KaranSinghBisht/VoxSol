@@ -12,8 +12,9 @@ import { screenSend } from './screen-send';
 
 /**
  * How many transactions one proposal may be issued: the first and the
- * fresh ones after it. A blockhash lives about a minute and the browser
- * asks for a fresh one after 40 seconds, so 10 minutes need at most 15.
+ * fresh ones after it. The browser asks for one after 40 seconds on the
+ * sheet, so 10 minutes need at most 15, and one more for each passkey that
+ * took its time.
  */
 export const MAX_ISSUED_PER_PROPOSAL = 20;
 

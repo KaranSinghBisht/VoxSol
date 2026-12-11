@@ -40,6 +40,8 @@ const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111' as Address;
 export const AMOUNT = 10_000_000n;
 export const QUOTED = 9_990_000n;
 export const MINIMUM = 9_980_000n;
+/** What the sheet promises of it: 2 bps less, between USDC and USDT (bounds.ts). */
+export const PROMISED = MINIMUM - (MINIMUM * 2n) / 10_000n;
 export const HELD_USDC = 100_000_000n;
 export const HELD_USDT = 5_000_000n;
 

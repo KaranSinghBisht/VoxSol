@@ -1,6 +1,6 @@
 import type { Language } from '@voxsol/spoken-preview';
 import type { CheckedTransaction } from '@voxsol/solana/verify';
-import type { Signed } from '@/features/signing/sign-steps';
+import type { LatestCopy, Signed } from '@/features/signing/sign-steps';
 import type { SendChoice } from './approval';
 import { createFlow, type SendControllerDeps } from './send-flow';
 import { resumeSends, reviewWaiting } from './send-resume';
@@ -20,10 +20,14 @@ export type { SendControllerDeps } from './send-flow';
 export type { StartContext } from './send-steps';
 
 /**
- * useSigner's signCheckedTransaction: the passkey prompt, the signature,
- * and confirmSignedTransaction on what comes back.
+ * useSigner's signCheckedTransaction: the passkey prompt, the signature of
+ * the copy `latest` hands over once it was given, and
+ * confirmSignedTransaction on what comes back.
  */
-export type SignChecked = (checked: CheckedTransaction) => Promise<Signed<string>>;
+export type SignChecked = (
+  checked: CheckedTransaction,
+  latest: LatestCopy,
+) => Promise<Signed<string>>;
 
 /**
  * The whole send flow for one wallet: plan on the server, check and

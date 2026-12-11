@@ -107,7 +107,7 @@ export function apiOver(world: World): RecordedApi {
 /** What useSigner does, over the world's throwaway key: the passkey prompt, signing, confirming. */
 export function walletSigner(world: World): SignChecked {
   const { signer } = honestSigner(world.wallet);
-  return (checked) => signTransactionSteps(depsWith(signer), checked);
+  return (checked, latest) => signTransactionSteps(depsWith(signer), checked, latest);
 }
 
 /** What a send starts with in these tests: the world's book at change 3, an English page. */

@@ -27,7 +27,7 @@ async function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T | typ
   }
 }
 
-/** How long each step took: Privy's MFA prompt, then the signature itself. */
+/** How long each step took: Privy's MFA prompt, then everything after it up to the signature. */
 export interface SigningTiming {
   readonly mfaMs: number;
   readonly signMs: number;
@@ -45,7 +45,9 @@ export interface PromptThenSign {
   readonly promptMfa: () => Promise<void>;
   /** Closes Privy's MFA prompt, best effort, once the deadline has passed. */
   readonly cancelMfa: () => void;
-  readonly sign: () => Promise<Uint8Array>;
+  /** The bytes to sign, asked for once the passkey has been given, or why there are none. */
+  readonly bytes: () => Promise<Uint8Array | SigningFailure>;
+  readonly sign: (bytes: Uint8Array) => Promise<Uint8Array>;
   readonly now: () => number;
   readonly deadlineMs: number;
 }
@@ -61,7 +63,7 @@ async function step<T>(run: () => Promise<T>, ms: number): Promise<{ value: T } 
 }
 
 /**
- * Privy's MFA prompt, then the signature, each timed and each under the
+ * Privy's MFA prompt, then what to sign, then the signature, each under the
  * deadline. The prompt is called before anything is awaited, so a tap that
  * starts signing also starts Privy's passkey screen (see use-signer.ts).
  * Every rejection becomes a fixed failure.
@@ -72,7 +74,11 @@ export async function promptThenSign(steps: PromptThenSign): Promise<Signed<Uint
   if (prompted === 'timed_out') steps.cancelMfa();
   if (typeof prompted === 'string') return fail(prompted);
   const verified = steps.now();
-  const signed = await step(steps.sign, steps.deadlineMs);
+  const asked = await step(steps.bytes, steps.deadlineMs);
+  if (typeof asked === 'string') return fail(asked);
+  const { value: bytes } = asked;
+  if (typeof bytes === 'string') return fail(bytes);
+  const signed = await step(() => steps.sign(bytes), steps.deadlineMs);
   if (typeof signed === 'string') return fail(signed);
   const timing = { mfaMs: verified - started, signMs: steps.now() - verified };
   return { ok: true, value: signed.value, timing };

@@ -1,7 +1,11 @@
+import type { CheckedTransaction } from '@voxsol/solana/verify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { signMessageSteps, signTransactionSteps, STEP_DEADLINE_MS } from '../sign-steps';
 import { checkedSend, throwawayWallet } from './checked-send';
 import { contactFor, depsWith, honestSigner } from './signers';
+
+/** Signs the transaction given, as it is, once the passkey has been given. */
+const asIs = (checked: CheckedTransaction) => () => Promise.resolve(checked);
 
 /** What Privy 3.52.1's promptMfa does when its wallet iframe isn't ready: never settles. */
 const never = () => new Promise<never>(() => undefined);
@@ -25,7 +29,7 @@ describe('signing needs an enrolled passkey or authenticator app', () => {
     const wallet = await throwawayWallet();
     const checked = await checkedSend(wallet.address);
     const { signer, steps } = honestSigner(wallet, { mfaEnrolled: false });
-    expect(await signTransactionSteps(depsWith(signer), checked)).toEqual({
+    expect(await signTransactionSteps(depsWith(signer), checked, asIs(checked))).toEqual({
       ok: false,
       failure: 'mfa_not_enrolled',
     });
@@ -51,7 +55,7 @@ describe('each signing step has a deadline', () => {
     const checked = await checkedSend(wallet.address);
     const { signer } = honestSigner(wallet, { signTransaction: never });
     let settled: unknown = 'pending';
-    void signTransactionSteps(depsWith(signer), checked).then((result) => {
+    void signTransactionSteps(depsWith(signer), checked, asIs(checked)).then((result) => {
       settled = result;
     });
     await vi.advanceTimersByTimeAsync(STEP_DEADLINE_MS - 1);

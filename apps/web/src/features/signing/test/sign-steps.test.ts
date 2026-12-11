@@ -1,9 +1,13 @@
 import { signBytes } from '@solana/kit';
-import type { CheckedTransaction } from '@voxsol/solana/verify';
+import { confirmSignedTransaction, type CheckedTransaction } from '@voxsol/solana/verify';
 import { describe, expect, it } from 'vitest';
 import { signMessageSteps, signTransactionSteps } from '../sign-steps';
 import { checkedSend, signLikePrivy, throwawayWallet } from './checked-send';
 import { FRIEND, contactFor, depsWith, honestSigner } from './signers';
+
+/** Signs the transaction given, as it is, once the passkey has been given. */
+const asIs = (checked: CheckedTransaction) => () => Promise.resolve(checked);
+
 const PRIVY_CANCEL = Object.assign(new Error('MFA canceled'), { type: 'client_error' });
 const PRIVY_MFA_FAILED = Object.assign(new Error('MFA verification failed, retry.'), {
   type: 'missing_or_invalid_mfa',
@@ -93,10 +97,41 @@ describe('signTransactionSteps', () => {
     const wallet = await throwawayWallet();
     const checked = await checkedSend(wallet.address);
     const { signer, steps } = honestSigner(wallet);
-    const result = await signTransactionSteps(depsWith(signer), checked);
+    const result = await signTransactionSteps(depsWith(signer), checked, asIs(checked));
     expect(steps).toEqual(['mfa', 'sign']);
     expect(result.ok && result.timing).toEqual({ mfaMs: 10, signMs: 10 });
     expect(result.ok && result.value).not.toBe(checked.transaction.wire);
+  });
+
+  it('signs the copy handed over once the passkey has been given', async () => {
+    const wallet = await throwawayWallet();
+    const [shown, fresh] = [await checkedSend(wallet.address), await checkedSend(wallet.address)];
+    const { signer, steps } = honestSigner(wallet);
+    const result = await signTransactionSteps(depsWith(signer), shown, () => {
+      steps.push('asked');
+      return Promise.resolve(fresh);
+    });
+    expect(steps).toEqual(['mfa', 'asked', 'sign']);
+    if (!result.ok) throw new Error(result.failure);
+    expect((await confirmSignedTransaction(fresh, result.value)).ok).toBe(true);
+    expect((await confirmSignedTransaction(shown, result.value)).ok).toBe(false);
+  });
+
+  it('signs nothing when no copy is handed over, or one the check did not pass', async () => {
+    const wallet = await throwawayWallet();
+    const checked = await checkedSend(wallet.address);
+    const { signer, steps } = honestSigner(wallet);
+    const none = () => Promise.resolve(null);
+    const lookalike = () => Promise.resolve(structuredClone<CheckedTransaction>(checked));
+    expect(await signTransactionSteps(depsWith(signer), checked, none)).toEqual({
+      ok: false,
+      failure: 'withheld',
+    });
+    expect(await signTransactionSteps(depsWith(signer), checked, lookalike)).toEqual({
+      ok: false,
+      failure: 'not_checked',
+    });
+    expect(steps).toEqual(['mfa', 'mfa']);
   });
 
   it('never asks the wallet about an object checkTransaction did not pass', async () => {
@@ -104,7 +139,7 @@ describe('signTransactionSteps', () => {
     const checked = await checkedSend(wallet.address);
     const lookalike = structuredClone<CheckedTransaction>(checked);
     const { signer, steps } = honestSigner(wallet);
-    expect(await signTransactionSteps(depsWith(signer), lookalike)).toEqual({
+    expect(await signTransactionSteps(depsWith(signer), lookalike, asIs(lookalike))).toEqual({
       ok: false,
       failure: 'not_checked',
     });
@@ -116,7 +151,7 @@ describe('signTransactionSteps', () => {
     const other = await throwawayWallet();
     const checked = await checkedSend(other.address);
     const { signer, steps } = honestSigner(wallet);
-    expect(await signTransactionSteps(depsWith(signer), checked)).toEqual({
+    expect(await signTransactionSteps(depsWith(signer), checked, asIs(checked))).toEqual({
       ok: false,
       failure: 'not_checked',
     });
@@ -135,7 +170,7 @@ describe('signTransactionSteps', () => {
           return { ...transaction, messageBytes: changed };
         }),
     });
-    expect(await signTransactionSteps(depsWith(signer), checked)).toEqual({
+    expect(await signTransactionSteps(depsWith(signer), checked, asIs(checked))).toEqual({
       ok: false,
       failure: 'changed_after_signing',
     });
@@ -148,7 +183,7 @@ describe('signTransactionSteps', () => {
     const { signer } = honestSigner(wallet, {
       signTransaction: (bytes) => signLikePrivy(bytes, stranger.keys, wallet.address),
     });
-    expect(await signTransactionSteps(depsWith(signer), checked)).toEqual({
+    expect(await signTransactionSteps(depsWith(signer), checked, asIs(checked))).toEqual({
       ok: false,
       failure: 'changed_after_signing',
     });
@@ -160,7 +195,7 @@ describe('signTransactionSteps', () => {
     const { signer, steps } = honestSigner(wallet, {
       promptMfa: () => Promise.reject(PRIVY_CANCEL),
     });
-    expect(await signTransactionSteps(depsWith(signer), checked)).toEqual({
+    expect(await signTransactionSteps(depsWith(signer), checked, asIs(checked))).toEqual({
       ok: false,
       failure: 'cancelled',
     });
@@ -171,7 +206,7 @@ describe('signTransactionSteps', () => {
     const wallet = await throwawayWallet();
     const checked = await checkedSend(wallet.address);
     const { signer, steps } = honestSigner(wallet);
-    expect(await signTransactionSteps(depsWith(signer, false), checked)).toEqual({
+    expect(await signTransactionSteps(depsWith(signer, false), checked, asIs(checked))).toEqual({
       ok: false,
       failure: 'not_supported',
     });
