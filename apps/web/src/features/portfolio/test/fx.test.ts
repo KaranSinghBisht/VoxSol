@@ -72,6 +72,24 @@ describe('createUsdRatesSource', () => {
     await expect(rates()).rejects.toBeInstanceOf(UpstreamError);
   });
 
+  it('pauses a minute after a cold-start timeout, then tries once', async () => {
+    const time = clock();
+    const timeout = new Error('The operation was aborted due to timeout');
+    timeout.name = 'TimeoutError';
+    const fetchImpl = frankfurter(timeout, table('2026-12-03', 91));
+    const rates = createUsdRatesSource({ fetch: fetchImpl, now: time.now });
+    await expect(rates()).rejects.toMatchObject({ source: 'frankfurter', failure: 'timeout' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    time.advance(MINUTE - 1);
+    await expect(rates()).rejects.toMatchObject({ failure: 'timeout' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+
+    time.advance(1);
+    expect((await rates()).rates.INR).toBe(91);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it('serves a stale table when a refresh fails, then pauses retries for a minute', async () => {
     const time = clock();
     const fetchImpl = frankfurter(table('2026-12-02', 90), DOWN, table('2026-12-03', 91));

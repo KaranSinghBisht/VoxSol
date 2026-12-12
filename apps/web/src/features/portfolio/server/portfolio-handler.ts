@@ -1,5 +1,5 @@
 import 'server-only';
-import { isAddress, type Address } from '@solana/kit';
+import type { Address } from '@solana/kit';
 import { TOKEN_SYMBOLS } from '@voxsol/intents';
 import type { EnvSource } from '@/features/auth/public-env';
 import type { AccessTokenVerifier } from '@/features/auth/server/access-token';
@@ -9,6 +9,7 @@ import {
   RETRY_AFTER_SECONDS,
   unavailable,
 } from '@/features/auth/server/request-auth';
+import { notConfiguredResponse } from '@/server/db-response';
 import { errorName } from '@/observability/error-detail';
 import { logServerError, type LogValue, type ServerLog } from '@/observability/server-log';
 import { isSupportedCurrency, type CurrencyCode } from '../currencies';
@@ -25,8 +26,10 @@ import { reportConfigProblem } from './config-report';
 import { readPortfolioKeys, type PortfolioKeys } from './env';
 import { portfolioBudget } from './portfolio-budget';
 import type { RequestBudget } from './request-budget';
+import { takeBalanceRefresh } from './balance-refresh';
 import { LIVE_SOURCES, type PortfolioSources } from './sources';
 import { UpstreamError } from './upstream';
+import { verifiedWallet, type WalletLookup } from './verified-wallet';
 
 export interface PortfolioRequestDeps {
   /** `process.env` in the route, a plain object in tests. */
@@ -41,6 +44,12 @@ export interface PortfolioRequestDeps {
    */
   readonly budget?: RequestBudget;
   readonly log?: ServerLog;
+  /**
+   * The signed-in user's verified wallet. Defaults to the users table
+   * (verified-wallet.ts). Tests and the live rehearsal pass a wallet they
+   * already hold, so they never open a database.
+   */
+  readonly walletOf?: (privyUserId: string) => Promise<WalletLookup>;
 }
 
 /** The mint that prices each supported token; SOL's is wrapped SOL. */
@@ -53,28 +62,23 @@ const PRICE_MINTS = TOKEN_SYMBOLS.map((symbol) => TOKENS[symbol].mint);
  */
 type PortfolioAnswer = Holdings & { readonly asOf: string };
 
-interface PortfolioQuery {
-  readonly address: Address;
-  readonly currency: CurrencyCode;
-  /** `fresh=1`: skip the balances kept for this address, as the app asks right after a send. */
-  readonly fresh: boolean;
-}
-
 /**
- * GET /api/portfolio?address=<base58>&currency=<code>[&fresh=1]: a wallet's balances,
- * valued in one of the supported currencies. Signed-in users only, checked
- * exactly as /api/me checks them, and each within a request budget (429
- * with Retry-After once it is spent). Never cached by the browser; upstream
+ * GET /api/portfolio?currency=<code>: the signed-in user's balances, valued
+ * in one of the supported currencies. Signed-in users only, checked exactly
+ * as /api/me checks them, and each within a request budget (429 with
+ * Retry-After once it is spent). Never cached by the browser; upstream
  * faults are logged without URLs, keys or bodies.
  *
- * Only a balance failure fails the request (502), and only a missing or
- * malformed Helius key is "not configured" (503). Without prices, an
- * exchange rate or a usable Jupiter key, the balances still come back,
- * unvalued, with `pricesUnavailable` set. USD never asks for exchange rates.
+ * The wallet is the one on the user record, never a query parameter, so the
+ * address does not land in the host's request log. A user with no verified
+ * wallet is refused. Only a balance failure fails the request (502), and
+ * only a missing or malformed Helius key is unavailable (503). Without
+ * prices, an exchange rate or a usable Jupiter key, the balances still come
+ * back, unvalued, with `pricesUnavailable` set. USD never asks for exchange
+ * rates.
  *
- * Balances are public chain data, so for now any signed-in user may ask
- * about any valid address. With the users table, this gets bound to the
- * user's own wallet.
+ * After this server records the user's own send or swap as final, the next
+ * read skips the balance cache once. A query cannot ask for that.
  */
 export async function handlePortfolioRequest(
   request: Request,
@@ -87,10 +91,13 @@ export async function handlePortfolioRequest(
   const budget = await (deps.budget ?? portfolioBudget(deps.env))(auth.userId);
   if (!budget.ok) return tooManyRequests(budget.retryAfterSeconds);
 
-  const query = readQuery(new URL(request.url).searchParams);
-  if (query === null) {
+  const currency = readQuery(new URL(request.url).searchParams);
+  if (currency === null) {
     return Response.json({ error: 'bad_request' }, { status: 400, headers: NO_STORE });
   }
+  const lookup = deps.walletOf ?? ((id: string) => verifiedWallet(id, deps.env, log));
+  const wallet = await lookup(auth.userId);
+  if (!wallet.ok) return walletRefusal(wallet.reason);
 
   const keys = readPortfolioKeys(deps.env);
   if (!keys.ok) {
@@ -103,23 +110,36 @@ export async function handlePortfolioRequest(
 
   // The browser may have left while the token was checked: then start nothing.
   if (request.signal.aborted) return browserGone();
-  const holdings = loadHoldings(query, keys.keys, deps.sources ?? LIVE_SOURCES, log);
+  const holdings = loadHoldings(
+    wallet.address,
+    currency,
+    keys.keys,
+    deps.sources ?? LIVE_SOURCES,
+    log,
+  );
   return respond(holdings, request.signal, log);
 }
 
 /**
- * One valid Solana address and one supported currency code, each given
- * exactly once, and optionally `fresh=1` once. The request budget already
- * bounds how often anyone can make the server read balances anew.
+ * One supported currency code, given exactly once. Any other parameter,
+ * including an address or a cache flag, is refused: the wallet comes from
+ * the user record, and only this server decides when to skip the cache.
  */
-function readQuery(params: URLSearchParams): PortfolioQuery | null {
-  const address = onlyValue(params, 'address');
+function readQuery(params: URLSearchParams): CurrencyCode | null {
   const currency = onlyValue(params, 'currency');
-  if (address === null || !isAddress(address)) return null;
   if (currency === null || !isSupportedCurrency(currency)) return null;
-  const fresh = params.getAll('fresh');
-  if (fresh.length > 1 || (fresh.length === 1 && fresh[0] !== '1')) return null;
-  return { address, currency, fresh: fresh.length === 1 };
+  for (const name of params.keys()) {
+    if (name !== 'currency') return null;
+  }
+  return currency;
+}
+
+function walletRefusal(reason: 'none' | 'not_configured' | 'unavailable'): Response {
+  if (reason === 'none') {
+    return Response.json({ error: 'wallet_required' }, { status: 403, headers: NO_STORE });
+  }
+  if (reason === 'not_configured') return notConfiguredResponse();
+  return unavailable();
 }
 
 function onlyValue(params: URLSearchParams, name: string): string | null {
@@ -152,13 +172,14 @@ async function respond(
 }
 
 async function loadHoldings(
-  { address, currency, fresh }: PortfolioQuery,
+  address: Address,
+  currency: CurrencyCode,
   keys: PortfolioKeys,
   sources: PortfolioSources,
   log: ServerLog,
 ): Promise<PortfolioAnswer> {
   const [balances, valuation] = await Promise.all([
-    loadBalances(address, keys.helius, fresh, sources, log),
+    loadBalances(address, keys.helius, sources, log),
     loadValuation(currency, keys.jupiter, sources, log),
   ]);
   const holdings =
@@ -173,13 +194,13 @@ async function loadHoldings(
 async function loadBalances(
   address: Address,
   heliusKey: string,
-  fresh: boolean,
   sources: PortfolioSources,
   log: ServerLog,
 ): Promise<WalletBalances> {
   try {
-    // Only a fresh read says so: an ordinary one calls the source exactly as before.
-    return await (fresh
+    // Only a read this server marked, after a final send or swap, skips the cache.
+    const refresh = takeBalanceRefresh(address);
+    return await (refresh
       ? sources.balances(address, heliusKey, { fresh: true })
       : sources.balances(address, heliusKey));
   } catch (error) {

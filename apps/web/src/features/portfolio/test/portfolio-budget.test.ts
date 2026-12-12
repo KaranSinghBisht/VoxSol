@@ -1,3 +1,4 @@
+import { address } from '@solana/kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AccessTokenVerifier } from '@/features/auth/server/access-token';
 import type { ServerLog } from '@/observability/server-log';
@@ -7,6 +8,7 @@ import {
   type BudgetSelectorDeps,
 } from '../server/portfolio-budget';
 import { handlePortfolioRequest } from '../server/portfolio-handler';
+import type { WalletLookup } from '../server/verified-wallet';
 import { createRequestBudget } from '../server/request-budget';
 import type { BudgetStore } from '../server/shared-budget';
 import type { PortfolioSources } from '../server/sources';
@@ -115,12 +117,16 @@ describe('handlePortfolioRequest without Upstash configured', () => {
       verifierFor: () => verify,
       sources,
       log: vi.fn<ServerLog>(),
+      walletOf: (): Promise<WalletLookup> =>
+        Promise.resolve({
+          ok: true,
+          address: address('7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU'),
+        }),
     };
     const request = () =>
-      new Request(
-        'http://localhost:3000/api/portfolio?address=7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU&currency=USD',
-        { headers: { authorization: 'Bearer token-1' } },
-      );
+      new Request('http://localhost:3000/api/portfolio?currency=USD', {
+        headers: { authorization: 'Bearer token-1' },
+      });
     const statuses: number[] = [];
     for (let i = 0; i < 10; i += 1) {
       statuses.push((await handlePortfolioRequest(request(), deps)).status);

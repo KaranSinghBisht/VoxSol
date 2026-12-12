@@ -1,5 +1,6 @@
 import 'server-only';
 import type { FinalizedTransaction } from '@/features/chain/swap-reads';
+import { markBalanceRefresh } from '@/features/portfolio/server/balance-refresh';
 import type { SwapStatusJson } from '../contract';
 import { feePaidBy, legsOf, transactionIdOf } from '../landed';
 import type { IssuedSwap, StoredSwap, SwapServerDeps, SwapSettlement, SwapUser } from './deps';
@@ -56,6 +57,7 @@ async function recordLanded(
       ? { status: 'failed', code: 'transaction_failed', slot: transaction.slot, ledger }
       : { status: 'finalized', slot: transaction.slot, ledger },
   );
+  rememberFinal(wallet, status);
   return {
     status,
     signature: proposal.signature,
@@ -87,8 +89,14 @@ async function recordUnread(
       ? { status: 'failed', code: 'transaction_failed', slot: landed.slot, ledger }
       : { status: 'finalized', slot: landed.slot, ledger },
   );
+  rememberFinal(context.wallet, status);
   const failure = landed.failed ? 'transaction_failed' : null;
   return { status, signature, transactionId: signature, failure };
+}
+
+/** A final swap, and only a final one, drops this instance's cached balances for the wallet. */
+function rememberFinal(wallet: string, status: 'finalized' | 'failed'): void {
+  if (status === 'finalized') markBalanceRefresh(wallet);
 }
 
 /** Proven never to have landed and never to be able to: failed, nothing swapped, no fee paid. */

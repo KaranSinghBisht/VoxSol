@@ -44,14 +44,14 @@ export function inFlight(open: readonly StoredSend[]): boolean {
  */
 async function settleListed(
   deps: SendServerDeps,
-  userId: string,
+  user: SendUser,
   open: readonly StoredSend[],
 ): Promise<void> {
   const submitted = open.filter((send) => send.status === 'submitted');
   for (const send of submitted.slice(0, MAX_SETTLED_PER_LIST)) {
     if (send.transactionSignature === null) continue;
     try {
-      await settleSubmitted(deps, userId, send, send.transactionSignature);
+      await settleSubmitted(deps, user.id, send, send.transactionSignature, user.wallet);
     } catch (error) {
       if (!(error instanceof ChainFault)) throw error;
       deps.log('send.settle_skipped', { step: 'open_sends', error: describeError(error.cause) });
@@ -66,7 +66,7 @@ async function openSends(user: SendUser, deps: SendServerDeps): Promise<SendResu
     .map((send) => openSendOf(send, now))
     .filter((send) => send !== null)
     .slice(0, MAX_OPEN_SENDS);
-  await settleListed(deps, user.id, open);
+  await settleListed(deps, user, open);
   return answer({ sends });
 }
 

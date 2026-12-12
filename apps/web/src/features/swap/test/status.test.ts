@@ -1,6 +1,7 @@
 import { getBase58Decoder, getBase64Encoder, getTransactionDecoder } from '@solana/kit';
 import { TOKENS } from '@voxsol/intents/tokens';
 import { describe, expect, it } from 'vitest';
+import { takeBalanceRefresh } from '@/features/portfolio/server/balance-refresh';
 import { listOpenSwaps } from '../server/open-swaps';
 import { planSwap } from '../server/plan';
 import { swapStatus } from '../server/status';
@@ -107,6 +108,9 @@ describe('swapStatus settles a submitted swap only on the chain’s word', () =>
       kind: 'outcome',
       data: { status: 'finalized' },
     });
+    const wallet = world.user.wallet;
+    if (wallet === null) throw new Error('fixture has no wallet');
+    expect(takeBalanceRefresh(wallet)).toBe(true);
     // Settled once: a second read writes nothing more.
     await status(world, id);
     expect(world.store.ledger).toHaveLength(1);

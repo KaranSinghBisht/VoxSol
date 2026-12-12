@@ -9,7 +9,7 @@ const FRANKFURTER_LATEST = 'https://api.frankfurter.dev/v1/latest?base=USD';
 const FRESH_FOR_MS = 60 * 60 * 1000;
 /** If a refresh fails, a table up to 72 hours old (a long weekend) still serves. */
 const STALE_LIMIT_MS = 72 * 60 * 60 * 1000;
-/** After a failed refresh, the stale table serves for a minute before the next try, so an outage doesn't add a timeout to every request. */
+/** After a failed refresh, wait a minute before calling again, even when nothing is cached, so an outage doesn't add a timeout to every request. */
 const RETRY_PAUSE_MS = 60 * 1000;
 
 const RatesResponse = z.object({
@@ -39,7 +39,9 @@ interface CachedRates {
 /**
  * USD exchange rates, cached in memory: fresh for an hour, then refetched.
  * Concurrent requests share one refetch. When a refetch fails, the last table
- * serves while it is under 72 hours old; past that, the call fails.
+ * serves while it is under 72 hours old; past that, the call fails. With
+ * nothing cached, the next minute fails at once instead of waiting out
+ * another timeout.
  */
 export function createUsdRatesSource(options: UsdRatesSourceOptions = {}): () => Promise<UsdRates> {
   const now = options.now ?? Date.now;
@@ -58,7 +60,10 @@ export function createUsdRatesSource(options: UsdRatesSourceOptions = {}): () =>
     const age = cached === null ? Number.POSITIVE_INFINITY : now() - cached.fetchedAt;
     if (cached !== null && age < FRESH_FOR_MS) return cached.rates;
     const fallback = cached !== null && age < STALE_LIMIT_MS ? cached.rates : null;
-    if (fallback !== null && now() - failedAt < RETRY_PAUSE_MS) return fallback;
+    if (now() - failedAt < RETRY_PAUSE_MS) {
+      if (fallback !== null) return fallback;
+      throw new UpstreamError('frankfurter', 'timeout', 'retry paused');
+    }
 
     pending ??= refresh().finally(() => {
       pending = null;

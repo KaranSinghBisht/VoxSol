@@ -1,6 +1,7 @@
 import { Intent, containsAddressLike } from '@voxsol/intents';
 import { describe, expect, it } from 'vitest';
-import { CommandContext, parseCommand } from '../src';
+import { CommandContext, MAX_COMMAND_LENGTH, parseCommand } from '../src';
+import { tokenize } from '../src/text/tokenize';
 
 const BOOK: CommandContext = { contacts: ['Mummy', 'Papa', 'Rahul bhai', 'Seema', 'माँ', 'Sol'] };
 const ADDRESS = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
@@ -129,45 +130,78 @@ const CHANGES_MEANING: readonly (readonly [readonly string[], 'anywhere' | 'befo
 const insert = (words: readonly string[], at: number, noise: readonly string[]): string =>
   [...words.slice(0, at), ...noise, ...words.slice(at)].join(' ');
 
+/**
+ * Not a speed bound: the length cap bounds the work, and a busy machine
+ * parses these in well under a second. This only ends a hang, which no
+ * limit at all would leave running until the CI job times out.
+ */
+const HANG_LIMIT_MS = 120_000;
+
+function withinCap(text: string): void {
+  expect(text.length, text).toBeLessThanOrEqual(MAX_COMMAND_LENGTH);
+  expect(tokenize(text).length, text).toBeLessThanOrEqual(text.length);
+}
+
 const isAction = (intent: Intent): boolean => intent.type === 'send' || intent.type === 'swap';
 
 describe('harmless noise gives the original intent back', () => {
-  it('for 200 plain commands', () => {
-    const random = seeded(1);
-    for (let i = 0; i < 200; i += 1) {
-      const command = plainCommand(random);
-      const text = command.words.join(' ');
-      expect(parseCommand(text, BOOK), text).toEqual(command.intent);
-    }
+  it(
+    'for 200 plain commands',
+    () => {
+      const random = seeded(1);
+      for (let i = 0; i < 200; i += 1) {
+        const command = plainCommand(random);
+        const text = command.words.join(' ');
+        withinCap(text);
+        expect(parseCommand(text, BOOK), text).toEqual(command.intent);
+      }
+    },
+    HANG_LIMIT_MS,
+  );
+
+  it('refuses a command longer than the length cap', () => {
+    const text = `Mummy ko 5 USDC bhejo ${'yaar '.repeat(100)}`;
+    expect(text.length).toBeGreaterThan(MAX_COMMAND_LENGTH);
+    expect(parseCommand(text, BOOK)).toEqual({ type: 'unknown', reason: 'not_understood' });
   });
 
-  it('for 2,000 commands with fillers and punctuation between their phrases', () => {
-    const random = seeded(2);
-    for (let i = 0; i < 2000; i += 1) {
-      const command = plainCommand(random);
-      const text = insert(command.words, pick(random, command.gaps), [pick(random, HARMLESS)]);
-      expect(parseCommand(text, BOOK), text).toEqual(command.intent);
-    }
-  }, 30_000);
+  it(
+    'for 2,000 commands with fillers and punctuation between their phrases',
+    () => {
+      const random = seeded(2);
+      for (let i = 0; i < 2000; i += 1) {
+        const command = plainCommand(random);
+        const text = insert(command.words, pick(random, command.gaps), [pick(random, HARMLESS)]);
+        withinCap(text);
+        expect(parseCommand(text, BOOK), text).toEqual(command.intent);
+      }
+    },
+    HANG_LIMIT_MS,
+  );
 });
 
 describe('noise that changes the meaning never gives an action', () => {
-  it('for 3,000 commands with a negation, condition, question, time, modifier, symbol, second person, ruled-out token or stray word', () => {
-    const random = seeded(42);
-    for (let i = 0; i < 3000; i += 1) {
-      const command = plainCommand(random);
-      const [noise, where] = pick(random, CHANGES_MEANING);
-      const at =
-        where === 'beforeAmount'
-          ? command.amountAt
-          : Math.floor(random() * (command.words.length + 1));
-      const text = insert(command.words, at, noise);
-      const intent = parseCommand(text, BOOK);
-      expect(Intent.parse(intent), text).toEqual(intent);
-      expect(containsAddressLike(JSON.stringify(intent)), text).toBe(false);
-      expect(isAction(intent), `${text} gave ${JSON.stringify(intent)}`).toBe(false);
-    }
-  }, 30_000);
+  it(
+    'for 3,000 commands with a negation, condition, question, time, modifier, symbol, second person, ruled-out token or stray word',
+    () => {
+      const random = seeded(42);
+      for (let i = 0; i < 3000; i += 1) {
+        const command = plainCommand(random);
+        const [noise, where] = pick(random, CHANGES_MEANING);
+        const at =
+          where === 'beforeAmount'
+            ? command.amountAt
+            : Math.floor(random() * (command.words.length + 1));
+        const text = insert(command.words, at, noise);
+        withinCap(text);
+        const intent = parseCommand(text, BOOK);
+        expect(Intent.parse(intent), text).toEqual(intent);
+        expect(containsAddressLike(JSON.stringify(intent)), text).toBe(false);
+        expect(isAction(intent), `${text} gave ${JSON.stringify(intent)}`).toBe(false);
+      }
+    },
+    HANG_LIMIT_MS,
+  );
 });
 
 describe('names, addresses and amounts', () => {

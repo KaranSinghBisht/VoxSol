@@ -105,6 +105,9 @@ describe('ContactName: numbers and length', () => {
     ['an en-dashed phone number', '98765–43210'],
     ['Devanagari digits', '९८७६५४३२१०'],
     ['a name with a long number', 'Ravi 123456'],
+    ['digits split by an underscore', '98765_43210'],
+    ['digits split by a slash', '98765/43210'],
+    ['digits split by a comma', '98765,43210'],
   ])('rejects %s', (_label, name) => {
     expect(accepts(name)).toBe(false);
   });
@@ -143,7 +146,15 @@ describe('detectors', () => {
   it('spots six or more digits, with or without separators', () => {
     expect(containsLongDigitRun('123456')).toBe(true);
     expect(containsLongDigitRun('12 34 56')).toBe(true);
+    expect(containsLongDigitRun('98765_43210')).toBe(true);
+    expect(containsLongDigitRun('98765/43210')).toBe(true);
+    expect(containsLongDigitRun('98765,43210')).toBe(true);
+    expect(containsLongDigitRun('98765\u200B43210')).toBe(true);
+    expect(containsLongDigitRun('1_2_3_4_5_6')).toBe(true);
     expect(containsLongDigitRun('12345')).toBe(false);
+    expect(containsLongDigitRun('1_2_3_4_5')).toBe(false);
     expect(containsLongDigitRun('Flat 101 Tower 22')).toBe(false);
+    expect(containsLongDigitRun('Flat 12')).toBe(false);
+    expect(containsLongDigitRun('Ravi 2')).toBe(false);
   });
 });

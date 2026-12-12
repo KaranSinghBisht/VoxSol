@@ -5,7 +5,6 @@ import type { Address } from '@solana/kit';
 import { checkTransaction } from '@voxsol/solana/verify';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { BrowserChain } from '@/features/chain/browser-chain';
-import { requestFreshBalances } from '@/features/portfolio/fresh-balances';
 import { lifeBoundOn } from './life-bound';
 import { createSendApi } from './send-api';
 import { createSendController, type SendController } from './send-controller';
@@ -50,7 +49,7 @@ function makeController({ wallet, chain }: SendControllerOptions): SendControlle
     now: Date.now,
     schedule,
     onFinalized: () => {
-      requestFreshBalances(wallet);
+      // The server drops this wallet's balance cache when it records the send as final.
     },
     signed: signedMemory(),
     lock: browserSendLock(),
@@ -61,8 +60,7 @@ function makeController({ wallet, chain }: SendControllerOptions): SendControlle
  * The wallet's send controller, from the slot the signed-in view holds
  * (made here the first time Send opens), wired to the page: the send
  * routes with the session's token, checkTransaction and the reads after
- * signing on this browser's own RPC, the real clock and timers, fresh
- * balances for the portfolio once a send is final, and the signatures it
+ * signing on this browser's own RPC, the real clock and timers, and the signatures it
  * made in local storage. Leaving the section keeps it; the signed-in view
  * disposes it when the wallet changes. Each time the section opens on the
  * form, it asks for open sends, so a reload mid-send picks the send up.

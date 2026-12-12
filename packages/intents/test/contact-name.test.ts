@@ -23,6 +23,8 @@ describe('contactNameProblem: valid names', () => {
     '...Ravi',
     'Batch 2019 Rohan',
     'Prof. Sharma',
+    'Flat 12',
+    'Ravi 2',
   ])('accepts %s', (name) => {
     expect(contactNameProblem(name)).toBeNull();
   });
@@ -51,6 +53,10 @@ describe('contactNameProblem: the rule each name breaks', () => {
     ['7xKX···gAsU', 'address'],
     ['9876543210', 'long_number'],
     ['Ravi +91 98765 43210', 'long_number'],
+    ['98765_43210', 'long_number'],
+    ['98765/43210', 'long_number'],
+    ['98765,43210', 'long_number'],
+    ['98765\u200B43210', 'hidden_character'],
     [' Mom', 'not_normalized'],
     ['Mom ', 'not_normalized'],
     ['Ｍｏｍ', 'not_normalized'],

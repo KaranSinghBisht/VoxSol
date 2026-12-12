@@ -1,7 +1,9 @@
+import { address } from '@solana/kit';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessTokenResult, AccessTokenVerifier } from '@/features/auth/server/access-token';
 import type { ServerLog } from '@/observability/server-log';
 import { handlePortfolioRequest, type PortfolioRequestDeps } from '../server/portfolio-handler';
+import type { WalletLookup } from '../server/verified-wallet';
 import { createRequestBudget } from '../server/request-budget';
 import type { PortfolioSources } from '../server/sources';
 import { UpstreamError } from '../server/upstream';
@@ -60,12 +62,13 @@ function setup(overrides: Partial<PortfolioRequestDeps> = {}) {
     // Each test gets a budget of its own, so none spends another's.
     budget: createRequestBudget({ burst: 10, perMinute: 30 }),
     log,
+    walletOf: (): Promise<WalletLookup> => Promise.resolve({ ok: true, address: address(WALLET) }),
     ...overrides,
   };
   return { deps, log, verify, sources };
 }
 
-const VALID = `?address=${WALLET}&currency=INR`;
+const VALID = '?currency=INR';
 
 describe('handlePortfolioRequest: sign-in', () => {
   it('answers a request with no token with a bare Bearer challenge, fetching nothing', async () => {
@@ -108,15 +111,15 @@ describe('handlePortfolioRequest: query', () => {
   it.each([
     ['no query', ''],
     ['no currency', `?address=${WALLET}`],
-    ['no address', '?currency=INR'],
+    ['an address in the query', `?address=${WALLET}&currency=INR`],
     ['an Ethereum address', '?address=0x52908400098527886E0F7030069857D2E4169EE7&currency=INR'],
     ['an address with a character outside base58', `?address=0${WALLET.slice(1)}&currency=INR`],
     ['an address too short to be 32 bytes', `?address=${WALLET.slice(0, 31)}&currency=INR`],
     ['base58 that decodes to more than 32 bytes', `?address=${'z'.repeat(44)}&currency=INR`],
-    ['an unsupported currency', `?address=${WALLET}&currency=BGN`],
-    ['a currency in lower case', `?address=${WALLET}&currency=inr`],
-    ['two addresses', `?address=${WALLET}&address=${WALLET}&currency=INR`],
-    ['two currencies', `?address=${WALLET}&currency=INR&currency=USD`],
+    ['an unsupported currency', '?currency=BGN'],
+    ['a currency in lower case', '?currency=inr'],
+    ['two currencies', '?currency=INR&currency=USD'],
+    ['a client cache flag', '?currency=INR&fresh=1'],
   ])('answers 400 for %s, fetching nothing', async (_label, query) => {
     const { deps, sources } = setup();
     const response = await handlePortfolioRequest(get(query), deps);
@@ -157,7 +160,7 @@ describe('handlePortfolioRequest: answers', () => {
 
   it('values USD at a rate of 1 without asking for exchange rates', async () => {
     const { deps, sources } = setup();
-    const response = await handlePortfolioRequest(get(`?address=${WALLET}&currency=USD`), deps);
+    const response = await handlePortfolioRequest(get('?currency=USD'), deps);
     const body = (await response.json()) as { currency: string; total: number };
     expect(body).toMatchObject({ currency: 'USD', fxDate: null, total: 410 });
     expect(sources.usdRates).not.toHaveBeenCalled();
@@ -166,7 +169,7 @@ describe('handlePortfolioRequest: answers', () => {
   it('values USD even while exchange rates are down', async () => {
     const { deps, log, sources } = setup();
     vi.mocked(sources.usdRates).mockRejectedValue(new UpstreamError('frankfurter', 'timeout', 'x'));
-    const response = await handlePortfolioRequest(get(`?address=${WALLET}&currency=USD`), deps);
+    const response = await handlePortfolioRequest(get('?currency=USD'), deps);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ total: 410, pricesUnavailable: false });
     expect(log).not.toHaveBeenCalled();
@@ -329,7 +332,7 @@ describe('handlePortfolioRequest: server faults', () => {
   it('answers in US dollars without the Jupiter key too, asking for no exchange rate', async () => {
     const { deps, sources } = setup();
     const env = { NEXT_PUBLIC_PRIVY_APP_ID: APP_ID, HELIUS_API_KEY: HELIUS_KEY };
-    const response = await handlePortfolioRequest(get(`?address=${WALLET}&currency=USD`), {
+    const response = await handlePortfolioRequest(get('?currency=USD'), {
       ...deps,
       env,
     });
@@ -346,4 +349,54 @@ describe('handlePortfolioRequest: server faults', () => {
       await expect(handlePortfolioRequest(get(VALID), deps)).rejects.toThrow('bug');
     },
   );
+});
+
+const OTHER = '9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM';
+
+describe('handlePortfolioRequest: the signed-in wallet', () => {
+  it('reads the verified wallet and never an address from the query', async () => {
+    const { deps, sources } = setup();
+    const response = await handlePortfolioRequest(get('?currency=INR'), {
+      ...deps,
+      walletOf: (): Promise<WalletLookup> =>
+        Promise.resolve({ ok: true, address: address(WALLET) }),
+    });
+    expect(response.status).toBe(200);
+    expect(sources.balances).toHaveBeenCalledWith(WALLET, HELIUS_KEY);
+  });
+
+  it('refuses a signed-in user who has no verified wallet, fetching nothing', async () => {
+    const { deps, sources } = setup();
+    const response = await handlePortfolioRequest(get('?currency=INR'), {
+      ...deps,
+      walletOf: (): Promise<WalletLookup> => Promise.resolve({ ok: false, reason: 'none' }),
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ error: 'wallet_required' });
+    expect(sources.balances).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 when the query names an address, and does not fetch that address', async () => {
+    const { deps, sources } = setup();
+    const response = await handlePortfolioRequest(get(`?address=${OTHER}&currency=INR`), {
+      ...deps,
+      walletOf: (): Promise<WalletLookup> =>
+        Promise.resolve({ ok: true, address: address(WALLET) }),
+    });
+    expect(response.status).toBe(400);
+    expect(sources.balances).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 not_configured when there is no database to read the user from', async () => {
+    const { deps, sources, log } = setup();
+    const response = await handlePortfolioRequest(get('?currency=INR'), {
+      ...deps,
+      walletOf: undefined,
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'not_configured' });
+    expect(sources.balances).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith('portfolio.user_unavailable', { reason: 'url_missing' });
+  });
 });

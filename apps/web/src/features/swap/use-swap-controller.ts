@@ -5,7 +5,6 @@ import type { Address } from '@solana/kit';
 import { checkTransaction } from '@voxsol/solana/verify';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { BrowserChain } from '@/features/chain/browser-chain';
-import { requestFreshBalances } from '@/features/portfolio/fresh-balances';
 import { lifeBoundOn } from '@/features/send/life-bound';
 import { browserSendLock } from '@/features/send/send-lock';
 import type { SendSlot } from '@/features/send/send-slot';
@@ -48,7 +47,7 @@ function makeController({ wallet, chain }: SwapControllerOptions): SwapControlle
     now: Date.now,
     schedule,
     onFinalized: () => {
-      requestFreshBalances(wallet);
+      // The server drops this wallet's balance cache when it records the swap as final.
     },
     memory: swapMemory(),
     lock: browserSendLock(),
@@ -59,7 +58,7 @@ function makeController({ wallet, chain }: SwapControllerOptions): SwapControlle
  * The wallet's swap controller, from the slot the signed-in view holds,
  * wired to the page: the swap routes with the session's token, the check,
  * the oracle and the reads after signing on this browser's own RPC, the
- * real clock, fresh balances once a swap is final, and the signatures it
+ * real clock, and the signatures it
  * made in local storage. Each time the section opens on the form it asks
  * for open swaps, so a reload mid-swap picks it up.
  */

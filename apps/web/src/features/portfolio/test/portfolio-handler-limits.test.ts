@@ -1,3 +1,4 @@
+import { address } from '@solana/kit';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessTokenVerifier } from '@/features/auth/server/access-token';
 import type { ServerLog } from '@/observability/server-log';
@@ -5,6 +6,7 @@ import type { UsdPrices, WalletBalances } from '../holdings';
 import { fetchWalletBalances } from '../server/helius';
 import { fetchUsdPrices } from '../server/jupiter';
 import { handlePortfolioRequest, type PortfolioRequestDeps } from '../server/portfolio-handler';
+import type { WalletLookup } from '../server/verified-wallet';
 import { createRequestBudget, type RequestBudget } from '../server/request-budget';
 import { cachedSources, type PortfolioSources } from '../server/sources';
 import type { Fetch } from '../server/upstream';
@@ -16,7 +18,7 @@ const WALLET = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 /** Placeholders in the right shapes. Neither is a real key. */
 const HELIUS_KEY = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const JUPITER_KEY = 'jup-test-key-0123456789';
-const VALID = `?address=${WALLET}&currency=INR`;
+const VALID = '?currency=INR';
 
 const BALANCES: WalletBalances = { lamports: 1_000_000_000n, tokenAccounts: [] };
 const PRICES: UsdPrices = new Map([[TOKENS.SOL.mint, { usdPrice: 200, change24hPct: 1 }]]);
@@ -52,6 +54,7 @@ function setup(overrides: Partial<PortfolioRequestDeps> = {}) {
     sources: stubSources(),
     budget: createRequestBudget({ burst: 10, perMinute: 30 }),
     log,
+    walletOf: (): Promise<WalletLookup> => Promise.resolve({ ok: true, address: address(WALLET) }),
     ...overrides,
   };
   return { deps, log };
@@ -158,7 +161,7 @@ describe('handlePortfolioRequest: a browser that leaves', () => {
     const upstream = stubSources();
     const { deps } = setup({ sources: cachedSources(upstream) });
     await handlePortfolioRequest(get(), deps);
-    const switched = await handlePortfolioRequest(get(`?address=${WALLET}&currency=USD`), deps);
+    const switched = await handlePortfolioRequest(get('?currency=USD'), deps);
     expect(await switched.json()).toMatchObject({ currency: 'USD', total: 200 });
     expect(upstream.balances).toHaveBeenCalledTimes(1);
     expect(upstream.usdPrices).toHaveBeenCalledTimes(1);

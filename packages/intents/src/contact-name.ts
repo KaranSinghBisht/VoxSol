@@ -28,8 +28,8 @@ import {
 const HIDDEN_CHARACTER =
   /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u{2800}\u{1680}\u{2028}\u{2029}\u{D800}-\u{DFFF}\u{FFFD}]/u;
 
-/** Six or more digits in any script, even with spaces, dots, dashes, plus signs or brackets between them. */
-const LONG_DIGIT_RUN = /\p{Nd}(?:[\s().+\p{Pd}]*\p{Nd}){5,}/u;
+/** Six or more digits in any script, even with spaces, dots, dashes, plus signs, brackets, underscores, slashes, commas or format characters between them. */
+const LONG_DIGIT_RUN = /\p{Nd}(?:[\s().,+/_\p{Pd}\p{Cf}]*\p{Nd}){5,}/u;
 
 export const MAX_CONTACT_NAME_LENGTH = 64;
 

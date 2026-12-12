@@ -1,4 +1,6 @@
 import 'server-only';
+import type { Address } from '@solana/kit';
+import { markBalanceRefresh } from '@/features/portfolio/server/balance-refresh';
 import type { SendStatusJson } from '../contract';
 import type { Landed, SendServerDeps, SendUser, StoredSend } from './deps';
 import { statusOf } from './proposal-status';
@@ -30,9 +32,12 @@ async function recordLanded(
   proposal: StoredSend,
   signature: string,
   landed: Landed,
+  wallet: Address | null,
 ): Promise<SendStatusJson> {
   if (!landed.failed) {
     await deps.store.finalize(userId, proposal.id, signature, landed.slot);
+    // The portfolio cache lives on this instance. A job on another one has no wallet here.
+    if (wallet !== null) markBalanceRefresh(wallet);
     return { status: 'finalized', signature, failure: null };
   }
   const failure = { code: 'transaction_failed', signature, slot: landed.slot };
@@ -75,11 +80,12 @@ async function neverLanded(
   proposal: StoredSend,
   signature: string,
   pastBy: bigint,
+  wallet: Address | null,
 ): Promise<SendStatusJson> {
   if (pastBy > STATUS_HISTORY_BLOCKS) {
     const archived = await fromChain(() => deps.chain.archivedTransaction(signature));
     if (archived.state === 'finalized') {
-      return recordLanded(deps, userId, proposal, signature, archived);
+      return recordLanded(deps, userId, proposal, signature, archived, wallet);
     }
   }
   const failure = { code: 'expired_unlanded', signature, slot: null };
@@ -102,23 +108,28 @@ export async function settleSubmitted(
   userId: string,
   proposal: StoredSend,
   signature: string,
+  wallet: Address | null = null,
 ): Promise<SendStatusJson> {
   const seen = await fromChain(() => deps.chain.signatureStatus(signature));
-  if (seen.state === 'finalized') return recordLanded(deps, userId, proposal, signature, seen);
+  if (seen.state === 'finalized') {
+    return recordLanded(deps, userId, proposal, signature, seen, wallet);
+  }
   if (seen.state === 'pending') return STILL_CONFIRMING(signature);
   const last = await lastLandingHeight(deps, userId, proposal);
   if (last === null) return STILL_CONFIRMING(signature);
   const point = await fromChain(() => deps.chain.finalizedPoint());
   if (point.height <= last) return STILL_CONFIRMING(signature);
   const again = await fromChain(() => deps.chain.signatureStatus(signature));
-  if (again.state === 'finalized') return recordLanded(deps, userId, proposal, signature, again);
+  if (again.state === 'finalized') {
+    return recordLanded(deps, userId, proposal, signature, again, wallet);
+  }
   if (again.state === 'pending') return STILL_CONFIRMING(signature);
   if (again.contextSlot < point.slot) {
     throw new ChainFault(
       new RangeError('The status came from a node behind the finalized height.'),
     );
   }
-  return neverLanded(deps, userId, proposal, signature, point.height - last);
+  return neverLanded(deps, userId, proposal, signature, point.height - last, wallet);
 }
 
 async function status(
@@ -132,7 +143,7 @@ async function status(
   if (proposal.status !== 'submitted' || signature === null) {
     return answer(statusOf(proposal, deps.clock()));
   }
-  return answer(await settleSubmitted(deps, user.id, proposal, signature));
+  return answer(await settleSubmitted(deps, user.id, proposal, signature, user.wallet));
 }
 
 /**

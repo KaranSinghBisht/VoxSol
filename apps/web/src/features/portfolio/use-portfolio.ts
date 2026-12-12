@@ -7,7 +7,7 @@ import { ok, unavailable, type ApiOutcome } from '@/features/auth/api-outcome';
 import { useSessionReports } from '@/features/auth/session-reports';
 import { useAutomaticRetry } from '@/features/auth/use-automatic-retry';
 import type { CurrencyCode } from './currencies';
-import { freshBalancesRead, holdingsQuery, wantsFreshBalances } from './fresh-balances';
+import { holdingsQuery } from './fresh-balances';
 import type { Holdings } from './holdings';
 import { readAsOf, readHoldingsResponse } from './holdings-response';
 import {
@@ -57,7 +57,7 @@ export function usePortfolio(userId: string, address: string, currency: Currency
       setMemory((current) => recordAnswer(current, { key, attempt, outcome, at }));
       report(userId, outcome);
     };
-    fetchHoldings(address, currency, controller.signal).then(settle, () => {
+    fetchHoldings(currency, controller.signal).then(settle, () => {
       settle({ outcome: unavailable(), asOf: null });
     });
     return () => {
@@ -81,15 +81,13 @@ interface FetchedHoldings {
 
 /** The holdings from GET /api/portfolio, or why there are none to show. */
 async function fetchHoldings(
-  address: string,
   currency: CurrencyCode,
   signal: AbortSignal,
 ): Promise<FetchedHoldings> {
-  const fresh = wantsFreshBalances(address);
   let asOf: number | null = null;
   const outcome = await callApi(
     {
-      path: `/api/portfolio?${holdingsQuery(address, currency, fresh)}`,
+      path: `/api/portfolio?${holdingsQuery(currency)}`,
       signal,
       read: (body) => {
         asOf = readAsOf(body);
@@ -98,7 +96,6 @@ async function fetchHoldings(
     },
     { getToken: getAccessToken },
   );
-  if (fresh && outcome.kind === 'ok') freshBalancesRead(address);
   return { outcome, asOf };
 }
 

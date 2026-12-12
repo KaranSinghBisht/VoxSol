@@ -32,12 +32,14 @@ const server = serverWords();
 
 describe('the home page’s reads', () => {
   it.each(WALLETS)('the portfolio of %s', async (wallet) => {
-    const url = `https://voxsol.app/api/portfolio?address=${wallet}&currency=INR`;
+    const url = 'https://voxsol.app/api/portfolio?currency=INR';
     const response = await handlePortfolioRequest(
       new Request(url, { headers: { authorization: 'Bearer a.b.c' } }),
       {
         env: { ...process.env, NEXT_PUBLIC_PRIVY_APP_ID: 'cmx5lad1k011p0gl5c9nqdy0i' },
         verifierFor: () => () => Promise.resolve(SIGNED_IN),
+        // The rehearsal reads a public wallet. Production takes it from the user record.
+        walletOf: () => Promise.resolve({ ok: true, address: wallet }),
         log: server.log,
       },
     );
