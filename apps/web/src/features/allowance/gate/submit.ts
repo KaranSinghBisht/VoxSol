@@ -5,7 +5,7 @@ import { markPresetJournaled, unmarkPresetJournaled, type PresetMark } from '../
 import { postRemembered, rememberSignature, type BroadcastResult } from './broadcast';
 import { CLAIM_DEADLINE_MS, JOURNAL_WAIT_MS, SEND_WITHIN_MS } from './constants';
 import { SETTLED } from './follow';
-import type { Journal, JournalEntry } from './journal';
+import type { Journal, JournalEntry, JournalRead } from './journal';
 import { journalAnswer, type Delay } from './journal-wait';
 import { permitKnown, readSignedPermit, takeForBroadcast, type AllowancePermit } from './permit';
 import type { AllowanceChain, SentAllowance } from './types';
@@ -127,16 +127,37 @@ function markKept(value: boolean | PresetMark): boolean {
   return value === true || value === 'fresh' || value === 'already';
 }
 
+function setupOpen(read: JournalRead, config: Address): boolean {
+  if (read.status === 'empty') return false;
+  return read.entries.some((entry) => entry.operation === 'setup' && entry.config === config);
+}
+
+/**
+ * True when a setup row for this config is still in the journal. A read that
+ * does not answer is not such a row: the send was already refused.
+ */
+async function setupStillOpen(input: SubmitInput, config: Address): Promise<boolean> {
+  const read = await journalAnswer(() => input.journal.get(input.userId), input.delay);
+  if (!read.ok) return false;
+  return setupOpen(read.value, config);
+}
+
+/** A late fresh mark is taken back unless some setup row for this config is still open. */
+async function clearLateMark(input: SubmitInput, config: Address): Promise<void> {
+  if (await setupStillOpen(input, config)) return;
+  await unmarkPresetJournaled(input.userId, config);
+}
+
 /** A late `fresh` mark is taken back. An earlier step's mark, and a boolean stand-in, stay. */
 function undoLateMark(
   marking: Promise<boolean | PresetMark>,
-  userId: string,
+  input: SubmitInput,
   config: Address,
 ): void {
   marking
     .then((value) => {
       if (value !== 'fresh') return undefined;
-      return unmarkPresetJournaled(userId, config);
+      return clearLateMark(input, config);
     })
     .catch(() => undefined);
 }
@@ -151,7 +172,7 @@ async function markForSend(input: SubmitInput, config: Address): Promise<boolean
   }
   const marked = await journalAnswer(() => marking, input.delay);
   if (!marked.ok) {
-    undoLateMark(marking, input.userId, config);
+    undoLateMark(marking, input, config);
     return false;
   }
   return markKept(marked.value);
@@ -180,7 +201,8 @@ export async function broadcastChecked(input: SubmitInput): Promise<ClaimedSubmi
   });
   if (!remembered.ok) return remembered;
   if (opened.record.operation === 'setup') {
-    // The mark is part of the send. A miss, a throw, or a timeout sends nothing.
+    // The journal row is already written. It stays until that transaction settles.
+    // A miss, a throw, or a timeout sends nothing and drops only this attempt's row.
     const marked = await markForSend(input, opened.record.config);
     if (!marked) {
       await dropRow(input, opened.signature);
