@@ -2,8 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { MAX_POLLS, POLL_INTERVAL_MS } from '@/features/send/send-state';
 import { JOURNAL_WAIT_MS } from '../gate/constants';
 import { RECHECK_SLOTS } from '../exit/exit-clock';
+import { solAmount } from '../exit/sheet-lines';
 import type { ExitScreen } from '../exit/exit-view';
-import { CONFIG, keysOf, permitOf, ready, releaseRole, saved, world } from './exit-harness';
+import {
+  CONFIG,
+  followed,
+  keysOf,
+  permitOf,
+  ready,
+  releaseRole,
+  saved,
+  world,
+} from './exit-harness';
 import { addressOf } from './helpers';
 
 /**
@@ -29,6 +39,17 @@ async function turn(): Promise<void> {
   await new Promise((resolve) => {
     setTimeout(resolve, 0);
   });
+}
+
+/** A stop whose sweep is held after it was sent, before its follow answers. */
+async function swept(patch: Parameters<typeof world>[0] = {}) {
+  const made = world({ holdSweepFollow: true, ...patch });
+  await ready(made);
+  releaseRole(made);
+  made.machine.confirm();
+  await made.machine.settled('follow');
+  await turn();
+  return made;
 }
 
 describe('the fee float after a stop', () => {
@@ -592,5 +613,40 @@ describe('a stop that cannot read its key', () => {
     await made.machine.settled();
     expect(keysOf(made.machine.screen())).toContain('keyMayRemain');
     expect(made.calls.delete).toBe(0);
+  });
+});
+
+describe('a final sweep that another tab may have reused', () => {
+  it('keeps a funded key, keeps a key a role holds, and deletes only an empty one', async () => {
+    const funded = await swept();
+    expect(funded.calls.sweep).toBe(1);
+    funded.flags.floatAfterSweep = 80_000n;
+    funded.releaseSweepFollow(followed('final'));
+    await funded.machine.settled();
+    expect(funded.calls.delete).toBe(0);
+    expect(stayedAmount(funded.machine.screen())).toBe(solAmount(80_000n));
+
+    const reused = await swept();
+    expect(reused.calls.sweep).toBe(1);
+    reused.flags.roles = true;
+    reused.flags.ownRole = true;
+    reused.releaseSweepFollow(followed('final'));
+    await reused.machine.settled();
+    expect(reused.calls.delete).toBe(0);
+    expect(keysOf(reused.machine.screen())).not.toContain('floatStayed');
+
+    const empty = await swept();
+    expect(empty.calls.sweep).toBe(1);
+    empty.releaseSweepFollow(followed('final'));
+    await empty.machine.settled();
+    expect(empty.calls.delete).toBe(1);
+    expect(keysOf(empty.machine.screen())).not.toContain('floatStayed');
+
+    const stale = await swept({ balanceSlot: 100n, sweepSlot: 500n, floatAfterSweep: 0n });
+    expect(stale.calls.sweep).toBe(1);
+    stale.releaseSweepFollow(followed('final'));
+    await stale.machine.settled();
+    expect(stale.calls.delete).toBe(0);
+    expect(stayedAmount(stale.machine.screen())).toBeNull();
   });
 });

@@ -1,9 +1,8 @@
 import type { Address } from '@solana/kit';
-import type { FollowResult } from '../gate/follow';
 import { journalAnswer } from '../gate/journal-wait';
 import { SWEEP_FEE } from '../gate/sweep-check';
 import type { SentAllowance } from '../gate/types';
-import { floatMayLeave, keyRemainIsNews, mayHoldKey } from './device-guard';
+import { floatMayLeave, keyRemainIsNews, mayHoldKey, scanReady } from './device-guard';
 import { scanNow } from './exit-scan';
 import { live, type ExitBox } from './exit-runtime';
 import type { ExitStatus } from './exit-view';
@@ -14,6 +13,11 @@ const SWEEP_POLLS = 40;
 type DeviceNow = Address | 'skip' | 'gone' | 'none';
 type SweepEnd = 'final' | 'stayed' | 'unknown' | 'dead';
 type SweepMiss = 'landed_failed' | 'never' | 'unconfirmable';
+type SweepLook = Awaited<ReturnType<ExitBox['deps']['follow']>>;
+interface SweepFinish {
+  readonly end: SweepEnd;
+  readonly slot: bigint | null;
+}
 
 function stayed(box: ExitBox, lamports: bigint | null): void {
   box.memory.sweepUnknown = false;
@@ -112,15 +116,15 @@ async function untilSettled(
   box: ExitBox,
   sent: SentAllowance,
   epoch: number,
-): Promise<FollowResult['verdict'] | null> {
+): Promise<SweepLook | null> {
   let look = await box.deps.follow(sent);
   for (let polls = 0; look.verdict === 'undecided' && look.pollAfterMs !== null; polls += 1) {
-    if (polls >= SWEEP_POLLS) return look.verdict;
+    if (polls >= SWEEP_POLLS) return look;
     await box.deps.delay(look.pollAfterMs);
     if (!live(box, epoch)) return null;
     look = await box.deps.follow(sent);
   }
-  return look.verdict;
+  return look;
 }
 
 /** The exit's allowance, or the one on screen when the retry did not begin an exit. */
@@ -168,11 +172,15 @@ async function sweepLamports(box: ExitBox, device: Address): Promise<bigint | nu
   return pinned === 0n ? 0n : null;
 }
 
-function endOf(verdict: FollowResult['verdict'] | null, epochLive: boolean): SweepEnd {
+function endOf(verdict: SweepLook['verdict'] | null, epochLive: boolean): SweepEnd {
   if (!epochLive || verdict === null) return 'dead';
   if (verdict === 'final') return 'final';
   if (verdict === 'landed_failed' || verdict === 'never') return 'stayed';
   return 'unknown';
+}
+
+function stopped(end: SweepEnd): SweepFinish {
+  return { end, slot: null };
 }
 
 async function sendSweep(
@@ -181,24 +189,25 @@ async function sendSweep(
   config: Address,
   device: Address,
   lamports: bigint,
-): Promise<SweepEnd> {
+): Promise<SweepFinish> {
   let sentOut = false;
   try {
     const gated = await box.deps.gateSweep(config, device, lamports);
-    if (!live(box, epoch)) return 'dead';
-    if (!gated.ok) return 'stayed';
+    if (!live(box, epoch)) return stopped('dead');
+    if (!gated.ok) return stopped('stayed');
     const signed = await box.deps.signSweep(gated.permit);
-    if (!live(box, epoch)) return 'dead';
-    if (!signed.ok) return 'stayed';
+    if (!live(box, epoch)) return stopped('dead');
+    if (!signed.ok) return stopped('stayed');
     const submitted = await box.deps.submit(signed.value.permit, signed.value.bytes);
-    if (!live(box, epoch)) return 'dead';
-    if (!submitted.ok) return 'stayed';
+    if (!live(box, epoch)) return stopped('dead');
+    if (!submitted.ok) return stopped('stayed');
     sentOut = true;
-    const verdict = await untilSettled(box, submitted.sent, epoch);
-    return endOf(verdict, live(box, epoch));
+    const look = await untilSettled(box, submitted.sent, epoch);
+    if (look === null || !live(box, epoch)) return stopped('dead');
+    return { end: endOf(look.verdict, true), slot: look.slot };
   } catch {
     // A throw after the sweep went out cannot say the money stayed.
-    return sentOut ? 'unknown' : 'stayed';
+    return stopped(sentOut ? 'unknown' : 'stayed');
   }
 }
 
@@ -253,19 +262,60 @@ async function sweepHome(box: ExitBox, epoch: number, again: boolean): Promise<v
     stayed(box, lamports);
     return;
   }
-  const end = await sendSweep(box, epoch, config, device, lamports);
-  if (!live(box, epoch) || end === 'dead') return;
-  if (end === 'unknown') {
+  const done = await sendSweep(box, epoch, config, device, lamports);
+  if (!live(box, epoch) || done.end === 'dead') return;
+  if (done.end === 'unknown') {
     markSweepUnknown(box);
     return;
   }
-  if (end !== 'final') {
+  if (done.end !== 'final') {
     stayed(box, lamports);
     return;
   }
-  box.memory.floatNotice = null;
-  box.memory.sweepUnknown = false;
-  await dropKey(box, epoch);
+  await releaseAfterSweep(box, epoch, device, done.slot);
+}
+
+/** Zero only counts at or after the sweep's own settled slot. No slot is not zero. */
+async function balanceAfter(
+  box: ExitBox,
+  device: Address,
+  slot: bigint | null,
+): Promise<bigint | null> {
+  if (slot === null) return null;
+  return readLamports(box, device, slot);
+}
+
+function sweepLeftEmpty(
+  box: ExitBox,
+  device: Address,
+  applied: boolean,
+  lamports: bigint | null,
+): boolean {
+  return applied && scanReady(box) && lamports === 0n && !mayHoldKey(box, device);
+}
+
+/**
+ * A final sweep can take long enough for another tab to fund this key.
+ * Delete only when a later read shows it empty and a fresh scan shows no
+ * role may hold it. Otherwise keep the key and say what is still there.
+ */
+async function releaseAfterSweep(
+  box: ExitBox,
+  epoch: number,
+  device: Address,
+  slot: bigint | null,
+): Promise<void> {
+  const applied = await scanNow(box, epoch);
+  if (!live(box, epoch)) return;
+  const lamports = await balanceAfter(box, device, slot);
+  if (!live(box, epoch)) return;
+  if (sweepLeftEmpty(box, device, applied, lamports)) {
+    box.memory.floatNotice = null;
+    box.memory.sweepUnknown = false;
+    await dropKey(box, epoch);
+    return;
+  }
+  stayed(box, lamports);
 }
 
 /** Puts the device notices back from memory, and leaves every other sentence alone. */
@@ -284,6 +334,8 @@ export function replaceDeviceNotices(box: ExitBox): void {
  * After a stop is final, or a person taps: send the fee float home, then delete the key.
  * A tap scans first and sweeps only when that scan's own result was applied and it was ready.
  * A newer scan leaves the previous accounts in place, and those must not be swept.
+ * The key is deleted only after that sweep is final, a later read at the sweep's
+ * slot shows it empty, and a fresh scan shows no role may hold it.
  * The sweeping flag is what refuses a second tap while one sweep is in flight.
  */
 export async function bringFloatHome(box: ExitBox, epoch: number, again: boolean): Promise<void> {

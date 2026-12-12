@@ -99,6 +99,12 @@ interface Flags {
   unreadableAccount: boolean;
   /** Holds each discovery until `releaseDiscover` lets the oldest one answer. */
   holdDiscover: boolean;
+  /** Device lamports after a sweep this session followed as final. */
+  floatAfterSweep: bigint;
+  /** When set, a sweep follow reports this slot instead of the default settled slot. */
+  sweepSlot: bigint | null;
+  /** Holds a sweep follow until `releaseSweepFollow`. */
+  holdSweepFollow: boolean;
   /**
    * Device-key loads that still succeed before the store answers unreadable.
    * Null leaves `deviceUnreadable` in charge.
@@ -361,6 +367,9 @@ export function world(patch: Partial<Flags> = {}) {
     finalizedSlot: null,
     unreadableAccount: false,
     holdDiscover: false,
+    floatAfterSweep: 0n,
+    sweepSlot: null,
+    holdSweepFollow: false,
     deviceReadsLeft: null,
     ...patch,
   };
@@ -381,6 +390,9 @@ export function world(patch: Partial<Flags> = {}) {
         })
       : null;
   let releaseFollow: (result: ExitFollow) => void = () => undefined;
+  let releaseSweepFollow: (result: ExitFollow) => void = () => undefined;
+  let sweepSubmitted = false;
+  let sweepLanded = false;
   const sweepWaiters: Array<() => void> = [];
   const discoverWaiters: Array<() => void> = [];
   let releaseGate: (result: ExitResult) => void = () => undefined;
@@ -498,7 +510,9 @@ export function world(patch: Partial<Flags> = {}) {
           if (flags.floatThrows) return Promise.reject(new Error('rpc'));
           if (typeof minSlot === 'bigint' && flags.balanceSlot < minSlot)
             return Promise.resolve(null);
-          return Promise.resolve(flags.floatLamports);
+          const pinned = sweepLanded && typeof minSlot === 'bigint';
+          const held = pinned ? flags.floatAfterSweep : flags.floatLamports;
+          return Promise.resolve(held);
         }
         return Promise.resolve(null);
       };
@@ -575,6 +589,7 @@ export function world(patch: Partial<Flags> = {}) {
     submit: (permit) => {
       calls.submit += 1;
       calls.submitted.push(permit);
+      if (permit.summary.operation === 'sweep') sweepSubmitted = true;
       if (flags.submitCode !== null && permit.summary.operation !== 'sweep') {
         return Promise.resolve({ ok: false as const, code: flags.submitCode });
       }
@@ -594,8 +609,22 @@ export function world(patch: Partial<Flags> = {}) {
           const index = flags.entries.findIndex((entry) => entry.signature === sent.signature);
           if (index >= 0) flags.entries.splice(index, 1);
         }
+        if (sent.operation === 'sweep' && result.verdict === 'final' && sweepSubmitted) {
+          sweepLanded = true;
+        }
         return result;
       };
+      const sweepLook = (result: ExitFollow): ExitFollow => {
+        if (sent.operation !== 'sweep' || flags.sweepSlot === null) return result;
+        return { ...result, slot: flags.sweepSlot };
+      };
+      if (sent.operation === 'sweep' && flags.holdSweepFollow) {
+        return new Promise<ExitFollow>((resolve) => {
+          releaseSweepFollow = (result) => {
+            resolve(finish(sweepLook(result)));
+          };
+        });
+      }
       if (flags.holdFollow && sent.operation !== 'sweep') {
         return new Promise<ExitFollow>((resolve) => {
           releaseFollow = (result) => {
@@ -612,7 +641,7 @@ export function world(patch: Partial<Flags> = {}) {
         sent.operation === 'sweep' && verdict === 'undecided' && flags.sweepPollMs !== null
           ? flags.sweepPollMs
           : result.pollAfterMs;
-      return Promise.resolve(finish({ ...result, pollAfterMs: poll }));
+      return Promise.resolve(finish(sweepLook({ ...result, pollAfterMs: poll })));
     },
     resend: () => {
       calls.resend += 1;
@@ -631,6 +660,9 @@ export function world(patch: Partial<Flags> = {}) {
     deleteStarted,
     releaseFollow: (result: ExitFollow) => {
       releaseFollow(result);
+    },
+    releaseSweepFollow: (result: ExitFollow) => {
+      releaseSweepFollow(result);
     },
     releaseDiscover: () => {
       const finish = discoverWaiters.shift();
