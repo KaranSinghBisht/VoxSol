@@ -330,21 +330,37 @@ export function replaceDeviceNotices(box: ExitBox): void {
   box.memory.notices = [...kept, ...deviceNotices(box)];
 }
 
+/** An automatic pass whose scan lost the race still owes the promised fee button. */
+function noteUnapplied(box: ExitBox): void {
+  box.memory.sweepUnknown = false;
+  box.memory.floatNotice = { amount: null };
+}
+
 /**
  * After a stop is final, or a person taps: send the fee float home, then delete the key.
  * A tap scans first and sweeps only when that scan's own result was applied and it was ready.
  * A newer scan leaves the previous accounts in place, and those must not be swept.
+ * A tap whose scan was overtaken says nothing. An automatic pass records the fee
+ * notice with no amount, so the button can ask for a new scan.
  * The key is deleted only after that sweep is final, a later read at the sweep's
  * slot shows it empty, and a fresh scan shows no role may hold it.
  * The sweeping flag is what refuses a second tap while one sweep is in flight.
  */
-export async function bringFloatHome(box: ExitBox, epoch: number, again: boolean): Promise<void> {
+export async function bringFloatHome(
+  box: ExitBox,
+  epoch: number,
+  again: boolean,
+  automatic = false,
+): Promise<void> {
   box.memory.sweeping = true;
   try {
     if (again) {
       const applied = await scanNow(box, epoch);
       if (!live(box, epoch)) return;
-      if (!applied) return;
+      if (!applied) {
+        if (automatic) noteUnapplied(box);
+        return;
+      }
       if (box.memory.scan === 'ready') clearStaleKeyNotOurs(box);
     }
     await sweepHome(box, epoch, again);

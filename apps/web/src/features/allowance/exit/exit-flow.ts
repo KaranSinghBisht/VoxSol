@@ -380,7 +380,7 @@ async function finishSweepFinal(box: ExitBox, epoch: number): Promise<void> {
   box.memory.sent = null;
   box.memory.phase = 'idle';
   box.memory.permit = null;
-  await bringFloatHome(box, epoch, true);
+  await bringFloatAfter(box, epoch);
   if (!live(box, epoch)) return;
   box.memory.notices = deviceNotices(box);
   notify(box);
@@ -468,7 +468,7 @@ async function onFinal(box: ExitBox, sent: SentAllowance, epoch: number): Promis
   box.memory.permit = null;
   await scanNow(box, epoch);
   if (!live(box, epoch)) return;
-  if (homeAfterStop(summary, operation)) await bringFloatHome(box, epoch, true);
+  if (homeAfterStop(summary, operation)) await bringFloatAfter(box, epoch);
   if (!live(box, epoch)) return;
   box.memory.notices = finalNotices(summary, box);
   notify(box);
@@ -643,6 +643,10 @@ export function choose(box: ExitBox, choices: ExitBox['memory']['choices']): voi
   clearStale(box);
   const epoch = box.memory.epoch;
   track(box, 'refresh', () => refresh(box, epoch));
+}
+
+function bringFloatAfter(box: ExitBox, epoch: number): Promise<void> {
+  return bringFloatHome(box, epoch, true, true);
 }
 
 export function forget(box: ExitBox): void {

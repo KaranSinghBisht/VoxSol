@@ -650,3 +650,74 @@ describe('a final sweep that another tab may have reused', () => {
     expect(stayedAmount(stale.machine.screen())).toBeNull();
   });
 });
+
+describe('an automatic pass whose scan was overtaken', () => {
+  it('records the fee button after a final stop, and the tap scans before it sweeps', async () => {
+    const made = world();
+    await ready(made);
+    releaseRole(made);
+    made.flags.holdDiscover = true;
+    const seen = made.calls.discover;
+    made.machine.confirm();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 1);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 2);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 3);
+    made.machine.retry();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 4);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(0);
+    expect(stayedAmount(made.machine.screen())).toBeNull();
+    const tapped = made.calls.discover;
+    made.machine.bringFloat();
+    await turn();
+    expect(made.calls.discover).toBe(tapped + 1);
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(0);
+    made.flags.holdDiscover = false;
+    for (let step = 0; step < 6; step += 1) made.releaseDiscover();
+    await made.machine.settled();
+  });
+
+  it('records the fee button after a resumed final sweep, and the tap scans before it sweeps', async () => {
+    const made = world({
+      entries: [{ ...saved(), operation: 'sweep', signature: 'sig-over' }],
+      sweepVerdict: 'final',
+      holdSweepFollow: true,
+      ...roleGone,
+    });
+    made.machine.start();
+    await made.machine.settled('follow');
+    shown(made.machine.screen());
+    made.flags.holdDiscover = true;
+    const seen = made.calls.discover;
+    made.releaseSweepFollow(followed('final'));
+    await turn();
+    expect(made.calls.discover).toBe(seen + 1);
+    made.machine.retry();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 2);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(0);
+    expect(stayedAmount(made.machine.screen())).toBeNull();
+    const tapped = made.calls.discover;
+    made.machine.bringFloat();
+    await turn();
+    expect(made.calls.discover).toBe(tapped + 1);
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(0);
+    made.flags.holdSweepFollow = false;
+    made.flags.holdDiscover = false;
+    for (let step = 0; step < 6; step += 1) made.releaseDiscover();
+    await made.machine.settled();
+  });
+});
