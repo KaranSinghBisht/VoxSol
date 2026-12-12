@@ -42,7 +42,10 @@ function knownDevice(box: ExitBox): Address | null {
 /** Notices for a key that is still on this phone, or fee money that did not come home. */
 export function deviceNotices(box: ExitBox): ExitStatus[] {
   const notices: ExitStatus[] = [];
-  if (box.memory.keyLeft) notices.push({ key: 'keyNotRemoved' });
+  // A new setup can hold the key while a failed delete's mark is still set.
+  if (box.memory.keyLeft && !mayHoldKey(box, knownDevice(box))) {
+    notices.push({ key: 'keyNotRemoved' });
+  }
   if (box.memory.keyUncertain && keyRemainIsNews(box, knownDevice(box))) {
     notices.push({ key: 'keyMayRemain' });
   }
@@ -219,6 +222,12 @@ function clearStaleKeyNotOurs(box: ExitBox): void {
 async function noteRefused(box: ExitBox, epoch: number, device: Address): Promise<void> {
   const lamports = await readLamports(box, device);
   if (!live(box, epoch)) return;
+  // Zero means the float came home. A failed read still says it stayed, with no amount.
+  if (lamports === 0n) {
+    box.memory.floatNotice = null;
+    box.memory.sweepUnknown = false;
+    return;
+  }
   stayed(box, lamports);
 }
 
@@ -273,15 +282,17 @@ export function replaceDeviceNotices(box: ExitBox): void {
 
 /**
  * After a stop is final, or a person taps: send the fee float home, then delete the key.
- * A tap scans first and refuses unless that scan finished ready.
+ * A tap scans first and sweeps only when that scan's own result was applied and it was ready.
+ * A newer scan leaves the previous accounts in place, and those must not be swept.
  * The sweeping flag is what refuses a second tap while one sweep is in flight.
  */
 export async function bringFloatHome(box: ExitBox, epoch: number, again: boolean): Promise<void> {
   box.memory.sweeping = true;
   try {
     if (again) {
-      await scanNow(box, epoch);
+      const applied = await scanNow(box, epoch);
       if (!live(box, epoch)) return;
+      if (!applied) return;
       if (box.memory.scan === 'ready') clearStaleKeyNotOurs(box);
     }
     await sweepHome(box, epoch, again);

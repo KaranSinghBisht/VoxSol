@@ -1,7 +1,7 @@
 import { getBase64Decoder, type Address } from '@solana/kit';
 import { chainVerdict, type ChainVerdict } from '@/features/send/send-follow-view';
 import { LIFE_LAG_BLOCKS } from '@/features/send/send-state';
-import { markPresetJournaled } from '../presets';
+import { markPresetJournaled, unmarkPresetJournaled, type PresetMark } from '../presets';
 import { postRemembered, rememberSignature, type BroadcastResult } from './broadcast';
 import { CLAIM_DEADLINE_MS, JOURNAL_WAIT_MS, SEND_WITHIN_MS } from './constants';
 import { SETTLED } from './follow';
@@ -39,8 +39,12 @@ export interface SubmitInput {
   readonly deviceAddress?: () => Promise<Address | null>;
   /** Stores the signature on the ask. Absent when this send has no ask. */
   readonly claim?: (signature: string) => Promise<ClaimHold>;
-  /** Marks the stored preset as started once a setup row is journaled. Tests pass a stand-in. */
-  readonly markStarted?: (userId: string, config: Address) => Promise<boolean>;
+  /**
+   * Marks the stored preset as started once a setup row is journaled. Tests pass a stand-in.
+   * `true` counts as marked and is not undone: a stand-in did not say it wrote the row.
+   * `fresh` is a mark this call wrote, and a late one is taken back.
+   */
+  readonly markStarted?: (userId: string, config: Address) => Promise<boolean | PresetMark>;
 }
 
 type Fresh = Exclude<ReturnType<typeof takeForBroadcast>, string>;
@@ -119,6 +123,40 @@ async function dropRow(input: SubmitInput, signature: string): Promise<void> {
   await journalAnswer(() => input.journal.remove(signature), input.delay);
 }
 
+function markKept(value: boolean | PresetMark): boolean {
+  return value === true || value === 'fresh' || value === 'already';
+}
+
+/** A late `fresh` mark is taken back. An earlier step's mark, and a boolean stand-in, stay. */
+function undoLateMark(
+  marking: Promise<boolean | PresetMark>,
+  userId: string,
+  config: Address,
+): void {
+  marking
+    .then((value) => {
+      if (value !== 'fresh') return undefined;
+      return unmarkPresetJournaled(userId, config);
+    })
+    .catch(() => undefined);
+}
+
+async function markForSend(input: SubmitInput, config: Address): Promise<boolean> {
+  const mark = input.markStarted ?? markPresetJournaled;
+  let marking: Promise<boolean | PresetMark>;
+  try {
+    marking = mark(input.userId, config);
+  } catch {
+    return false;
+  }
+  const marked = await journalAnswer(() => marking, input.delay);
+  if (!marked.ok) {
+    undoLateMark(marking, input.userId, config);
+    return false;
+  }
+  return markKept(marked.value);
+}
+
 /** Nothing was posted. The row stays so a follow can end it once the blockhash dies. */
 function heldBack(sent: SentAllowance, journaled: boolean): BroadcastResult {
   return { ok: true, sent, journaled, accepted: false, rejected: false };
@@ -143,9 +181,8 @@ export async function broadcastChecked(input: SubmitInput): Promise<ClaimedSubmi
   if (!remembered.ok) return remembered;
   if (opened.record.operation === 'setup') {
     // The mark is part of the send. A miss, a throw, or a timeout sends nothing.
-    const mark = input.markStarted ?? markPresetJournaled;
-    const marked = await journalAnswer(() => mark(input.userId, opened.record.config), input.delay);
-    if (!marked.ok || !marked.value) {
+    const marked = await markForSend(input, opened.record.config);
+    if (!marked) {
       await dropRow(input, opened.signature);
       return { ok: false, code: 'journal_failed' };
     }

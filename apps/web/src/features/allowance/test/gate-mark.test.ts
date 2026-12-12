@@ -19,7 +19,12 @@ import { JOURNAL_WAIT_MS, SEND_WITHIN_MS } from '../gate/constants';
 import { allowanceJournal } from '../gate/journal';
 import { gateSetupStep, type SetupDeps } from '../gate/setup';
 import { submitAllowance } from '../gate/submit';
-import { markPresetJournaled, openPresetStore, type AllowancePresetRecord } from '../presets';
+import {
+  markPresetJournaled,
+  openPresetStore,
+  type AllowancePresetRecord,
+  type PresetMark,
+} from '../presets';
 import { createLiteChain, createLiteObserve } from './litesvm-chain';
 import { fakeDeviceKeyStore } from './fake-idb';
 import { addressOf } from './helpers';
@@ -126,7 +131,7 @@ function install(factory: IDBFactory): () => void {
   };
 }
 
-function preset(config: Address): AllowancePresetRecord {
+function preset(config: Address, journaled = false): AllowancePresetRecord {
   return {
     userId: 'user-1',
     n: 0,
@@ -139,8 +144,14 @@ function preset(config: Address): AllowancePresetRecord {
       trade: { windowSlots: 1n, caps: [] },
       pay: null,
     },
-    journaled: false,
+    journaled,
   };
+}
+
+async function flush(): Promise<void> {
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
 }
 
 describe('the setup mark inside the send window', () => {
@@ -232,10 +243,96 @@ describe('the setup mark inside the send window', () => {
       const stored = addressOf(11);
       await (await openPresetStore(memory.factory)).put(preset(stored));
       const marked = await markPresetJournaled('user-1', addressOf(12));
-      expect(marked).toBe(false);
+      expect(marked).toBe('missed');
       const row = await (await openPresetStore(memory.factory)).get('user-1');
       expect(row?.config).toBe(stored);
       expect(row?.journaled).not.toBe(true);
+    } finally {
+      restore();
+    }
+  });
+
+  it('takes back a mark that lands after nothing was sent, and leaves an earlier mark', async () => {
+    const memory = memoryDatabase();
+    const restore = install(memory.factory);
+    try {
+      const fresh = await signedSetup(() => NOW);
+      await (await openPresetStore(memory.factory)).put(preset(fresh.config));
+      let freshWaits = 0;
+      let releaseFresh: () => void = () => undefined;
+      const freshGate = new Promise<void>((resolve) => {
+        releaseFresh = resolve;
+      });
+      let freshMark: Promise<PresetMark> = Promise.resolve('missed');
+      let freshSends = 0;
+      const freshSent = await submitAllowance({
+        permit: fresh.signed.permit,
+        signed: fresh.signed.bytes,
+        userId: 'user-1',
+        chain: {
+          ...fresh.deps.chain,
+          sendTransaction: (encoded: string) => {
+            freshSends += 1;
+            return fresh.deps.chain.sendTransaction(encoded);
+          },
+        },
+        journal: fresh.deps.journal,
+        delay: () => {
+          freshWaits += 1;
+          return freshWaits === 1 ? HANG() : Promise.resolve();
+        },
+        markStarted: (userId, config) => {
+          freshMark = freshGate.then(() => markPresetJournaled(userId, config));
+          return freshMark;
+        },
+      });
+      expect(freshSent).toEqual({ ok: false, code: 'journal_failed' });
+      expect(freshSends).toBe(0);
+      releaseFresh();
+      await freshMark;
+      await flush();
+      const freshRow = await (await openPresetStore(memory.factory)).get('user-1');
+      expect(freshRow?.config).toBe(fresh.config);
+      expect(freshRow?.journaled).not.toBe(true);
+
+      const earlier = await signedSetup(() => NOW);
+      await (await openPresetStore(memory.factory)).put(preset(earlier.config, true));
+      let earlierWaits = 0;
+      let releaseEarlier: () => void = () => undefined;
+      const earlierGate = new Promise<void>((resolve) => {
+        releaseEarlier = resolve;
+      });
+      let earlierMark: Promise<PresetMark> = Promise.resolve('already');
+      let earlierSends = 0;
+      const earlierSent = await submitAllowance({
+        permit: earlier.signed.permit,
+        signed: earlier.signed.bytes,
+        userId: 'user-1',
+        chain: {
+          ...earlier.deps.chain,
+          sendTransaction: (encoded: string) => {
+            earlierSends += 1;
+            return earlier.deps.chain.sendTransaction(encoded);
+          },
+        },
+        journal: earlier.deps.journal,
+        delay: () => {
+          earlierWaits += 1;
+          return earlierWaits === 1 ? HANG() : Promise.resolve();
+        },
+        markStarted: (userId, config) => {
+          earlierMark = earlierGate.then(() => markPresetJournaled(userId, config));
+          return earlierMark;
+        },
+      });
+      expect(earlierSent).toEqual({ ok: false, code: 'journal_failed' });
+      expect(earlierSends).toBe(0);
+      releaseEarlier();
+      await earlierMark;
+      await flush();
+      const earlierRow = await (await openPresetStore(memory.factory)).get('user-1');
+      expect(earlierRow?.config).toBe(earlier.config);
+      expect(earlierRow?.journaled).toBe(true);
     } finally {
       restore();
     }

@@ -232,7 +232,11 @@ export function begin(box: ExitBox, config: Address, ask: ExitAsk): void {
   box.memory.phase = 'preparing';
   box.memory.ask = ask;
   box.memory.config = config;
-  box.memory.stopNeutral = neutralStop(box.memory.accounts, config, box.memory.deviceAddress);
+  // The home step follows a stop whose accounts no longer have roles. Recomputing
+  // here would call that stop the AI's. The flag stays as the stop left it.
+  if (ask !== 'home') {
+    box.memory.stopNeutral = neutralStop(box.memory.accounts, config, box.memory.deviceAddress);
+  }
   box.memory.changed = false;
   box.memory.held = false;
   box.memory.closing = false;

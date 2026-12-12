@@ -97,6 +97,13 @@ interface Flags {
   finalizedSlot: bigint | null;
   /** A second account that this version cannot read. It may still hold the key. */
   unreadableAccount: boolean;
+  /** Holds each discovery until `releaseDiscover` lets the oldest one answer. */
+  holdDiscover: boolean;
+  /**
+   * Device-key loads that still succeed before the store answers unreadable.
+   * Null leaves `deviceUnreadable` in charge.
+   */
+  deviceReadsLeft: number | null;
 }
 
 function funds(lamports: bigint): AllowanceBalances {
@@ -353,6 +360,8 @@ export function world(patch: Partial<Flags> = {}) {
     floatDelayMs: 0,
     finalizedSlot: null,
     unreadableAccount: false,
+    holdDiscover: false,
+    deviceReadsLeft: null,
     ...patch,
   };
   if (patch.journal === undefined) {
@@ -373,6 +382,7 @@ export function world(patch: Partial<Flags> = {}) {
       : null;
   let releaseFollow: (result: ExitFollow) => void = () => undefined;
   const sweepWaiters: Array<() => void> = [];
+  const discoverWaiters: Array<() => void> = [];
   let releaseGate: (result: ExitResult) => void = () => undefined;
   let finishDelete: () => void = () => undefined;
   let markDeleteStarted: () => void = () => undefined;
@@ -416,29 +426,37 @@ export function world(patch: Partial<Flags> = {}) {
     },
     discover: () => {
       calls.discover += 1;
-      if (flags.discover === 'hang') return new Promise<never>(() => undefined);
-      if (flags.discover === 'throw') return Promise.reject(new Error('rpc'));
-      if (flags.discover === 'empty') {
-        return Promise.resolve({ ok: true as const, accounts: [], nextAbsent: null });
-      }
-      const accounts = [
-        {
-          kind: 'ours' as const,
-          n: 0,
-          config: CONFIG,
-          hasRoles: flags.roles,
-          rentClaimer: null,
-          view: allowanceView(flags),
-          data: new Uint8Array(),
-        },
-        ...(flags.unreadableAccount
-          ? [{ kind: 'unreadable' as const, n: 1, config: addressOf(8) }]
-          : []),
-      ];
-      return Promise.resolve({
-        ok: true as const,
-        accounts,
-        nextAbsent: null,
+      const answer = () => {
+        if (flags.discover === 'hang') return new Promise<never>(() => undefined);
+        if (flags.discover === 'throw') return Promise.reject(new Error('rpc'));
+        if (flags.discover === 'empty') {
+          return Promise.resolve({ ok: true as const, accounts: [], nextAbsent: null });
+        }
+        const accounts = [
+          {
+            kind: 'ours' as const,
+            n: 0,
+            config: CONFIG,
+            hasRoles: flags.roles,
+            rentClaimer: null,
+            view: allowanceView(flags),
+            data: new Uint8Array(),
+          },
+          ...(flags.unreadableAccount
+            ? [{ kind: 'unreadable' as const, n: 1, config: addressOf(8) }]
+            : []),
+        ];
+        return Promise.resolve({
+          ok: true as const,
+          accounts,
+          nextAbsent: null,
+        });
+      };
+      if (!flags.holdDiscover) return answer();
+      return new Promise<Awaited<ReturnType<typeof answer>>>((resolve, reject) => {
+        discoverWaiters.push(() => {
+          answer().then(resolve, reject);
+        });
       });
     },
     balances: () => {
@@ -453,7 +471,12 @@ export function world(patch: Partial<Flags> = {}) {
     },
     recall: () => flags.recall(),
     deviceAddress: () => {
-      if (flags.deviceUnreadable) return Promise.resolve({ status: 'unreadable' as const });
+      if (flags.deviceReadsLeft !== null) {
+        if (flags.deviceReadsLeft <= 0) return Promise.resolve({ status: 'unreadable' as const });
+        flags.deviceReadsLeft -= 1;
+      } else if (flags.deviceUnreadable) {
+        return Promise.resolve({ status: 'unreadable' as const });
+      }
       if (flags.hangNextAddress) {
         flags.hangNextAddress = false;
         return new Promise<{ status: 'found'; address: Address }>(() => undefined);
@@ -608,6 +631,10 @@ export function world(patch: Partial<Flags> = {}) {
     deleteStarted,
     releaseFollow: (result: ExitFollow) => {
       releaseFollow(result);
+    },
+    releaseDiscover: () => {
+      const finish = discoverWaiters.shift();
+      finish?.();
     },
     releaseSweep: () => {
       const waiting = sweepWaiters.splice(0, sweepWaiters.length);

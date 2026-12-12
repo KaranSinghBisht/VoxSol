@@ -138,29 +138,35 @@ function toView(
   return rows;
 }
 
-export async function discoverApply(box: ExitBox, id: number, epoch: number): Promise<void> {
+/**
+ * True when this scan's accounts were written. False when a newer scan has
+ * already started: the accounts on screen are then that older scan's, and a
+ * tap must not treat them as its own.
+ */
+export async function discoverApply(box: ExitBox, id: number, epoch: number): Promise<boolean> {
   let found: Discovery;
   try {
     found = await box.deps.discover();
   } catch {
     found = { ok: false, problem: 'unavailable' };
   }
-  if (id !== box.memory.scanId || !live(box, epoch)) return;
+  if (id !== box.memory.scanId || !live(box, epoch)) return false;
   if (!found.ok) {
     box.memory.scan = 'failed';
     notify(box);
-    return;
+    return true;
   }
   const configs = found.accounts
     .filter((account) => account.kind === 'ours')
     .map((account) => account.config);
   const balances = await loadBalances(box, configs);
-  if (id !== box.memory.scanId || !live(box, epoch)) return;
+  if (id !== box.memory.scanId || !live(box, epoch)) return false;
   box.memory.accounts = toView(found, balances);
   box.memory.scan = 'ready';
   trimPreferred(box);
   refreshDeviceNotices(box);
   notify(box);
+  return true;
 }
 
 export function startScan(box: ExitBox): void {
@@ -168,11 +174,15 @@ export function startScan(box: ExitBox): void {
   const id = box.memory.scanId;
   const epoch = box.memory.epoch;
   track(box, 'memory', () => remember(box, id, epoch));
-  track(box, 'scan', () => discoverApply(box, id, epoch));
+  track(box, 'scan', async () => {
+    await discoverApply(box, id, epoch);
+  });
 }
 
-export async function scanNow(box: ExitBox, epoch: number): Promise<void> {
+/** The discovery's answer. False when a newer scan took this one's place. */
+export async function scanNow(box: ExitBox, epoch: number): Promise<boolean> {
   box.memory.scanId += 1;
   const id = box.memory.scanId;
-  await Promise.all([remember(box, id, epoch), discoverApply(box, id, epoch)]);
+  const [, applied] = await Promise.all([remember(box, id, epoch), discoverApply(box, id, epoch)]);
+  return applied;
 }

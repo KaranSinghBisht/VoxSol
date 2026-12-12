@@ -78,19 +78,38 @@ export async function openPresetStore(factory: IDBFactory = indexedDB): Promise<
 }
 
 /**
- * True when this config's preset is marked now. A preset stored for another
- * config is left alone. A throw is not marked: the send must not go out.
+ * `fresh` is a mark this call wrote. `already` was an earlier step, and a late
+ * answer must not clear it. `missed` did not mark: the send must not go out.
  */
-export async function markPresetJournaled(userId: string, config: Address): Promise<boolean> {
+export type PresetMark = 'fresh' | 'already' | 'missed';
+
+/**
+ * Which mark this call made. A preset stored for another config is left alone.
+ * A throw is `missed`: the send must not go out.
+ */
+export async function markPresetJournaled(userId: string, config: Address): Promise<PresetMark> {
   try {
     const store = await openPresetStore();
     const row = await store.get(userId);
-    if (row === null || row.config !== config) return false;
-    if (row.journaled === true) return true;
+    if (row === null || row.config !== config) return 'missed';
+    if (row.journaled === true) return 'already';
     await store.put({ ...row, journaled: true });
-    return true;
+    return 'fresh';
   } catch {
-    return false;
+    return 'missed';
+  }
+}
+
+/** Takes back a mark this call wrote. The caller does not pass an earlier step's mark. */
+export async function unmarkPresetJournaled(userId: string, config: Address): Promise<void> {
+  try {
+    const store = await openPresetStore();
+    const row = await store.get(userId);
+    if (row === null || row.config !== config || row.journaled !== true) return;
+    await store.put({ ...row, journaled: false });
+  } catch {
+    // The send was already refused. A failed undo must not throw into the caller.
+    return;
   }
 }
 

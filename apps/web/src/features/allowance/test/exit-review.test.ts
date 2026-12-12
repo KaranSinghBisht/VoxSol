@@ -91,6 +91,20 @@ describe('the fee float after a stop', () => {
     expect(made.calls.delete).toBe(0);
   });
 
+  it('hides the key notice once a new setup holds the key again', async () => {
+    const made = world({ deleteThrows: true, floatLamports: 0n, finalizedSlot: 500n });
+    await ready(made);
+    releaseRole(made);
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    made.flags.roles = true;
+    made.flags.ownRole = true;
+    made.machine.retry();
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).not.toContain('keyNotRemoved');
+  });
+
   it('clears the key notice once the delete succeeds', async () => {
     const made = world({ deleteThrows: true });
     await ready(made);
@@ -283,6 +297,24 @@ describe('the fee float after a stop', () => {
     expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
   });
 
+  it('keeps the fee notice when a retry cannot read the store, and deletes nothing', async () => {
+    const made = world({
+      entries: [{ ...saved(), operation: 'sweep', signature: 'sig-retry' }],
+      sweepVerdict: 'landed_failed',
+      ...roleGone,
+    });
+    made.machine.start();
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).toContain('floatStayed');
+    // The scan's load still finds the key. The sweep's own load is the one that fails.
+    made.flags.deviceReadsLeft = 1;
+    made.machine.bringFloat();
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).toContain('floatStayed');
+    expect(made.calls.delete).toBe(0);
+    expect(made.calls.sweep).toBe(0);
+  });
+
   it('keeps the key notice when a retry still cannot read the store', async () => {
     const made = world({ deviceUnreadable: true, ...roleGone });
     made.machine.start();
@@ -303,6 +335,26 @@ function stopLine(screen: ExitScreen): string {
 }
 
 describe('a tap scans before it sweeps', () => {
+  it('refuses a sweep when another scan overtakes the tap, and deletes nothing', async () => {
+    const made = world({ sweepFails: true });
+    await ready(made);
+    releaseRole(made);
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(made.calls.sweep).toBe(1);
+    expect(made.calls.delete).toBe(0);
+    made.flags.roles = true;
+    made.flags.ownRole = true;
+    made.flags.sweepFails = false;
+    made.flags.holdDiscover = true;
+    made.machine.bringFloat();
+    made.machine.retry();
+    made.releaseDiscover();
+    await made.machine.settled('scan');
+    expect(made.calls.sweep).toBe(1);
+    expect(made.calls.delete).toBe(0);
+  });
+
   it('refuses when a fresh scan shows the key holds a role again, and sweeps once that role is gone', async () => {
     const made = world({ sweepFails: true });
     await ready(made);
@@ -419,6 +471,23 @@ describe('a sweep that was unknown and then final', () => {
   });
 });
 
+describe('a final sweep whose rescan fails', () => {
+  it('does not say the fee money stayed when the balance is already zero', async () => {
+    const made = world({
+      entries: [{ ...saved(), operation: 'sweep', signature: 'sig-zero-scan' }],
+      sweepVerdict: 'final',
+      floatLamports: 0n,
+      discover: 'throw',
+      ...roleGone,
+    });
+    made.machine.start();
+    await made.machine.settled();
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(0);
+    expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
+  });
+});
+
 describe('a refused guard after a stop', () => {
   it('stays quiet while the scan still shows the role, then offers the fee button once it does not', async () => {
     const made = world();
@@ -479,6 +548,32 @@ describe('a permission this phone did not give the AI', () => {
     await finished.machine.settled();
     expect(keysOf(finished.machine.screen())).toContain('donePermission');
     expect(keysOf(finished.machine.screen())).not.toContain('doneStop');
+  });
+
+  it('keeps the permission result when the home step follows the stop', async () => {
+    const made = world({
+      device: addressOf(9),
+      started: [CONFIG],
+      continues: true,
+      removed: [1],
+      remaining: [],
+      sheet: 'stop_and_home',
+    });
+    await ready(made, 'both');
+    expect(stopLine(made.machine.screen())).toBe('sheetStopNeutral');
+    made.flags.roles = false;
+    made.flags.ownRole = false;
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(made.calls.home).toBeGreaterThan(0);
+    expect(keysOf(made.machine.screen())).not.toContain('donePermission');
+    made.time.advance(120_000);
+    await made.machine.settled();
+    made.flags.height = 1000n + RECHECK_SLOTS + 1n;
+    made.time.advance(POLL_INTERVAL_MS);
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).toContain('donePermission');
+    expect(keysOf(made.machine.screen())).not.toContain('doneStop');
   });
 });
 
