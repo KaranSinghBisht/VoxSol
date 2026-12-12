@@ -17,6 +17,7 @@ export const LIMITED =
 export const DELETING = 'Nothing was asked for. The user has asked to delete this account.';
 export const PAUSE_SET = 'AI requests are paused. Only the user can lift this, in the VoxSol app.';
 export const CANCELLED = 'That request was cancelled. Nothing was sent.';
+export const OPENED = 'Opened in VoxSol.';
 export const NOTE = 'Nothing has moved. The user must approve it in VoxSol.';
 export const QUOTE_NOTE =
   "This is an estimate from VoxSol's prices. The app shows the exact minimum before anything is approved. Nothing has moved.";
@@ -103,6 +104,8 @@ const PROPOSAL_WORD = {
 
 /** Prefer a proposal that has left the ask, so a finished payment stays visible. */
 export function plainStatus(row: AgentStatusRow): string {
+  if (row.allowancePaid) return 'Paid from the AI allowance.';
+  if (row.allowanceClaimed) return OPENED;
   if (row.proposalStatus !== null) return PROPOSAL_WORD[row.proposalStatus];
   if (row.status === 'pending') return 'waiting';
   return row.status;

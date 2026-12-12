@@ -20,6 +20,8 @@ import { useBrowserChain } from '@/features/chain/chain-provider';
 import type { SendSlot } from '@/features/send/send-slot';
 import { useSigner, type Signer } from '@/features/signing/use-signer';
 import type { CommandHandoff } from '@/features/voice/command-handoff';
+import { AllowanceOffer } from '@/features/allowance/spend/offer-slot';
+import { swapRequestId, tradeOffer } from '@/features/allowance/spend/offer-fill';
 import { CARD, FIELD, SECONDARY_BUTTON } from '@/ui/styles';
 import type { SwapChoice } from './approval';
 import { MAX_COMMAND_LENGTH, readSwapCommand } from './swap-command';
@@ -148,19 +150,37 @@ function SwapBody({
           controller={controller}
           armed={armed}
           fill={fill}
+          userId={userId}
+          wallet={signer.wallet}
         />
       )}
     </>
   );
 }
 
-function SwapReady({
+function AllowanceUnderSwap({
+  userId,
+  wallet,
   ask,
-  language,
-  controller,
-  armed,
-  fill,
+  choice,
 }: {
+  readonly userId: string;
+  readonly wallet: Address;
+  readonly ask: SwapAsk | null;
+  readonly choice: SwapChoice;
+}) {
+  return (
+    <AllowanceOffer
+      userId={userId}
+      wallet={wallet}
+      requestId={swapRequestId(ask, choice)}
+      pay={null}
+      trade={tradeOffer(choice)}
+    />
+  );
+}
+
+interface SwapReadyProps {
   readonly ask: SwapAsk | null;
   readonly language: 'en' | 'hi';
   readonly controller: SwapController;
@@ -170,7 +190,11 @@ function SwapReady({
     readonly setFilled: Dispatch<SetStateAction<CommandFill | null>>;
     readonly initialText: string;
   };
-}) {
+  readonly userId: string | null;
+  readonly wallet: Address;
+}
+
+function SwapReady({ ask, language, controller, armed, fill, userId, wallet }: SwapReadyProps) {
   const { filled, setFilled, initialText } = fill;
   return (
     <>
@@ -183,6 +207,13 @@ function SwapReady({
         onSwap={(choice) => {
           startAsked(controller, language, ask, armed, choice);
         }}
+        allowance={
+          userId === null
+            ? undefined
+            : (choice) => (
+                <AllowanceUnderSwap userId={userId} wallet={wallet} ask={ask} choice={choice} />
+              )
+        }
       />
       <CommandBox
         initialText={initialText}

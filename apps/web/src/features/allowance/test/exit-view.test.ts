@@ -219,6 +219,37 @@ describe('exitScreen', () => {
       { symbol: 'SOL', wrapped: true, baseUnits: 5n },
     ]);
   });
+
+  it('does not offer to send a payment again, and a stop still can', () => {
+    const payOnly = shown(
+      exitScreen(
+        input({
+          accounts: [ours(1)],
+          unfinished: [{ signature: 'pay-sig', operation: 'pay', config: addressOf(11) }],
+        }),
+      ),
+    );
+    expect(payOnly.resume).toBe(false);
+    const tradeOnly = shown(
+      exitScreen(
+        input({
+          accounts: [ours(1)],
+          unfinished: [{ signature: 'trade-sig', operation: 'trade', config: addressOf(11) }],
+        }),
+      ),
+    );
+    expect(tradeOnly.resume).toBe(false);
+    const stop = shown(
+      exitScreen(
+        input({
+          accounts: [ours(1)],
+          unfinished: [{ signature: 'stop-sig', operation: 'stop', config: addressOf(11) }],
+        }),
+      ),
+    );
+    expect(stop.resume).toBe(true);
+    expect(payOnly.blocks[0]).toMatchObject({ kind: 'active', left: [], slot: 0n });
+  });
 });
 
 describe('scanOnPortfolio', () => {

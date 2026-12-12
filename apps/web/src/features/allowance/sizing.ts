@@ -69,6 +69,11 @@ function quoteOk(quote: number): boolean {
   return Number.isFinite(quote) && quote >= QUOTE_LOW && quote <= QUOTE_HIGH;
 }
 
+/** The rupee-per-dollar band setup sizes from. A quote outside ₹88–₹102 is refused. */
+export function quoteInBand(quote: number): boolean {
+  return quoteOk(quote);
+}
+
 /** Paise per whole SOL at the higher agreed price, rounded up. A gap past 15% is refused. */
 function solPaise(feed: SolFeed): bigint | null {
   const mantissa = agreedMantissa(feed);

@@ -1,6 +1,8 @@
 import {
+  ALLOWANCE_REFUSALS,
   PRESET_DIFFERENCES,
   ROOT_REFUSALS,
+  type AllowanceRefusal,
   type PresetDifferenceCode,
   type RootRefusal,
 } from '@voxsol/allowance';
@@ -21,8 +23,8 @@ export const EXIT_NETWORK_FEE = LAMPORTS_PER_SIGNATURE + PASSKEY_PRIORITY_FEE;
 export const EXIT_OPERATIONS = ['stop', 'move_home', 'stop_and_home'] as const;
 export type ExitOperation = (typeof EXIT_OPERATIONS)[number];
 
-/** A later operation, so this slice can prove a journal failure blocks it. */
-export const LATER_OPERATIONS = ['pay', 'setup'] as const;
+/** A pay or a trade waits on the journal. An exit does not. */
+export const LATER_OPERATIONS = ['pay', 'trade', 'setup'] as const;
 export type AllowanceOperation = ExitOperation | (typeof LATER_OPERATIONS)[number];
 
 export function operationIsExit(operation: AllowanceOperation): boolean {
@@ -62,14 +64,34 @@ const GATE_EXTRA = [
   'locks_unavailable',
   'step_not_landed',
   'sol_reserve',
+  'no_allowance',
+  'not_this_browser',
+  'not_a_contact',
+  'token_not_covered',
+  'over_today',
+  'over_all',
+  'more_than_held',
+  'payee_no_account',
+  'fee_low',
+  'unfinished',
+  'payee_owner',
+  'payee_mint',
+  'payee_program',
+  'payee_changed',
+  'rate_bound',
+  'oracle_needed',
+  'prices_disagree',
+  'device_unavailable',
 ] as const;
 
-export type GateCode = (typeof GATE_EXTRA)[number] | RootRefusal | PresetDifferenceCode;
+export type GateCode =
+  (typeof GATE_EXTRA)[number] | RootRefusal | PresetDifferenceCode | AllowanceRefusal;
 
 const KNOWN: ReadonlySet<string> = new Set<string>([
   ...GATE_EXTRA,
   ...ROOT_REFUSALS,
   ...PRESET_DIFFERENCES,
+  ...ALLOWANCE_REFUSALS,
 ]);
 
 /** A reason this gate will say out loud. Anything else becomes a fixed code, so a library string cannot leak. */

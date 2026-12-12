@@ -1,0 +1,112 @@
+import type { TokenSymbol } from '@voxsol/intents/tokens';
+import type { SpendMachine } from './machine';
+import type { ButtonLook } from './offer-look';
+import type { OfferProps } from './offer-props';
+
+export type Sentence = 'confirmed' | 'failed' | 'notSent' | 'cannotTellPay' | 'cannotTellTrade';
+
+export type OfferModel =
+  | { readonly kind: 'hidden' }
+  | {
+      readonly kind: 'note';
+      readonly note: 'fee_low' | 'payee_no_account';
+      readonly sentence: Sentence | null;
+    }
+  | { readonly kind: 'sentence'; readonly sentence: Sentence }
+  | {
+      readonly kind: 'button';
+      readonly left: bigint;
+      readonly symbol: TokenSymbol;
+      readonly decimals: number;
+      readonly sentence: Sentence | null;
+      readonly onOpen: () => void;
+    }
+  | {
+      readonly kind: 'sheet';
+      readonly machine: SpendMachine;
+      readonly name: string | null;
+      readonly sentence: Sentence | null;
+      readonly onApprove: () => void;
+      readonly onAck: () => void;
+      readonly onCancel: () => void;
+    };
+
+export interface ViewState {
+  readonly machine: SpendMachine | null;
+  readonly sentence: Sentence | null;
+  readonly look: ButtonLook;
+  readonly label: string | null;
+  readonly onOpen: () => void;
+  readonly onApprove: () => void;
+  readonly onAck: () => void;
+  readonly onCancel: () => void;
+}
+
+function heldBack(
+  sentence: Sentence | null,
+): sentence is 'confirmed' | 'cannotTellPay' | 'cannotTellTrade' {
+  return sentence === 'confirmed' || sentence === 'cannotTellPay' || sentence === 'cannotTellTrade';
+}
+
+/** What to draw. A sheet wins. An unconfirmed result hides the button. */
+export function offerView(state: ViewState): OfferModel {
+  const machine = state.machine;
+  if (machine !== null && machine.phase !== 'idle') return sheetOf(state, machine);
+  if (heldBack(state.sentence)) return { kind: 'sentence', sentence: state.sentence };
+  if (state.look.kind === 'note') {
+    return { kind: 'note', note: state.look.note, sentence: state.sentence };
+  }
+  if (state.look.kind === 'ready') return buttonOf(state, state.look);
+  if (state.sentence === 'failed' || state.sentence === 'notSent') {
+    return { kind: 'sentence', sentence: state.sentence };
+  }
+  return { kind: 'hidden' };
+}
+
+function sheetOf(state: ViewState, machine: SpendMachine): OfferModel {
+  return {
+    kind: 'sheet',
+    machine,
+    name: state.label,
+    sentence: state.sentence,
+    onApprove: state.onApprove,
+    onAck: state.onAck,
+    onCancel: state.onCancel,
+  };
+}
+
+function buttonOf(state: ViewState, look: Extract<ButtonLook, { kind: 'ready' }>): OfferModel {
+  return {
+    kind: 'button',
+    left: look.left,
+    symbol: look.symbol,
+    decimals: look.decimals,
+    sentence: state.sentence,
+    onOpen: state.onOpen,
+  };
+}
+
+/** Cancel stays off while a signature is in flight and the outcome is not known yet. */
+export function canLeave(model: Extract<OfferModel, { kind: 'sheet' }>): boolean {
+  if (model.sentence !== null) return true;
+  const phase = model.machine.phase;
+  return phase !== 'signing' && phase !== 'following';
+}
+
+export function offerKey(props: OfferProps): string {
+  const pay = props.pay;
+  const trade = props.trade;
+  return [
+    props.userId,
+    props.requestId ?? '',
+    pay?.contact ?? '',
+    pay?.name ?? '',
+    pay?.token ?? '',
+    pay?.value ?? '',
+    pay?.unit ?? '',
+    trade?.from ?? '',
+    trade?.to ?? '',
+    trade?.value ?? '',
+    trade?.unit ?? '',
+  ].join('\n');
+}

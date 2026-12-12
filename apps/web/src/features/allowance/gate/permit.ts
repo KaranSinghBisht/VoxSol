@@ -66,6 +66,7 @@ function freezeSummary(summary: PermitSummary): PermitSummary {
     observed: copyFrozen(summary.observed),
     leftBehind: copyFrozen(summary.leftBehind),
     stuck: copyFrozen(summary.stuck),
+    spend: summary.spend === undefined ? undefined : copyFrozen(summary.spend),
     removedRoleIds: Object.freeze([...summary.removedRoleIds]),
     remainingRoleIds: Object.freeze([...summary.remainingRoleIds]),
   });

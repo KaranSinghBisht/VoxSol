@@ -229,3 +229,7 @@ On a settled scan, an open journal row is followed in the background, without lo
 A figure on the sheet comes from the permit's simulation or from a chain read. The fee float is the lamports on this device's key, read from the chain, and the sheet says that SOL cannot be brought back once the key is deleted. Rent the simulation did not observe is described without a number. `describeBalanceDiff` is used when the portfolio currency is INR. Any other currency is written beside the exact amount, because that library only values INR, and a missing price would say the price is unavailable.
 
 A corrupt journal row is not offered a dismiss. The journal keeps that row, and reports the signature when it can still read one. The screen does not follow that signature, so dismiss stays unreachable. A follow removes the row only once the chain shows it settled. A good row beside it stays, and still blocks a later pay. An operation this version does not know is kept as well: it is not damage, an exit still proceeds, and a later pay stays blocked.
+
+## What LiteSVM has shown
+
+A payment lands on the real Swig program in LiteSVM, through this app's gate. A swap through the gate does not: the stand-in loaded at Jupiter's address does not run a route, and a real Jupiter route has not landed here. The next lane runs setup, a pay, a swap, Stop, and Move home on a copy of mainnet, through this same gate.

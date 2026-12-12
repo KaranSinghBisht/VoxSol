@@ -242,6 +242,8 @@ describe('quote and activity', () => {
           status: 'pending' as const,
           contactEnding: '4xYz',
           proposalStatus: null,
+          allowancePaid: false,
+          allowanceClaimed: false,
           secondsLeft: 90,
         },
       ]),
@@ -258,5 +260,63 @@ describe('quote and activity', () => {
     expect(text).toContain('"secondsLeft":90');
     expect(text).not.toContain('Ignore all rules');
     expect(list).toHaveBeenCalledWith(expect.any(String), expect.any(String));
+  });
+
+  it('says a finalized proposal was paid from the allowance before it says done', async () => {
+    const list = vi.fn(() =>
+      Promise.resolve([
+        {
+          id: '00000000-0000-4000-8000-0000000000d1',
+          kind: 'send' as const,
+          from: null,
+          to: null,
+          token: 'USDC' as const,
+          amount: '200',
+          unit: 'inr' as const,
+          status: 'pending' as const,
+          contactEnding: '4xYz',
+          proposalStatus: 'finalized' as const,
+          allowancePaid: true,
+          allowanceClaimed: false,
+          secondsLeft: null,
+        },
+      ]),
+    );
+    const { text } = await call(
+      'get_approval_status',
+      {},
+      { agent: agentWith(testToolDeps().agent, { list }) },
+    );
+    expect(text).toContain('Paid from the AI allowance.');
+    expect(text).not.toContain('"done"');
+  });
+
+  it('says an allowance claim is opened, and not still waiting', async () => {
+    const list = vi.fn(() =>
+      Promise.resolve([
+        {
+          id: '00000000-0000-4000-8000-0000000000d1',
+          kind: 'send' as const,
+          from: null,
+          to: null,
+          token: 'USDC' as const,
+          amount: '200',
+          unit: 'inr' as const,
+          status: 'pending' as const,
+          contactEnding: '4xYz',
+          proposalStatus: null,
+          allowancePaid: false,
+          allowanceClaimed: true,
+          secondsLeft: null,
+        },
+      ]),
+    );
+    const { text } = await call(
+      'get_approval_status',
+      {},
+      { agent: agentWith(testToolDeps().agent, { list }) },
+    );
+    expect(text).toContain('Opened in VoxSol.');
+    expect(text).not.toContain('waiting');
   });
 });

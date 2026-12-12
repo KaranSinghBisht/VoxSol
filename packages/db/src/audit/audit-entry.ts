@@ -259,6 +259,26 @@ const DeletionRequestedEntry = accountEntry(
 /** The user changed their mind before the account was erased. */
 const DeletionKeptEntry = accountEntry('deletion_kept', z.strictObject({ by: z.literal('user') }));
 
+/** The chain called a claimed allowance signature final. The ask stays pending. */
+const AllowancePaidEntry = accountEntry(
+  'allowance_paid',
+  z.strictObject({
+    requestId: RowId,
+    requestKind: RequestKind,
+    signature: Base58Signature,
+  }),
+);
+
+/** A claim was cleared. The ask is waiting again, or expired when its time has passed. */
+const AllowanceReleasedEntry = accountEntry(
+  'allowance_released',
+  z.strictObject({
+    requestId: RowId,
+    requestKind: RequestKind,
+    signature: Base58Signature,
+  }),
+);
+
 /** Every entry appendAudit takes. A transcript goes through appendTranscript instead. */
 export const NewAuditEntry = z.discriminatedUnion('kind', [
   IntentEntry,
@@ -279,6 +299,8 @@ export const NewAuditEntry = z.discriminatedUnion('kind', [
   AgentResumeEntry,
   DeletionRequestedEntry,
   DeletionKeptEntry,
+  AllowancePaidEntry,
+  AllowanceReleasedEntry,
 ]);
 
 export type NewAuditEntry = z.input<typeof NewAuditEntry>;
@@ -286,7 +308,7 @@ export type AuditKind = NewAuditEntry['kind'] | 'transcript';
 
 /**
  * Every kind the audit_log table takes, in one place: the check in
- * migrations/0017_account_deletion.sql (the latest to replace it) must list
+ * migrations/0020_allowance_paid.sql (the latest to replace it) must list
  * exactly these (test/account-audit.test.ts compares them, and the AuditKind
  * union). A migration that adds a kind replaces that check whole, listing all.
  */
@@ -310,6 +332,8 @@ export const AUDIT_KINDS = [
   'agent_resume',
   'deletion_requested',
   'deletion_kept',
+  'allowance_paid',
+  'allowance_released',
 ] as const satisfies readonly AuditKind[];
 
 /** A transcript to record: its text is hashed with the user's key and never stored. */

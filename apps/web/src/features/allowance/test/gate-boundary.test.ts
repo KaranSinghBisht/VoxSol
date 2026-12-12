@@ -24,12 +24,13 @@ describe('the gate boundary', () => {
   it('keeps minting and the unsigned bytes inside the gate', () => {
     const gate = join(SRC, 'features/allowance/gate');
     const signing = join(SRC, 'features/signing/sign-allowance.ts');
+    const device = join(SRC, 'features/signing/sign-device.ts');
     for (const path of sourceFiles(SRC)) {
       const text = readFileSync(path, 'utf8');
       const inside = path.startsWith(gate + sep);
       if (!inside && !isTest(path)) {
         for (const name of ['issuePermit', 'commitExit', 'unsignedWire']) {
-          const signingMay = path === signing && name === 'unsignedWire';
+          const signingMay = (path === signing || path === device) && name === 'unsignedWire';
           if (!signingMay && text.includes(name)) {
             throw new Error(`${name} is outside the gate: ${path}`);
           }
@@ -48,6 +49,14 @@ describe('the gate boundary', () => {
     expect(signer).not.toMatch(/from\s+['"][^'"]*journal['"]/);
     expect(signer).not.toContain('sendTransaction');
     expect(readFileSync(join(gate, 'index.ts'), 'utf8')).not.toContain('consumePermit');
+    const deviceSigner = readFileSync(device, 'utf8');
+    expect(deviceSigner).toContain('unsignedWire');
+    expect(deviceSigner).toContain('consumePermit');
+    expect(deviceSigner).toContain('readSignedPermit');
+    expect(deviceSigner).not.toContain('issuePermit');
+    expect(deviceSigner).not.toContain('promptMfa');
+    expect(deviceSigner).not.toContain('sendTransaction');
+    expect(deviceSigner).not.toMatch(/from\s+['"][^'"]*journal['"]/);
     for (const path of sourceFiles(gate)) {
       const text = readFileSync(path, 'utf8');
       expect(text, path).not.toMatch(/from\s+['"][^'"]*\/pin['"]/);

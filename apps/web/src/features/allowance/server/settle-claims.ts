@@ -1,0 +1,83 @@
+import 'server-only';
+import {
+  listEveryUnpaidAllowanceClaim,
+  listUnpaidAllowanceClaims,
+  releaseAllowanceClaim,
+  type Db,
+  type ReleaseReason,
+  type UnpaidClaim,
+} from '@voxsol/db';
+import type { EnvSource } from '@/features/auth/public-env';
+import {
+  createServerChain,
+  type ServerChainConnection,
+  type ServerSignatureState,
+} from '@/features/chain/server/server-chain';
+import { ServerRpcError, type ServerRpcOptions } from '@/features/chain/server/server-rpc';
+import { readPortfolioKeys } from '@/features/portfolio/server/env';
+import { provePaidAsk } from './landed-read';
+
+function rpcOf(env: EnvSource, signal?: AbortSignal): ServerRpcOptions | null {
+  const keys = readPortfolioKeys(env);
+  if (!keys.ok) return null;
+  return { apiKey: keys.keys.helius, signal: signal ?? AbortSignal.any([]) };
+}
+
+async function oneClaim(
+  db: Db,
+  row: UnpaidClaim,
+  chain: ServerChainConnection,
+  options: ServerRpcOptions,
+): Promise<number> {
+  let state: ServerSignatureState;
+  try {
+    state = await chain.signatureStatus(row.signature);
+  } catch (error) {
+    if (error instanceof ServerRpcError) return 0;
+    throw error;
+  }
+  if (state.state === 'pending') return 0;
+  if (state.state === 'not_found') return counted(db, row, 'absent');
+  if (state.failed) return counted(db, row, 'failed');
+  const marked = await provePaidAsk(db, row.userId, row.signature, options);
+  return marked === 'marked' || marked === 'already' ? 1 : 0;
+}
+
+async function counted(db: Db, row: UnpaidClaim, reason: ReleaseReason): Promise<number> {
+  const released = await releaseAllowanceClaim(db, row.userId, row.signature, reason);
+  return released === 'released' ? 1 : 0;
+}
+
+async function settleRows(
+  db: Db,
+  rows: readonly UnpaidClaim[],
+  options: ServerRpcOptions,
+): Promise<number> {
+  const chain = createServerChain(options);
+  let count = 0;
+  for (const row of rows) count += await oneClaim(db, row, chain, options);
+  return count;
+}
+
+/**
+ * Proves or releases this user's unpaid claims. No Helius key means nothing
+ * is asked of the chain and nothing is read. One signature that the node
+ * cannot answer is skipped. A finalized success that does not match stays claimed.
+ */
+export async function settleUserClaims(
+  db: Db,
+  userId: string,
+  env: EnvSource,
+  signal?: AbortSignal,
+): Promise<number> {
+  const options = rpcOf(env, signal);
+  if (options === null) return 0;
+  return settleRows(db, await listUnpaidAllowanceClaims(db, userId), options);
+}
+
+/** The same pass for every user, from the daily job. */
+export async function settleAllClaims(db: Db, env: EnvSource): Promise<number> {
+  const options = rpcOf(env);
+  if (options === null) return 0;
+  return settleRows(db, await listEveryUnpaidAllowanceClaim(db), options);
+}

@@ -5,6 +5,7 @@ import { JOURNAL_STORE } from '../database';
 import { followAllowance } from '../gate/follow';
 import { allowanceJournal, sentOf, type JournalEntry } from '../gate/journal';
 import { resendAllowance } from '../gate/submit';
+import { finalHold } from '../spend/offer-send';
 import type { AllowanceChain } from '../gate/types';
 import { memoryDatabase } from './memory';
 
@@ -220,6 +221,56 @@ describe('following an allowance signature', () => {
     expect(left.status).toBe('ok');
     if (left.status !== 'ok') return;
     expect(left.entries.map((row) => row.signature)).toEqual(['pay-sig']);
+  });
+
+  it('keeps a final pay when the mark is not proven, and still drops a stop', async () => {
+    const db = memoryDatabase();
+    const journal = allowanceJournal(() => db.factory);
+    await journal.put(entry('pay-open', 'pay'));
+    const read = await journal.get('user');
+    if (read.status !== 'ok') throw new Error(read.status);
+    const pay = read.entries[0];
+    if (pay === undefined) throw new Error('missing pay');
+    const looked = chain({
+      kind: 'final',
+      height: 0n,
+      statusSource: 'a',
+      pointSource: 'a',
+      window: 10_000n,
+    });
+    const kept = await followAllowance(looked, sentOf(pay), journal, undefined, () =>
+      Promise.resolve('keep'),
+    );
+    expect(kept.verdict).toBe('final');
+    expect((await journal.get('user')).status).toBe('ok');
+    await followAllowance(looked, sentOf(pay), journal, undefined, () => Promise.resolve('drop'));
+    expect(db.row(JOURNAL_STORE, 'pay-open')).toBeUndefined();
+    await journal.put(entry('stop-open', 'stop'));
+    const stop = sentOf(entry('stop-open', 'stop'));
+    await followAllowance(looked, stop, journal, undefined, () => Promise.resolve('keep'));
+    expect(db.row(JOURNAL_STORE, 'stop-open')).toBeUndefined();
+  });
+
+  it('drops a final pay when the mark is refused, which is what Home and the screen do', async () => {
+    const db = memoryDatabase();
+    const journal = allowanceJournal(() => db.factory);
+    await journal.put(entry('pay-open', 'pay'));
+    const read = await journal.get('user');
+    if (read.status !== 'ok') throw new Error(read.status);
+    const pay = read.entries[0];
+    if (pay === undefined) throw new Error('missing pay');
+    const looked = chain({
+      kind: 'final',
+      height: 0n,
+      statusSource: 'a',
+      pointSource: 'a',
+      window: 10_000n,
+    });
+    const dropped = await followAllowance(looked, sentOf(pay), journal, undefined, () =>
+      finalHold(() => Promise.resolve(null), pay.signature, new AbortController().signal),
+    );
+    expect(dropped.verdict).toBe('final');
+    expect((await journal.get('user')).status).toBe('empty');
   });
 
   it('resends the stored bytes and does not send once the signature has settled', async () => {

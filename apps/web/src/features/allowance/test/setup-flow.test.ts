@@ -522,6 +522,7 @@ describe('after the passkey', () => {
           ok: true as const,
           journaled: true,
           accepted: true,
+          rejected: false,
           sent: {
             signature: 'sig',
             operation: 'setup',
@@ -546,6 +547,7 @@ describe('after the passkey', () => {
           ok: true as const,
           journaled: true,
           accepted: true,
+          rejected: false,
           sent: {
             signature: 'sig',
             operation: 'setup',

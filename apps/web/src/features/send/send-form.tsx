@@ -29,6 +29,8 @@ interface SendFormProps {
   readonly pinnedUnit?: AmountUnit | null;
   readonly onEdit?: (draft: SendDraft) => void;
   readonly onMissingContact?: () => void;
+  /** Under the form's own button. The form does not decide whether it shows. */
+  readonly allowance?: (draft: SendDraft) => ReactNode;
 }
 
 interface Fields {
@@ -209,8 +211,19 @@ export function SendForm(props: SendFormProps) {
       <button type="submit" className={PRIMARY_BUTTON}>
         {t('review')}
       </button>
+      {props.allowance?.(formDraft(props, form))}
     </form>
   );
+}
+
+function formDraft(props: SendFormProps, form: ReturnType<typeof bind>): SendDraft {
+  const unit = form.units.includes(form.unit) ? form.unit : 'token';
+  return {
+    contact: props.contacts[form.contact] ?? null,
+    token: form.token,
+    value: form.value.trim(),
+    unit,
+  };
 }
 
 /** Tells the parent once when a prefilled contact is no longer one this form can pay. */

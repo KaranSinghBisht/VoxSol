@@ -13,6 +13,7 @@ import {
 import type { EnvSource } from '@/features/auth/public-env';
 import { getDb, type DbAccess } from '@/server/db';
 import { failureOf, type Job, type JobOutcome } from './job-handler';
+import { settleAllClaims } from '@/features/allowance/server/settle-claims';
 import { settleSends } from './settle-sends';
 import { settleSwaps } from './settle-swaps';
 
@@ -29,6 +30,8 @@ export interface HousekeepingDeps {
   readonly settle: (db: Db, env: EnvSource) => Promise<number>;
   /** Settles submitted swaps nobody is following (settle-swaps.ts); how many it settled. */
   readonly settleSwaps: (db: Db, env: EnvSource) => Promise<number>;
+  /** Proves or releases allowance claims nobody is following. */
+  readonly settleClaims: (db: Db, env: EnvSource) => Promise<number>;
   /** Marks overdue asks expired (migration 0016). */
   readonly expireAgentRequests: (db: Db) => Promise<number>;
   /** Deletes decided asks older than 30 days. */
@@ -76,6 +79,7 @@ const DEFAULTS: HousekeepingDeps = {
   pruneOAuth,
   settle: (db, env) => settleSends(db, env),
   settleSwaps: (db, env) => settleSwaps(db, env),
+  settleClaims: (db, env) => settleAllClaims(db, env),
   expireAgentRequests: expireAllAgentRequests,
   pruneAgentRequests,
   eraseDue: (db) => eraseInBatches(db),
@@ -128,6 +132,7 @@ export interface HousekeepingSteps {
   readonly prunedOAuth: Step;
   readonly settled: Step;
   readonly settledSwaps: Step;
+  readonly settledClaims: Step;
   readonly expiredAgentRequests: Step;
   readonly prunedAgentRequests: Step;
   readonly erased: Step;
@@ -154,6 +159,7 @@ export function housekeepingJob(deps: HousekeepingDeps = DEFAULTS): Job {
       const prunedOAuth = await step(() => deps.pruneOAuth(access.db));
       const settled = await step(() => deps.settle(access.db, env));
       const settledSwaps = await step(() => deps.settleSwaps(access.db, env));
+      const settledClaims = await step(() => deps.settleClaims(access.db, env));
       const expiredAgentRequests = await step(() => deps.expireAgentRequests(access.db));
       const prunedAgentRequests = await step(() => deps.pruneAgentRequests(access.db));
       const { erased, stuck } = await eraseSteps(() => deps.eraseDue(access.db));
@@ -164,6 +170,7 @@ export function housekeepingJob(deps: HousekeepingDeps = DEFAULTS): Job {
         prunedOAuth,
         settled,
         settledSwaps,
+        settledClaims,
         expiredAgentRequests,
         prunedAgentRequests,
         erased,
@@ -195,6 +202,12 @@ const STEPS = [
     count: 'settledSwaps',
     failure: 'settleSwapsFailure',
     reason: 'settle_swaps_failed',
+  },
+  {
+    step: 'settledClaims',
+    count: 'settledClaims',
+    failure: 'settleClaimsFailure',
+    reason: 'settle_claims_failed',
   },
   {
     step: 'expiredAgentRequests',

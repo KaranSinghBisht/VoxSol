@@ -87,6 +87,24 @@ function setupBody(path: string): boolean {
   return path.includes(marker) && !path.endsWith(`${sep}setup${sep}entry.tsx`);
 }
 
+/**
+ * Send and Swap may import the flag slot and the pure helpers. The live sheet,
+ * which is the way in for a payment, stays behind that slot's dynamic import.
+ * Exit still reads the two helpers it renders, so those stay in the walk.
+ */
+function spendBody(path: string): boolean {
+  const marker = `${sep}allowance${sep}spend${sep}`;
+  if (!path.includes(marker)) return false;
+  const kept = [
+    `${sep}spend${sep}offer-slot.tsx`,
+    `${sep}spend${sep}offer-fill.ts`,
+    `${sep}spend${sep}offer-props.ts`,
+    `${sep}spend${sep}left-lines.ts`,
+    `${sep}spend${sep}amount-text.ts`,
+  ];
+  return !kept.some((suffix) => path.endsWith(suffix));
+}
+
 function walk(start: string, skip: (path: string) => boolean = () => false): Set<string> {
   const seen = new Set<string>();
   const queue = [start];
@@ -118,7 +136,7 @@ describe('the exit boundary', () => {
     const view = readFileSync(VIEW, 'utf8');
     expect(view).toContain("import('@/features/allowance/exit/exit-section')");
     expect(view).not.toMatch(/from\s+['"]@\/features\/allowance\/exit\/exit-section['"]/);
-    const fromView = walk(VIEW, setupBody);
+    const fromView = walk(VIEW, (path) => setupBody(path) || spendBody(path));
     expect([...fromView].some((path) => path.endsWith(`${sep}exit-section.tsx`))).toBe(true);
     const reached = new Set(fromView);
     for (const path of exitSources()) {

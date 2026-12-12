@@ -1,0 +1,174 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { BrowserChain } from '@/features/chain/browser-chain';
+import { useBrowserChain } from '@/features/chain/chain-provider';
+import type { Holdings } from '@/features/portfolio/holdings';
+import type { PortfolioView } from '@/features/portfolio/portfolio-view';
+import { useCurrency } from '@/features/portfolio/use-currency';
+import { usePortfolio } from '@/features/portfolio/use-portfolio';
+import { acknowledge, type SpendMachine } from './machine';
+import { begin, cancelSheet, lookInput, resume, sheetLocked, tap } from './offer-actions';
+import { createBag, type Bag, type OfferSets } from './offer-bag';
+import { buttonLook, type ButtonLook } from './offer-look';
+import { offerKey, offerView, type OfferModel, type Sentence } from './offer-model';
+import type { OfferProps } from './offer-props';
+
+function holdingsOf(view: PortfolioView): Holdings | null {
+  if (view.state === 'ready' || view.state === 'refreshing') return view.holdings;
+  return null;
+}
+
+function holdingsStamp(holdings: Holdings | null): string {
+  if (holdings === null) return '';
+  const prices = holdings.tokens
+    .map((token) => `${token.symbol}:${token.price === null ? '' : String(token.price)}`)
+    .join('|');
+  return `${holdings.currency}:${prices}`;
+}
+
+/** Copied after render, before a tap can run, so the click reads this form. */
+function copyProps(
+  held: Bag,
+  props: OfferProps,
+  chain: BrowserChain,
+  holdings: Holdings | null,
+): void {
+  held.chain = chain;
+  held.holdings = holdings;
+  held.userId = props.userId;
+  held.pay = props.pay;
+  held.trade = props.trade;
+  held.requestId = props.requestId;
+}
+
+function useOfferLook(
+  bag: RefObject<Bag>,
+  sets: OfferSets,
+  machine: SpendMachine | null,
+  sentence: Sentence | null,
+  key: string,
+  stamp: string,
+): void {
+  const seen = useRef<string | null>(null);
+  const locked = sheetLocked(machine, sentence, bag.current.busy);
+  useEffect(() => {
+    if (locked) return;
+    const held = bag.current;
+    if (seen.current !== key) {
+      seen.current = key;
+      const keep = held.sentence === 'cannotTellPay' || held.sentence === 'cannotTellTrade';
+      sets.machine(null);
+      sets.label(null);
+      if (!keep) sets.sentence(null);
+    }
+    const controller = new AbortController();
+    let live = true;
+    const input = lookInput(held, controller.signal);
+    if (input === null) {
+      return () => {
+        controller.abort();
+      };
+    }
+    void buttonLook(input).then((next) => {
+      if (live) sets.look(next);
+    });
+    return () => {
+      live = false;
+      controller.abort();
+    };
+  }, [bag, sets, key, stamp, locked]);
+}
+
+function ackOffer(held: Bag, sets: OfferSets): void {
+  const state = held.machine;
+  if (state === null) return;
+  sets.machine(acknowledge(state));
+}
+
+function useBoundActions(bag: RefObject<Bag>, sets: OfferSets) {
+  const onOpen = useCallback(() => {
+    void begin(bag.current, sets);
+  }, [bag, sets]);
+  const onApprove = useCallback(() => {
+    tap(bag.current, sets);
+  }, [bag, sets]);
+  const onAck = useCallback(() => {
+    ackOffer(bag.current, sets);
+  }, [bag, sets]);
+  const onCancel = useCallback(() => {
+    cancelSheet(bag.current, sets);
+  }, [bag, sets]);
+  return { onOpen, onApprove, onAck, onCancel };
+}
+
+/** The ref and the state drawn from it. Writes stay in this hook, which owns the ref. */
+function useSpendBag() {
+  const bag = useRef(createBag());
+  const [machine, setMachine] = useState<SpendMachine | null>(null);
+  const [sentence, setSentence] = useState<Sentence | null>(null);
+  const [look, setLook] = useState<ButtonLook>({ kind: 'hidden' });
+  const [label, setLabel] = useState<string | null>(null);
+  const rememberMachine = useCallback((next: SpendMachine | null) => {
+    bag.current.machine = next;
+    setMachine(next);
+  }, []);
+  const rememberSentence = useCallback((next: Sentence | null) => {
+    bag.current.sentence = next;
+    setSentence(next);
+  }, []);
+  const sets = useMemo(
+    (): OfferSets => ({
+      machine: rememberMachine,
+      sentence: rememberSentence,
+      look: setLook,
+      label: setLabel,
+    }),
+    [rememberMachine, rememberSentence, setLook, setLabel],
+  );
+  useEffect(() => {
+    const held = bag.current;
+    held.live = true;
+    return () => {
+      held.live = false;
+      held.work?.abort();
+      held.follow.abort();
+    };
+  }, [bag]);
+  return { bag, machine, sentence, look, label, sets };
+}
+
+/** The offer. The device key is loaded before the sheet, and the tap signs with nothing awaited first. */
+export function useAllowanceOffer(props: OfferProps): OfferModel {
+  const chain = useBrowserChain();
+  const [currency] = useCurrency();
+  const portfolio = usePortfolio(props.userId, props.wallet, currency);
+  const held = useSpendBag();
+  const holdings = holdingsOf(portfolio.view);
+  useEffect(() => {
+    copyProps(held.bag.current, props, chain, holdings);
+  }, [held.bag, props, chain, holdings]);
+  useEffect(() => {
+    const bag = held.bag.current;
+    void resume(bag, held.sets);
+    return () => {
+      bag.follow.abort();
+    };
+  }, [held.bag, held.sets, props.userId]);
+  useOfferLook(
+    held.bag,
+    held.sets,
+    held.machine,
+    held.sentence,
+    offerKey(props),
+    holdingsStamp(holdings),
+  );
+  const actions = useBoundActions(held.bag, held.sets);
+  return offerView({
+    machine: held.machine,
+    sentence: held.sentence,
+    look: held.look,
+    label: held.label,
+    ...actions,
+  });
+}

@@ -897,7 +897,8 @@
       "unfinishedStop": "A stop was signed and Solana has not confirmed it yet.",
       "unfinishedHome": "Bringing the money home was signed and Solana has not confirmed it yet.",
       "unfinishedBoth": "Stopping the AI and bringing the money home was signed and Solana has not confirmed it yet.",
-      "unfinishedPay": "A payment from this allowance was signed and Solana has not confirmed it yet.",
+      "unfinishedPay": "A payment from this allowance was signed. We cannot tell yet whether it went through.",
+      "unfinishedTrade": "A swap from this allowance was signed. We cannot tell yet whether it went through.",
       "unfinishedSetup": "A setup step was signed and Solana has not confirmed it yet.",
       "corrupt": "This saved step does not match what was signed.",
       "unread": "We could not read what this allowance holds.",
@@ -1038,6 +1039,32 @@
       "home": "The money is back in your wallet.",
       "uncertain": "This step may have landed. Checking the allowance again.",
       "tryAgain": "Try again"
+    },
+    "spend": {
+      "offer": "Use the AI allowance instead",
+      "leftToday": "{amount} left today.",
+      "from": "From the AI allowance",
+      "leftAfter": "{amount} left today afterwards.",
+      "feeLow": "The fee money is low. Stop the allowance and set it up again.",
+      "noAccount": "This person has no account for that token. Pay them once from your main wallet first.",
+      "cannotTellPay": "A payment from this allowance was signed. We cannot tell yet whether it went through.",
+      "cannotTellTrade": "A swap from this allowance was signed. We cannot tell yet whether it went through.",
+      "listed": "This address is on a sanctions list, so this payment stops.",
+      "cannotSay": "We could not check this address, so this payment stops.",
+      "lookAgain": "Look again",
+      "checking": "Checking this.",
+      "confirmed": "Solana has confirmed it.",
+      "failed": "That did not go through. Nothing was sent from the allowance.",
+      "notSent": "Nothing was sent."
+    },
+    "limit": {
+      "reached": "{amount} left today. It has refilled.",
+      "any_moment": "{amount} left today. It may refill at any moment.",
+      "estimate": "{amount} left today. It refills around {time}.",
+      "unknown": "{amount} left today. When it refills is not known.",
+      "no_refill": "{amount} left today. It does not refill.",
+      "window_full": "{amount} left today.",
+      "inAll": "{amount} left in all."
     }
   }
 }

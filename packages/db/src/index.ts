@@ -223,13 +223,29 @@ export {
   linkAgentRequest,
   type CancelResult,
 } from './agent-requests/review.ts';
+export {
+  claimAllowanceSignature,
+  listEveryUnpaidAllowanceClaim,
+  listUnpaidAllowanceClaims,
+  markAllowancePaid,
+  releaseAllowanceClaim,
+  type AllowanceClaim,
+  type AllowancePaid,
+  type AllowanceRelease,
+  type ReleaseReason,
+  type UnpaidClaim,
+} from './agent-requests/claim.ts';
 export { pauseAgentRequests, readAgentPause, resumeAgentRequests } from './agent-requests/pause.ts';
 export {
   listGrantAgentRequests,
   listInboxRequests,
   readAgentInbox,
+  readClaimedAsk,
+  readWaitingAsk,
   userCanPropose,
   type AgentInbox,
+  type ClaimedAsk,
+  type WaitingAsk,
 } from './agent-requests/reads.ts';
 export { expireAllAgentRequests, pruneAgentRequests } from './agent-requests/maintain.ts';
 export { listSendSwapActivity, type AgentActivity } from './agent-requests/activity.ts';

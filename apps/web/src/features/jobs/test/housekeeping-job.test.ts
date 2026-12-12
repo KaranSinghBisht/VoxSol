@@ -28,6 +28,7 @@ function setup(overrides: Partial<HousekeepingDeps> = {}) {
   const pruneOAuthRows = vi.fn<HousekeepingDeps['pruneOAuth']>(() => Promise.resolve(5));
   const settle = vi.fn<HousekeepingDeps['settle']>(() => Promise.resolve(1));
   const settleSwaps = vi.fn<HousekeepingDeps['settleSwaps']>(() => Promise.resolve(1));
+  const settleClaims = vi.fn<HousekeepingDeps['settleClaims']>(() => Promise.resolve(2));
   const expireAgentRequests = vi.fn<HousekeepingDeps['expireAgentRequests']>(() =>
     Promise.resolve(4),
   );
@@ -45,6 +46,7 @@ function setup(overrides: Partial<HousekeepingDeps> = {}) {
     pruneOAuth: pruneOAuthRows,
     settle,
     settleSwaps,
+    settleClaims,
     expireAgentRequests,
     pruneAgentRequests,
     eraseDue,
@@ -58,6 +60,7 @@ function setup(overrides: Partial<HousekeepingDeps> = {}) {
     pruneOAuthRows,
     settle,
     settleSwaps,
+    settleClaims,
     expireAgentRequests,
     pruneAgentRequests,
     eraseDue,
@@ -77,6 +80,7 @@ describe('the housekeeping job', () => {
         prunedOAuthRows: 5,
         settledSends: 1,
         settledSwaps: 1,
+        settledClaims: 2,
         expiredAgentRequests: 4,
         prunedAgentRequests: 6,
         erasedAccounts: 3,
@@ -89,6 +93,7 @@ describe('the housekeeping job', () => {
         prunedOAuthRows: 5,
         settledSends: 1,
         settledSwaps: 1,
+        settledClaims: 2,
         expiredAgentRequests: 4,
         prunedAgentRequests: 6,
         erasedAccounts: 3,
@@ -99,6 +104,7 @@ describe('the housekeeping job', () => {
         pruneOAuthFailure: null,
         settleFailure: null,
         settleSwapsFailure: null,
+        settleClaimsFailure: null,
         expireAgentRequestsFailure: null,
         pruneAgentRequestsFailure: null,
         eraseFailure: null,
@@ -370,6 +376,7 @@ describe('the housekeeping job with the real @voxsol/db functions', () => {
       settleSwaps: (pool) => listSubmittedProposals(pool, 'swap', 25).then((swaps) => swaps.length),
       expireAgentRequests: (pool) => expireAllAgentRequests(pool),
       pruneAgentRequests: (pool) => pruneAgentRequests(pool),
+      settleClaims: () => Promise.resolve(0),
       eraseDue: (pool) => eraseInBatches(pool),
     });
     const outcome = await job.run({});

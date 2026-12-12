@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Queryable, Tx } from '../client.ts';
 import { appendAudit } from '../audit/audit-log.ts';
 import { guard } from '../errors.ts';
-import { parseInput, parseRow, RowId, UserId } from '../schemas.ts';
+import { Base58Signature, parseInput, parseRow, RowId, UserId } from '../schemas.ts';
 import { inTransaction } from '../transaction.ts';
 import { AGENT_STATUSES, AgentRequestMatch } from './input.ts';
 import { LinkableRow, MovedRow } from './rows.ts';
@@ -23,7 +23,8 @@ export async function declineAgentRequest(
       const rows = await tx`
         update voxsol.agent_requests set status = 'declined'
         where id = ${request} and user_id = ${id} and status = 'pending'
-          and proposal_id is null and expires_at > voxsol.clock()
+          and proposal_id is null and allowance_signature is null
+          and allowance_paid_at is null and expires_at > voxsol.clock()
         returning id, kind
       `;
       if (rows[0] === undefined) return 'gone';
@@ -41,10 +42,21 @@ export async function declineAgentRequest(
 const HeldCancel = z.object({
   status: z.enum(AGENT_STATUSES),
   proposal_id: RowId.nullable(),
+  allowance_signature: Base58Signature.nullable(),
+  allowance_paid_at: z.date().nullable(),
   in_time: z.boolean(),
 });
 
-/** `cancelled` wrote the row. `too_late` is already linked. Anything else is `not_waiting`. */
+function alreadyOpened(held: z.output<typeof HeldCancel>): boolean {
+  return (
+    held.status === 'pending' &&
+    (held.proposal_id !== null ||
+      held.allowance_signature !== null ||
+      held.allowance_paid_at !== null)
+  );
+}
+
+/** `cancelled` wrote the row. `too_late` means the user has opened it. Anything else is `not_waiting`. */
 export type CancelResult = 'cancelled' | 'too_late' | 'not_waiting';
 
 /**
@@ -66,14 +78,15 @@ export async function cancelAgentRequest(
   return guard(() =>
     inTransaction(db, async (tx) => {
       const found = await tx`
-        select status, proposal_id, expires_at > voxsol.clock() as in_time
+        select status, proposal_id, allowance_signature, allowance_paid_at,
+          expires_at > voxsol.clock() as in_time
         from voxsol.agent_requests
         where id = ${request} and user_id = ${id} and grant_id = ${grant}
         for update
       `;
       if (found[0] === undefined) return 'not_waiting';
       const held = parseRow(HeldCancel, found[0]);
-      if (held.status === 'pending' && held.proposal_id !== null) return 'too_late';
+      if (alreadyOpened(held)) return 'too_late';
       if (held.status !== 'pending' || !held.in_time) return 'not_waiting';
       const rows = await tx`
         update voxsol.agent_requests set status = 'cancelled'
@@ -124,6 +137,7 @@ export async function beginAgentLink(
     const rows = await tx`
       select r.*, r.expires_at > voxsol.clock() as in_time, (
         r.status = 'pending' and r.proposal_id is null and r.expires_at > voxsol.clock()
+        and r.allowance_signature is null and r.allowance_paid_at is null
         and exists (
           select 1 from voxsol.oauth_grants g
           where g.id = r.grant_id and (g.revoked_by is null or g.revoked_by = 'replaced')
@@ -142,7 +156,9 @@ export async function beginAgentLink(
 
 /** Why a request that is not still waiting cannot be linked. */
 function closedLink(row: z.output<typeof LinkableRow>): 'answered' | 'expired' | 'gone' {
-  if (row.proposal_id !== null) return 'answered';
+  // Claimed by a payment from the allowance counts as answered: paying it again would pay twice.
+  const paid = row.allowance_signature !== null || row.allowance_paid_at !== null;
+  if (row.proposal_id !== null || paid) return 'answered';
   if (row.status === 'expired' || (row.status === 'pending' && !row.in_time)) return 'expired';
   return 'gone';
 }
@@ -165,7 +181,9 @@ export async function linkAgentRequest(
     const rows = await tx`
       update voxsol.agent_requests set proposal_id = ${proposal}
       where id = ${request} and user_id = ${id}
-        and status = 'pending' and proposal_id is null and expires_at > voxsol.clock()
+        and status = 'pending' and proposal_id is null
+        and allowance_signature is null and allowance_paid_at is null
+        and expires_at > voxsol.clock()
       returning id
     `;
     return rows.length === 0 ? 'gone' : 'linked';

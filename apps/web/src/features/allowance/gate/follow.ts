@@ -27,20 +27,35 @@ export interface FollowResult {
   readonly submitTimeoutMs: number;
 }
 
+/** `keep` leaves the journal row. `drop` removes it. Only a final pay or trade asks. */
+export type FollowHold = (sent: SentAllowance) => Promise<'keep' | 'drop'>;
+
 /**
  * One look at the signature in `sent`. Nothing is read from the journal.
- * When a journal is passed, a settled verdict removes that signature. A
- * delete that throws, or never answers, does not hide the verdict the chain
- * already gave: the row is removed on the next look instead.
+ * When a journal is passed, a settled verdict removes that signature, unless
+ * a final pay or trade is still unproven: then `hold` returns `keep` and the
+ * row stays for the next visit. A delete that throws does not hide the verdict.
  */
+async function keepRow(
+  sent: SentAllowance,
+  verdict: ChainVerdict,
+  hold?: FollowHold,
+): Promise<boolean> {
+  const spend = sent.operation === 'pay' || sent.operation === 'trade';
+  if (verdict !== 'final' || !spend || hold === undefined) return false;
+  return (await hold(sent)) === 'keep';
+}
+
 export async function followAllowance(
   chain: FollowChain,
   sent: SentAllowance,
   journal?: Pick<Journal, 'remove'>,
   delay?: Delay,
+  hold?: FollowHold,
 ): Promise<FollowResult> {
   const verdict = await chainVerdict(chain, sent.signature, sent.lifeBound, true);
-  if (SETTLED.has(verdict) && journal !== undefined) {
+  const settled = SETTLED.has(verdict) && journal !== undefined;
+  if (settled && !(await keepRow(sent, verdict, hold))) {
     await journalAnswer(() => journal.remove(sent.signature), delay);
   }
   return {

@@ -28,6 +28,7 @@ async function cancelUnlinked(tx: Tx, userId: string): Promise<z.output<typeof M
   const rows = await tx`
     update voxsol.agent_requests set status = 'cancelled'
     where user_id = ${userId} and status = 'pending' and proposal_id is null
+      and allowance_signature is null and allowance_paid_at is null
       and expires_at > voxsol.clock()
     returning id, kind
   `;

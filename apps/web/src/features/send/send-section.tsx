@@ -13,11 +13,13 @@ import { useSigner, type Signer } from '@/features/signing/use-signer';
 import { useReportSettlement } from '@/features/agent-requests/use-report-settlement';
 import { useSendAsk, type SendAsk } from '@/features/agent-requests/ask-fill';
 import { serverErrorCode } from '@/features/agent-requests/plan-settlement';
+import { AllowanceOffer } from '@/features/allowance/spend/offer-slot';
+import { payOffer, sendRequestId } from '@/features/allowance/spend/offer-fill';
 import type { CommandHandoff } from '@/features/voice/command-handoff';
 import { CARD } from '@/ui/styles';
 import type { SendChoice } from './approval';
 import { CommandBox } from './command-box';
-import { SendForm } from './send-form';
+import { SendForm, type SendDraft } from './send-form';
 import { SendProgress } from './send-progress';
 import type { SendController } from './send-controller';
 import type { SendSlot } from './send-slot';
@@ -39,6 +41,24 @@ interface SendStartProps {
  * browser lets the user pay, or why there are none. The book's change
  * number and the page's language go with each start.
  */
+function unreadyBook(
+  state: 'loading' | 'not_available' | 'failed',
+  t: ReturnType<typeof useTranslations<'Send'>>,
+  reload: () => void,
+) {
+  if (state === 'failed') {
+    return (
+      <RetryNotice
+        message={t('contactsFailed')}
+        retryingMessage={t('loading')}
+        retrying={false}
+        onRetry={reload}
+      />
+    );
+  }
+  return <p role="status">{t(state === 'loading' ? 'loading' : 'notAvailable')}</p>;
+}
+
 function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStartProps) {
   const t = useTranslations('Send');
   const language = useLocale();
@@ -50,19 +70,7 @@ function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStar
   useEffect(() => {
     handoff.clear(userId, 'send');
   }, [handoff, userId]);
-  if (view.state !== 'verified') {
-    if (view.state === 'failed') {
-      return (
-        <RetryNotice
-          message={t('contactsFailed')}
-          retryingMessage={t('loading')}
-          retrying={false}
-          onRetry={reload}
-        />
-      );
-    }
-    return <p role="status">{t(view.state === 'loading' ? 'loading' : 'notAvailable')}</p>;
-  }
+  if (view.state !== 'verified') return unreadyBook(view.state, t, reload);
   const { book } = view;
   if (book.status === 'unusable') return <p role="alert">{t('unusableBook')}</p>;
   const payable = book.entries.filter((entry) => entry.setAside === null);
@@ -84,9 +92,34 @@ function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStar
         onSend={(choice) => {
           startAsked(controller, book.change, language, ask, armed, choice);
         }}
+        allowance={(draft) => (
+          <AllowanceUnderSend userId={userId} wallet={wallet} ask={ask} draft={draft} />
+        )}
       />
       <CommandBox contacts={payable} onSend={byHand} initialText={initialText} />
     </>
+  );
+}
+
+function AllowanceUnderSend({
+  userId,
+  wallet,
+  ask,
+  draft,
+}: {
+  readonly userId: string;
+  readonly wallet: Address;
+  readonly ask: SendAsk | null;
+  readonly draft: SendDraft;
+}) {
+  return (
+    <AllowanceOffer
+      userId={userId}
+      wallet={wallet}
+      requestId={sendRequestId(ask, draft)}
+      pay={payOffer(draft)}
+      trade={null}
+    />
   );
 }
 

@@ -307,6 +307,14 @@ const WRITE_ROUTES = [
   `/api/agent/requests/${SOME_PROPOSAL}/decline`,
 ];
 
+/** Allowance routes answer 404 while the flag is off, as if they didn't exist. */
+const ALLOWANCE_ROUTES = [
+  '/api/allowance/route',
+  '/api/allowance/screen',
+  '/api/allowance/answered',
+  '/api/allowance/claim',
+] as const;
+
 /** The voice routes (features/voice): 404 while voice is off, as if they didn't exist. */
 const VOICE_ROUTES = [
   ['POST', '/api/voice/transcribe'],
@@ -513,6 +521,10 @@ const BASE_CHECKS: readonly Check[] = [
   api('GET', '/api/swaps', 401, 'unauthorized'),
   api('GET', `/api/swaps/${SOME_PROPOSAL}`, 401, 'unauthorized'),
   ...WRITE_ROUTES.flatMap((path) => [api('POST', path, 401, 'unauthorized'), foreignWrite(path)]),
+  ...ALLOWANCE_ROUTES.flatMap((path) => [
+    api('POST', path, 404, 'not_found'),
+    api('GET', path, 404, 'not_found'),
+  ]),
   api('DELETE', '/api/me/deletion', 401, 'unauthorized'),
   api('GET', '/api', 404, 'not_found'),
   api('GET', '/api/missing', 404, 'not_found'),

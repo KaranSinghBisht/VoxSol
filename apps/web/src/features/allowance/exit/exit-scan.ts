@@ -3,6 +3,7 @@ import type { AllowanceBalances } from '../balances';
 import type { Discovery } from '../discover';
 import { sentOf, type JournalRead } from '../gate/journal';
 import { journalAnswer } from '../gate/journal-wait';
+import { spendLeft } from '../spend/left-lines';
 import { roleFacts } from './exit-capabilities';
 import type { ViewAccount } from './exit-view';
 import { live, notify, track, trimPreferred, type ExitBox } from './exit-runtime';
@@ -102,6 +103,8 @@ function toView(
       hasRoles: account.hasRoles,
       balances: balances.get(account.config) ?? null,
       roles: roleFacts(account.view),
+      left: spendLeft(account.view),
+      slot: account.view.slot,
     });
   }
   return rows;

@@ -12,6 +12,7 @@ import {
   type GrantRequest,
 } from '@voxsol/db';
 import { aiPausedByApp } from '@/features/agent-requests/server/ai-paused';
+import { settleUserClaims } from '@/features/allowance/server/settle-claims';
 import type { EnvSource } from '@/features/auth/public-env';
 import type {
   AgentActivityRow,
@@ -66,6 +67,8 @@ function statusOf(row: GrantRequest): AgentStatusRow {
     secondsLeft: row.secondsLeft,
     contactEnding: row.contactEnding,
     proposalStatus: row.proposalStatus,
+    allowancePaid: row.allowancePaid,
+    allowanceClaimed: row.allowanceClaimed,
   };
 }
 
@@ -133,8 +136,10 @@ export function liveAgent(db: Db, env: EnvSource): AgentDeps {
       createSend(db, userId, grantId, clientName, ask),
     cancel: (userId, grantId, requestId) => cancelAgentRequest(db, userId, grantId, requestId),
     pause: (userId) => pauseAgentRequests(db, userId, 'client'),
-    list: async (userId, grantId) =>
-      (await listGrantAgentRequests(db, userId, grantId)).map(statusOf),
+    list: async (userId, grantId) => {
+      await settleUserClaims(db, userId, env);
+      return (await listGrantAgentRequests(db, userId, grantId)).map(statusOf);
+    },
     activity: async (userId) => (await listSendSwapActivity(db, userId)).map(activityOf),
   };
 }

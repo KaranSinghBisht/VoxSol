@@ -232,6 +232,7 @@ describe('the allowance journal', () => {
       sent: sentFor(row),
       journaled: true,
       accepted: true,
+      rejected: false,
     });
     expect(order).toEqual(['send']);
 
@@ -259,7 +260,13 @@ describe('the allowance journal', () => {
       sent: sentFor(row),
       delay: HANG,
     });
-    expect(exited).toEqual({ ok: true, sent: sentFor(row), journaled: false, accepted: false });
+    expect(exited).toEqual({
+      ok: true,
+      sent: sentFor(row),
+      journaled: false,
+      accepted: false,
+      rejected: false,
+    });
     expect(sent).toBe(1);
   });
 
@@ -276,7 +283,13 @@ describe('the allowance journal', () => {
       sent: sentFor(row),
       delay: () => Promise.resolve(),
     });
-    expect(exited).toEqual({ ok: true, sent: sentFor(row), journaled: false, accepted: true });
+    expect(exited).toEqual({
+      ok: true,
+      sent: sentFor(row),
+      journaled: false,
+      accepted: true,
+      rejected: false,
+    });
     expect(sends).toBe(1);
 
     sends = 0;

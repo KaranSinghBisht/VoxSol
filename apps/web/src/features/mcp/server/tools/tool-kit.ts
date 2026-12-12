@@ -76,6 +76,10 @@ export interface AgentStatusRow {
   readonly contactEnding: string | null;
   readonly proposalStatus:
     'pending' | 'approved' | 'submitted' | 'finalized' | 'failed' | 'expired' | 'cancelled' | null;
+  /** True once this browser paid the ask from the allowance and the chain called it final. */
+  readonly allowancePaid: boolean;
+  /** True once a device key claimed the ask, before the chain has called it final. */
+  readonly allowanceClaimed: boolean;
 }
 
 export interface AgentMovement {

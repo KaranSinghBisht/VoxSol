@@ -461,6 +461,7 @@ export function world(patch: Partial<Flags> = {}) {
         sent: { ...wire(), operation: permit.summary.operation },
         journaled: flags.journaled,
         accepted: flags.accepted,
+        rejected: false,
       });
     },
     follow: (sent) => {

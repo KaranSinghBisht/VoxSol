@@ -7,7 +7,9 @@ import {
   type InboxRequest,
 } from '@voxsol/db';
 import { z } from 'zod';
+import { settleUserClaims } from '@/features/allowance/server/settle-claims';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
+import type { EnvSource } from '@/features/auth/public-env';
 import { answerOk, refuse } from '@/server/route-answers';
 import { readRoute, writeRoute, type UserRoute } from '@/server/user-route';
 
@@ -49,13 +51,14 @@ function shown(request: InboxRequest) {
 }
 
 /** GET /api/agent. Works with the Claude switch off: canAsk is then false. */
-export function agentInboxRoute(flags: AgentFlags): UserRoute {
+export function agentInboxRoute(flags: AgentFlags, env: EnvSource = {}): UserRoute {
   return readRoute<undefined, undefined, AgentError>({
     name: 'agent.inbox',
     routePath: '/api/agent/route',
     errors: AGENT_ERRORS,
     onboarding: 'required',
     handle: async (call) => {
+      await settleUserClaims(call.db, call.user.id, env, call.signal);
       const inbox = await readAgentInbox(call.db, call.user.id);
       return answerOk({
         paused: flags.appPaused ? 'app' : inbox.pausedBy,

@@ -3,7 +3,7 @@
 import { DecimalAmount } from '@voxsol/intents';
 import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
 import { useTranslations } from 'next-intl';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { FIELD, PRIMARY_BUTTON } from '@/ui/styles';
 import type { SwapChoice } from './approval';
 import { swapUnitAccepted, swapUnits } from './swap-units';
@@ -18,6 +18,8 @@ interface SwapFormProps {
   readonly pinnedUnit?: Unit | null;
   /** A change the user made. Not called when the form first shows a fill. */
   readonly onEdit?: (choice: SwapChoice) => void;
+  /** Under the form's own button. The form does not decide whether it shows. */
+  readonly allowance?: (choice: SwapChoice) => ReactNode;
 }
 
 function TokenSelect(props: {
@@ -130,18 +132,31 @@ function useSwapDraft(filled: SwapChoice | null, pinnedUnit: Unit | null) {
  * converts them inside compiled bands); SOL is given by its own amount.
  * Nothing starts until the user presses Check.
  */
-export function SwapForm({ filled, onSwap, pinnedUnit = null, onEdit }: SwapFormProps) {
+function submitSwap(
+  event: { preventDefault: () => void },
+  draft: ReturnType<typeof useSwapDraft>,
+  say: (key: 'sameToken' | 'amountProblem') => string,
+  onSwap: (choice: SwapChoice) => void,
+): void {
+  event.preventDefault();
+  const found = problemWith(say, draft.from, draft.to, draft.value, draft.shownUnit);
+  draft.setProblem(found);
+  if (found === null) onSwap(draft.choice);
+}
+
+function SwapFields({
+  draft,
+  pinnedUnit,
+  onEdit,
+}: {
+  readonly draft: ReturnType<typeof useSwapDraft>;
+  readonly pinnedUnit: Unit | null;
+  readonly onEdit?: (choice: SwapChoice) => void;
+}) {
   const t = useTranslations('Swap');
-  const draft = useSwapDraft(filled, pinnedUnit);
-  const { from, to, value, unit, problem, units, shownUnit, choice } = draft;
-  const submit = (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    const found = problemWith(t, from, to, value, shownUnit);
-    draft.setProblem(found);
-    if (found === null) onSwap(choice);
-  };
+  const { from, to, value, unit, problem, units, shownUnit } = draft;
   return (
-    <form aria-label={t('formLabel')} className="flex flex-col gap-3" onSubmit={submit}>
+    <>
       <TokenSelect
         label={t('fromLabel')}
         value={from}
@@ -173,9 +188,26 @@ export function SwapForm({ filled, onSwap, pinnedUnit = null, onEdit }: SwapForm
         }}
       />
       {problem !== null && <p role="alert">{problem}</p>}
+    </>
+  );
+}
+
+export function SwapForm({ filled, onSwap, pinnedUnit = null, onEdit, allowance }: SwapFormProps) {
+  const t = useTranslations('Swap');
+  const draft = useSwapDraft(filled, pinnedUnit);
+  return (
+    <form
+      aria-label={t('formLabel')}
+      className="flex flex-col gap-3"
+      onSubmit={(event) => {
+        submitSwap(event, draft, t, onSwap);
+      }}
+    >
+      <SwapFields draft={draft} pinnedUnit={pinnedUnit} onEdit={onEdit} />
       <button type="submit" className={PRIMARY_BUTTON}>
         {t('review')}
       </button>
+      {allowance?.(draft.choice)}
     </form>
   );
 }

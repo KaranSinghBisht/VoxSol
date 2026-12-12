@@ -26,6 +26,7 @@ export async function expireAgentRequestsIn(
     with picked as materialized (
       select id from voxsol.agent_requests
       where status = 'pending' and proposal_id is null and expires_at <= voxsol.clock()
+        and allowance_signature is null and allowance_paid_at is null
         and (${userId}::uuid is null or user_id = ${userId}::uuid)
       order by expires_at, id
       limit ${limit}
@@ -34,6 +35,7 @@ export async function expireAgentRequestsIn(
     update voxsol.agent_requests r set status = 'expired'
     from picked
     where r.id = picked.id and r.status = 'pending' and r.proposal_id is null
+      and r.allowance_signature is null and r.allowance_paid_at is null
     returning r.id, r.user_id, r.kind
   `;
   for (const row of rows) {

@@ -14,6 +14,8 @@ import { LIFE_LAG_BLOCKS } from '@/features/send/send-state';
 import { openPresetStore } from '../presets';
 import { balancesRead, discoveryRead } from './chain-reads';
 import { followUntilSettled, waitMs } from './follow-step';
+import { markPaid } from '../spend/offer-post';
+import { finalHold } from '../spend/offer-send';
 import {
   accountsLanding,
   resumeLanding,
@@ -68,7 +70,9 @@ async function followJournal(
   if (read.status !== 'ok') return;
   for (const entry of read.entries) {
     if (!live()) return;
-    await followUntilSettled(chain, sentOf(entry), journal, waitMs, live);
+    await followUntilSettled(chain, sentOf(entry), journal, waitMs, live, (sent) =>
+      finalHold(markPaid, sent.signature, new AbortController().signal),
+    );
   }
 }
 

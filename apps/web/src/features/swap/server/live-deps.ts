@@ -26,6 +26,11 @@ function limiter(): RateLimiter {
   return sharedLimiter;
 }
 
+/** The same limiter the swap routes use, so a second client cannot double the rate. */
+export function sharedJupiterLimiter(): RateLimiter {
+  return limiter();
+}
+
 const fail = () => Promise.reject(new ServerRpcError('unreachable', 'none'));
 
 function unusableChain(): SwapChain {

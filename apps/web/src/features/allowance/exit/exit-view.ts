@@ -9,6 +9,7 @@ import {
   type RoleFact,
 } from './exit-capabilities';
 import type { ExitCode } from './exit-sentences';
+import type { SpendLeftLine } from '../spend/left-lines';
 import type { SheetModel } from './sheet-lines';
 
 /**
@@ -36,6 +37,9 @@ export interface OursAccount {
   readonly balances: AllowanceBalances | null;
   /** Non-root roles, each compared with this device's key on its own. */
   readonly roles: readonly RoleFact[];
+  /** What non-root roles may still spend. Absent when the caller has no view. */
+  readonly left?: readonly SpendLeftLine[];
+  readonly slot?: bigint;
 }
 
 export interface OtherAccount {
@@ -49,7 +53,7 @@ export type ViewAccount = OursAccount | OtherAccount;
 /** A journal row the gate could still parse. A row it dropped has no signature here. */
 export interface UnfinishedView {
   readonly signature: string;
-  readonly operation: 'stop' | 'move_home' | 'stop_and_home' | 'pay' | 'setup';
+  readonly operation: 'stop' | 'move_home' | 'stop_and_home' | 'pay' | 'trade' | 'setup';
   readonly config: Address;
 }
 
@@ -62,6 +66,7 @@ const UNFINISHED_KEY = {
   move_home: 'unfinishedHome',
   stop_and_home: 'unfinishedBoth',
   pay: 'unfinishedPay',
+  trade: 'unfinishedTrade',
   setup: 'unfinishedSetup',
 } as const satisfies Record<UnfinishedView['operation'], string>;
 
@@ -69,6 +74,11 @@ export function unfinishedKey(
   operation: UnfinishedView['operation'],
 ): (typeof UNFINISHED_KEY)[UnfinishedView['operation']] {
   return UNFINISHED_KEY[operation];
+}
+
+/** A pay or a trade is followed by the spend screen. An exit must not send it again. */
+export function exitOwns(operation: string): boolean {
+  return operation !== 'pay' && operation !== 'trade';
 }
 
 export type ExitStatus =
@@ -134,6 +144,8 @@ export interface ActiveBlock {
   readonly balancesUnknown: boolean;
   readonly primary: ExitButton;
   readonly secondary: 'stop' | null;
+  readonly left: readonly SpendLeftLine[];
+  readonly slot: bigint;
 }
 
 export interface UnreadableBlock {
@@ -214,6 +226,8 @@ function active(
     balancesUnknown,
     primary,
     secondary,
+    left: account.left ?? [],
+    slot: account.slot ?? 0n,
   };
 }
 
@@ -281,7 +295,7 @@ function shown(input: ExitScreenInput): ExitScreen {
     corrupt: input.corrupt,
     statuses: withScanFailure(input, input.statuses),
     actionsEnabled: quiet,
-    resume: input.unfinished.length > 0 || input.mode === 'paused',
+    resume: input.unfinished.some((row) => exitOwns(row.operation)) || input.mode === 'paused',
     sheet: input.mode === 'sheet' ? input.sheet : null,
   };
 }

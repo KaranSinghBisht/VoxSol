@@ -10,7 +10,7 @@ import { RECHECK_SLOTS, STALE_LEAD_MS } from './exit-clock';
 import { movesMoney, refusalKind } from './exit-refusal';
 import { isExitCode } from './exit-sentences';
 import { scanNow, startScan } from './exit-scan';
-import type { ExitAsk, ExitStatus } from './exit-view';
+import { exitOwns, type ExitAsk, type ExitStatus } from './exit-view';
 import { choicesKept, summaryChanged } from './sheet-lines';
 import {
   blankMemory,
@@ -477,7 +477,9 @@ async function proofStep(box: ExitBox, target: bigint | null, epoch: number): Pr
 /** Follow a resumed row without taking the phase, so Stop can begin at once. */
 export function resumeOpen(box: ExitBox): void {
   if (box.memory.phase !== 'idle') return;
-  const sent = box.memory.open.find((item) => !box.memory.blocked.has(item.signature));
+  const sent = box.memory.open.find(
+    (item) => !box.memory.blocked.has(item.signature) && exitOwns(item.operation),
+  );
   if (sent === undefined) return;
   const current = box.background;
   if (
@@ -508,9 +510,14 @@ export function retry(box: ExitBox): void {
 
 export function resend(box: ExitBox): void {
   if (box.memory.phase !== 'paused' && box.memory.phase !== 'idle') return;
+  const held = box.memory.sent;
   const sent =
-    box.memory.sent ?? box.memory.open.find((item) => !box.memory.blocked.has(item.signature));
-  if (sent === undefined || box.memory.blocked.has(sent.signature)) return;
+    held !== null && exitOwns(held.operation) && !box.memory.blocked.has(held.signature)
+      ? held
+      : box.memory.open.find(
+          (item) => !box.memory.blocked.has(item.signature) && exitOwns(item.operation),
+        );
+  if (sent === undefined) return;
   box.memory.phase = 'sending';
   box.memory.polls = 0;
   const epoch = box.memory.epoch;

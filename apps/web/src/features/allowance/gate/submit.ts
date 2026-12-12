@@ -1,7 +1,7 @@
-import { getBase64Decoder } from '@solana/kit';
+import { getBase64Decoder, type Address } from '@solana/kit';
 import { chainVerdict, type ChainVerdict } from '@/features/send/send-follow-view';
 import { LIFE_LAG_BLOCKS } from '@/features/send/send-state';
-import { broadcastAfterJournal, type BroadcastResult } from './broadcast';
+import { postRemembered, rememberSignature, type BroadcastResult } from './broadcast';
 import { SETTLED } from './follow';
 import type { Journal, JournalEntry } from './journal';
 import type { Delay } from './journal-wait';
@@ -12,8 +12,15 @@ export type SubmitResult =
   | BroadcastResult
   | {
       readonly ok: false;
-      readonly code: 'stale' | 'already_sent' | 'not_checked' | 'changed_after_signing';
+      readonly code:
+        'stale' | 'already_sent' | 'not_checked' | 'changed_after_signing' | 'invalid_input';
     };
+
+/** A pay or a trade whose ask was not claimed. An exit never claims, so this stays off an exit sentence. */
+export type ClaimedSubmit = SubmitResult | { readonly ok: false; readonly code: 'request_gone' };
+
+/** `claimed` or `already` may be sent. `refused` is any other answer. `lost` means no answer came back. */
+export type ClaimHold = 'claimed' | 'already' | 'refused' | 'lost';
 
 export interface SubmitInput {
   readonly permit: AllowancePermit;
@@ -23,6 +30,13 @@ export interface SubmitInput {
   readonly journal: Journal;
   /** Replaces the two-second wait. Production omits it. */
   readonly delay?: Delay;
+  /**
+   * The device key's address, loaded inside the spend lock. submitSpend
+   * requires it and compares it with the permit. An exit omits it.
+   */
+  readonly deviceAddress?: () => Promise<Address | null>;
+  /** Stores the signature on the ask. Absent when this send has no ask. */
+  readonly claim?: (signature: string) => Promise<ClaimHold>;
 }
 
 type Fresh = Exclude<ReturnType<typeof takeForBroadcast>, string>;
@@ -49,25 +63,90 @@ function sentOfRecord(input: SubmitInput, record: Fresh, signature: string): Sen
   };
 }
 
-/**
- * Checks the signed bytes, then the time again: a passkey prompt can stay
- * open for two minutes, longer than the transaction lives. Then the journal,
- * then the send. The signature handed back is the one just verified.
- */
-export async function submitAllowance(input: SubmitInput): Promise<SubmitResult> {
+interface OpenedSend {
+  readonly signature: string;
+  readonly record: Fresh;
+  readonly entry: JournalEntry;
+  readonly sent: SentAllowance;
+}
+
+async function openSigned(
+  input: SubmitInput,
+): Promise<OpenedSend | Exclude<ClaimedSubmit, BroadcastResult>> {
   if (!permitKnown(input.permit)) return { ok: false, code: 'not_checked' };
   const signed = await readSignedPermit(input.permit, input.signed);
   if (signed === null) return { ok: false, code: 'changed_after_signing' };
   const record = takeForBroadcast(input.permit);
   if (typeof record === 'string') return { ok: false, code: record };
-  return broadcastAfterJournal({
-    operation: record.operation,
-    put: () => input.journal.put(entryOf(input, record, signed.signature)),
-    undo: () => input.journal.remove(signed.signature),
-    send: () => input.chain.sendTransaction(getBase64Decoder().decode(input.signed)),
-    sent: sentOfRecord(input, record, signed.signature),
+  const signature = signed.signature;
+  return {
+    signature,
+    record,
+    entry: entryOf(input, record, signature),
+    sent: sentOfRecord(input, record, signature),
+  };
+}
+
+/** A throw is a lost answer: the claim may have been stored and the reply dropped. */
+async function claimHeld(input: SubmitInput, signature: string): Promise<ClaimHold | 'none'> {
+  if (input.claim === undefined) return 'none';
+  try {
+    return await input.claim(signature);
+  } catch {
+    return 'lost';
+  }
+}
+
+async function dropRow(input: SubmitInput, signature: string): Promise<void> {
+  try {
+    await input.journal.remove(signature);
+  } catch {
+    // A row that stays blocks a second payment until a follow can read it.
+  }
+}
+
+/** Nothing was posted. The row stays so a follow can end it once the blockhash dies. */
+function heldBack(sent: SentAllowance, journaled: boolean): BroadcastResult {
+  return { ok: true, sent, journaled, accepted: false, rejected: false };
+}
+
+/**
+ * Checks the signed bytes, then the time again, then writes the journal,
+ * then claims, then sends. A refused claim removes that row and sends
+ * nothing. A lost claim sends nothing and keeps the row. The browser
+ * never releases a claim. The signature handed back is the one just verified.
+ * This stays off the public gate index: a pay or a trade must not skip the lock.
+ */
+export async function broadcastChecked(input: SubmitInput): Promise<ClaimedSubmit> {
+  const opened = await openSigned(input);
+  if (!('signature' in opened)) return opened;
+  const remembered = await rememberSignature({
+    operation: opened.record.operation,
+    put: () => input.journal.put(opened.entry),
+    undo: () => input.journal.remove(opened.signature),
     delay: input.delay,
   });
+  if (!remembered.ok) return remembered;
+  const held = await claimHeld(input, opened.signature);
+  if (held === 'refused') {
+    await dropRow(input, opened.signature);
+    return { ok: false, code: 'request_gone' };
+  }
+  if (held === 'lost') return heldBack(opened.sent, remembered.journaled);
+  return postRemembered({
+    send: () => input.chain.sendTransaction(getBase64Decoder().decode(input.signed)),
+    sent: opened.sent,
+    journaled: remembered.journaled,
+  });
+}
+
+/** An exit. A pay or a trade is refused here, before any send, so it cannot skip the lock. */
+export async function submitAllowance(input: SubmitInput): Promise<SubmitResult> {
+  const operation = input.permit.summary.operation;
+  if (operation === 'pay' || operation === 'trade') return { ok: false, code: 'invalid_input' };
+  const posted = await broadcastChecked(input);
+  if (!posted.ok && posted.code === 'request_gone') return { ok: false, code: 'invalid_input' };
+  return posted;
 }
 
 export type ResendResult =

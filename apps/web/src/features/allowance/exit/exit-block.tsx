@@ -7,6 +7,7 @@ import type { Ref } from 'react';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { ALLOWANCE_TOKENS } from '../constants';
 import type { Capability } from './exit-capabilities';
+import { SpendLeft } from './exit-left';
 import type { ActiveBlock, ExitBlock, ExitButton, ExitHeading, HoldingLine } from './exit-view';
 
 const BUTTON_KEY = { both: 'buttonBoth', stop: 'buttonStop', home: 'buttonHome' } as const;
@@ -141,6 +142,7 @@ function Active({
         {t(HEADING_KEY[block.heading])}
       </h2>
       {block.balancesUnknown ? <p>{t('holdingsUnknown')}</p> : <Holdings lines={block.holdings} />}
+      {block.left.length > 0 && <SpendLeft lines={block.left} slot={block.slot} />}
       <CapabilityList items={block.capabilities} />
       <Press
         label={pressLabel(t, block.heading, block.primary)}

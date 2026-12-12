@@ -128,6 +128,26 @@ export async function ageAgentRequest(
 }
 
 /**
+ * Moves only the claim time. The ask's own expiry stays where it is, so a
+ * release can leave the ask waiting instead of expired.
+ */
+export async function ageAllowanceClaim(
+  database: TestDatabase,
+  requestId: string,
+  minutes: number,
+): Promise<void> {
+  await database.asOwner(async (sql) => {
+    await sql`alter table voxsol.agent_requests disable trigger agent_requests_check_transition`;
+    await sql`
+      update voxsol.agent_requests
+      set allowance_claimed_at = allowance_claimed_at - make_interval(secs => ${minutes * 60})
+      where id = ${requestId}
+    `;
+    await sql`alter table voxsol.agent_requests enable trigger agent_requests_check_transition`;
+  });
+}
+
+/**
  * Moves a deletion ask into the past, as the owner, with the stamp trigger
  * off for that one transaction. `due` is exactly seven days ago by the
  * database clock. `too_soon` is one minute short of that.

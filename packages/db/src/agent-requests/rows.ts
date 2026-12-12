@@ -53,6 +53,8 @@ export const LinkableRow = z.object({
   unit: z.enum(AMOUNT_UNITS),
   contact_id: RowId.nullable(),
   proposal_id: RowId.nullable(),
+  allowance_signature: z.string().nullable(),
+  allowance_paid_at: z.date().nullable(),
   status: z.enum(AGENT_STATUSES),
   in_time: z.boolean(),
   open: z.boolean(),
@@ -119,6 +121,8 @@ export const GrantRequestRow = z
     seconds_left: z.number().int().nonnegative().nullable(),
     contact_ending: z.string().length(4).nullable(),
     proposal_status: z.enum(PROPOSAL_STATUSES).nullable(),
+    allowance_paid: z.boolean(),
+    allowance_claimed: z.boolean(),
   })
   .transform((row) => ({
     id: row.id,
@@ -132,6 +136,8 @@ export const GrantRequestRow = z
     secondsLeft: row.seconds_left,
     contactEnding: row.contact_ending,
     proposalStatus: row.proposal_status,
+    allowancePaid: row.allowance_paid,
+    allowanceClaimed: row.allowance_claimed,
   }));
 
 export type GrantRequest = z.output<typeof GrantRequestRow>;

@@ -373,6 +373,28 @@ const CASES: Record<string, () => Promise<void>> = {
     ),
   declineAgentRequest: () =>
     sees(db.declineAgentRequest(database.app, mallory.id, ids.ask), 'gone'),
+  claimAllowanceSignature: () =>
+    sees(
+      db.claimAllowanceSignature(
+        database.app,
+        mallory.id,
+        ids.ask,
+        signature('mallory-claim'),
+        '1',
+      ),
+      'gone',
+    ),
+  releaseAllowanceClaim: () =>
+    sees(
+      db.releaseAllowanceClaim(database.app, mallory.id, signature('mallory-release'), 'failed'),
+      'gone',
+    ),
+  readWaitingAsk: () => sees(db.readWaitingAsk(database.app, mallory.id, ids.ask), null),
+  listUnpaidAllowanceClaims: () => sees(db.listUnpaidAllowanceClaims(database.app, mallory.id), []),
+  markAllowancePaid: () =>
+    sees(db.markAllowancePaid(database.app, mallory.id, signature('mallory-paid')), 'gone'),
+  readClaimedAsk: () =>
+    sees(db.readClaimedAsk(database.app, mallory.id, signature('alice-ask')), null),
   cancelAgentRequest: () =>
     sees(db.cancelAgentRequest(database.app, mallory.id, ids.grant, ids.ask), 'not_waiting'),
   beginAgentLink: () =>

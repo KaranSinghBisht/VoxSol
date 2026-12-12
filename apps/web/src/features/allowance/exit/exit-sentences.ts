@@ -20,8 +20,60 @@ type SetupOnlyCode =
   | 'step_not_landed'
   | 'sol_reserve';
 
+/**
+ * Codes a pay or a trade can return. An exit never meets one: it does not
+ * pay a contact, bound a route, or read the device key's fee balance.
+ * Shared names (`fee_payer`, `wrong_amount`, and the rest of the root list)
+ * stay on the exit, because an exit can meet those.
+ */
+type SpendOnlyCode =
+  | 'no_allowance'
+  | 'not_this_browser'
+  | 'not_a_contact'
+  | 'token_not_covered'
+  | 'over_today'
+  | 'over_all'
+  | 'more_than_held'
+  | 'payee_no_account'
+  | 'fee_low'
+  | 'unfinished'
+  | 'payee_owner'
+  | 'payee_mint'
+  | 'payee_program'
+  | 'payee_changed'
+  | 'rate_bound'
+  | 'oracle_needed'
+  | 'prices_disagree'
+  | 'device_unavailable'
+  | 'invalid_approval'
+  | 'unexpected_instruction'
+  | 'swig_instruction_count'
+  | 'account_from_lookup_table'
+  | 'not_sign_v2'
+  | 'malformed_sign_v2'
+  | 'wrong_swig'
+  | 'wrong_wallet'
+  | 'wrong_role'
+  | 'inner_count'
+  | 'inner_names_device'
+  | 'not_transfer_checked'
+  | 'wrong_source'
+  | 'wrong_token'
+  | 'wrong_decimals'
+  | 'wrong_recipient'
+  | 'not_a_route'
+  | 'route_accounts'
+  | 'wrong_route_authority'
+  | 'wrong_output_token'
+  | 'input_too_high'
+  | 'output_too_low'
+  | 'route_fee'
+  | 'not_observed_for_allowance'
+  | 'unexpected_movement'
+  | 'account_closed';
+
 /** Every reason an exit can show, except a throw, which stays on the generic sentence. */
-export type ExitCode = Exclude<GateCode, SetupOnlyCode> | SubmitFailure;
+export type ExitCode = Exclude<GateCode, SetupOnlyCode | SpendOnlyCode> | SubmitFailure;
 
 /**
  * The codes that have a sentence in both languages. A missing one fails

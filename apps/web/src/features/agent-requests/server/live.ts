@@ -11,7 +11,7 @@ type Live = (request: Request, env: EnvSource) => Promise<Response>;
  * this request, then closed over: the route kit's handler does not see env.
  */
 export const agentInboxLive: Live = (request, env) =>
-  agentInboxRoute({ claudeOn: mcpSite(env, request.url).on, appPaused: aiPausedByApp(env) })(
+  agentInboxRoute({ claudeOn: mcpSite(env, request.url).on, appPaused: aiPausedByApp(env) }, env)(
     request,
     { env },
   );
