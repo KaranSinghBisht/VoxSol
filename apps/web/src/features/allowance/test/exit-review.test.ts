@@ -4,8 +4,10 @@ import { JOURNAL_WAIT_MS } from '../gate/constants';
 import { RECHECK_SLOTS } from '../exit/exit-clock';
 import { solAmount } from '../exit/sheet-lines';
 import type { ExitScreen } from '../exit/exit-view';
+import { rescanLanding } from '../setup/landing-view';
 import {
   CONFIG,
+  activeOf,
   followed,
   keysOf,
   permitOf,
@@ -719,5 +721,25 @@ describe('an automatic pass whose scan was overtaken', () => {
     made.flags.holdDiscover = false;
     for (let step = 0; step < 6; step += 1) made.releaseDiscover();
     await made.machine.settled();
+  });
+});
+
+describe('a setup that lands while the exit block is open', () => {
+  it('scans again and hides the sentence that the permission is gone', async () => {
+    const made = world({ deleteThrows: true, floatLamports: 0n, finalizedSlot: 500n });
+    await ready(made);
+    releaseRole(made);
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    const seen = made.calls.discover;
+    made.flags.roles = true;
+    made.flags.ownRole = true;
+    rescanLanding();
+    await made.machine.settled();
+    expect(made.calls.discover).toBeGreaterThan(seen);
+    expect(keysOf(made.machine.screen())).not.toContain('keyNotRemoved');
+    expect(activeOf(made.machine.screen()).heading).toBe('aiOn');
+    made.machine.forget();
   });
 });

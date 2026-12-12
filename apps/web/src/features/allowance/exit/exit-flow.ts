@@ -9,6 +9,7 @@ import type { ExitFacts, SentAllowance } from '../gate/types';
 import { RECHECK_SLOTS, STALE_LEAD_MS } from './exit-clock';
 import { movesMoney, refusalKind } from './exit-refusal';
 import { isExitCode } from './exit-sentences';
+import { watchLanding } from '../setup/landing-view';
 import { scanNow, startScan } from './exit-scan';
 import { exitOwns, neutralStop, type ExitAsk, type ExitStatus } from './exit-view';
 import { bringFloatHome, deviceNotices, markSweepUnknown, sweepMissed } from './float-home';
@@ -26,6 +27,8 @@ import {
   track,
   type ExitBox,
 } from './exit-runtime';
+
+const landingHeard = new WeakMap<ExitBox, () => void>();
 
 const KEPT: ReadonlySet<ExitStatus['key']> = new Set([
   'mfa',
@@ -649,7 +652,21 @@ function bringFloatAfter(box: ExitBox, epoch: number): Promise<void> {
   return bringFloatHome(box, epoch, true, true);
 }
 
+/** A setup that landed in this session is the same signal the setup card hears. */
+function hearLanding(box: ExitBox): void {
+  landingHeard.get(box)?.();
+  landingHeard.set(
+    box,
+    watchLanding(() => {
+      if (!box.started) return;
+      startScan(box);
+    }),
+  );
+}
+
 export function forget(box: ExitBox): void {
+  landingHeard.get(box)?.();
+  landingHeard.delete(box);
   const epoch = box.memory.epoch + 1;
   const scanId = box.memory.scanId + 1;
   clearTimers(box);
@@ -667,6 +684,7 @@ export function start(box: ExitBox): void {
   if (box.started) return;
   box.started = true;
   startScan(box);
+  hearLanding(box);
 }
 
 export function focus(box: ExitBox): void {
