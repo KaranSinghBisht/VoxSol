@@ -25,7 +25,12 @@ export type ExitOperation = (typeof EXIT_OPERATIONS)[number];
 
 /** A pay or a trade waits on the journal. An exit does not. */
 export const LATER_OPERATIONS = ['pay', 'trade', 'setup'] as const;
-export type AllowanceOperation = ExitOperation | (typeof LATER_OPERATIONS)[number];
+
+/** The device key sends its fee float home. A failed journal blocks it, so the key is kept. */
+export const SWEEP_OPERATIONS = ['sweep'] as const;
+
+export type AllowanceOperation =
+  ExitOperation | (typeof LATER_OPERATIONS)[number] | (typeof SWEEP_OPERATIONS)[number];
 
 export function operationIsExit(operation: AllowanceOperation): boolean {
   return (EXIT_OPERATIONS as readonly string[]).includes(operation);
@@ -82,6 +87,12 @@ const GATE_EXTRA = [
   'oracle_needed',
   'prices_disagree',
   'device_unavailable',
+  'sweep_destination',
+  'sweep_instruction',
+  'sweep_writable',
+  'sweep_remainder',
+  'sweep_overdraw',
+  'sweep_gain',
 ] as const;
 
 export type GateCode =

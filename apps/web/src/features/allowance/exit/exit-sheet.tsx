@@ -51,7 +51,7 @@ function Happens({
   const home = sheet.happens !== 'stop';
   return (
     <>
-      {stop ? <Heading id={titleId} heading={heading} text={t('sheetStop')} /> : null}
+      {stop ? <Heading id={titleId} heading={heading} text={t(sheet.stopLine)} /> : null}
       {home ? (
         <HomeLine titled={!stop} titleId={titleId} heading={heading} text={t('sheetHome')} />
       ) : null}

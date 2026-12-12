@@ -11,19 +11,30 @@ import { SpendLeft } from './exit-left';
 import type { ActiveBlock, ExitBlock, ExitButton, ExitHeading, HoldingLine } from './exit-view';
 
 const BUTTON_KEY = { both: 'buttonBoth', stop: 'buttonStop', home: 'buttonHome' } as const;
+
+/** A permission and an account this phone did not set up use the same button words. */
+export function exitPressKey(
+  heading: ExitHeading,
+  ask: ExitButton,
+): 'buttonBoth' | 'buttonStop' | 'buttonHome' | 'buttonBothPermission' | 'buttonStopPermission' {
+  const permission = heading === 'permission' || heading === 'notMade';
+  if (permission && ask === 'both') return 'buttonBothPermission';
+  if (permission && ask === 'stop') return 'buttonStopPermission';
+  return BUTTON_KEY[ask];
+}
+
 const HEADING_KEY = {
   aiOn: 'headingAiOn',
   moneyLeft: 'headingMoneyLeft',
   checking: 'looking',
   permission: 'headingPermission',
-} as const;
+  notMade: 'headingNotMade',
+} as const satisfies Record<ExitHeading, string>;
 
 type Phrase = ReturnType<typeof useTranslations<'Allowance.exit'>>;
 
 function pressLabel(t: Phrase, heading: ExitHeading, ask: ExitButton): string {
-  if (heading === 'permission' && ask === 'both') return t('buttonBothPermission');
-  if (heading === 'permission' && ask === 'stop') return t('buttonStopPermission');
-  return t(BUTTON_KEY[ask]);
+  return t(exitPressKey(heading, ask));
 }
 
 function holdingAmount(line: HoldingLine): string | null {

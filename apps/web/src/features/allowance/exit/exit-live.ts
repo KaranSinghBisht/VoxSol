@@ -1,21 +1,25 @@
 import type { Address } from '@solana/kit';
+import { discoverAllowances, type Discovery } from '@voxsol/allowance';
 import type { RawAccount } from '@voxsol/solana/observe';
 import type { BrowserChain } from '@/features/chain/browser-chain';
 import { portfolioSnapshot } from '@/features/portfolio/loaded-holdings';
 import type { Signed } from '@/features/signing/prompt-then-sign';
 import type { LatestPermit, SignedPermit } from '@/features/signing/sign-allowance';
+import { signDevice } from '@/features/signing/sign-device';
 import { readBalances, type BalancesRead } from '../balances';
 import { ALLOWANCE_ENABLED } from '../enabled';
 import { allowanceConnection, PRESET_STORE } from '../database';
 import { deleteDeviceKey, loadDeviceSigner } from '../device/key';
 import { openDeviceKeyStore } from '../device/store';
-import { discoverAllowances, type Discovery } from '../discover';
+import { startedHere } from '../started-here';
+import { stopSlotOf } from './stop-slot';
 import { gateMoveHome, gateStop, gateStopAndHome } from '../gate/exit';
+import { gateSweep as sweepFloat } from '../gate/sweep';
 import { followAllowance } from '../gate/follow';
 import { allowanceJournal } from '../gate/journal';
 import type { AllowancePermit } from '../gate/permit';
 import { resendAllowance, submitAllowance } from '../gate/submit';
-import type { ExitMachineDeps, SignResult } from './exit-runtime';
+import type { DeviceLook, ExitMachineDeps, SignResult } from './exit-runtime';
 import type { PriceBook } from './sheet-lines';
 
 /**
@@ -101,24 +105,56 @@ function presetPresent(db: IDBDatabase, userId: string): Promise<boolean> {
   });
 }
 
-/** Loaded on every call. A missing key is null, not a cached "already deleted". */
-async function deviceAddress(userId: string): Promise<Address | null> {
+/**
+ * Loaded on every call. Absent only when the store says the key is gone.
+ * Any other problem, or a throw, means the key may still be on this phone.
+ */
+async function deviceAddress(userId: string): Promise<DeviceLook> {
   try {
     const store = await openDeviceKeyStore();
     const loaded = await loadDeviceSigner(store, userId);
-    if (!loaded.ok) return null;
-    return loaded.signer.address;
+    if (loaded.ok) return { status: 'found', address: loaded.signer.address };
+    if (loaded.problem === 'absent') return { status: 'absent' };
+    return { status: 'unreadable' };
   } catch {
-    return null;
+    return { status: 'unreadable' };
   }
 }
 
-/** A failed read is null. A missing account was read, and it holds no lamports. */
-async function lamportsOf(chain: BrowserChain, address: Address): Promise<bigint | null> {
+/** The stop was the consent. This signs a sweep only, and it checks that before the key is loaded. */
+async function signSweep(
+  userId: string,
+  permit: AllowancePermit,
+  now: () => number,
+): Promise<SignResult> {
+  if (permit.summary.operation !== 'sweep') return { ok: false, failure: 'not_checked' };
   try {
-    const account = await accountOf(chain, address);
-    if (account === null) return 0n;
-    return account.lamports;
+    const store = await openDeviceKeyStore();
+    const loaded = await loadDeviceSigner(store, userId);
+    if (!loaded.ok) return { ok: false, failure: 'wallet_unavailable' };
+    const signed = await signDevice(loaded.signer, permit, () => Promise.resolve(permit), now);
+    if (!signed.ok) return { ok: false, failure: signed.failure };
+    return { ok: true, value: { permit: signed.value.permit, bytes: signed.value.bytes } };
+  } catch {
+    return { ok: false, failure: 'wallet_unavailable' };
+  }
+}
+
+/**
+ * A failed read is null. A missing account was read, and it holds no lamports.
+ * `minSlot` is the stop's slot: an answer from an older slot is unknown, not zero.
+ */
+async function lamportsOf(
+  chain: BrowserChain,
+  address: Address,
+  minSlot?: bigint | null,
+): Promise<bigint | null> {
+  try {
+    const result = await chain.getAccountInfo(address, undefined, minSlot ?? undefined);
+    if (!result.ok) return null;
+    if (typeof minSlot === 'bigint' && result.value.contextSlot < minSlot) return null;
+    if (result.value.value === null) return 0n;
+    return result.value.value.lamports;
   } catch {
     return null;
   }
@@ -135,6 +171,17 @@ async function heightOf(chain: BrowserChain): Promise<bigint | null> {
   const point = await chain.getFinalizedPoint();
   if (!point.ok) return null;
   return point.value.value.height;
+}
+
+/** The slot a finalized read was taken at. Null when the node does not answer. */
+async function finalizedSlotOf(chain: BrowserChain): Promise<bigint | null> {
+  try {
+    const point = await chain.getFinalizedPoint();
+    if (!point.ok) return null;
+    return point.value.contextSlot;
+  } catch {
+    return null;
+  }
 }
 
 function priceBook(language: () => 'en' | 'hi'): PriceBook | null {
@@ -176,7 +223,12 @@ export function liveExitDeps(input: LiveExitInput): ExitMachineDeps {
     balances: (config) => readBalances(config, input.wallet, balanceRead(chain)),
     recall: () => recall(input.userId),
     deviceAddress: () => deviceAddress(input.userId),
-    lamportsOf: (address) => lamportsOf(chain, address),
+    gateSweep: (config, device, balance) =>
+      sweepFloat({ device, main: input.wallet, balance, config }, { chain, now }),
+    signSweep: (permit) => signSweep(input.userId, permit, now),
+    lamportsOf: (address, minSlot) => lamportsOf(chain, address, minSlot),
+    finalizedSlot: () => finalizedSlotOf(chain),
+    startedConfigs: () => startedHere(input.userId, () => journal.get(input.userId)),
     journal,
     deleteKey: () => removeKey(input.userId),
     gateStop: (read) => gateStop(read, { chain, now }),
@@ -185,7 +237,10 @@ export function liveExitDeps(input: LiveExitInput): ExitMachineDeps {
     sign: (permit, latest) => signedPermit(input.sign, permit, latest),
     submit: (permit, signed) =>
       submitAllowance({ permit, signed, userId: input.userId, chain, journal }),
-    follow: (sent) => followAllowance(chain, sent, journal),
+    follow: async (sent) => {
+      const look = await followAllowance(chain, sent, journal);
+      return { ...look, slot: await stopSlotOf(chain, sent, look.verdict) };
+    },
     resend: (sent) => resendAllowance(chain, sent),
     height: () => heightOf(chain),
     language: input.language,

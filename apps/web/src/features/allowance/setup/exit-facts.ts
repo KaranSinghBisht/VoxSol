@@ -1,7 +1,7 @@
 import type { Address } from '@solana/kit';
+import { discoverAllowances } from '@voxsol/allowance';
 import type { BrowserChain } from '@/features/chain/browser-chain';
 import { readBalances } from '../balances';
-import { discoverAllowances } from '../discover';
 import type { ExitFacts } from '../gate/types';
 import { balancesRead, discoveryRead } from './chain-reads';
 

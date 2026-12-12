@@ -69,16 +69,17 @@ async function factsOf(config: Address): Promise<ExitFacts | null> {
       return rent.value;
     },
   });
-  const account = {
+  const account: ExitFacts['account'] = {
     kind: 'ours',
     n: 0,
     config,
     view,
     hasRoles: true,
     rentClaimer: view.rentClaimer,
+    data: Uint8Array.from(raw.data),
   };
   return {
-    account: account as ExitFacts['account'],
+    account,
     session: root,
     balances: balances.ok ? balances.balances : null,
   };

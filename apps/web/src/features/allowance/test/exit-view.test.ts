@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AllowanceBalances } from '../balances';
+import { ALLOWANCE_TOKENS } from '../constants';
 import { scanOnPortfolio } from '../exit/when-ready';
+import { exitPressKey } from '../exit/exit-block';
 import {
   exitScreen,
   type ExitScreen,
@@ -46,6 +48,7 @@ function input(over: Partial<ExitScreenInput> = {}): ExitScreenInput {
     enabled: false,
     remembers: false,
     deviceAddress: DEVICE,
+    started: 'unknown',
     accounts: [],
     unfinished: [],
     corrupt: false,
@@ -173,6 +176,49 @@ describe('exitScreen', () => {
     expect(block).toMatchObject({ heading: 'aiOn', capabilities: [{ kind: 'program' }] });
   });
 
+  it('names an account this phone did not set up and shows what it holds', () => {
+    const dust = ours(1, { hasRoles: false, roles: [] });
+    const dustBlock = shown(exitScreen(input({ accounts: [dust], started: [] }))).blocks[0];
+    expect(dustBlock).toMatchObject({ heading: 'notMade', primary: 'home', secondary: null });
+    const usdc = ALLOWANCE_TOKENS.find((token) => token.symbol === 'USDC');
+    if (usdc === undefined) throw new Error('usdc');
+    const token = ours(2, {
+      hasRoles: false,
+      roles: [],
+      balances: {
+        ...funds(0n),
+        tokens: [
+          {
+            mint: usdc.mint,
+            decimals: usdc.decimals,
+            amount: 1_000_000n,
+            account: addressOf(20),
+            state: 'initialized',
+          },
+        ],
+      },
+    });
+    const tokenBlock = shown(exitScreen(input({ accounts: [token], started: [] }))).blocks[0];
+    expect(tokenBlock).toMatchObject({
+      heading: 'notMade',
+      primary: 'home',
+      holdings: [{ symbol: 'USDC', wrapped: false, baseUnits: 1_000_000n }],
+    });
+    const role = ours(3, {
+      roles: [{ id: 1, authority: addressOf(8), capabilities: [{ kind: 'all' }] }],
+    });
+    const roleBlock = shown(exitScreen(input({ accounts: [role], started: [] }))).blocks[0];
+    expect(roleBlock).toMatchObject({ heading: 'notMade', primary: 'both', secondary: 'stop' });
+    expect(
+      exitScreen(
+        input({
+          accounts: [ours(4, { hasRoles: false, roles: [], balances: funds(0n) })],
+          started: [],
+        }),
+      ).kind,
+    ).toBe('blank');
+  });
+
   it('calls every role a permission when this device has no key', () => {
     const block = shown(exitScreen(input({ accounts: [ours(1)], deviceAddress: null }))).blocks[0];
     expect(block).toMatchObject({ heading: 'permission' });
@@ -249,6 +295,17 @@ describe('exitScreen', () => {
     );
     expect(stop.resume).toBe(true);
     expect(payOnly.blocks[0]).toMatchObject({ kind: 'active', left: [], slot: 0n });
+  });
+
+  it('uses the permission buttons for an account this phone did not set up', () => {
+    expect(exitPressKey('notMade', 'both')).toBe('buttonBothPermission');
+    expect(exitPressKey('notMade', 'stop')).toBe('buttonStopPermission');
+    expect(exitPressKey('notMade', 'home')).toBe('buttonHome');
+    expect(exitPressKey('permission', 'both')).toBe('buttonBothPermission');
+    expect(exitPressKey('permission', 'stop')).toBe('buttonStopPermission');
+    expect(exitPressKey('aiOn', 'both')).toBe('buttonBoth');
+    expect(exitPressKey('aiOn', 'stop')).toBe('buttonStop');
+    expect(exitPressKey('moneyLeft', 'home')).toBe('buttonHome');
   });
 });
 

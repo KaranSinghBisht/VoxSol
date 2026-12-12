@@ -6,7 +6,7 @@ import type { SigningFailure } from '@/features/signing/signing-failure';
 import type { AllowanceBalances } from '../balances';
 import type { GateCode } from '../gate/constants';
 import type { ExitResult } from '../gate/commit';
-import type { FollowResult } from '../gate/follow';
+import type { ExitFollow } from '../exit/stop-slot';
 import type { JournalEntry, JournalRead } from '../gate/journal';
 import type { AllowancePermit } from '../gate/permit';
 import type { PermitSummary } from '../gate/summary';
@@ -57,9 +57,15 @@ interface Flags {
   device: Address | null;
   /** The next device-key load never answers. Later loads answer as usual. */
   hangNextAddress: boolean;
+  /** The device-key store cannot be read. */
+  deviceUnreadable: boolean;
+  /** The sweep gate refuses, so the key stays. */
+  sweepFails: boolean;
   /** The wallet lamport read waits on the clock, so a test can move the exit on first. */
   slowWallet: boolean;
   floatLamports: bigint | null;
+  /** Configs this browser started. Empty means a successful read of none. */
+  started: Address[];
   mainLamports: bigint;
   entries: JournalEntry[];
   journal: () => Promise<JournalRead>;
@@ -68,7 +74,29 @@ interface Flags {
   enabled: boolean;
   journaled: boolean;
   accepted: boolean;
-  verdict: FollowResult['verdict'];
+  verdict: ExitFollow['verdict'];
+  /** Verdict for a sweep follow. The stop keeps `verdict`. */
+  sweepVerdict: ExitFollow['verdict'];
+  /** Following the sweep throws after it was submitted. */
+  sweepFollowThrows: boolean;
+  holdSweep: boolean;
+  /** The device balance read throws. */
+  floatThrows: boolean;
+  /** Context slot of the device balance read. Older than the stop slot is unknown. */
+  balanceSlot: bigint;
+  /** Sweep polls resolve without waiting on the clock, so forty of them can finish. */
+  eagerDelay: boolean;
+  /**
+   * Poll gap for an undecided sweep. Zero resolves at once, and the forty-first
+   * wait stays on the clock so a missing cap does not spin forever.
+   */
+  sweepPollMs: number | null;
+  /** The device balance read waits this long on the clock. Zero does not wait. */
+  floatDelayMs: number;
+  /** Latest finalized slot. Null means a zero balance has no pin when the stop slot is missing. */
+  finalizedSlot: bigint | null;
+  /** A second account that this version cannot read. It may still hold the key. */
+  unreadableAccount: boolean;
 }
 
 function funds(lamports: bigint): AllowanceBalances {
@@ -202,12 +230,20 @@ export function permitOf(
   return { summary };
 }
 
-export function followed(verdict: FollowResult['verdict']): FollowResult {
+export function followed(verdict: ExitFollow['verdict']): ExitFollow {
   return {
     verdict,
     pollAfterMs: verdict === 'undecided' ? POLL_INTERVAL_MS : null,
     submitTimeoutMs: 15_000,
+    slot: verdict === 'final' || verdict === 'landed_failed' ? 80n : null,
   };
+}
+
+/** The stop removed this phone's role, so the next scan may sweep. */
+export function releaseRole(made: { flags: Pick<Flags, 'roles' | 'ownRole' | 'roleAll'> }): void {
+  made.flags.roles = false;
+  made.flags.ownRole = false;
+  made.flags.roleAll = false;
 }
 
 function wire(): SentAllowance {
@@ -253,6 +289,7 @@ export function world(patch: Partial<Flags> = {}) {
     submit: 0,
     follow: 0,
     resend: 0,
+    sweep: 0,
     stop: 0,
     home: 0,
     both: 0,
@@ -292,8 +329,11 @@ export function world(patch: Partial<Flags> = {}) {
     ownRole: true,
     device: DEVICE,
     hangNextAddress: false,
+    deviceUnreadable: false,
+    sweepFails: false,
     slowWallet: false,
     floatLamports: 50_000n,
+    started: [],
     mainLamports: 2_000_000_000n,
     entries: [],
     journal: () => Promise.resolve({ status: 'empty' }),
@@ -303,6 +343,16 @@ export function world(patch: Partial<Flags> = {}) {
     journaled: true,
     accepted: true,
     verdict: 'final',
+    sweepVerdict: 'final',
+    sweepFollowThrows: false,
+    holdSweep: false,
+    floatThrows: false,
+    balanceSlot: 1_000n,
+    eagerDelay: false,
+    sweepPollMs: null,
+    floatDelayMs: 0,
+    finalizedSlot: null,
+    unreadableAccount: false,
     ...patch,
   };
   if (patch.journal === undefined) {
@@ -313,6 +363,7 @@ export function world(patch: Partial<Flags> = {}) {
   }
   const cleared = new Set<string>();
   const time = clock();
+  let sweepPolls = 0;
   let markWalletRead: () => void = () => undefined;
   const walletRead =
     patch.slowWallet === true
@@ -320,7 +371,8 @@ export function world(patch: Partial<Flags> = {}) {
           markWalletRead = resolve;
         })
       : null;
-  let releaseFollow: (result: FollowResult) => void = () => undefined;
+  let releaseFollow: (result: ExitFollow) => void = () => undefined;
+  const sweepWaiters: Array<() => void> = [];
   let releaseGate: (result: ExitResult) => void = () => undefined;
   let finishDelete: () => void = () => undefined;
   let markDeleteStarted: () => void = () => undefined;
@@ -354,7 +406,14 @@ export function world(patch: Partial<Flags> = {}) {
     enabled: flags.enabled,
     now: () => time.now(),
     schedule: (run, ms) => time.schedule(run, ms),
-    delay: (ms) => time.delay(ms),
+    delay: (ms) => {
+      if (flags.sweepPollMs === 0 && ms === 0) {
+        sweepPolls += 1;
+        if (sweepPolls > 40) return time.delay(60_000);
+        return Promise.resolve();
+      }
+      return flags.eagerDelay ? Promise.resolve() : time.delay(ms);
+    },
     discover: () => {
       calls.discover += 1;
       if (flags.discover === 'hang') return new Promise<never>(() => undefined);
@@ -362,18 +421,23 @@ export function world(patch: Partial<Flags> = {}) {
       if (flags.discover === 'empty') {
         return Promise.resolve({ ok: true as const, accounts: [], nextAbsent: null });
       }
+      const accounts = [
+        {
+          kind: 'ours' as const,
+          n: 0,
+          config: CONFIG,
+          hasRoles: flags.roles,
+          rentClaimer: null,
+          view: allowanceView(flags),
+          data: new Uint8Array(),
+        },
+        ...(flags.unreadableAccount
+          ? [{ kind: 'unreadable' as const, n: 1, config: addressOf(8) }]
+          : []),
+      ];
       return Promise.resolve({
         ok: true as const,
-        accounts: [
-          {
-            kind: 'ours' as const,
-            n: 0,
-            config: CONFIG,
-            hasRoles: flags.roles,
-            rentClaimer: null,
-            view: allowanceView(flags),
-          },
-        ],
+        accounts,
         nextAbsent: null,
       });
     },
@@ -389,21 +453,36 @@ export function world(patch: Partial<Flags> = {}) {
     },
     recall: () => flags.recall(),
     deviceAddress: () => {
-      if (!flags.hangNextAddress) return Promise.resolve(flags.device);
-      flags.hangNextAddress = false;
-      return new Promise<Address | null>(() => undefined);
+      if (flags.deviceUnreadable) return Promise.resolve({ status: 'unreadable' as const });
+      if (flags.hangNextAddress) {
+        flags.hangNextAddress = false;
+        return new Promise<{ status: 'found'; address: Address }>(() => undefined);
+      }
+      if (flags.device === null) return Promise.resolve({ status: 'absent' as const });
+      return Promise.resolve({ status: 'found' as const, address: flags.device });
     },
-    lamportsOf: (address) => {
-      if (address === WALLET && flags.slowWallet) {
-        calls.walletReads += 1;
-        markWalletRead();
-        return time.delay(SLOW_WALLET_MS).then(() => flags.mainLamports);
+    startedConfigs: () => Promise.resolve(flags.started),
+    finalizedSlot: () => Promise.resolve(flags.finalizedSlot),
+    lamportsOf: (address, minSlot) => {
+      const answer = (): Promise<bigint | null> => {
+        if (address === WALLET && flags.slowWallet) {
+          calls.walletReads += 1;
+          markWalletRead();
+          return time.delay(SLOW_WALLET_MS).then(() => flags.mainLamports);
+        }
+        if (address === WALLET) return Promise.resolve(flags.mainLamports);
+        if (flags.device !== null && address === flags.device) {
+          if (flags.floatThrows) return Promise.reject(new Error('rpc'));
+          if (typeof minSlot === 'bigint' && flags.balanceSlot < minSlot)
+            return Promise.resolve(null);
+          return Promise.resolve(flags.floatLamports);
+        }
+        return Promise.resolve(null);
+      };
+      if (flags.floatDelayMs > 0 && flags.device !== null && address === flags.device) {
+        return time.delay(flags.floatDelayMs).then(() => answer());
       }
-      if (address === WALLET) return Promise.resolve(flags.mainLamports);
-      if (flags.device !== null && address === flags.device) {
-        return Promise.resolve(flags.floatLamports);
-      }
-      return Promise.resolve(null);
+      return answer();
     },
     journal: {
       get: async () => {
@@ -439,6 +518,26 @@ export function world(patch: Partial<Flags> = {}) {
     gateStop: (read) => gated('stop', read),
     gateMoveHome: (read, choices) => gated('home', read, choices),
     gateStopAndHome: (read, choices) => gated('both', read, choices),
+    gateSweep: () => {
+      calls.sweep += 1;
+      const done = () => {
+        if (flags.sweepFails) return { ok: false as const, code: 'sweep_remainder' as const };
+        return { ok: true as const, permit: permitOf(flags, time.now(), 'sweep') };
+      };
+      if (!flags.holdSweep) return Promise.resolve(done());
+      return new Promise<ReturnType<typeof done>>((resolve) => {
+        sweepWaiters.push(() => {
+          resolve(done());
+        });
+      });
+    },
+    signSweep: (permit) => {
+      calls.order.push('sign-device');
+      return Promise.resolve({
+        ok: true as const,
+        value: { permit, bytes: new Uint8Array([3]) },
+      });
+    },
     sign: async (_permit, latest) => {
       calls.order.push('sign');
       calls.sign += 1;
@@ -453,7 +552,7 @@ export function world(patch: Partial<Flags> = {}) {
     submit: (permit) => {
       calls.submit += 1;
       calls.submitted.push(permit);
-      if (flags.submitCode !== null) {
+      if (flags.submitCode !== null && permit.summary.operation !== 'sweep') {
         return Promise.resolve({ ok: false as const, code: flags.submitCode });
       }
       return Promise.resolve({
@@ -466,7 +565,7 @@ export function world(patch: Partial<Flags> = {}) {
     },
     follow: (sent) => {
       calls.follow += 1;
-      const finish = (result: FollowResult) => {
+      const finish = (result: ExitFollow) => {
         if (result.verdict !== 'undecided') {
           cleared.add(sent.signature);
           const index = flags.entries.findIndex((entry) => entry.signature === sent.signature);
@@ -474,14 +573,23 @@ export function world(patch: Partial<Flags> = {}) {
         }
         return result;
       };
-      if (flags.holdFollow) {
-        return new Promise<FollowResult>((resolve) => {
+      if (flags.holdFollow && sent.operation !== 'sweep') {
+        return new Promise<ExitFollow>((resolve) => {
           releaseFollow = (result) => {
             resolve(finish(result));
           };
         });
       }
-      return Promise.resolve(finish(followed(flags.verdict)));
+      if (sent.operation === 'sweep' && flags.sweepFollowThrows) {
+        return Promise.reject(new Error('the follow broke'));
+      }
+      const verdict = sent.operation === 'sweep' ? flags.sweepVerdict : flags.verdict;
+      const result = followed(verdict);
+      const poll =
+        sent.operation === 'sweep' && verdict === 'undecided' && flags.sweepPollMs !== null
+          ? flags.sweepPollMs
+          : result.pollAfterMs;
+      return Promise.resolve(finish({ ...result, pollAfterMs: poll }));
     },
     resend: () => {
       calls.resend += 1;
@@ -498,8 +606,12 @@ export function world(patch: Partial<Flags> = {}) {
     flags,
     walletRead,
     deleteStarted,
-    releaseFollow: (result: FollowResult) => {
+    releaseFollow: (result: ExitFollow) => {
       releaseFollow(result);
+    },
+    releaseSweep: () => {
+      const waiting = sweepWaiters.splice(0, sweepWaiters.length);
+      for (const finish of waiting) finish();
     },
     releaseGate: (result: ExitResult) => {
       releaseGate(result);

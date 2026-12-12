@@ -24,15 +24,18 @@ export interface LandingAccount {
   readonly hasRoles: boolean;
   readonly hasMoney: boolean;
   readonly matches: boolean;
+  /** This browser started it: the stored preset or a setup row names this config. */
+  readonly started: boolean;
 }
 
 /**
- * An account with no roles and no money is ignored, whether Move home left
- * it or someone else created it. Roles or money that do not match the stored
- * preset are half-built. A match is ready.
+ * Half-built is only an account this browser started. An account it did not
+ * start is skipped, even when the chain shows roles or money. An empty
+ * account is ignored either way. A match among the ones we started is ready.
  */
 export function accountsLanding(accounts: readonly LandingAccount[]): ResumeScan {
-  const occupied = accounts.filter((account) => account.hasRoles || account.hasMoney);
+  const ours = accounts.filter((account) => account.started);
+  const occupied = ours.filter((account) => account.hasRoles || account.hasMoney);
   if (occupied.length === 0) return 'nothing';
   return occupied.every((account) => account.matches) ? 'ready' : 'partial';
 }

@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { ID_DOMAIN } from '@voxsol/allowance';
 import { TOKENS } from '@voxsol/intents/tokens';
 import {
   ALLOWANCE_TOKENS,
-  ID_DOMAIN,
   SWIG_DEPLOY_SLOT,
   SWIG_PROGRAM_DATA,
   UPGRADEABLE_LOADER,

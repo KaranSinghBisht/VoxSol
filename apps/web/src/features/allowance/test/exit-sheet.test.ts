@@ -81,6 +81,7 @@ function input(over: Partial<SheetInput> = {}): SheetInput {
     held: false,
     refreshing: false,
     pastStale: false,
+    neutral: false,
     ...over,
   };
 }

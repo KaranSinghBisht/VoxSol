@@ -1,9 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { Address } from '@solana/kit';
-import { findSwigAccounts, SWIG_PROGRAM_ADDRESS } from '@voxsol/allowance';
+import {
+  allowanceId,
+  discoverAllowances,
+  findSwigAccounts,
+  SWIG_PROGRAM_ADDRESS,
+} from '@voxsol/allowance';
 import type { RawAccount } from '@voxsol/solana/observe';
 import { describe, expect, it } from 'vitest';
-import { allowanceId, discoverAllowances } from '../discover';
 import { addressOf, rawAccount, swigConfig, SYSTEM_PROGRAM, type TestRole } from './helpers';
 
 /**

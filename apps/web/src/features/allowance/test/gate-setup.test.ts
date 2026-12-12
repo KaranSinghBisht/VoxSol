@@ -91,6 +91,7 @@ async function drafted(main: KeyPairSigner, contacts: readonly BookEntry[]) {
     sol: SOL_FEED,
     discovery: { ok: true, accounts: [], nextAbsent: { n: 0, config: main.address } },
     occupancy: [],
+    started: [],
     recipient: () => Promise.resolve(null),
   };
   const result = await draftSetup(input, {
@@ -148,6 +149,7 @@ async function land(
     chain: deps.chain,
     journal: deps.journal,
     delay: HANG,
+    markStarted: () => Promise.resolve(true),
   });
   expect(sent.ok, sent.ok ? '' : sent.code).toBe(true);
   if (!sent.ok) throw new Error(sent.code);
@@ -243,6 +245,63 @@ describe('setup through the gate', () => {
     expect(sent).toMatchObject({ ok: false, code: 'stale' });
     expect(sentCount).toBe(0);
   });
+
+  it('sends nothing when the start mark never answers, and leaves no journal row', async () => {
+    const { svm, main } = await funded();
+    const plan = await drafted(main, []);
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) throw new Error(plan.code);
+    const chain = createLiteChain(svm);
+    const deps = depsOf(svm, chain, createLiteObserve(svm), () => NOW, plan.input.device);
+    const gated = await gateSetupStep(
+      () =>
+        Promise.resolve({
+          session: main.address,
+          input: plan.input,
+          config: plan.config,
+          previousConfig: null,
+          n: plan.n,
+        }),
+      0,
+      deps,
+    );
+    expect(gated.ok).toBe(true);
+    if (!gated.ok) throw new Error(gated.code);
+    const signed = await signAllowance(signing(main), gated.permit, () =>
+      Promise.resolve(gated.permit),
+    );
+    expect(signed.ok).toBe(true);
+    if (!signed.ok) throw new Error(signed.failure);
+    const order: string[] = [];
+    const watching = {
+      ...chain,
+      sendTransaction: (encoded: string) => {
+        order.push('send');
+        return chain.sendTransaction(encoded);
+      },
+    };
+    const sent = await submitAllowance({
+      permit: signed.value.permit,
+      signed: signed.value.bytes,
+      userId: 'user-1',
+      chain: watching,
+      journal: deps.journal,
+      delay: (ms) =>
+        new Promise((resolve) => {
+          setTimeout(resolve, Math.min(ms, 50));
+        }),
+      markStarted: (userId) => {
+        order.push(`mark ${userId}`);
+        return deps.journal.get('user-1').then((read) => {
+          expect(read.status).toBe('ok');
+          return new Promise<boolean>(() => undefined);
+        });
+      },
+    });
+    expect(sent).toEqual({ ok: false, code: 'journal_failed' });
+    expect(order).toEqual(['mark user-1']);
+    expect((await deps.journal.get('user-1')).status).toBe('empty');
+  });
 });
 
 async function draftAmount(main: KeyPairSigner, contacts: readonly BookEntry[], sol: bigint) {
@@ -255,6 +314,7 @@ async function draftAmount(main: KeyPairSigner, contacts: readonly BookEntry[], 
     sol: SOL_FEED,
     discovery: { ok: true, accounts: [], nextAbsent: { n: 0, config: main.address } },
     occupancy: [],
+    started: [],
     recipient: () => Promise.resolve(null),
   };
   return draftSetup(input, { store: fakeDeviceKeyStore(), persistence: persistence() });
@@ -527,6 +587,7 @@ describe('two permits for one setup step', () => {
     };
     const pin = () =>
       Promise.resolve({ ok: true as const, slot: svm.getClock().slot, source: 'litesvm' });
+    const markStarted = () => Promise.resolve(true);
     const first = {
       permit: signedOne.value.permit,
       signed: signedOne.value.bytes,
@@ -534,6 +595,7 @@ describe('two permits for one setup step', () => {
       chain: watching,
       journal,
       delay: HANG,
+      markStarted,
     };
     const second = {
       permit: signedTwo.value.permit,
@@ -542,6 +604,7 @@ describe('two permits for one setup step', () => {
       chain: watching,
       journal,
       delay: HANG,
+      markStarted,
     };
     const [left, right] = await Promise.all([
       sendSetup(first, pin, locks),

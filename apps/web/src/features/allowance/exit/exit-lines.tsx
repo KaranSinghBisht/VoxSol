@@ -16,6 +16,9 @@ const ALERTS: ReadonlySet<ExitStatus['key']> = new Set([
   'chain',
   'wouldFail',
   'keyNotRemoved',
+  'keyMayRemain',
+  'floatStayed',
+  'sweepUnknown',
   'closeFailed',
   'submit',
   'mfa',
@@ -68,7 +71,13 @@ function statusText(
 ): string {
   const sentence = coded(status, t);
   if (sentence !== null) return sentence;
-  if (status.key === 'partial') return t('partial', { done: status.done, total: status.total });
+  if (status.key === 'partial' || status.key === 'partialNeutral') {
+    return t(status.key, { done: status.done, total: status.total });
+  }
+  if (status.key === 'floatStayed') {
+    if (status.amount === null) return t('floatStayedPlain');
+    return t('floatStayed', { amount: status.amount });
+  }
   if (status.key === 'signingFailure') return signing(status.failure);
   return plainStatus(status.key, t);
 }
@@ -77,6 +86,8 @@ function statusText(
 function plainStatus(key: ExitStatus['key'], t: Phrase): string {
   switch (key) {
     case 'partial':
+    case 'partialNeutral':
+    case 'floatStayed':
     case 'signingFailure':
     case 'chain':
     case 'wouldFail':
@@ -113,7 +124,10 @@ function rowKey(status: ExitStatus): string {
     return `${status.key}:${status.code}`;
   }
   if (status.key === 'signingFailure') return `signing:${status.failure}`;
-  if (status.key === 'partial') return `partial:${String(status.done)}:${String(status.total)}`;
+  if (status.key === 'partial' || status.key === 'partialNeutral') {
+    return `${status.key}:${String(status.done)}:${String(status.total)}`;
+  }
+  if (status.key === 'floatStayed') return `floatStayed:${status.amount ?? ''}`;
   return status.key;
 }
 

@@ -170,12 +170,27 @@ describe('the setup state', () => {
     expect(scanLanding(1, false)).toBe('partial');
     expect(scanLanding(1, true)).toBe('ready');
     expect(setupScreen('ready', 'card')).toBe('hidden');
-    const shell = { hasRoles: false, hasMoney: false, matches: false };
+    const shell = { hasRoles: false, hasMoney: false, matches: false, started: true };
     expect(accountsLanding([shell])).toBe('nothing');
     expect(accountsLanding([shell, shell])).toBe('nothing');
-    expect(accountsLanding([{ hasRoles: true, hasMoney: false, matches: false }])).toBe('partial');
-    expect(accountsLanding([{ hasRoles: false, hasMoney: true, matches: false }])).toBe('partial');
-    expect(accountsLanding([{ hasRoles: true, hasMoney: false, matches: true }])).toBe('ready');
+    expect(
+      accountsLanding([{ hasRoles: true, hasMoney: false, matches: false, started: true }]),
+    ).toBe('partial');
+    expect(
+      accountsLanding([{ hasRoles: false, hasMoney: true, matches: false, started: true }]),
+    ).toBe('partial');
+    expect(
+      accountsLanding([{ hasRoles: true, hasMoney: false, matches: true, started: true }]),
+    ).toBe('ready');
+    const stranger = { hasRoles: true, hasMoney: true, matches: false, started: false };
+    expect(accountsLanding([stranger])).toBe('nothing');
+    expect(accountsLanding([{ ...stranger, hasRoles: false }])).toBe('nothing');
+    expect(
+      accountsLanding([
+        stranger,
+        { hasRoles: true, hasMoney: false, matches: true, started: true },
+      ]),
+    ).toBe('ready');
     expect(setupScreen('nothing', 'card')).toBe('card');
   });
 });

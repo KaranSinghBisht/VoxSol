@@ -8,7 +8,7 @@ import {
   type Instruction,
   type KeyPairSigner,
 } from '@solana/kit';
-import { readSwigLayout } from '@voxsol/allowance';
+import { discoverAllowances, readSwigLayout } from '@voxsol/allowance';
 import {
   ata,
   createSvm,
@@ -30,7 +30,6 @@ import { signLikePrivy } from '@/features/signing/test/checked-send';
 import { readBalances } from '../balances';
 import { draftSetup, type DraftInput } from '../draft-setup';
 import type { Persistence } from '../device/persistence';
-import { discoverAllowances } from '../discover';
 import { followAllowance } from '../gate/follow';
 import { gateMoveHome } from '../gate/exit';
 import { allowanceJournal, type Journal } from '../gate/journal';
@@ -110,6 +109,7 @@ async function world(contacts: number): Promise<World> {
     sol: SOL_FEED,
     discovery: { ok: true, accounts: [], nextAbsent: { n: 0, config: main.address } },
     occupancy: [],
+    started: [],
     recipient: () => Promise.resolve(null),
   };
   const plan = await draftSetup(input, { store: fakeDeviceKeyStore(), persistence: persistence() });
@@ -167,6 +167,7 @@ async function land(world: World, step: number, previous: Uint8Array | null): Pr
     chain: world.chain,
     journal: deps.journal,
     delay: HANG,
+    markStarted: () => Promise.resolve(true),
   });
   if (!sent.ok) throw new Error(sent.code);
   const followed = await followAllowance(world.chain, sent.sent, deps.journal, HANG);

@@ -53,7 +53,7 @@ export type ViewAccount = OursAccount | OtherAccount;
 /** A journal row the gate could still parse. A row it dropped has no signature here. */
 export interface UnfinishedView {
   readonly signature: string;
-  readonly operation: 'stop' | 'move_home' | 'stop_and_home' | 'pay' | 'trade' | 'setup';
+  readonly operation: 'stop' | 'move_home' | 'stop_and_home' | 'pay' | 'trade' | 'setup' | 'sweep';
   readonly config: Address;
 }
 
@@ -68,6 +68,7 @@ const UNFINISHED_KEY = {
   pay: 'unfinishedPay',
   trade: 'unfinishedTrade',
   setup: 'unfinishedSetup',
+  sweep: 'unfinishedSweep',
 } as const satisfies Record<UnfinishedView['operation'], string>;
 
 export function unfinishedKey(
@@ -87,6 +88,7 @@ export type ExitStatus =
   | { readonly key: 'following' }
   | { readonly key: 'recheck' }
   | { readonly key: 'doneStop' }
+  | { readonly key: 'donePermission' }
   | { readonly key: 'couldNotCheck' }
   | { readonly key: 'doneHome' }
   | { readonly key: 'failedNothing' }
@@ -98,11 +100,15 @@ export type ExitStatus =
   | { readonly key: 'chain'; readonly code: ExitCode }
   | { readonly key: 'wouldFail'; readonly code: ExitCode }
   | { readonly key: 'keyNotRemoved' }
+  | { readonly key: 'keyMayRemain' }
+  | { readonly key: 'floatStayed'; readonly amount: string | null }
+  | { readonly key: 'sweepUnknown' }
   | { readonly key: 'closeFailed' }
   | { readonly key: 'submit'; readonly code: ExitCode }
   | { readonly key: 'mfa' }
   | { readonly key: 'scanFailed' }
   | { readonly key: 'partial'; readonly done: number; readonly total: number }
+  | { readonly key: 'partialNeutral'; readonly done: number; readonly total: number }
   | { readonly key: 'ourFault'; readonly code: string }
   | { readonly key: 'signingFailure'; readonly failure: SigningFailure };
 
@@ -113,6 +119,8 @@ export interface ExitScreenInput {
   readonly remembers: boolean;
   /** This device's key address from the last scan. Null when there is no key, or the scan has not applied. */
   readonly deviceAddress: Address | null;
+  /** Configs this browser started. `unknown` when that record could not be read. */
+  readonly started: readonly Address[] | 'unknown';
   readonly accounts: readonly ViewAccount[];
   readonly unfinished: readonly UnfinishedView[];
   /**
@@ -130,7 +138,7 @@ export interface ExitScreenInput {
   readonly sheet: SheetModel | null;
 }
 
-export type ExitHeading = 'aiOn' | 'moneyLeft' | 'checking' | 'permission';
+export type ExitHeading = 'aiOn' | 'moneyLeft' | 'checking' | 'permission' | 'notMade';
 
 export type ExitButton = 'both' | 'stop' | 'home';
 
@@ -232,6 +240,23 @@ function active(
 }
 
 /**
+ * A stop on a role this device does not hold. Calling that role "the AI" is false.
+ * No roles yet means the sheet is not asking to stop a permission.
+ */
+export function neutralStop(
+  accounts: readonly ViewAccount[],
+  config: Address | null,
+  device: Address | null,
+): boolean {
+  if (config === null) return false;
+  for (const account of accounts) {
+    if (account.kind !== 'ours' || account.config !== config || !account.hasRoles) continue;
+    return !holdsDevice(account.roles, device);
+  }
+  return false;
+}
+
+/**
  * Your AI when at least one role uses this device's key. Otherwise a permission
  * on the wallet. Capabilities are only the roles this device does not hold.
  */
@@ -239,11 +264,35 @@ function roleHeading(account: OursAccount, device: Address | null): ExitHeading 
   return holdsDevice(account.roles, device) ? 'aiOn' : 'permission';
 }
 
+/** Our key, or a config we started. An unread record is not called a stranger's. */
+function made(account: OursAccount, input: ExitScreenInput): boolean {
+  if (holdsDevice(account.roles, input.deviceAddress)) return true;
+  if (input.started === 'unknown') return true;
+  return input.started.includes(account.config);
+}
+
+function strangerBlock(
+  account: OursAccount,
+  input: ExitScreenInput,
+): ActiveBlock | UnreadBlock | null {
+  const money = account.balances !== null && hasSpendableFunds(account.balances);
+  if (!account.hasRoles && account.balances === null) {
+    return { kind: 'unread', n: account.n, config: account.config };
+  }
+  if (!account.hasRoles && !money) return null;
+  if (!account.hasRoles) return active(account, 'notMade', 'home', null, false, []);
+  const capabilities = capabilitiesExcept(account.roles, input.deviceAddress);
+  const preferred = listed(input.stopPreferred, account.config);
+  if (money && !preferred) return active(account, 'notMade', 'both', 'stop', false, capabilities);
+  return active(account, 'notMade', 'stop', null, account.balances === null, capabilities);
+}
+
 /** Roles, money, a failed balance read, or a stop that is still being proved. */
 function activeBlock(
   account: OursAccount,
   input: ExitScreenInput,
 ): ActiveBlock | UnreadBlock | null {
+  if (!made(account, input)) return strangerBlock(account, input);
   const money = account.balances !== null && hasSpendableFunds(account.balances);
   const proving = listed(input.proving, account.config);
   if (!account.hasRoles && account.balances === null) {

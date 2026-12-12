@@ -33,13 +33,15 @@ export interface SheetInput {
   readonly prices: PriceBook | null;
   /** What the device key holds, already formatted. Null when the chain read failed. */
   readonly floatAmount: string | null;
-  /** The SOL kept for fees cannot be brought back once the key is deleted. Shown on a stop, including one that also brings money home. */
+  /** The SOL kept for fees comes back to the wallet. Shown on a stop, including one that also brings money home. */
   readonly floatStays: boolean;
   readonly changed: boolean;
   readonly held: boolean;
   readonly refreshing: boolean;
   /** `now` is already past `summary.staleAtMs`. Confirm is not offered. */
   readonly pastStale: boolean;
+  /** True when the block is a permission this phone did not give the AI. */
+  readonly neutral: boolean;
 }
 
 export interface HomeAmount {
@@ -59,6 +61,8 @@ export type StayLine =
 export interface SheetModel {
   readonly operation: PermitSummary['operation'];
   readonly happens: 'stop' | 'home' | 'both';
+  /** Which stop sentence. A permission this phone did not give the AI is not called the AI. */
+  readonly stopLine: 'sheetStop' | 'sheetStopNeutral';
   readonly amounts: readonly HomeAmount[];
   readonly described: string | null;
   readonly fee: string;
@@ -232,6 +236,7 @@ export function sheetOf(input: SheetInput): SheetModel {
   return {
     operation: input.summary.operation,
     happens: happens(input.summary.operation),
+    stopLine: input.neutral ? 'sheetStopNeutral' : 'sheetStop',
     amounts: amountsOf(input),
     described: describedOf(input),
     fee: feeOf(input.summary),

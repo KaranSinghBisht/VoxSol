@@ -20,9 +20,6 @@ export const SWIG_DEPLOY_SLOT = 479_889_722n;
 /** The BPF upgradeable loader, which owns the Swig program and its data account. */
 export const UPGRADEABLE_LOADER: Address = address('BPFLoaderUpgradeab1e11111111111111111111111');
 
-/** Hashed into an allowance id with the wallet address and one byte n, no separator. */
-export const ID_DOMAIN = new TextEncoder().encode('voxsol:allowance:v1');
-
 /** One of the beta's three tokens, with the mint and decimals from @voxsol/intents. */
 export interface AllowanceToken {
   readonly symbol: TokenSymbol;

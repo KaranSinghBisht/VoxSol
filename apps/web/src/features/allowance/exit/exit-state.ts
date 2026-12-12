@@ -1,7 +1,7 @@
 import type { Address } from '@solana/kit';
 import { BLOCKHASH_SLOTS, RECHECK_SLOTS, STALE_LEAD_MS } from './exit-clock';
 import { back, begin, choose, focus, forget, resend, resumeOpen, retry, start } from './exit-flow';
-import { confirm, removeKey } from './exit-sign';
+import { bringFloat, confirm, removeKey } from './exit-sign';
 import {
   createBox,
   inFlight,
@@ -26,6 +26,7 @@ export interface ExitMachine {
   retry(): void;
   resend(): void;
   removeKey(): void;
+  bringFloat(): void;
   forget(): void;
   focus(): void;
   settled(except?: string): Promise<void>;
@@ -64,6 +65,9 @@ export function createExitMachine(deps: ExitMachineDeps): ExitMachine {
     },
     removeKey: () => {
       removeKey(box);
+    },
+    bringFloat: () => {
+      bringFloat(box);
     },
     forget: () => {
       forget(box);

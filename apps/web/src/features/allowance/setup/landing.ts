@@ -1,8 +1,12 @@
 import type { Address } from '@solana/kit';
-import { matchesPreset, type AllowancePreset } from '@voxsol/allowance';
+import {
+  discoverAllowances,
+  matchesPreset,
+  type AllowancePreset,
+  type ClassifiedAccount,
+} from '@voxsol/allowance';
 import { hasSpendableFunds, readBalances } from '../balances';
 import type { BrowserChain } from '@/features/chain/browser-chain';
-import { discoverAllowances, type ClassifiedAccount } from '../discover';
 import {
   allowanceJournal,
   type Journal,
@@ -12,6 +16,7 @@ import {
 import type { SentAllowance } from '../gate/types';
 import { LIFE_LAG_BLOCKS } from '@/features/send/send-state';
 import { openPresetStore } from '../presets';
+import { startedHere } from '../started-here';
 import { balancesRead, discoveryRead } from './chain-reads';
 import { followUntilSettled, waitMs } from './follow-step';
 import { markPaid } from '../spend/offer-post';
@@ -110,24 +115,35 @@ async function landingRow(
   chain: BrowserChain,
   wallet: Address,
   preset: AllowancePreset | null,
+  started: readonly Address[],
   account: Extract<ClassifiedAccount, { kind: 'ours' }>,
 ): Promise<LandingAccount | 'failed'> {
   const hasMoney = await moneyOf(chain, wallet, account);
   if (hasMoney === 'failed') return 'failed';
   const matched = preset !== null && (await matchesPreset(account.view, preset)).ok;
-  return { hasRoles: account.hasRoles, hasMoney, matches: matched };
+  return {
+    hasRoles: account.hasRoles,
+    hasMoney,
+    matches: matched,
+    started: started.includes(account.config),
+  };
 }
 
 async function scanKind(
   chain: BrowserChain,
   wallet: Address,
-  preset: AllowancePreset | null,
+  userId: string,
+  journal: Journal,
 ): Promise<ResumeScan | 'failed'> {
+  const started = await startedHere(userId, () => journal.get(userId));
+  if (started === 'failed') return 'failed';
+  const preset = await storedPreset(userId);
+  if (preset === 'failed') return 'failed';
   const discovery = await discoverAllowances(wallet, discoveryRead(chain));
   if (!discovery.ok) return 'failed';
   const rows: LandingAccount[] = [];
   for (const account of oursOf(discovery.accounts)) {
-    const row = await landingRow(chain, wallet, preset, account);
+    const row = await landingRow(chain, wallet, preset, started, account);
     if (row === 'failed') return 'failed';
     rows.push(row);
   }
@@ -146,11 +162,7 @@ export async function loadLanding(
     return await settleLanding({
       journal: () => journal.get(userId),
       follow: () => followJournal(chain, journal, userId, live),
-      scan: async () => {
-        const preset = await storedPreset(userId);
-        if (preset === 'failed') return 'failed';
-        return scanKind(chain, wallet, preset);
-      },
+      scan: () => scanKind(chain, wallet, userId, journal),
     });
   } catch {
     return 'quiet';

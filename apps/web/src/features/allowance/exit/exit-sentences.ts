@@ -72,8 +72,21 @@ type SpendOnlyCode =
   | 'unexpected_movement'
   | 'account_closed';
 
+/**
+ * Codes only the fee-float sweep returns. The exit says that money stayed
+ * on this phone, instead of one of these.
+ */
+type SweepOnlyCode =
+  | 'sweep_destination'
+  | 'sweep_instruction'
+  | 'sweep_writable'
+  | 'sweep_remainder'
+  | 'sweep_overdraw'
+  | 'sweep_gain';
+
 /** Every reason an exit can show, except a throw, which stays on the generic sentence. */
-export type ExitCode = Exclude<GateCode, SetupOnlyCode | SpendOnlyCode> | SubmitFailure;
+export type ExitCode =
+  Exclude<GateCode, SetupOnlyCode | SpendOnlyCode | SweepOnlyCode> | SubmitFailure;
 
 /**
  * The codes that have a sentence in both languages. A missing one fails

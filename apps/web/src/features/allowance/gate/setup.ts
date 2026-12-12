@@ -1,5 +1,6 @@
 import type { Address } from '@solana/kit';
 import {
+  allowanceId,
   planSetup,
   type AllowancePreset,
   type PlannedTransaction,
@@ -12,7 +13,6 @@ import {
   type ObservationRpc,
 } from '@voxsol/solana/observe';
 import { ALLOWANCE_TOKENS } from '../constants';
-import { allowanceId } from '../discover';
 import { FRESH_PERMIT_MS, gateCode, type GateCode } from './constants';
 import { compileExit, type CompiledExit } from './finalize';
 import { journalAllows, type Journal } from './journal';

@@ -1,6 +1,6 @@
 import type { Address } from '@solana/kit';
+import type { ClassifiedAccount } from '@voxsol/allowance';
 import { CHANGED_HOLD_MS, MAX_POLLS, POLL_INTERVAL_MS } from '@/features/send/send-state';
-import type { ClassifiedAccount } from '../discover';
 import type { ExitResult } from '../gate/commit';
 import { EXIT_NETWORK_FEE, type GateCode } from '../gate/constants';
 import type { AllowancePermit } from '../gate/permit';
@@ -10,7 +10,8 @@ import { RECHECK_SLOTS, STALE_LEAD_MS } from './exit-clock';
 import { movesMoney, refusalKind } from './exit-refusal';
 import { isExitCode } from './exit-sentences';
 import { scanNow, startScan } from './exit-scan';
-import { exitOwns, type ExitAsk, type ExitStatus } from './exit-view';
+import { exitOwns, neutralStop, type ExitAsk, type ExitStatus } from './exit-view';
+import { bringFloatHome, deviceNotices, markSweepUnknown, sweepMissed } from './float-home';
 import { choicesKept, summaryChanged } from './sheet-lines';
 import {
   blankMemory,
@@ -31,6 +32,9 @@ const KEPT: ReadonlySet<ExitStatus['key']> = new Set([
   'tookAWhile',
   'closeFailed',
   'keyNotRemoved',
+  'keyMayRemain',
+  'floatStayed',
+  'sweepUnknown',
 ]);
 
 /** A failed balance read is null balances, not a failed facts read. Stop still runs. */
@@ -228,12 +232,11 @@ export function begin(box: ExitBox, config: Address, ask: ExitAsk): void {
   box.memory.phase = 'preparing';
   box.memory.ask = ask;
   box.memory.config = config;
+  box.memory.stopNeutral = neutralStop(box.memory.accounts, config, box.memory.deviceAddress);
   box.memory.changed = false;
   box.memory.held = false;
   box.memory.closing = false;
   box.memory.permit = null;
-  box.memory.keyLeft = false;
-  box.memory.notices = box.memory.notices.filter((status) => status.key !== 'keyNotRemoved');
   clearStale(box);
   const epoch = box.memory.epoch;
   notify(box);
@@ -299,7 +302,7 @@ async function oneLook(
     return;
   }
   releaseQuiet(box, sent, epoch, quiet);
-  await onVerdict(box, sent, look.verdict, epoch);
+  await onVerdict(box, sent, look.verdict, epoch, look.slot);
 }
 
 function openQuestion(operation: SentAllowance['operation']): ExitStatus {
@@ -311,6 +314,15 @@ function onUndecided(box: ExitBox, sent: SentAllowance, epoch: number, quiet: bo
   box.memory.polls += 1;
   if (box.memory.polls >= MAX_POLLS) {
     releaseQuiet(box, sent, epoch, quiet);
+    if (sent.operation === 'sweep') {
+      markSweepUnknown(box);
+      box.memory.sent = null;
+      box.memory.phase = quiet ? 'idle' : 'paused';
+      box.memory.permit = null;
+      box.memory.notices = deviceNotices(box);
+      notify(box);
+      return;
+    }
     if (!quiet) box.memory.phase = 'paused';
     box.memory.notices = [openQuestion(sent.operation)];
     notify(box);
@@ -344,12 +356,47 @@ function giveUp(
   startScan(box);
 }
 
+async function finishSweepMiss(
+  box: ExitBox,
+  verdict: 'landed_failed' | 'never' | 'unconfirmable',
+  epoch: number,
+): Promise<void> {
+  box.memory.sent = null;
+  box.memory.phase = 'idle';
+  box.memory.permit = null;
+  await sweepMissed(box, epoch, verdict);
+  if (!live(box, epoch)) return;
+  box.memory.notices = deviceNotices(box);
+  notify(box);
+  startScan(box);
+}
+
+async function finishSweepFinal(box: ExitBox, epoch: number): Promise<void> {
+  box.memory.sweepUnknown = false;
+  box.memory.sent = null;
+  box.memory.phase = 'idle';
+  box.memory.permit = null;
+  await bringFloatHome(box, epoch, true);
+  if (!live(box, epoch)) return;
+  box.memory.notices = deviceNotices(box);
+  notify(box);
+}
+
 async function onVerdict(
   box: ExitBox,
   sent: SentAllowance,
   verdict: 'final' | 'landed_failed' | 'never' | 'unconfirmable',
   epoch: number,
+  slot: bigint | null,
 ): Promise<void> {
+  if (sent.operation === 'sweep' && verdict === 'final') {
+    await finishSweepFinal(box, epoch);
+    return;
+  }
+  if (sent.operation === 'sweep' && verdict !== 'final') {
+    await finishSweepMiss(box, verdict, epoch);
+    return;
+  }
   if (verdict === 'landed_failed') {
     giveUp(box, sent, box.memory.closing ? 'closeFailed' : 'failedFee');
     return;
@@ -367,7 +414,8 @@ async function onVerdict(
     startScan(box);
     return;
   }
-  await onFinal(box, epoch);
+  if (sent.operation === 'stop' || sent.operation === 'stop_and_home') box.memory.stopSlot = slot;
+  await onFinal(box, sent, epoch);
 }
 
 function noteHome(box: ExitBox, config: Address): void {
@@ -377,28 +425,50 @@ function noteHome(box: ExitBox, config: Address): void {
   box.memory.notices = [...box.memory.notices, { key: 'doneHome' }];
 }
 
-/** The key sentence is only for a stop that removed every permission. */
-function keyStayed(summary: PermitSummary | null, keyLeft: boolean): boolean {
-  if (!keyLeft || summary === null || summary.operation === 'move_home') return false;
-  return summary.remainingRoleIds.length === 0;
+function leftPermission(summary: PermitSummary): boolean {
+  return summary.operation !== 'move_home' && summary.remainingRoleIds.length > 0;
 }
 
-async function onFinal(box: ExitBox, epoch: number): Promise<void> {
+function stoppedClean(summary: PermitSummary): boolean {
+  const stop = summary.operation === 'stop' || summary.operation === 'stop_and_home';
+  return stop && summary.remainingRoleIds.length === 0;
+}
+
+/** A resumed stop has no permit. The scan, not the permit, decides whether the key may go. */
+function homeAfterStop(summary: PermitSummary | null, operation: string): boolean {
+  const stop = operation === 'stop' || operation === 'stop_and_home';
+  if (!stop) return false;
+  return summary === null || stoppedClean(summary);
+}
+
+function finalNotices(summary: PermitSummary | null, box: ExitBox): ExitStatus[] {
+  if (summary !== null && leftPermission(summary)) {
+    const removed = summary.removedRoleIds.length;
+    const remaining = summary.remainingRoleIds.length;
+    const key = box.memory.stopNeutral === true ? 'partialNeutral' : 'partial';
+    return [{ key, done: removed, total: removed + remaining }, ...deviceNotices(box)];
+  }
+  return [...deviceNotices(box)];
+}
+
+async function onFinal(box: ExitBox, sent: SentAllowance, epoch: number): Promise<void> {
   const summary = box.memory.permit?.summary ?? null;
+  const operation = summary?.operation ?? sent.operation;
+  if (box.memory.stopNeutral === null) {
+    const config = summary?.config ?? sent.config;
+    const device = box.memory.heldDevice ?? box.memory.deviceAddress;
+    box.memory.stopNeutral = neutralStop(box.memory.accounts, config, device);
+  }
   box.memory.sent = null;
   box.memory.phase = 'idle';
   box.memory.permit = null;
-  const removed = summary?.removedRoleIds.length ?? 0;
-  const remaining = summary?.remainingRoleIds.length ?? 0;
-  const partial = summary !== null && summary.operation !== 'move_home' && remaining > 0;
-  const notices: ExitStatus[] = partial
-    ? [{ key: 'partial', done: removed, total: removed + remaining }]
-    : [];
-  if (keyStayed(summary, box.memory.keyLeft)) notices.push({ key: 'keyNotRemoved' });
-  box.memory.notices = notices;
-  notify(box);
   await scanNow(box, epoch);
-  if (!live(box, epoch) || summary === null || partial) return;
+  if (!live(box, epoch)) return;
+  if (homeAfterStop(summary, operation)) await bringFloatHome(box, epoch, true);
+  if (!live(box, epoch)) return;
+  box.memory.notices = finalNotices(summary, box);
+  notify(box);
+  if (summary === null || leftPermission(summary)) return;
   finishFinal(box, summary, epoch);
 }
 
@@ -468,8 +538,12 @@ async function proofStep(box: ExitBox, target: bigint | null, epoch: number): Pr
   const rolesRemain = box.memory.accounts.some(
     (account) => account.kind === 'ours' && account.hasRoles,
   );
-  if (!rolesRemain && !box.memory.notices.some((status) => status.key === 'doneStop')) {
-    box.memory.notices = [...box.memory.notices, { key: 'doneStop' }];
+  const done = box.memory.stopNeutral === true ? 'donePermission' : 'doneStop';
+  const already = box.memory.notices.some(
+    (status) => status.key === 'doneStop' || status.key === 'donePermission',
+  );
+  if (!rolesRemain && !already) {
+    box.memory.notices = [...box.memory.notices, { key: done }];
   }
   notify(box);
 }

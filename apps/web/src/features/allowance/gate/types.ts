@@ -1,4 +1,5 @@
 import type { Address } from '@solana/kit';
+import type { ClassifiedAccount } from '@voxsol/allowance';
 import type { LookupTableLoader } from '@voxsol/solana/decode';
 import type { ExactResult, SimulateExactRequest } from '@/features/chain/simulate-exact';
 import type {
@@ -9,7 +10,6 @@ import type {
 } from '@/features/chain/browser-chain';
 import type { ChainResult } from '@/features/chain/json-rpc';
 import type { AllowanceBalances } from '../balances';
-import type { ClassifiedAccount } from '../discover';
 import type { AllowanceOperation } from './constants';
 
 /** What one read of the chain just returned. The clock is not part of the read. */

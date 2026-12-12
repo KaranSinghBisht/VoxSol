@@ -2,7 +2,13 @@
 // The device key is loaded here: the caller names a wallet, not a key.
 
 import { isAddress, type Address } from '@solana/kit';
-import { planSetup, type SetupInput, type SetupPlan } from '@voxsol/allowance';
+import {
+  allowanceId,
+  planSetup,
+  type Discovery,
+  type SetupInput,
+  type SetupPlan,
+} from '@voxsol/allowance';
 import type { RawAccount } from '@voxsol/solana/observe';
 import { checkRecipient } from '@voxsol/solana/send';
 import { z } from 'zod';
@@ -11,7 +17,6 @@ import { ALLOWANCE_TOKENS } from './constants';
 import { createDeviceSigner, loadDeviceSigner } from './device/key';
 import type { Persistence } from './device/persistence';
 import type { DeviceKeyStore } from './device/store';
-import { allowanceId, type Discovery } from './discover';
 import { PASSKEY_COMPUTE } from './gate/constants';
 import {
   CAP_PAISE,
@@ -55,6 +60,11 @@ export interface DraftInput {
   readonly discovery: Discovery;
   /** One row per `ours` account. A missing row means the holdings were not read. */
   readonly occupancy: readonly { readonly config: Address; readonly hasMoney: boolean }[];
+  /**
+   * Configs this browser started. Chain roles or money outside this list do not block.
+   * `failed` means the record could not be read, and setup refuses.
+   */
+  readonly started: readonly Address[] | 'failed';
   /** A fresh account read for each chosen contact. Not the book's cached one. */
   readonly recipient: (owner: Address) => Promise<RawAccount | null>;
 }
@@ -94,12 +104,16 @@ function shapeOf(raw: DraftInput): DraftCode | null {
   return typeof raw.quote === 'number' ? null : 'invalid_input';
 }
 
+function startedHas(started: DraftInput['started'], config: Address): boolean {
+  return started !== 'failed' && started.includes(config);
+}
+
 function occupied(raw: DraftInput): DraftCode | null {
   const { discovery } = raw;
-  if (!discovery.ok) return 'scan_failed';
+  if (!discovery.ok || raw.started === 'failed') return 'scan_failed';
   if (discovery.nextAbsent === null) return 'no_id';
   for (const account of discovery.accounts) {
-    if (account.kind !== 'ours') continue;
+    if (account.kind !== 'ours' || !startedHas(raw.started, account.config)) continue;
     const money = raw.occupancy.find((item) => item.config === account.config);
     if (money === undefined) return 'scan_failed';
     if (account.hasRoles || money.hasMoney) return 'allowance_exists';

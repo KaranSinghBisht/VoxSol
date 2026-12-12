@@ -1,6 +1,7 @@
 import { getBase64Decoder, type Address } from '@solana/kit';
 import { chainVerdict, type ChainVerdict } from '@/features/send/send-follow-view';
 import { LIFE_LAG_BLOCKS } from '@/features/send/send-state';
+import { markPresetJournaled } from '../presets';
 import { postRemembered, rememberSignature, type BroadcastResult } from './broadcast';
 import { CLAIM_DEADLINE_MS, JOURNAL_WAIT_MS, SEND_WITHIN_MS } from './constants';
 import { SETTLED } from './follow';
@@ -38,6 +39,8 @@ export interface SubmitInput {
   readonly deviceAddress?: () => Promise<Address | null>;
   /** Stores the signature on the ask. Absent when this send has no ask. */
   readonly claim?: (signature: string) => Promise<ClaimHold>;
+  /** Marks the stored preset as started once a setup row is journaled. Tests pass a stand-in. */
+  readonly markStarted?: (userId: string, config: Address) => Promise<boolean>;
 }
 
 type Fresh = Exclude<ReturnType<typeof takeForBroadcast>, string>;
@@ -98,8 +101,14 @@ async function claimHeld(input: SubmitInput, signature: string): Promise<ClaimHo
   }
 }
 
-/** An ask keeps the full send life only when nothing has to be claimed first. */
+/**
+ * An ask keeps room for its claim. A setup keeps room for the journal write
+ * and for the mark that records this phone started the account.
+ */
 function sendWindow(input: SubmitInput): number {
+  if (input.permit.summary.operation === 'setup') {
+    return SEND_WITHIN_MS - 2 * JOURNAL_WAIT_MS;
+  }
   if (input.claim === undefined) return SEND_WITHIN_MS;
   return SEND_WITHIN_MS - JOURNAL_WAIT_MS - CLAIM_DEADLINE_MS;
 }
@@ -132,6 +141,15 @@ export async function broadcastChecked(input: SubmitInput): Promise<ClaimedSubmi
     delay: input.delay,
   });
   if (!remembered.ok) return remembered;
+  if (opened.record.operation === 'setup') {
+    // The mark is part of the send. A miss, a throw, or a timeout sends nothing.
+    const mark = input.markStarted ?? markPresetJournaled;
+    const marked = await journalAnswer(() => mark(input.userId, opened.record.config), input.delay);
+    if (!marked.ok || !marked.value) {
+      await dropRow(input, opened.signature);
+      return { ok: false, code: 'journal_failed' };
+    }
+  }
   const held = await claimHeld(input, opened.signature);
   if (held === 'refused') {
     await dropRow(input, opened.signature);

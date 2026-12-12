@@ -1,5 +1,7 @@
 import { generateKeyPairSigner, lamports, type Address, type KeyPairSigner } from '@solana/kit';
 import {
+  allowanceId,
+  discoverAllowances,
   findSwigAccounts,
   getAddRoleInstruction,
   getCreateSwigInstruction,
@@ -21,7 +23,6 @@ import {
 } from '@voxsol/allowance/testing';
 import type { LiteSVM } from 'litesvm';
 import { readBalances, type AllowanceBalances } from '../balances';
-import { allowanceId, discoverAllowances } from '../discover';
 import type { ExitFacts } from '../gate/types';
 import { createLiteChain, type LiteChain } from './litesvm-chain';
 

@@ -6,6 +6,7 @@ import { copyBytes } from './bytes';
 import {
   EXIT_OPERATIONS,
   LATER_OPERATIONS,
+  SWEEP_OPERATIONS,
   operationIsExit,
   type AllowanceOperation,
 } from './constants';
@@ -100,7 +101,8 @@ function readRows(db: IDBDatabase, userId: string): Promise<unknown[]> {
 function knownOperation(value: string): value is AllowanceOperation {
   return (
     (EXIT_OPERATIONS as readonly string[]).includes(value) ||
-    (LATER_OPERATIONS as readonly string[]).includes(value)
+    (LATER_OPERATIONS as readonly string[]).includes(value) ||
+    (SWEEP_OPERATIONS as readonly string[]).includes(value)
   );
 }
 

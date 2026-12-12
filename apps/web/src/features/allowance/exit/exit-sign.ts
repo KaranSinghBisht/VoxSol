@@ -17,27 +17,16 @@ import {
   showChanged,
   unexpected,
 } from './exit-flow';
+import { bringFloatHome, replaceDeviceNotices } from './float-home';
 import { feeShort } from './sheet-lines';
 import type { ExitAsk, ExitStatus } from './exit-view';
 import { clearStale, live, notify, track, type ExitBox } from './exit-runtime';
 
 /**
  * Confirm signs the way the gate signs. The passkey is the first await.
- * The device-key delete starts inside `latest`, after the passkey. A delete
- * that fails, or that outlasts the two-second wait, still hands the fresh
- * permit over.
+ * `latest` only notes the device key. The float goes home, and the key is
+ * deleted, after the stop is final.
  */
-
-function startedDelete(box: ExitBox): Promise<boolean> {
-  try {
-    return box.deps.deleteKey().then(
-      () => true,
-      () => false,
-    );
-  } catch {
-    return Promise.resolve(false);
-  }
-}
 
 /** A role whose key is not this device's has nothing stored here to delete. */
 function roleHeldHere(box: ExitBox, address: Address): boolean {
@@ -51,20 +40,28 @@ function roleHeldHere(box: ExitBox, address: Address): boolean {
 
 /**
  * Each Stop loads the device key again, and only for the journal's two
- * seconds. A load that does not answer is skipped: the key is reported as
- * still here, and the exit continues. Nothing is deleted until the passkey
- * has returned, and only for a role this browser actually holds.
+ * seconds. A load that does not answer is not "no key": the key may still
+ * be on this phone, and the exit continues. Nothing is deleted here, and
+ * only a role this browser actually holds is remembered for the sweep.
  */
-async function deleteAfterPasskey(box: ExitBox, ask: ExitAsk): Promise<void> {
+function anyRole(box: ExitBox): boolean {
+  return box.memory.accounts.some((account) => account.kind === 'ours' && account.roles.length > 0);
+}
+
+async function noteDevice(box: ExitBox, ask: ExitAsk): Promise<void> {
   if (ask !== 'stop' && ask !== 'both') return;
   const loaded = await journalAnswer(() => box.deps.deviceAddress(), box.deps.delay);
-  if (!loaded.ok) {
-    box.memory.keyLeft = true;
+  if (!loaded.ok || loaded.value.status === 'unreadable') {
+    box.memory.keyUncertain = true;
     return;
   }
-  if (loaded.value === null || !roleHeldHere(box, loaded.value)) return;
-  const answer = await journalAnswer(() => startedDelete(box), box.deps.delay);
-  box.memory.keyLeft = !(answer.ok && answer.value);
+  if (loaded.value.status !== 'found') return;
+  if (!roleHeldHere(box, loaded.value.address)) {
+    if (anyRole(box)) box.memory.keyNotOurs = true;
+    return;
+  }
+  box.memory.keyNotOurs = false;
+  box.memory.heldDevice = loaded.value.address;
 }
 
 function freshPermit(
@@ -94,7 +91,7 @@ async function handover(
   ask: ExitAsk,
   epoch: number,
 ): Promise<AllowancePermit | null> {
-  await deleteAfterPasskey(box, ask);
+  await noteDevice(box, ask);
   if (!live(box, epoch) || box.memory.config === null) return null;
   const again = await gated(box, box.memory.config, ask);
   if (!live(box, epoch)) return null;
@@ -276,28 +273,30 @@ export function confirm(box: ExitBox): void {
   track(box, 'sign', () => signAndSend(box, permit, ask, epoch));
 }
 
-/** Tries the device-key delete again, without a new signature. */
-export function removeKey(box: ExitBox): void {
-  if (!box.memory.keyLeft) return;
-  if (box.memory.phase === 'signing' || box.memory.phase === 'sending') return;
-  track(box, 'delete', () => retryDelete(box));
+function deviceBusy(box: ExitBox): boolean {
+  return box.memory.sweeping || box.memory.phase === 'signing' || box.memory.phase === 'sending';
 }
 
-async function retryDelete(box: ExitBox): Promise<void> {
+/** Tries the device-key delete again, sweeping first when the float is still there. */
+export function removeKey(box: ExitBox): void {
+  if (!box.memory.keyLeft && !box.memory.keyUncertain) return;
+  if (deviceBusy(box)) return;
   const epoch = box.memory.epoch;
-  const answer = await journalAnswer(() => startedDelete(box), box.deps.delay);
+  track(box, 'delete', () => retryDevice(box, epoch));
+}
+
+/** One button brings fee money home after a sweep that did not land. */
+export function bringFloat(box: ExitBox): void {
+  if (box.memory.floatNotice === null || deviceBusy(box)) return;
+  const epoch = box.memory.epoch;
+  track(box, 'delete', () => retryDevice(box, epoch));
+}
+
+async function retryDevice(box: ExitBox, epoch: number): Promise<void> {
+  // The stop's failed load stays uncertain until the person asks again.
+  box.memory.keyUncertain = false;
+  await bringFloatHome(box, epoch, true);
   if (!live(box, epoch)) return;
-  if (answer.ok && answer.value) {
-    box.memory.keyLeft = false;
-    box.memory.notices = box.memory.notices.filter((status) => status.key !== 'keyNotRemoved');
-    notify(box);
-    return;
-  }
-  box.memory.keyLeft = true;
-  if (box.memory.notices.some((status) => status.key === 'keyNotRemoved')) {
-    notify(box);
-    return;
-  }
-  box.memory.notices = [...box.memory.notices, { key: 'keyNotRemoved' }];
+  replaceDeviceNotices(box);
   notify(box);
 }

@@ -14,7 +14,7 @@ export const CAP_PAISE = 200_000n;
 export const HEADROOM_BPS = 2_500;
 /** One day at 213 ms a slot: 24 * 60 * 60 * 1000 / 213, the slots the window uses. */
 export const WINDOW_SLOTS = 405_634n;
-/** Lamports left with the device key for its own fees. This does not come back. */
+/** Lamports left with the device key for its own fees. Stop sends them home before the key is deleted. */
 export const DEVICE_FLOAT_LAMPORTS = 10_000_000n;
 
 const QUOTE_LOW = 88;

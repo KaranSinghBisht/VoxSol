@@ -77,10 +77,14 @@ export interface BrowserChain extends SwapReads {
   getFinalizedPoint(): Promise<ChainResult<Sourced<FinalizedPoint>>>;
   /** How many blocks back the endpoint at `source` proves "not found" (endpoints.ts). */
   historyWindow(source: string): bigint | null;
-  /** getAccountInfo for one address, with an optional data slice, at `confirmed`. */
+  /**
+   * getAccountInfo for one address, with an optional data slice, at `confirmed`.
+   * `minContextSlot` asks the node to answer from that slot or later.
+   */
   getAccountInfo(
     address: Address,
     dataSlice?: { readonly offset: number; readonly length: number },
+    minContextSlot?: bigint,
   ): Promise<ChainResult<Sourced<RawAccount | null>>>;
   /** getRecentPerformanceSamples(30), for estimateSlotTime. */
   getRecentPerformanceSamples(): Promise<ChainResult<readonly PerformanceSample[]>>;
@@ -207,11 +211,13 @@ async function readAccountInfo(
   deps: JsonRpcDeps,
   accountAddress: Address,
   dataSlice: DataSlice | undefined,
+  minContextSlot?: bigint,
 ): Promise<ChainResult<Sourced<RawAccount | null>>> {
   const config = {
     commitment: 'confirmed',
     encoding: 'base64',
     ...(dataSlice === undefined ? {} : { dataSlice }),
+    ...(minContextSlot === undefined ? {} : { minContextSlot }),
   };
   const answer = await callRpcFrom(urls, 'getAccountInfo', [accountAddress, config], deps);
   if (!answer.ok) return answer;
@@ -269,8 +275,8 @@ export function createBrowserChain(urls: readonly string[], deps: JsonRpcDeps = 
       return { ok: true, value: { value, contextSlot: result.absoluteSlot, source } };
     },
     historyWindow: historyWindowOf,
-    getAccountInfo: (accountAddress, dataSlice) =>
-      readAccountInfo(urls, deps, accountAddress, dataSlice),
+    getAccountInfo: (accountAddress, dataSlice, minContextSlot) =>
+      readAccountInfo(urls, deps, accountAddress, dataSlice, minContextSlot),
     getRecentPerformanceSamples: () => callRpc(urls, 'getRecentPerformanceSamples', [30], deps),
     getMinimumBalanceForRentExemption: (dataLength) =>
       callRpc(urls, 'getMinimumBalanceForRentExemption', [dataLength], deps),

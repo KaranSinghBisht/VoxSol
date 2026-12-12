@@ -10,6 +10,11 @@ export interface AllowancePresetRecord {
   readonly config: Address;
   readonly device: Address;
   readonly preset: AllowancePreset;
+  /**
+   * Set once a setup transaction for this preset has been journaled.
+   * A review that was cancelled leaves this false, and that preset is not a started account.
+   */
+  readonly journaled?: boolean;
 }
 
 export interface PresetStore {
@@ -70,6 +75,23 @@ export async function openPresetStore(factory: IDBFactory = indexedDB): Promise<
     get: (userId) => connection.run((open) => getRecord(open, userId)),
     put: (record) => connection.run((open) => putRecord(open, record)),
   };
+}
+
+/**
+ * True when this config's preset is marked now. A preset stored for another
+ * config is left alone. A throw is not marked: the send must not go out.
+ */
+export async function markPresetJournaled(userId: string, config: Address): Promise<boolean> {
+  try {
+    const store = await openPresetStore();
+    const row = await store.get(userId);
+    if (row === null || row.config !== config) return false;
+    if (row.journaled === true) return true;
+    await store.put({ ...row, journaled: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Strict durability. A rejection is `preset_unwritten`, and the tap does not proceed. */

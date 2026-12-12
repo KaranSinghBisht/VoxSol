@@ -1,9 +1,8 @@
 import { generateKeyPairSigner, type Address } from '@solana/kit';
-import { findSwigAccounts } from '@voxsol/allowance';
+import { findSwigAccounts, type Discovery } from '@voxsol/allowance';
 import { describe, expect, it } from 'vitest';
 import { draftSetup, type DraftInput } from '../draft-setup';
 import type { Persistence } from '../device/persistence';
-import type { Discovery } from '../discover';
 import { sizeAllowance } from '../sizing';
 import { fakeDeviceKeyStore } from './fake-idb';
 
@@ -32,6 +31,7 @@ async function input(overrides: Partial<DraftInput> = {}): Promise<DraftInput> {
     sol: SOL,
     discovery: scan(main.address),
     occupancy: [],
+    started: [],
     recipient: () => Promise.resolve(null),
   };
   return { ...base, ...overrides, wallet: overrides.wallet ?? base.wallet };
@@ -101,12 +101,14 @@ describe('draftSetup', () => {
       },
       hasRoles: true,
       rentClaimer: wallet,
+      data: new Uint8Array(),
     };
     const taken = await draftSetup(
       await input({
         wallet,
         discovery: { ok: true, accounts: [ours], nextAbsent: { n: 1, config: wallet } },
         occupancy: [{ config: wallet, hasMoney: false }],
+        started: [wallet],
       }),
       deps,
     );
@@ -117,6 +119,7 @@ describe('draftSetup', () => {
         wallet,
         discovery: { ok: true, accounts: [rich], nextAbsent: { n: 1, config: wallet } },
         occupancy: [{ config: wallet, hasMoney: true }],
+        started: [wallet],
       }),
       deps,
     );
@@ -129,6 +132,50 @@ describe('draftSetup', () => {
       deps,
     );
     expect(self).toEqual({ ok: false, code: 'recipient_is_sender' });
+  });
+
+  it('skips an account this browser did not start and uses the next absent id', async () => {
+    const deps = { store: fakeDeviceKeyStore(), persistence: persistence(true) };
+    const wallet = (await generateKeyPairSigner()).address;
+    const base = {
+      kind: 'ours' as const,
+      n: 0,
+      config: wallet,
+      view: {
+        root: wallet,
+        rentClaimer: wallet,
+        nextRoleId: 1,
+        roles: [],
+        tailKinds: [],
+        slot: 0n,
+      },
+      rentClaimer: wallet,
+      data: new Uint8Array(),
+    };
+    const shapes = [
+      { name: 'empty', hasRoles: false, hasMoney: false },
+      { name: 'dust', hasRoles: false, hasMoney: true },
+      { name: 'token', hasRoles: false, hasMoney: true },
+      { name: 'role', hasRoles: true, hasMoney: false },
+    ];
+    for (const shape of shapes) {
+      const drafted = await draftSetup(
+        await input({
+          wallet,
+          discovery: {
+            ok: true,
+            accounts: [{ ...base, hasRoles: shape.hasRoles }],
+            nextAbsent: { n: 1, config: wallet },
+          },
+          occupancy: [{ config: wallet, hasMoney: shape.hasMoney }],
+          started: [],
+        }),
+        deps,
+      );
+      expect(drafted.ok, shape.name).toBe(true);
+      if (!drafted.ok) return;
+      expect(drafted.n, shape.name).toBe(1);
+    }
   });
 
   it('warns when the browser may clear the key, and still returns the plan', async () => {

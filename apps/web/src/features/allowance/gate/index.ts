@@ -1,4 +1,5 @@
 export { gateMoveHome, gateStop, gateStopAndHome } from './exit';
+export { gateSweep } from './sweep';
 export { gateSetupStep } from './setup';
 export type { SetupDeps, SetupFacts, SetupResult } from './setup';
 export type { ExitResult } from './commit';

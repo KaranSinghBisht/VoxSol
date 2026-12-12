@@ -45,6 +45,7 @@ function facts(session: Address, config: Address, wallet: Address): ExitFacts {
       },
       hasRoles: true,
       rentClaimer: null,
+      data: new Uint8Array(),
     },
     balances: {
       wallet,

@@ -1,9 +1,9 @@
 import type { Address } from '@solana/kit';
 import { getTokenSize } from '@solana-program/token';
-import type { BrowserChain } from '@/features/chain/browser-chain';
+import type { DiscoveryRead } from '@voxsol/allowance';
 import type { RawAccount } from '@voxsol/solana/observe';
+import type { BrowserChain } from '@/features/chain/browser-chain';
 import type { BalancesRead } from '../balances';
-import type { DiscoveryRead } from '../discover';
 
 export async function oneAccount(
   chain: BrowserChain,

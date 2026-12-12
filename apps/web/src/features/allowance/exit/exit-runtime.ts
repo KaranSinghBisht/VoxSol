@@ -1,19 +1,21 @@
 import type { Address } from '@solana/kit';
+import type { Discovery } from '@voxsol/allowance';
 import type { SigningFailure } from '@/features/signing/signing-failure';
 import type { LatestPermit } from '@/features/signing/sign-allowance';
 import { hasSpendableFunds, type BalancesResult } from '../balances';
-import type { Discovery } from '../discover';
 import type { ExitResult } from '../gate/commit';
 import type { GateCode } from '../gate/constants';
-import type { FollowResult } from '../gate/follow';
 import type { Journal } from '../gate/journal';
 import type { Delay } from '../gate/journal-wait';
 import type { AllowancePermit } from '../gate/permit';
+import type { SweepResult } from '../gate/sweep';
 import type { ResendResult, SubmitResult } from '../gate/submit';
 import type { ExitChoices, ExitFacts, SentAllowance } from '../gate/types';
 import { holdsDevice, type RoleFact } from './exit-capabilities';
+import type { ExitFollow } from './stop-slot';
 import {
   exitScreen,
+  neutralStop,
   type ExitAsk,
   type ExitScreen,
   type ExitStatus,
@@ -37,6 +39,12 @@ export type Withhold =
   | { readonly kind: 'refused'; readonly code: GateCode }
   | { readonly kind: 'unavailable' };
 
+/** What a fresh read of this browser's device key found. A throw is not "no key". */
+export type DeviceLook =
+  | { readonly status: 'found'; readonly address: Address }
+  | { readonly status: 'absent' }
+  | { readonly status: 'unreadable' };
+
 export interface ExitMachineDeps {
   readonly userId: string;
   readonly wallet: Address;
@@ -47,10 +55,17 @@ export interface ExitMachineDeps {
   readonly discover: () => Promise<Discovery>;
   readonly balances: (config: Address) => Promise<BalancesResult>;
   readonly recall: () => Promise<boolean>;
-  /** This browser's device key, loaded again on every call. Null when there is none. */
-  readonly deviceAddress: () => Promise<Address | null>;
-  /** Lamports at an address. Null when the read fails. A missing account is zero. */
-  readonly lamportsOf: (address: Address) => Promise<bigint | null>;
+  /** This browser's device key, loaded again on every call. Absent only when the store says so. */
+  readonly deviceAddress: () => Promise<DeviceLook>;
+  /**
+   * Lamports at an address. Null when the read fails. A missing account is zero.
+   * `minSlot`, when set, asks for a node at that slot or later. An older answer is null.
+   */
+  readonly lamportsOf: (address: Address, minSlot?: bigint | null) => Promise<bigint | null>;
+  /** The latest finalized slot, or null when that read fails. A zero balance needs it when no stop slot was kept. */
+  readonly finalizedSlot: () => Promise<bigint | null>;
+  /** Configs this browser started. `failed` when the preset or the journal could not be read. */
+  readonly startedConfigs: () => Promise<readonly Address[] | 'failed'>;
   readonly journal: Pick<Journal, 'get' | 'remove'>;
   readonly deleteKey: () => Promise<void>;
   readonly gateStop: (read: () => Promise<ExitFacts | null>) => Promise<ExitResult>;
@@ -63,8 +78,11 @@ export interface ExitMachineDeps {
     choices: ExitChoices,
   ) => Promise<ExitResult>;
   readonly sign: (permit: AllowancePermit, latest: LatestPermit) => Promise<SignResult>;
+  /** The fee float, after a stop is final. No passkey: the stop already consented. */
+  readonly gateSweep: (config: Address, device: Address, balance: bigint) => Promise<SweepResult>;
+  readonly signSweep: (permit: AllowancePermit) => Promise<SignResult>;
   readonly submit: (permit: AllowancePermit, signed: Uint8Array) => Promise<SubmitResult>;
-  readonly follow: (sent: SentAllowance) => Promise<FollowResult>;
+  readonly follow: (sent: SentAllowance) => Promise<ExitFollow>;
   readonly resend: (sent: SentAllowance) => Promise<ResendResult>;
   readonly height: () => Promise<bigint | null>;
   /** Read at render, so a language change reaches the sheet without a new machine. */
@@ -85,6 +103,8 @@ export interface Memory {
   deviceAddress: Address | null;
   /** Lamports on that key. Null when the chain read failed or there is no key. */
   floatLamports: bigint | null;
+  /** Configs this browser started. `unknown` until that record is read, and when the read fails. */
+  started: readonly Address[] | 'unknown';
   stopPreferred: Address[];
   proving: Address[];
   notices: ExitStatus[];
@@ -98,8 +118,27 @@ export interface Memory {
   sent: SentAllowance | null;
   open: SentAllowance[];
   blocked: Set<string>;
-  /** The last Stop's delete failed or timed out. Said only after a complete stop, and cleared when another exit begins. */
+  /** The last Stop's delete failed. Cleared when a delete succeeds, or the store says the key is absent. */
   keyLeft: boolean;
+  /** The store could not be read, so the key may still be on this phone. A later success does not clear this. */
+  keyUncertain: boolean;
+  /** The device key that held the role, captured before the stop removed it. Null when this phone did not hold it. */
+  heldDevice: Address | null;
+  /**
+   * The store had a key while a role was still on the scan, and that role was
+   * not this key. It is not the fee key, so a later re-read does not sweep it.
+   */
+  keyNotOurs: boolean;
+  /** Fee money that did not come home. The amount is null when the balance could not be read. */
+  floatNotice: { readonly amount: string | null } | null;
+  /** The slot a stop was seen final at. The delete's balance read must be at least this far along. */
+  stopSlot: bigint | null;
+  /** A sweep is in flight. A second tap, including one during the automatic sweep, does not start another. */
+  sweeping: boolean;
+  /** A sweep was sent and has not settled. Not the sentence used when the money is known to have stayed. */
+  sweepUnknown: boolean;
+  /** The stop was on a permission this phone did not give the AI. Null until that stop is known. */
+  stopNeutral: boolean | null;
   /** The signed permit closed allowance token accounts. A landed failure then retries with closing off. */
   closing: boolean;
   polls: number;
@@ -134,6 +173,7 @@ export function blankMemory(): Memory {
     remembers: false,
     deviceAddress: null,
     floatLamports: null,
+    started: 'unknown',
     stopPreferred: [],
     proving: [],
     notices: [],
@@ -148,6 +188,14 @@ export function blankMemory(): Memory {
     open: [],
     blocked: new Set(),
     keyLeft: false,
+    keyUncertain: false,
+    heldDevice: null,
+    keyNotOurs: false,
+    floatNotice: null,
+    stopSlot: null,
+    sweeping: false,
+    sweepUnknown: false,
+    stopNeutral: null,
     closing: false,
     polls: 0,
     homeDone: false,
@@ -279,6 +327,11 @@ export function render(box: ExitBox): ExitScreen {
           prices: box.deps.prices(),
           ...floatOf(box, permit.summary.config, permit.summary.operation),
           changed: box.memory.changed,
+          neutral: neutralStop(
+            box.memory.accounts,
+            permit.summary.config,
+            box.memory.deviceAddress,
+          ),
           held: box.memory.held,
           refreshing: box.memory.refreshing,
           pastStale: box.deps.now() >= permit.summary.staleAtMs,
@@ -289,6 +342,7 @@ export function render(box: ExitBox): ExitScreen {
     enabled: box.deps.enabled,
     remembers: box.memory.remembers,
     deviceAddress: box.memory.deviceAddress,
+    started: box.memory.started,
     accounts: box.memory.accounts,
     unfinished: box.memory.unfinished,
     corrupt: box.memory.corrupt,

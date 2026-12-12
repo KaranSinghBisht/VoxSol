@@ -1,12 +1,13 @@
 import type { Address } from '@solana/kit';
+import type { Discovery } from '@voxsol/allowance';
 import type { AllowanceBalances } from '../balances';
-import type { Discovery } from '../discover';
 import { sentOf, type JournalRead } from '../gate/journal';
 import { journalAnswer } from '../gate/journal-wait';
 import { spendLeft } from '../spend/left-lines';
 import { roleFacts } from './exit-capabilities';
 import type { ViewAccount } from './exit-view';
-import { live, notify, track, trimPreferred, type ExitBox } from './exit-runtime';
+import { refreshDeviceNotices } from './float-home';
+import { live, notify, track, trimPreferred, type DeviceLook, type ExitBox } from './exit-runtime';
 
 /**
  * Recall and the journal are raced against the journal's own wait. A hung
@@ -31,37 +32,64 @@ function applyJournal(box: ExitBox, read: JournalRead): void {
   box.memory.open = read.entries.map(sentOf);
 }
 
-async function readDevice(
-  box: ExitBox,
-): Promise<{ address: Address | null; lamports: bigint | null }> {
-  let address: Address | null;
+/** The store only. The chain read of the balance is not inside this wait. */
+async function storeLook(box: ExitBox): Promise<DeviceLook> {
   try {
-    address = await box.deps.deviceAddress();
+    return await box.deps.deviceAddress();
   } catch {
-    return { address: null, lamports: null };
+    return { status: 'unreadable' };
   }
-  if (address === null) return { address: null, lamports: null };
+}
+
+/** A failed store read is not "no key". The sentence waits until a ready scan shows no live role. */
+function noteUnreadable(box: ExitBox): void {
+  box.memory.keyUncertain = true;
+  refreshDeviceNotices(box);
+}
+
+function applyLook(
+  box: ExitBox,
+  look: Awaited<ReturnType<typeof journalAnswer<DeviceLook>>>,
+): Address | null {
+  if (!look.ok || look.value.status === 'unreadable') {
+    noteUnreadable(box);
+    return null;
+  }
+  if (look.value.status === 'absent') {
+    box.memory.deviceAddress = null;
+    box.memory.floatLamports = null;
+    return null;
+  }
+  box.memory.deviceAddress = look.value.address;
+  return look.value.address;
+}
+
+async function floatLamports(box: ExitBox, address: Address): Promise<bigint | null> {
   try {
-    return { address, lamports: await box.deps.lamportsOf(address) };
+    return await box.deps.lamportsOf(address);
   } catch {
-    return { address, lamports: null };
+    return null;
   }
 }
 
 export async function remember(box: ExitBox, id: number, epoch: number): Promise<void> {
-  const [recalled, rows, device] = await Promise.all([
+  const [recalled, rows, look, started] = await Promise.all([
     journalAnswer(() => box.deps.recall(), box.deps.delay),
     journalAnswer(() => box.deps.journal.get(box.deps.userId), box.deps.delay),
-    journalAnswer(() => readDevice(box), box.deps.delay),
+    journalAnswer(() => storeLook(box), box.deps.delay),
+    journalAnswer(() => box.deps.startedConfigs(), box.deps.delay),
   ]);
   if (id !== box.memory.scanId || !live(box, epoch)) return;
   if (recalled.ok && recalled.value) box.memory.remembers = true;
-  if (device.ok) {
-    box.memory.deviceAddress = device.value.address;
-    box.memory.floatLamports = device.value.lamports;
-  }
+  const address = applyLook(box, look);
+  if (started.ok && started.value !== 'failed') box.memory.started = started.value;
   if (rows.ok) applyJournal(box, rows.value);
   box.afterJournal?.();
+  notify(box);
+  if (address === null) return;
+  const lamports = await floatLamports(box, address);
+  if (id !== box.memory.scanId || !live(box, epoch)) return;
+  box.memory.floatLamports = lamports;
   notify(box);
 }
 
@@ -131,6 +159,7 @@ export async function discoverApply(box: ExitBox, id: number, epoch: number): Pr
   box.memory.accounts = toView(found, balances);
   box.memory.scan = 'ready';
   trimPreferred(box);
+  refreshDeviceNotices(box);
   notify(box);
 }
 

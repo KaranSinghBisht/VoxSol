@@ -81,6 +81,7 @@ function Shown({
       <StatusList statuses={screen.statuses} />
       <FollowUp screen={screen} machine={machine} />
       <KeyRetry screen={screen} machine={machine} />
+      <FloatHome screen={screen} machine={machine} />
       {screen.sheet === null ? null : (
         <ExitSheet
           sheet={screen.sheet}
@@ -162,7 +163,9 @@ function KeyRetry({
   readonly machine: ExitMachine;
 }) {
   const t = useTranslations('Allowance.exit');
-  const left = screen.statuses.some((status) => status.key === 'keyNotRemoved');
+  const left = screen.statuses.some(
+    (status) => status.key === 'keyNotRemoved' || status.key === 'keyMayRemain',
+  );
   if (!left || !screen.actionsEnabled) return null;
   return (
     <button
@@ -173,6 +176,29 @@ function KeyRetry({
       }}
     >
       {t('removeKeyAgain')}
+    </button>
+  );
+}
+
+function FloatHome({
+  screen,
+  machine,
+}: {
+  readonly screen: Extract<ExitScreen, { kind: 'shown' }>;
+  readonly machine: ExitMachine;
+}) {
+  const t = useTranslations('Allowance.exit');
+  const stayed = screen.statuses.some((status) => status.key === 'floatStayed');
+  if (!stayed || !screen.actionsEnabled) return null;
+  return (
+    <button
+      type="button"
+      className={SECONDARY_BUTTON}
+      onClick={() => {
+        machine.bringFloat();
+      }}
+    >
+      {t('bringFloatHome')}
     </button>
   );
 }

@@ -12,6 +12,7 @@ import {
   keysOf,
   permitOf,
   ready,
+  releaseRole,
   saved,
   SLOW_WALLET_MS,
   world,
@@ -27,16 +28,21 @@ describe('exit machine', () => {
   it('asks for the passkey before the device key delete starts', async () => {
     const made = world({ holdDelete: true });
     await ready(made);
+    releaseRole(made);
     made.machine.confirm();
     expect(made.calls.order).toEqual(['sign']);
-    await made.deleteStarted;
-    expect(made.calls.order).toEqual(['sign', 'delete-started']);
-    expect(made.calls.delete).toBe(0);
     expect(made.calls.submit).toBe(0);
+    await made.deleteStarted;
+    expect(made.calls.order[0]).toBe('sign');
+    expect(made.calls.order).toContain('delete-started');
+    expect(made.calls.order.indexOf('delete-started')).toBeGreaterThan(0);
+    expect(made.calls.delete).toBe(0);
+    expect(made.calls.submit).toBe(2);
     made.releaseDelete();
     await made.machine.settled();
-    expect(made.calls.submit).toBe(1);
+    expect(made.calls.submit).toBe(2);
     expect(made.calls.sign).toBe(1);
+    expect(made.calls.delete).toBe(1);
     expect(keysOf(made.machine.screen())).not.toContain('keyNotRemoved');
   });
 
@@ -253,11 +259,12 @@ describe('exit machine', () => {
     });
     await ready(made);
     expect(activeOf(made.machine.screen()).primary).toBe('both');
+    releaseRole(made);
     made.machine.confirm();
     await made.machine.settled();
     expect(made.calls.sign).toBe(1);
-    expect(made.calls.submit).toBe(1);
-    expect(made.calls.follow).toBe(1);
+    expect(made.calls.submit).toBe(2);
+    expect(made.calls.follow).toBe(2);
   });
 
   it('does not let a hung journal hide the accounts', async () => {
@@ -341,6 +348,7 @@ describe('exit machine', () => {
   it('still signs and submits when the delete throws, and says so after the exit lands', async () => {
     const made = world({ deleteThrows: true });
     await ready(made);
+    releaseRole(made);
     for (let time = 1; time <= 3; time += 1) {
       if (time > 1) {
         made.machine.begin(CONFIG, 'stop');
@@ -349,7 +357,7 @@ describe('exit machine', () => {
       made.machine.confirm();
       await made.machine.settled();
       expect(made.calls.sign).toBe(time);
-      expect(made.calls.submit).toBe(time);
+      expect(made.calls.submit).toBe(time * 2);
     }
     expect(made.calls.order.filter((step) => step === 'delete-started')).toHaveLength(3);
     expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
@@ -364,14 +372,16 @@ describe('exit machine', () => {
   it('still signs when the delete is still going after two seconds', async () => {
     const made = world({ holdDelete: true });
     await ready(made);
+    releaseRole(made);
     made.machine.confirm();
+    expect(made.calls.order).toEqual(['sign']);
     expect(made.calls.submit).toBe(0);
     await made.deleteStarted;
     expect(made.calls.delete).toBe(0);
+    expect(made.calls.submit).toBe(2);
     made.time.advance(JOURNAL_WAIT_MS);
     await made.machine.settled();
     expect(made.calls.sign).toBe(1);
-    expect(made.calls.submit).toBe(1);
     expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
   });
 
@@ -510,13 +520,28 @@ describe('exit machine', () => {
   });
 
   it('calls an unremembered role a permission on the wallet', async () => {
-    const made = world({ roleAll: true, recall: () => Promise.resolve(false) });
+    const made = world({
+      roleAll: true,
+      recall: () => Promise.resolve(false),
+      started: [CONFIG],
+    });
     made.machine.start();
     await made.machine.settled();
     const block = activeOf(made.machine.screen());
     expect(block.heading).toBe('permission');
     expect(block.capabilities).toEqual([{ kind: 'all' }]);
     expect(block.primary).toBe('both');
+  });
+
+  it('names an account this phone did not set up and still offers stop', async () => {
+    const made = world({ roleAll: true, recall: () => Promise.resolve(false) });
+    made.machine.start();
+    await made.machine.settled();
+    const block = activeOf(made.machine.screen());
+    expect(block.heading).toBe('notMade');
+    expect(block.capabilities).toEqual([{ kind: 'all' }]);
+    expect(block.primary).toBe('both');
+    expect(block.secondary).toBe('stop');
   });
 
   it('stops first when both closed allowance token accounts and then failed on chain', async () => {
@@ -632,7 +657,7 @@ describe('exit machine', () => {
     expect(moved.sheet.floatAmount).toBeNull();
   });
 
-  it('submits the stop when the device key never loads, and says the key stayed', async () => {
+  it('submits the stop when the device key never loads, and does not call that news while the role is live', async () => {
     const made = world();
     await ready(made);
     made.flags.hangNextAddress = true;
@@ -641,8 +666,10 @@ describe('exit machine', () => {
     await made.machine.settled();
     expect(made.calls.submit).toBe(1);
     expect(made.calls.delete).toBe(0);
+    expect(made.calls.sweep).toBe(0);
     expect(made.calls.handed).not.toBeNull();
-    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    expect(keysOf(made.machine.screen())).not.toContain('keyMayRemain');
+    expect(keysOf(made.machine.screen())).not.toContain('keyNotRemoved');
   });
 
   it('does not show the off heading when a recheck cannot read the account', async () => {
@@ -670,18 +697,20 @@ describe('exit machine', () => {
     expect(keysOf(made.machine.screen())).not.toContain('keyNotRemoved');
   });
 
-  it('forgets a failed delete when another exit begins', async () => {
+  it('keeps a failed delete when another exit begins', async () => {
     const made = world({ deleteThrows: true });
     await ready(made);
+    releaseRole(made);
     made.machine.confirm();
     await made.machine.settled();
     expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
     made.flags.deleteThrows = false;
     made.machine.begin(CONFIG, 'home');
     await made.machine.settled();
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
     made.machine.removeKey();
     await made.machine.settled();
-    expect(made.calls.delete).toBe(0);
+    expect(made.calls.delete).toBe(1);
   });
 
   it('begins a stop while an old move home is still being followed', async () => {
@@ -721,5 +750,85 @@ describe('exit machine', () => {
     await made.machine.settled();
     expect(keysOf(made.machine.screen())).not.toContain('feeShort');
     expect(activeOf(made.machine.screen()).heading).toBe('aiOn');
+  });
+
+  it('keeps the key when the sweep fails, and a retry brings the fee money home', async () => {
+    const made = world({ sweepFails: true });
+    await ready(made);
+    releaseRole(made);
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(made.calls.delete).toBe(0);
+    expect(made.calls.sweep).toBe(1);
+    const screen = made.machine.screen();
+    if (screen.kind !== 'shown') throw new Error(screen.kind);
+    const stayed = screen.statuses.find((status) => status.key === 'floatStayed');
+    if (stayed === undefined || stayed.amount === null) {
+      throw new Error('amount');
+    }
+    expect(stayed.amount.length).toBeGreaterThan(0);
+    made.flags.sweepFails = false;
+    made.machine.bringFloat();
+    await made.machine.settled();
+    expect(made.calls.sweep).toBe(2);
+    expect(made.calls.delete).toBe(1);
+    expect(made.calls.sign).toBe(1);
+    expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
+  });
+
+  it('keeps the key notice while the money comes home after a stop', async () => {
+    const made = world({ deleteThrows: true, continues: true, sheet: 'stop' });
+    await ready(made, 'both');
+    releaseRole(made);
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    const screen = made.machine.screen();
+    if (screen.kind !== 'shown' || screen.sheet === null) throw new Error('sheet');
+    expect(screen.sheet.happens).toBe('home');
+  });
+
+  it('refuses to sweep or delete while the key still holds a live role', async () => {
+    const quiet = world({ deviceUnreadable: true });
+    quiet.machine.start();
+    await quiet.machine.settled();
+    expect(keysOf(quiet.machine.screen()), 'unknown address').not.toContain('keyMayRemain');
+    const named = world();
+    named.machine.start();
+    await named.machine.settled();
+    named.flags.deviceUnreadable = true;
+    named.machine.retry();
+    await named.machine.settled();
+    expect(keysOf(named.machine.screen()), 'known address').not.toContain('keyMayRemain');
+    const made = world();
+    await ready(made);
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(0);
+    expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
+  });
+
+  it('deletes the key without a transfer when the device balance is already zero', async () => {
+    const made = world({ floatLamports: 0n });
+    await ready(made);
+    releaseRole(made);
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(1);
+    expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
+    expect(keysOf(made.machine.screen())).not.toContain('keyNotRemoved');
+  });
+
+  it('keeps the key when the float cannot cover the fee', async () => {
+    const made = world({ floatLamports: 1_000n });
+    await ready(made);
+    releaseRole(made);
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(0);
+    expect(keysOf(made.machine.screen())).toContain('floatStayed');
   });
 });

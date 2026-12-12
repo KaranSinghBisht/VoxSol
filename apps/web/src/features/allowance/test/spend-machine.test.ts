@@ -283,7 +283,11 @@ describe('the spend tap', () => {
     }
     const end = (path: string) => relative(SRC, path);
     expect(signed.map(end)).toEqual([join('features', 'signing', 'sign-device.ts')]);
-    expect(device.map(end)).toEqual([join('features', 'allowance', 'spend', 'machine.ts')]);
+    // The fee sweep signs with the device key from the exit, after the stop. It is not the spend tap.
+    expect(device.map(end)).toEqual([
+      join('features', 'allowance', 'exit', 'exit-live.ts'),
+      join('features', 'allowance', 'spend', 'machine.ts'),
+    ]);
     expect(answers.map(end).sort()).toEqual(
       [
         join('features', 'allowance', 'spend', 'machine.ts'),
