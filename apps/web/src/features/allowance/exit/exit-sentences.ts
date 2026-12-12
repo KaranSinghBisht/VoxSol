@@ -1,11 +1,27 @@
+import type { PresetDifferenceCode } from '@voxsol/allowance';
 import type { GateCode } from '../gate/constants';
 import type { SubmitResult } from '../gate/submit';
 
 /** A submit call that sent nothing. `journal_failed` is included even though an exit is usually sent anyway. */
 export type SubmitFailure = Extract<SubmitResult, { ok: false }>['code'];
 
-/** Every reason a person can be shown, except a throw, which stays on the generic sentence. */
-export type ExitCode = GateCode | SubmitFailure;
+/**
+ * Codes only a setup step returns. An exit never meets one: it does not
+ * check a pin, take the lock, or match a preset being created.
+ * `unexpected_role` is also a root refusal, so an exit can meet that one.
+ */
+type SetupOnlyCode =
+  | Exclude<PresetDifferenceCode, 'unexpected_role'>
+  | 'pin_mismatch'
+  | 'unresolved_journal'
+  | 'corrupt'
+  | 'busy'
+  | 'locks_unavailable'
+  | 'step_not_landed'
+  | 'sol_reserve';
+
+/** Every reason an exit can show, except a throw, which stays on the generic sentence. */
+export type ExitCode = Exclude<GateCode, SetupOnlyCode> | SubmitFailure;
 
 /**
  * The codes that have a sentence in both languages. A missing one fails

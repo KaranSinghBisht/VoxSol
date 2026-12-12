@@ -1,4 +1,9 @@
-import { ROOT_REFUSALS, type RootRefusal } from '@voxsol/allowance';
+import {
+  PRESET_DIFFERENCES,
+  ROOT_REFUSALS,
+  type PresetDifferenceCode,
+  type RootRefusal,
+} from '@voxsol/allowance';
 import { LAMPORTS_PER_SIGNATURE } from '@voxsol/solana/observe';
 
 /**
@@ -17,7 +22,7 @@ export const EXIT_OPERATIONS = ['stop', 'move_home', 'stop_and_home'] as const;
 export type ExitOperation = (typeof EXIT_OPERATIONS)[number];
 
 /** A later operation, so this slice can prove a journal failure blocks it. */
-export const LATER_OPERATIONS = ['pay'] as const;
+export const LATER_OPERATIONS = ['pay', 'setup'] as const;
 export type AllowanceOperation = ExitOperation | (typeof LATER_OPERATIONS)[number];
 
 export function operationIsExit(operation: AllowanceOperation): boolean {
@@ -49,11 +54,23 @@ const GATE_EXTRA = [
   'lookup_table_mismatch',
   'config_missing',
   'wallet_mismatch',
+  'pin_mismatch',
+  'journal_failed',
+  'unresolved_journal',
+  'corrupt',
+  'busy',
+  'locks_unavailable',
+  'step_not_landed',
+  'sol_reserve',
 ] as const;
 
-export type GateCode = (typeof GATE_EXTRA)[number] | RootRefusal;
+export type GateCode = (typeof GATE_EXTRA)[number] | RootRefusal | PresetDifferenceCode;
 
-const KNOWN: ReadonlySet<string> = new Set<string>([...GATE_EXTRA, ...ROOT_REFUSALS]);
+const KNOWN: ReadonlySet<string> = new Set<string>([
+  ...GATE_EXTRA,
+  ...ROOT_REFUSALS,
+  ...PRESET_DIFFERENCES,
+]);
 
 /** A reason this gate will say out loud. Anything else becomes a fixed code, so a library string cannot leak. */
 export function gateCode(reason: string): GateCode {

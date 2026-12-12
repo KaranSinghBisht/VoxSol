@@ -49,8 +49,26 @@ export type ViewAccount = OursAccount | OtherAccount;
 /** A journal row the gate could still parse. A row it dropped has no signature here. */
 export interface UnfinishedView {
   readonly signature: string;
-  readonly operation: 'stop' | 'move_home' | 'stop_and_home' | 'pay';
+  readonly operation: 'stop' | 'move_home' | 'stop_and_home' | 'pay' | 'setup';
   readonly config: Address;
+}
+
+/**
+ * The sentence for a signed step Solana has not confirmed. A setup row is
+ * a setup step that was sent, not a stop or a payment.
+ */
+const UNFINISHED_KEY = {
+  stop: 'unfinishedStop',
+  move_home: 'unfinishedHome',
+  stop_and_home: 'unfinishedBoth',
+  pay: 'unfinishedPay',
+  setup: 'unfinishedSetup',
+} as const satisfies Record<UnfinishedView['operation'], string>;
+
+export function unfinishedKey(
+  operation: UnfinishedView['operation'],
+): (typeof UNFINISHED_KEY)[UnfinishedView['operation']] {
+  return UNFINISHED_KEY[operation];
 }
 
 export type ExitStatus =

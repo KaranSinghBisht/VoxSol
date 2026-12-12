@@ -1,0 +1,154 @@
+import type { Address } from '@solana/kit';
+import { matchesPreset, type AllowancePreset } from '@voxsol/allowance';
+import { hasSpendableFunds, readBalances } from '../balances';
+import type { BrowserChain } from '@/features/chain/browser-chain';
+import { discoverAllowances, type ClassifiedAccount } from '../discover';
+import {
+  allowanceJournal,
+  type Journal,
+  type JournalEntry,
+  type JournalRead,
+} from '../gate/journal';
+import type { SentAllowance } from '../gate/types';
+import { LIFE_LAG_BLOCKS } from '@/features/send/send-state';
+import { openPresetStore } from '../presets';
+import { balancesRead, discoveryRead } from './chain-reads';
+import { followUntilSettled, waitMs } from './follow-step';
+import {
+  accountsLanding,
+  resumeLanding,
+  type LandingAccount,
+  type ResumeJournal,
+  type ResumeLanding,
+  type ResumeScan,
+} from './resume';
+
+export interface LandingDeps {
+  readonly journal: () => Promise<JournalRead>;
+  readonly follow: () => Promise<void>;
+  readonly scan: () => Promise<ResumeScan | 'failed'>;
+}
+
+function journalKind(read: JournalRead): ResumeJournal {
+  if (read.status === 'empty') return 'empty';
+  if (read.status === 'corrupt') return 'corrupt';
+  return 'unresolved';
+}
+
+/**
+ * The journal is read and followed before the scan is trusted. An unresolved
+ * row stays on the exits even when the scan would say the allowance is ready.
+ */
+export async function settleLanding(deps: LandingDeps): Promise<ResumeLanding | 'quiet'> {
+  const first = journalKind(await deps.journal());
+  if (first !== 'empty') await deps.follow();
+  const after = first === 'empty' ? 'empty' : journalKind(await deps.journal());
+  const scan = await deps.scan();
+  if (scan === 'failed') return 'quiet';
+  return resumeLanding(after, scan);
+}
+
+function sentOf(entry: JournalEntry): SentAllowance {
+  return {
+    signature: entry.signature,
+    operation: entry.operation,
+    config: entry.config,
+    signedWire: entry.signedWire,
+    lifeBound: entry.lastValidBlockHeight + LIFE_LAG_BLOCKS,
+  };
+}
+
+async function followJournal(
+  chain: BrowserChain,
+  journal: Journal,
+  userId: string,
+  live: () => boolean,
+): Promise<void> {
+  const read = await journal.get(userId);
+  if (read.status !== 'ok') return;
+  for (const entry of read.entries) {
+    if (!live()) return;
+    await followUntilSettled(chain, sentOf(entry), journal, waitMs, live);
+  }
+}
+
+async function storedPreset(userId: string): Promise<AllowancePreset | null | 'failed'> {
+  try {
+    const row = await (await openPresetStore()).get(userId);
+    return row?.preset ?? null;
+  } catch {
+    return 'failed';
+  }
+}
+
+function oursOf(
+  accounts: readonly ClassifiedAccount[],
+): Extract<ClassifiedAccount, { kind: 'ours' }>[] {
+  const ours: Extract<ClassifiedAccount, { kind: 'ours' }>[] = [];
+  for (const account of accounts) {
+    if (account.kind === 'ours') ours.push(account);
+  }
+  return ours;
+}
+
+async function moneyOf(
+  chain: BrowserChain,
+  wallet: Address,
+  account: Extract<ClassifiedAccount, { kind: 'ours' }>,
+): Promise<boolean | 'failed'> {
+  if (account.hasRoles) return false;
+  const balances = await readBalances(account.config, wallet, balancesRead(chain));
+  if (!balances.ok) return 'failed';
+  return hasSpendableFunds(balances.balances);
+}
+
+async function landingRow(
+  chain: BrowserChain,
+  wallet: Address,
+  preset: AllowancePreset | null,
+  account: Extract<ClassifiedAccount, { kind: 'ours' }>,
+): Promise<LandingAccount | 'failed'> {
+  const hasMoney = await moneyOf(chain, wallet, account);
+  if (hasMoney === 'failed') return 'failed';
+  const matched = preset !== null && (await matchesPreset(account.view, preset)).ok;
+  return { hasRoles: account.hasRoles, hasMoney, matches: matched };
+}
+
+async function scanKind(
+  chain: BrowserChain,
+  wallet: Address,
+  preset: AllowancePreset | null,
+): Promise<ResumeScan | 'failed'> {
+  const discovery = await discoverAllowances(wallet, discoveryRead(chain));
+  if (!discovery.ok) return 'failed';
+  const rows: LandingAccount[] = [];
+  for (const account of oursOf(discovery.accounts)) {
+    const row = await landingRow(chain, wallet, preset, account);
+    if (row === 'failed') return 'failed';
+    rows.push(row);
+  }
+  return accountsLanding(rows);
+}
+
+/** Follows anything still in the journal, then scans. A thrown read is a quiet failure. */
+export async function loadLanding(
+  chain: BrowserChain,
+  userId: string,
+  wallet: Address,
+  live: () => boolean,
+): Promise<ResumeLanding | 'quiet'> {
+  try {
+    const journal = allowanceJournal();
+    return await settleLanding({
+      journal: () => journal.get(userId),
+      follow: () => followJournal(chain, journal, userId, live),
+      scan: async () => {
+        const preset = await storedPreset(userId);
+        if (preset === 'failed') return 'failed';
+        return scanKind(chain, wallet, preset);
+      },
+    });
+  } catch {
+    return 'quiet';
+  }
+}

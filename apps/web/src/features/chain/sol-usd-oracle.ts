@@ -60,6 +60,21 @@ export const MAX_PRICE_AGE_SLOTS = 400n;
 /** The widest confidence used, in basis points of the price. It sat near 2 bps when read. */
 export const MAX_CONFIDENCE_BPS = 100n;
 
+/**
+ * Allowance sizing refuses when Pyth's price plus its confidence and the
+ * portfolio's own dollar price differ by more than this many basis points
+ * of the smaller one. A swap does not use this. It keeps the compiled band.
+ */
+export const SOL_PRICE_DISAGREEMENT_BPS = 1_500n;
+
+/** True when two positive mantissas differ by at most SOL_PRICE_DISAGREEMENT_BPS of the smaller. */
+export function solPricesAgree(left: bigint, right: bigint): boolean {
+  if (left <= 0n || right <= 0n) return false;
+  const high = left > right ? left : right;
+  const low = left < right ? left : right;
+  return high * 10_000n <= low * (10_000n + SOL_PRICE_DISAGREEMENT_BPS);
+}
+
 /** SOL's compiled sanity band in dollars (as limits/beta-cap.ts PRICE_BANDS.SOL), in mantissas. */
 const MIN_PRICE = 1n * 10n ** 8n;
 const MAX_PRICE = 100_000n * 10n ** 8n;

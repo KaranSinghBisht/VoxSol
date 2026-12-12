@@ -341,6 +341,22 @@ describe('the allowance journal', () => {
     expect(taken).toEqual([]);
   });
 
+  it('does not send a setup when the journal cannot be written', async () => {
+    let sent = 0;
+    const blocked = await broadcast({
+      operation: 'setup',
+      put: () => Promise.reject(new Error('indexedDB down')),
+      send: () => {
+        sent += 1;
+        return Promise.resolve({ ok: true, value: 'node-word' });
+      },
+      sent: sentFor(entry('setup-sig', 'setup')),
+      delay: HANG,
+    });
+    expect(blocked).toEqual({ ok: false, code: 'journal_failed' });
+    expect(sent).toBe(0);
+  });
+
   it('is made without asking for IndexedDB, which some browsers do not have', async () => {
     const journal = allowanceJournal(() => {
       throw new ReferenceError('indexedDB is not defined');

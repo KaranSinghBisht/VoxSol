@@ -2,11 +2,11 @@ import type { Address } from '@solana/kit';
 import type { LeftBehind } from '@voxsol/allowance';
 import type { ObservedChange } from '@voxsol/solana/observe';
 import type { StuckHolding } from '../balances';
-import type { ExitOperation } from './constants';
+import type { AllowanceOperation } from './constants';
 
 /** What an exit screen can show. The bytes that will be signed are not on it. */
 export interface PermitSummary {
-  readonly operation: ExitOperation;
+  readonly operation: AllowanceOperation;
   readonly config: Address;
   readonly signer: Address;
   /** The simulation this permit was judged against. Screens describe this, not the plan. */

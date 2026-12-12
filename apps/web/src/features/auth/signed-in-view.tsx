@@ -23,6 +23,7 @@ import { OnboardingGate } from '@/features/onboarding/onboarding-gate';
 import { allowanceShown } from '@/features/allowance/enabled';
 import { scanOnPortfolio } from '@/features/allowance/exit/when-ready';
 import { PortfolioCard } from '@/features/portfolio/portfolio-card';
+import { SetupCard } from '@/features/allowance/setup/entry';
 import {
   portfolioSnapshot,
   subscribePortfolio,
@@ -307,6 +308,7 @@ function HomeCards({
     <>
       <PortfolioCard />
       <InboxCard wallet={wallet} openSend={openSend} openSwap={openSwap} />
+      {allowanceShown() && ask !== null && <SetupCard userId={ask.userId} wallet={ask.wallet} />}
       {ask !== null && (
         <AskCard
           userId={ask.userId}

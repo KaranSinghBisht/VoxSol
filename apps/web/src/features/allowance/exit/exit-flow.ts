@@ -8,6 +8,7 @@ import type { PermitSummary } from '../gate/summary';
 import type { ExitFacts, SentAllowance } from '../gate/types';
 import { RECHECK_SLOTS, STALE_LEAD_MS } from './exit-clock';
 import { movesMoney, refusalKind } from './exit-refusal';
+import { isExitCode } from './exit-sentences';
 import { scanNow, startScan } from './exit-scan';
 import type { ExitAsk, ExitStatus } from './exit-view';
 import { choicesKept, summaryChanged } from './sheet-lines';
@@ -115,6 +116,7 @@ function armHold(box: ExitBox): void {
 }
 
 function refusalNotice(kind: 'chain' | 'wouldFail' | 'ours', code: GateCode): ExitStatus[] {
+  if (!isExitCode(code)) return [{ key: 'ourFault', code }];
   if (kind === 'chain') return [{ key: 'chain', code }];
   if (kind === 'wouldFail') return [{ key: 'wouldFail', code }];
   return [{ key: 'ourFault', code }];

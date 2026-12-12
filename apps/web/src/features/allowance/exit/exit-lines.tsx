@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import { exitCodeKey, isExitCode } from './exit-sentences';
-import type { ExitStatus, UnfinishedView } from './exit-view';
+import { unfinishedKey, type ExitStatus, type UnfinishedView } from './exit-view';
 
 const ALERTS: ReadonlySet<ExitStatus['key']> = new Set([
   'failedNothing',
@@ -29,13 +29,6 @@ const RETRY: ReadonlySet<ExitStatus['key']> = new Set([
   'failedNothing',
   'failedFee',
 ]);
-
-const UNFINISHED = {
-  stop: 'unfinishedStop',
-  move_home: 'unfinishedHome',
-  stop_and_home: 'unfinishedBoth',
-  pay: 'unfinishedPay',
-} as const;
 
 export function wantsRetry(statuses: readonly ExitStatus[]): boolean {
   return statuses.some((status) => {
@@ -130,7 +123,7 @@ export function UnfinishedList({ rows }: { readonly rows: readonly UnfinishedVie
     <>
       {rows.map((row) => (
         <p key={row.signature} role="status">
-          {t(UNFINISHED[row.operation])}
+          {t(unfinishedKey(row.operation))}
         </p>
       ))}
     </>

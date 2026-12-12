@@ -6,8 +6,8 @@ import {
   type EncodedAccount,
   type Signature,
 } from '@solana/kit';
-import type { DecodedTransaction } from '@voxsol/solana/decode';
-import type { RawAccount } from '@voxsol/solana/observe';
+import { decodeTransaction, type DecodedTransaction } from '@voxsol/solana/decode';
+import type { ObservationRpc, RawAccount } from '@voxsol/solana/observe';
 import { FailedTransactionMetadata, TransactionMetadata, type LiteSVM } from 'litesvm';
 import {
   assembleExact,
@@ -167,5 +167,60 @@ export function createLiteChain(svm: LiteSVM): LiteChain {
       });
     },
     historyWindow: (source) => (source === 'litesvm' ? 10_000n : null),
+  };
+}
+
+const EMPTY_SIMULATION = {
+  failed: true,
+  accounts: null,
+  fee: null,
+  preBalances: null,
+  preTokenBalances: null,
+  loadedAddresses: null,
+};
+
+/**
+ * The two RPC calls a setup step makes. Unsigned simulation turns signature
+ * checks off for that call only, the same way `createLiteChain` does.
+ */
+export function createLiteObserve(svm: LiteSVM): ObservationRpc {
+  return {
+    getAccounts: (addresses) =>
+      Promise.resolve({
+        slot: svm.getClock().slot,
+        accounts: addresses.map((address) => rawAt(svm, address)),
+      }),
+    simulate: async (wire, addresses) => {
+      const decoded = await decodeTransaction(wire, (tables) => {
+        const loaded: Record<Address, readonly Address[]> = {};
+        for (const table of tables) loaded[table] = [];
+        return Promise.resolve(loaded);
+      });
+      if (!decoded.ok) return EMPTY_SIMULATION;
+      const before = addresses.map((address) => rawAt(svm, address));
+      const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(wire));
+      svm.withSigverify(false);
+      try {
+        const result = svm.simulateTransaction(transaction);
+        if (result instanceof FailedTransactionMetadata) return EMPTY_SIMULATION;
+        return {
+          failed: false,
+          accounts: afterAccounts(
+            addresses,
+            before,
+            result.postAccounts(),
+            writableOf(decoded.value),
+          ),
+          fee: null,
+          preBalances: null,
+          preTokenBalances: null,
+          loadedAddresses: null,
+        };
+      } catch {
+        return EMPTY_SIMULATION;
+      } finally {
+        svm.withSigverify(true);
+      }
+    },
   };
 }

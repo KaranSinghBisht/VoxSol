@@ -6,7 +6,7 @@ import {
   type Address,
 } from '@solana/kit';
 import { copyBytes, sameBytes } from './bytes';
-import { SEND_WITHIN_MS, SIGN_PERMIT_WITHIN_MS, type ExitOperation } from './constants';
+import { SEND_WITHIN_MS, SIGN_PERMIT_WITHIN_MS, type AllowanceOperation } from './constants';
 import type { PermitSummary } from './summary';
 
 /** A permit names what was approved. It does not carry the bytes. */
@@ -17,9 +17,11 @@ export interface AllowancePermit {
 interface PermitRecord {
   readonly wire: Uint8Array;
   readonly messageBytes: Uint8Array;
-  readonly operation: ExitOperation;
+  readonly operation: AllowanceOperation;
   readonly signer: Address;
   readonly config: Address;
+  /** The pre-simulation slot. Null for an exit, which does not read the pin. */
+  readonly chainSlot: bigint | null;
   /** The gate's own clock. Nobody who uses a permit gets to bring another. */
   readonly now: () => number;
   readonly mintedAtMs: number;
@@ -34,12 +36,14 @@ export interface IssueInput {
   readonly summary: PermitSummary;
   readonly wire: Uint8Array;
   readonly messageBytes: Uint8Array;
-  readonly operation: ExitOperation;
+  readonly operation: AllowanceOperation;
   readonly signer: Address;
   readonly config: Address;
   readonly now: () => number;
   readonly mintedAtMs: number;
   readonly lastValidBlockHeight: bigint;
+  /** The slot the accounts were read at. Setup sets it. An exit leaves it out. */
+  readonly chainSlot?: bigint;
 }
 
 /** A typed array is skipped: freezing one that holds anything throws. The copy is what protects it. */
@@ -79,6 +83,7 @@ export function issuePermit(input: IssueInput): AllowancePermit {
     now: input.now,
     mintedAtMs: input.mintedAtMs,
     lastValidBlockHeight: input.lastValidBlockHeight,
+    chainSlot: input.chainSlot ?? null,
     consumed: false,
     spent: false,
   });
@@ -160,7 +165,7 @@ export async function readSignedPermit(
 }
 
 export interface BroadcastRecord {
-  readonly operation: ExitOperation;
+  readonly operation: AllowanceOperation;
   readonly config: Address;
   readonly atMs: number;
   readonly lastValidBlockHeight: bigint;
@@ -186,4 +191,9 @@ export function takeForBroadcast(
     atMs,
     lastValidBlockHeight: record.lastValidBlockHeight,
   };
+}
+
+/** The slot the setup permit was read at, or null when this permit has none. */
+export function permitChainSlot(permit: AllowancePermit): bigint | null {
+  return permits.get(permit)?.chainSlot ?? null;
 }

@@ -887,6 +887,7 @@
       "unfinishedHome": "Bringing the money home was signed and Solana has not confirmed it yet.",
       "unfinishedBoth": "Stopping the AI and bringing the money home was signed and Solana has not confirmed it yet.",
       "unfinishedPay": "A payment from this allowance was signed and Solana has not confirmed it yet.",
+      "unfinishedSetup": "A setup step was signed and Solana has not confirmed it yet.",
       "corrupt": "This saved step does not match what was signed.",
       "unread": "We could not read what this allowance holds.",
       "holdingsUnknown": "What this allowance holds could not be read.",
@@ -958,6 +959,74 @@
         "changed_after_signing": "What was signed did not match what was checked, so nothing was sent.",
         "journal_failed": "This phone could not record that step, so nothing was sent. Try again."
       }
+    },
+    "setup": {
+      "card": "Let an AI spend for you, within limits",
+      "intro": {
+        "1": "You put a little aside, and the AI can spend only that.",
+        "2": "At most ₹2,000, and Solana enforces it, not us.",
+        "3": "Swaps, and payments to people you choose.",
+        "4": "Stop whenever you like, and the money comes home."
+      },
+      "who": {
+        "title": "Who it can pay",
+        "nobody": "Nobody, only swaps",
+        "hint": "Up to three people. A tap shows the name and the whole address."
+      },
+      "amount": {
+        "title": "How much",
+        "most": "At most {amount}",
+        "worth": "About ₹{rupees}"
+      },
+      "token": {
+        "SOL": "SOL",
+        "USDC": "USDC",
+        "USDT": "USDT"
+      },
+      "noPrice": "A rupee price isn't available, so this can't be set up.",
+      "over": "That is more than can be put in.",
+      "check": {
+        "title": "Check it",
+        "goesIn": "{symbol} going in: {amount}",
+        "day": "{symbol} in a day: {amount}",
+        "all": "{symbol} in all: {amount}",
+        "pays": "{name} {address} may be paid {amount} {symbol}",
+        "nobody": "Nobody. Only swaps.",
+        "cost": "What it costs",
+        "rent": "Rent for the allowance account stays with that account. Rent for the new token accounts comes back when you move the money home.",
+        "float": "{float} SOL stays with the AI for fees, and does not come back.",
+        "network": "Network fees, about {fee} SOL.",
+        "approvals": "You will be asked to approve {count} times."
+      },
+      "approve": {
+        "title": "Approve this step",
+        "fee": "Network fee {fee} SOL",
+        "leaves": "{amount} leaves",
+        "deposits": "{amount} SOL set aside for rent",
+        "float": "{amount} SOL stays with the AI for fees.",
+        "approve": "Approve"
+      },
+      "cancel": "Cancel",
+      "again": "This changed: {what}. Please check it again.",
+      "change": {
+        "fee": "the network fee",
+        "leaves": "what leaves",
+        "deposits": "the rent",
+        "float": "what stays with the AI",
+        "summary": "what this step does"
+      },
+      "stop": "Stop",
+      "moveHome": "Move home",
+      "halfway": "This setup stopped halfway. Stop it, or move the money home. It is not finished from here.",
+      "forget": "This browser may forget the AI's key. Stop still works from anywhere.",
+      "quiet": "That could not be done.",
+      "ready": "The allowance is set up.",
+      "continue": "Continue",
+      "checking": "Checking this step.",
+      "stopped": "The AI is stopped.",
+      "home": "The money is back in your wallet.",
+      "uncertain": "This step may have landed. Checking the allowance again.",
+      "tryAgain": "Try again"
     }
   }
 }

@@ -159,7 +159,7 @@ The tests use real WebCrypto Ed25519 keys and an in-memory store that clones on 
 
 ## The gate
 
-The gate is the only place an allowance exit can be signed. A permit is a frozen summary plus a private record of the unsigned bytes. The summary is what a screen can show. The bytes leave only through `signAllowance`, after `consumePermit`, and only the bytes that were simulated.
+The gate is the only place an allowance exit can be signed. Setup's judge still calls `checkStoredCaps`, and that check is right. In a setup step it does not decide anything: `matchesSetupStep` runs first and is stricter, so a transaction that would fail the stored caps has already failed the step match. Removing only `checkStoredCaps` fails no setup test, and none is added that pretends otherwise. A permit is a frozen summary plus a private record of the unsigned bytes. The summary is what a screen can show. The bytes leave only through `signAllowance`, after `consumePermit`, and only the bytes that were simulated.
 
 `summary.observed` is the simulation's own `ObservedChange`, copied and deep frozen. Screens describe it the way send and swap describe theirs. `leftBehind` comes from the plan, because the simulation does not say why an account stays, and `stuck` from the balances: tokens that can't come home, because the issuer froze them here or because the main wallet's own account can't take them. The plan leaves those out, so one bad token never keeps the others in. The fee comes from the ledger.
 

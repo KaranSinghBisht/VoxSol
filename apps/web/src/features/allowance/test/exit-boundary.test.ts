@@ -81,12 +81,18 @@ function namesOf(source: string): string[] {
   return names;
 }
 
-function walk(start: string): Set<string> {
+/** The sheet behind the flag is the way in. This boundary stops at the entry the view is allowed to import. */
+function setupBody(path: string): boolean {
+  const marker = `${sep}allowance${sep}setup${sep}`;
+  return path.includes(marker) && !path.endsWith(`${sep}setup${sep}entry.tsx`);
+}
+
+function walk(start: string, skip: (path: string) => boolean = () => false): Set<string> {
   const seen = new Set<string>();
   const queue = [start];
   while (queue.length > 0) {
     const path = queue.pop();
-    if (path === undefined || seen.has(path) || isTest(path)) continue;
+    if (path === undefined || seen.has(path) || isTest(path) || skip(path)) continue;
     seen.add(path);
     const source = readFileSync(path, 'utf8');
     for (const spec of specsOf(source)) {
@@ -112,7 +118,7 @@ describe('the exit boundary', () => {
     const view = readFileSync(VIEW, 'utf8');
     expect(view).toContain("import('@/features/allowance/exit/exit-section')");
     expect(view).not.toMatch(/from\s+['"]@\/features\/allowance\/exit\/exit-section['"]/);
-    const fromView = walk(VIEW);
+    const fromView = walk(VIEW, setupBody);
     expect([...fromView].some((path) => path.endsWith(`${sep}exit-section.tsx`))).toBe(true);
     const reached = new Set(fromView);
     for (const path of exitSources()) {
