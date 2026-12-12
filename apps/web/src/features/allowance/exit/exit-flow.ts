@@ -9,6 +9,7 @@ import type { ExitFacts, SentAllowance } from '../gate/types';
 import { RECHECK_SLOTS, STALE_LEAD_MS } from './exit-clock';
 import { movesMoney, refusalKind } from './exit-refusal';
 import { isExitCode } from './exit-sentences';
+import { watchLanding } from '../setup/landing-view';
 import { scanNow, startScan } from './exit-scan';
 import { exitOwns, neutralStop, type ExitAsk, type ExitStatus } from './exit-view';
 import { bringFloatHome, deviceNotices, markSweepUnknown, sweepMissed } from './float-home';
@@ -26,6 +27,8 @@ import {
   track,
   type ExitBox,
 } from './exit-runtime';
+
+const landingHeard = new WeakMap<ExitBox, () => void>();
 
 const KEPT: ReadonlySet<ExitStatus['key']> = new Set([
   'mfa',
@@ -380,7 +383,7 @@ async function finishSweepFinal(box: ExitBox, epoch: number): Promise<void> {
   box.memory.sent = null;
   box.memory.phase = 'idle';
   box.memory.permit = null;
-  await bringFloatHome(box, epoch, true);
+  await bringFloatAfter(box, epoch, 'sweep');
   if (!live(box, epoch)) return;
   box.memory.notices = deviceNotices(box);
   notify(box);
@@ -468,7 +471,7 @@ async function onFinal(box: ExitBox, sent: SentAllowance, epoch: number): Promis
   box.memory.permit = null;
   await scanNow(box, epoch);
   if (!live(box, epoch)) return;
-  if (homeAfterStop(summary, operation)) await bringFloatHome(box, epoch, true);
+  if (homeAfterStop(summary, operation)) await bringFloatAfter(box, epoch, 'stop');
   if (!live(box, epoch)) return;
   box.memory.notices = finalNotices(summary, box);
   notify(box);
@@ -645,7 +648,25 @@ export function choose(box: ExitBox, choices: ExitBox['memory']['choices']): voi
   track(box, 'refresh', () => refresh(box, epoch));
 }
 
+function bringFloatAfter(box: ExitBox, epoch: number, pass: 'stop' | 'sweep'): Promise<void> {
+  return bringFloatHome(box, epoch, true, pass);
+}
+
+/** A setup that landed in this session is the same signal the setup card hears. */
+function hearLanding(box: ExitBox): void {
+  landingHeard.get(box)?.();
+  landingHeard.set(
+    box,
+    watchLanding(() => {
+      if (!box.started) return;
+      startScan(box);
+    }),
+  );
+}
+
 export function forget(box: ExitBox): void {
+  landingHeard.get(box)?.();
+  landingHeard.delete(box);
   const epoch = box.memory.epoch + 1;
   const scanId = box.memory.scanId + 1;
   clearTimers(box);
@@ -663,6 +684,7 @@ export function start(box: ExitBox): void {
   if (box.started) return;
   box.started = true;
   startScan(box);
+  hearLanding(box);
 }
 
 export function focus(box: ExitBox): void {

@@ -33,11 +33,13 @@ function chainAt(
 }
 
 describe('the slot a stop settled at', () => {
-  it('is the status context slot for a stop, or a stop and home, that settled', async () => {
+  it('is the status context slot for a stop, a stop and home, or a sweep that settled', async () => {
     const cases: [AllowanceOperation, ChainVerdict][] = [
       ['stop', 'final'],
       ['stop_and_home', 'final'],
       ['stop', 'landed_failed'],
+      ['sweep', 'final'],
+      ['sweep', 'landed_failed'],
     ];
     for (const [operation, verdict] of cases) {
       const reads = { count: 0 };
@@ -54,6 +56,8 @@ describe('the slot a stop settled at', () => {
       ['move_home', 'final'],
       ['stop', 'undecided'],
       ['stop', 'never'],
+      ['sweep', 'undecided'],
+      ['sweep', 'never'],
     ];
     for (const [operation, verdict] of cases) {
       const reads = { count: 0 };

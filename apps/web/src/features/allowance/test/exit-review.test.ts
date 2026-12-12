@@ -2,8 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { MAX_POLLS, POLL_INTERVAL_MS } from '@/features/send/send-state';
 import { JOURNAL_WAIT_MS } from '../gate/constants';
 import { RECHECK_SLOTS } from '../exit/exit-clock';
+import { solAmount } from '../exit/sheet-lines';
 import type { ExitScreen } from '../exit/exit-view';
-import { CONFIG, keysOf, permitOf, ready, releaseRole, saved, world } from './exit-harness';
+import { rescanLanding } from '../setup/landing-view';
+import {
+  CONFIG,
+  activeOf,
+  followed,
+  keysOf,
+  permitOf,
+  ready,
+  releaseRole,
+  saved,
+  world,
+} from './exit-harness';
 import { addressOf } from './helpers';
 
 /**
@@ -29,6 +41,17 @@ async function turn(): Promise<void> {
   await new Promise((resolve) => {
     setTimeout(resolve, 0);
   });
+}
+
+/** A stop whose sweep is held after it was sent, before its follow answers. */
+async function swept(patch: Parameters<typeof world>[0] = {}) {
+  const made = world({ holdSweepFollow: true, ...patch });
+  await ready(made);
+  releaseRole(made);
+  made.machine.confirm();
+  await made.machine.settled('follow');
+  await turn();
+  return made;
 }
 
 describe('the fee float after a stop', () => {
@@ -592,5 +615,234 @@ describe('a stop that cannot read its key', () => {
     await made.machine.settled();
     expect(keysOf(made.machine.screen())).toContain('keyMayRemain');
     expect(made.calls.delete).toBe(0);
+  });
+});
+
+describe('a final sweep that another tab may have reused', () => {
+  it('keeps a funded key, keeps a key a role holds, and deletes only an empty one', async () => {
+    const funded = await swept();
+    expect(funded.calls.sweep).toBe(1);
+    funded.flags.floatAfterSweep = 80_000n;
+    funded.releaseSweepFollow(followed('final'));
+    await funded.machine.settled();
+    expect(funded.calls.delete).toBe(0);
+    expect(stayedAmount(funded.machine.screen())).toBe(solAmount(80_000n));
+
+    const reused = await swept();
+    expect(reused.calls.sweep).toBe(1);
+    reused.flags.roles = true;
+    reused.flags.ownRole = true;
+    reused.releaseSweepFollow(followed('final'));
+    await reused.machine.settled();
+    expect(reused.calls.delete).toBe(0);
+    expect(keysOf(reused.machine.screen())).not.toContain('floatStayed');
+
+    const empty = await swept();
+    expect(empty.calls.sweep).toBe(1);
+    empty.releaseSweepFollow(followed('final'));
+    await empty.machine.settled();
+    expect(empty.calls.delete).toBe(1);
+    expect(keysOf(empty.machine.screen())).not.toContain('floatStayed');
+
+    const stale = await swept({ balanceSlot: 100n, sweepSlot: 500n, floatAfterSweep: 0n });
+    expect(stale.calls.sweep).toBe(1);
+    stale.releaseSweepFollow(followed('final'));
+    await stale.machine.settled();
+    expect(stale.calls.delete).toBe(0);
+    expect(keysOf(stale.machine.screen())).toContain('keyNotRemoved');
+    expect(keysOf(stale.machine.screen())).not.toContain('floatStayed');
+  });
+
+  it('keeps the key when the scan after a final sweep was overtaken, even at zero', async () => {
+    const made = await swept();
+    made.flags.holdDiscover = true;
+    const seen = made.calls.discover;
+    made.releaseSweepFollow(followed('final'));
+    await turn();
+    expect(made.calls.discover).toBe(seen + 1);
+    made.machine.retry();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 2);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.delete).toBe(0);
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
+    made.flags.holdDiscover = false;
+    made.flags.holdSweepFollow = false;
+    for (let step = 0; step < 6; step += 1) made.releaseDiscover();
+    await made.machine.settled();
+  });
+
+  it('keeps the key when the scan after a final sweep failed, even at zero', async () => {
+    const made = await swept();
+    made.flags.discover = 'throw';
+    made.releaseSweepFollow(followed('final'));
+    await made.machine.settled();
+    expect(made.calls.delete).toBe(0);
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
+  });
+
+  it('keeps the key when a final sweep has no slot', async () => {
+    const made = await swept();
+    made.releaseSweepFollow(followed('final', null));
+    await made.machine.settled();
+    expect(made.calls.delete).toBe(0);
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
+  });
+});
+
+describe('an automatic pass whose scan was overtaken', () => {
+  it('records the fee button after a final stop, and the tap scans before it sweeps', async () => {
+    const made = world();
+    await ready(made);
+    releaseRole(made);
+    made.flags.holdDiscover = true;
+    const seen = made.calls.discover;
+    made.machine.confirm();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 1);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 2);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 3);
+    made.machine.retry();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 4);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(0);
+    expect(stayedAmount(made.machine.screen())).toBeNull();
+    const tapped = made.calls.discover;
+    made.machine.bringFloat();
+    await turn();
+    expect(made.calls.discover).toBe(tapped + 1);
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(0);
+    made.flags.holdDiscover = false;
+    for (let step = 0; step < 6; step += 1) made.releaseDiscover();
+    await made.machine.settled();
+  });
+
+  it('after a resumed final sweep whose scan fails and whose balance cannot be read, says the key stayed', async () => {
+    const made = world({
+      entries: [{ ...saved(), operation: 'sweep', signature: 'sig-over' }],
+      sweepVerdict: 'final',
+      holdSweepFollow: true,
+      floatLamports: 0n,
+      ...roleGone,
+    });
+    made.machine.start();
+    await made.machine.settled('follow');
+    made.flags.discover = 'throw';
+    made.flags.floatThrows = true;
+    made.releaseSweepFollow(followed('final'));
+    await made.machine.settled();
+    expect(made.calls.delete).toBe(0);
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
+  });
+
+  it('after a resumed final sweep whose scan fails and whose balance is zero, says the key stayed', async () => {
+    const made = world({
+      entries: [{ ...saved(), operation: 'sweep', signature: 'sig-over' }],
+      sweepVerdict: 'final',
+      holdSweepFollow: true,
+      floatLamports: 0n,
+      ...roleGone,
+    });
+    made.machine.start();
+    await made.machine.settled('follow');
+    made.flags.discover = 'throw';
+    made.releaseSweepFollow(followed('final'));
+    await made.machine.settled();
+    expect(made.calls.delete).toBe(0);
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+  });
+
+  it('after a resumed final sweep whose zero cannot be pinned, says the key stayed and deletes nothing', async () => {
+    const made = world({
+      entries: [{ ...saved(), operation: 'sweep', signature: 'sig-over' }],
+      sweepVerdict: 'final',
+      holdSweepFollow: true,
+      floatLamports: 0n,
+      finalizedSlot: null,
+      ...roleGone,
+    });
+    made.machine.start();
+    await made.machine.settled('follow');
+    made.releaseSweepFollow(followed('final'));
+    await made.machine.settled();
+    expect(made.calls.delete).toBe(0);
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
+  });
+
+  it('says the key could not be removed after a resumed final sweep, and the retry scans before it deletes', async () => {
+    const made = world({
+      entries: [{ ...saved(), operation: 'sweep', signature: 'sig-over' }],
+      sweepVerdict: 'final',
+      holdSweepFollow: true,
+      floatLamports: 0n,
+      finalizedSlot: 500n,
+      ...roleGone,
+    });
+    made.machine.start();
+    await made.machine.settled('follow');
+    shown(made.machine.screen());
+    made.flags.holdDiscover = true;
+    const seen = made.calls.discover;
+    made.releaseSweepFollow(followed('final'));
+    await turn();
+    expect(made.calls.discover).toBe(seen + 1);
+    made.machine.retry();
+    await turn();
+    expect(made.calls.discover).toBe(seen + 2);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.sweep).toBe(0);
+    expect(made.calls.delete).toBe(0);
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    expect(keysOf(made.machine.screen())).not.toContain('floatStayed');
+    const tapped = made.calls.discover;
+    made.machine.removeKey();
+    await turn();
+    expect(made.calls.discover).toBe(tapped + 1);
+    expect(made.calls.delete).toBe(0);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.delete).toBe(0);
+    made.releaseDiscover();
+    await turn();
+    expect(made.calls.delete).toBe(1);
+    made.flags.holdSweepFollow = false;
+    made.flags.holdDiscover = false;
+    for (let step = 0; step < 6; step += 1) made.releaseDiscover();
+    await made.machine.settled();
+  });
+});
+
+describe('a setup that lands while the exit block is open', () => {
+  it('scans again and hides the sentence that the permission is gone', async () => {
+    const made = world({ deleteThrows: true, floatLamports: 0n, finalizedSlot: 500n });
+    await ready(made);
+    releaseRole(made);
+    made.machine.confirm();
+    await made.machine.settled();
+    expect(keysOf(made.machine.screen())).toContain('keyNotRemoved');
+    const seen = made.calls.discover;
+    made.flags.roles = true;
+    made.flags.ownRole = true;
+    rescanLanding();
+    await made.machine.settled();
+    expect(made.calls.discover).toBeGreaterThan(seen);
+    expect(keysOf(made.machine.screen())).not.toContain('keyNotRemoved');
+    expect(activeOf(made.machine.screen()).heading).toBe('aiOn');
+    made.machine.forget();
   });
 });
