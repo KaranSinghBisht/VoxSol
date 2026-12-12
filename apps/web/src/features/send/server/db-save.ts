@@ -39,10 +39,11 @@ export async function saveProposalIn(
   userId: string,
   draft: ProposalDraft,
   respond: PlanAnswer,
+  appPaused = false,
 ): Promise<SaveOutcome> {
   const height = draft.finalizedHeight === null ? null : draft.finalizedHeight.toString();
   if (await actionInFlight(tx, userId, height)) return { ok: false, reason: 'send_in_flight' };
-  const created = await linkedSend(tx, userId, draft);
+  const created = await linkedSend(tx, userId, draft, appPaused);
   if (!created.ok) return created;
   const asked = askedIntent(draft.requestId, draft.intent);
   await audit(tx, { kind: 'intent', proposalId: created.id, data: asked });
@@ -64,6 +65,7 @@ async function linkedSend(
   tx: Tx,
   userId: string,
   draft: ProposalDraft,
+  appPaused: boolean,
 ): Promise<{ ok: false; reason: SaveRefusal } | { ok: true; id: string; expiresAt: Date }> {
   const intent = draft.proposal.intent;
   try {
@@ -79,6 +81,7 @@ async function linkedSend(
         contactId: draft.proposal.bounds.contactId,
       },
       () => createProposal(tx, userId, askedBy(draft.requestId, draft.proposal)),
+      appPaused,
     );
     if (!linked.ok) return linked;
     return { ok: true, id: linked.created.id, expiresAt: linked.created.expiresAt };

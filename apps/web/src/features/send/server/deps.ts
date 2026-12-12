@@ -142,6 +142,9 @@ export type SaveOutcome =
         | 'contact_gone'
         | 'send_in_flight'
         | 'request_gone'
+        | 'request_answered'
+        | 'request_expired'
+        | 'request_paused'
         | 'request_mismatch';
     };
 

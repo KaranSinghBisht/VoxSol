@@ -84,6 +84,8 @@ function SignedInConsent({ request, memory }: Pick<ConsentAccountProps, 'request
       return <Notice text={t('tooMany')} />;
     case 'onboarding':
       return <Notice text={t('onboarding')} home />;
+    case 'deleting':
+      return <Notice text={t('deleting')} />;
     default:
       return <ConsentScreenView state={state} decide={decide} setAsk={setAsk} />;
   }

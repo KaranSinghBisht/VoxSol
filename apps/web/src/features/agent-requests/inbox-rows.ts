@@ -113,10 +113,12 @@ function timed(row: LiveRequest): TimedRow {
 
 /**
  * Rows the card may show. Hidden after the page was asleep until a fresh
- * answer arrives, and gone at zero without another poll.
+ * answer arrives, gone at zero without another poll, and hidden while the
+ * operator's pause is on so Review is not offered for an ask that is still
+ * waiting.
  */
 export function shownRows(state: InboxState, now: number): readonly LiveRequest[] {
-  if (state.userId === null || state.stale) return [];
+  if (state.userId === null || state.stale || state.paused === 'app') return [];
   return state.rows.filter(
     (row) => stillWaiting(timed(row), now) && !state.declining.includes(row.request.id),
   );

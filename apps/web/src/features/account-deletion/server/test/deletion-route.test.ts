@@ -56,7 +56,7 @@ describe('POST and DELETE /api/me/deletion', () => {
     expect(again).toMatchObject([409, { error: 'nothing_to_keep' }, 'no-store']);
   });
 
-  it('answers nothing_to_keep after erasure, instead of a 200 for the fresh row', async () => {
+  it('answers account_gone after erasure, because the request made a fresh row', async () => {
     const privyUserId = newPrivyUserId();
     const token = await privy.tokenFor(privyUserId);
     const { deps } = routeDeps(privy, database.app);
@@ -67,7 +67,7 @@ describe('POST and DELETE /api/me/deletion', () => {
       `,
     );
     const kept = await read(await keepAccountRoute()(write('DELETE', token), deps));
-    expect(kept).toMatchObject([409, { error: 'nothing_to_keep' }, 'no-store']);
+    expect(kept).toMatchObject([409, { error: 'account_gone' }, 'no-store']);
   });
 
   it('refuses another site before it creates a user', async () => {

@@ -1,4 +1,4 @@
-import { createAgentRequest, getAddressBook } from '@voxsol/db';
+import { createAgentRequest, getAddressBook, requestAccountDeletion } from '@voxsol/db';
 import { proposeGrant } from '@voxsol/db/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { userWithMom } from '@/features/voice/server/test/fixtures';
@@ -67,5 +67,10 @@ describe('the ask tools on the database', () => {
     expect(liveAgent(database.app, { AI_PAUSED: '1' }).appPaused()).toBe(true);
     expect(liveAgent(database.app, { AI_PAUSED: 'true' }).appPaused()).toBe(false);
     expect(liveAgent(database.app, {}).appPaused()).toBe(false);
+  });
+  it('asks for nothing while the account is being deleted', async () => {
+    const { user, grantId, agent } = await world();
+    await requestAccountDeletion(database.app, user.id);
+    expect(await agent.createSwap(user.id, grantId, 'Claude', SWAP)).toBe('deleting');
   });
 });

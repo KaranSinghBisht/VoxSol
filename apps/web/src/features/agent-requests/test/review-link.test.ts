@@ -79,7 +79,8 @@ describe('the request id on the form', () => {
     expect(edited.effects.openSheet).toBe(false);
     const expired = reduceSession(review.session, { type: 'expire' });
     expect(expired.effects).toEqual(reviewEffects('expire'));
-    expect(expired.session.link?.standing).toBe('gone');
+    expect(expired.session.link?.standing).toBe('expired');
+    expect(noteKey(expired.session.link)).toBe('noteRanOut');
     expect(expired.session.link?.current).toEqual(SEND_FIELDS);
     expect(expired.session.send?.fields).toEqual(SEND_FIELDS);
     expect(requestIdToSend(expired.session, USER, SEND_FIELDS)).toBeNull();
@@ -98,6 +99,10 @@ describe('the request id on the form', () => {
     expect(gone.current).toEqual(SEND_FIELDS);
     expect(requestIdFor(gone, SEND_FIELDS)).toBeNull();
     expect(noteKey(gone)).toBe('noteGone');
+    const answered = settlePlan(link, 'answered');
+    expect(answered.standing).toBe('answered');
+    expect(noteKey(answered)).toBe('noteAnswered');
+    expect(requestIdFor(answered, SEND_FIELDS)).toBeNull();
     expect(requestIdFor(settlePlan(link, 'retry'), SEND_FIELDS)).toBe(ID);
     const step = reduceSession(
       { ...EMPTY_SESSION, link: gone, send: null, swap: null },

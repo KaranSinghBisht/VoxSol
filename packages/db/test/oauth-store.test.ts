@@ -4,6 +4,7 @@ import { toDbError } from '../src/errors.ts';
 import { pruneOAuth, revokeAllOAuthGrants } from '../src/oauth/oauth-apps.ts';
 import { oauthStore } from '../src/oauth/oauth-store.ts';
 import { eraseUser } from '../src/users/erase.ts';
+import { requestAccountDeletion } from '../src/users/deletion.ts';
 import { ageOAuth } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import { expectDbError, newUser } from './support/fixtures.ts';
@@ -215,6 +216,18 @@ describe('pruning', () => {
       (sql) => sql`select 1 from voxsol.oauth_tokens where grant_id = ${live.grant.id}`,
     );
     expect(tokens).toHaveLength(0);
+  });
+});
+
+describe('a grant while the account is being deleted', () => {
+  it('is refused by the function that writes it, and no grant is stored', async () => {
+    const user = await newUser(database.app);
+    await requestAccountDeletion(database.app, user.id);
+    expect(await failure(() => approvedGrant(subject(), user.id))).toBe('deletion_requested');
+    const rows = await database.app<{ id: string }[]>`
+      select id from voxsol.oauth_grants where user_id = ${user.id}::uuid
+    `;
+    expect(rows).toEqual([]);
   });
 });
 

@@ -8,10 +8,11 @@ import {
 } from '@voxsol/solana/jupiter';
 import { finalizedHeightOn } from '@/features/chain/server/finalized-height';
 import { describeError } from '@/observability/error-detail';
-import type { SubmitRequest, SwapStatusJson } from '../contract';
+import { promisedMinimum } from '../bounds';
+import type { SwapStatusJson, SwapSubmitRequest } from '../contract';
 import type { ClaimOutcome, IssuedSwap, StoredSwap, SwapServerDeps, SwapUser } from './deps';
 import { walletFor } from './plan-steps';
-import { approvalAudit } from './records';
+import { approvalAudit, type ApprovalAudit } from './records';
 import { answer, fromChain, guarded, refuse, type SwapResult } from './result';
 import { readSignedSwap, type SignedSwap } from './signed-swap';
 import { notOpen, statusOf, wasClaimed } from './stored-swap';
@@ -19,11 +20,21 @@ import { notOpen, statusOf, wasClaimed } from './stored-swap';
 /**
  * Blocks of margin before a transaction's life runs out: closer than this
  * the browser is asked for a fresh quote rather than spend the proposal.
- * The stored bound already holds 75 blocks of margin (check.ts), so this
- * compares against the bound less that.
+ * The limit is the smaller of Jupiter's stated height, when the order gave
+ * one, and the server's own bound (the stored height less the 75 blocks
+ * check.ts added). The stored height stays the later figure, so a status
+ * read can still prove the swap never landed.
  */
 export const BLOCKHASH_MARGIN = 10n;
 const STORED_MARGIN = 75n;
+
+/** The height submit must stay 10 blocks inside: the tighter of the two bounds. */
+function liveLimit(match: IssuedSwap): bigint {
+  const serverBound = match.lastValidBlockHeight - STORED_MARGIN;
+  const stated = match.quoteLastValidBlockHeight;
+  if (stated === undefined || stated === null || stated > serverBound) return serverBound;
+  return stated;
+}
 
 /** The issued transaction the signed one is, while its life has time left on the server's RPC. */
 async function issuedFor(
@@ -36,8 +47,7 @@ async function issuedFor(
   const match = issued.find((each) => each.messageHash === signed.messageHash);
   if (match === undefined) return 'transaction_mismatch';
   const height = await fromChain(() => deps.chain.blockHeight('confirmed'));
-  const lastValid = match.lastValidBlockHeight - STORED_MARGIN;
-  return height + BLOCKHASH_MARGIN >= lastValid ? 'blockhash_expired' : match;
+  return height + BLOCKHASH_MARGIN >= liveLimit(match) ? 'blockhash_expired' : match;
 }
 
 const SUBMITTED = (signature: string, transactionId: string | null): SwapStatusJson => ({
@@ -81,13 +91,15 @@ async function execute(
   context: { userId: string; wallet: Address; proposal: StoredSwap },
   signed: SignedSwap,
   issued: IssuedSwap,
+  approval: ApprovalAudit,
+  finalizedHeight: bigint | null,
 ): Promise<Execution> {
   let claimed: ClaimOutcome | null = null;
   const record = {
-    finalizedHeight: await finalizedHeightOn(deps.chain, deps.log, 'swap_submit'),
+    finalizedHeight,
     signature: signed.signature,
     claimed: { messageHash: issued.messageHash, lastValidBlockHeight: issued.lastValidBlockHeight },
-    approval: approvalAudit(context.proposal, issued),
+    approval,
   };
   const claim: ClaimExecution = async () => {
     claimed = await deps.store.claim(context.userId, context.proposal.id, record);
@@ -142,7 +154,7 @@ async function unclaimed(
 async function submit(
   user: SwapUser,
   proposalId: string,
-  request: SubmitRequest,
+  request: SwapSubmitRequest,
   deps: SwapServerDeps,
 ): Promise<SwapResult<SwapStatusJson>> {
   const owner = walletFor(user, null);
@@ -154,10 +166,18 @@ async function submit(
   if (closed !== null) return refuse(closed);
   const signed = await readSignedSwap(request.transaction, owner.wallet);
   if (!signed.ok) return refuse(signed.error);
+  // Read before the life check: the read can take seconds, and the chain moves while it does.
+  const finalizedHeight = await finalizedHeightOn(deps.chain, deps.log, 'swap_submit');
   const issued = await issuedFor(deps, user.id, proposalId, signed.value);
   if (typeof issued === 'string') return refuse(issued);
+  const approved =
+    request.minOutputAmount === undefined
+      ? promisedMinimum(proposal, issued.minOutput)
+      : BigInt(request.minOutputAmount);
+  const approval = approvalAudit(proposal, issued, approved);
+  if (approval === null) return refuse('check_refused');
   const context = { userId: user.id, wallet: owner.wallet, proposal };
-  const run = await execute(deps, context, signed.value, issued);
+  const run = await execute(deps, context, signed.value, issued, approval, finalizedHeight);
   if (run.claim === null) return unclaimed(deps, user.id, proposalId, run);
   if (run.claim.outcome !== 'claimed') return lostClaim(run.claim, deps.clock());
   return afterExecute(deps, signed.value, run.outcome);
@@ -175,7 +195,7 @@ async function submit(
 export function submitSwap(
   user: SwapUser,
   proposalId: string,
-  request: SubmitRequest,
+  request: SwapSubmitRequest,
   deps: SwapServerDeps,
 ): Promise<SwapResult<SwapStatusJson>> {
   return guarded(deps.log, 'submit', () => submit(user, proposalId, request, deps));

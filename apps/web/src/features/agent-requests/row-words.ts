@@ -1,3 +1,4 @@
+import { takesCurrencyAmount } from '@/features/send/rate-bands';
 import { secondsRemaining, waitPhrase, type WaitPhrase } from './countdown';
 import { matchContact, type BookForMatch } from './book-match';
 import type { InboxRequestBody } from './inbox-schema';
@@ -30,6 +31,8 @@ export type RowLine =
       readonly token: string;
       readonly name: string;
     }
+  | { readonly key: 'bookPending' }
+  | { readonly key: 'solInMoney' }
   | { readonly key: 'notInBook' }
   | { readonly key: 'unreadable' };
 
@@ -80,12 +83,26 @@ function lineOf(request: InboxRequestBody, book: BookForMatch): RowLine {
   return sendLine(request, book);
 }
 
+/**
+ * Rupees or dollars of a token the form does not price that way.
+ * Both forms use takesCurrencyAmount, so the inbox cannot drift from them.
+ */
+function pricedInMoney(token: string | null, unit: AmountUnit): boolean {
+  return (
+    token !== null &&
+    isTokenSymbol(token) &&
+    !takesCurrencyAmount(token) &&
+    (unit === 'inr' || unit === 'usd')
+  );
+}
+
 function swapLine(request: InboxRequestBody): RowLine {
   const from = request.from;
   const to = request.to;
   if (from === null || to === null || !isTokenSymbol(from) || !isTokenSymbol(to) || from === to) {
     return { key: 'unreadable' };
   }
+  if (pricedInMoney(from, request.unit)) return { key: 'solInMoney' };
   const symbol = moneySymbol(request.unit);
   if (symbol === null) return { key: 'swapToken', amount: request.amount, from, to };
   return { key: 'swapMoney', symbol, amount: request.amount, from, to };
@@ -94,7 +111,9 @@ function swapLine(request: InboxRequestBody): RowLine {
 function sendLine(request: InboxRequestBody, book: BookForMatch): RowLine {
   const match = matchContact(book, request);
   const token = request.token;
+  if (!match.ok && match.reason === 'loading') return { key: 'bookPending' };
   if (!match.ok || token === null || !isTokenSymbol(token)) return { key: 'notInBook' };
+  if (pricedInMoney(token, request.unit)) return { key: 'solInMoney' };
   const symbol = moneySymbol(request.unit);
   if (symbol === null) return { key: 'sendToken', amount: request.amount, token, name: match.name };
   return { key: 'sendMoney', symbol, amount: request.amount, token, name: match.name };
@@ -115,6 +134,7 @@ export function askFields(request: InboxRequestBody, book: BookForMatch): AskFie
   const match = matchContact(book, request);
   const token = request.token;
   if (!match.ok || token === null || !isTokenSymbol(token)) return null;
+  if (pricedInMoney(token, request.unit)) return null;
   return {
     kind: 'send',
     contactName: match.name,
@@ -130,5 +150,15 @@ function swapFields(request: InboxRequestBody): AskFields | null {
   const to = request.to;
   if (from === null || to === null || !isTokenSymbol(from) || !isTokenSymbol(to) || from === to)
     return null;
+  if (pricedInMoney(from, request.unit)) return null;
   return { kind: 'swap', from, to, amount: request.amount, unit: request.unit };
+}
+
+/** A row that names no payee: the headline is the whole sentence, and who is on the next line. */
+export function namesWho(
+  key: RowLine['key'],
+): key is 'notInBook' | 'unreadable' | 'bookPending' | 'solInMoney' {
+  return (
+    key === 'notInBook' || key === 'unreadable' || key === 'bookPending' || key === 'solInMoney'
+  );
 }

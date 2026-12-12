@@ -24,6 +24,19 @@ describe('the rows on the card', () => {
     expect(shownRows(loaded(), NOW).map((row) => row.request.id)).toEqual([ID_2, ID]);
   });
 
+  it('shows no row, and so no review, while the operator has paused', () => {
+    const app = reduceInbox(
+      { ...EMPTY_INBOX, userId: 'user' },
+      { type: 'answer', body: inbox([swapRequest()], 'app'), now: NOW },
+    );
+    expect(shownRows(app, NOW)).toEqual([]);
+    const user = reduceInbox(
+      { ...EMPTY_INBOX, userId: 'user' },
+      { type: 'answer', body: inbox([swapRequest()], 'user'), now: NOW },
+    );
+    expect(shownRows(user, NOW)).toHaveLength(1);
+  });
+
   it('takes a declined row away at once, and puts only that row back when the server refuses', () => {
     const started = reduceInbox(loaded(), { type: 'decline-start', id: ID_2 });
     expect(shownRows(started, NOW).map((row) => row.request.id)).toEqual([ID]);

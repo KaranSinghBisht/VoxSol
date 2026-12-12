@@ -43,8 +43,10 @@ export const ERASE_BATCH = 10;
 export const ERASE_CALLS = 10;
 
 /**
- * Erases due accounts ERASE_BATCH at a time, until a call finds fewer than
- * that to do, a call erases nobody, or ERASE_CALLS calls have run. A failed
+ * Erases due accounts ERASE_BATCH at a time, until a call erases nobody or
+ * ERASE_CALLS calls have run. A short call is not the end: erase_due_users
+ * stops after a second (0019), so a short call can leave due accounts
+ * behind it, and the next call finds them. A failed
  * account stays first in line, so the next call would only fail on it
  * again: failed is the most any one call saw, not every attempt. Overdue is
  * as the last call saw it.
@@ -61,7 +63,7 @@ export async function eraseInBatches(
     erased += batch.erased;
     failed = Math.max(failed, batch.failed);
     overdue = batch.overdue;
-    if (batch.erased === 0 || batch.erased + batch.failed < ERASE_BATCH) break;
+    if (batch.erased === 0) break;
   }
   return { erased, failed, overdue };
 }

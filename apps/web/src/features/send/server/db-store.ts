@@ -48,6 +48,8 @@ export interface StoreContext {
   readonly audit: AuditWriter;
   /** Defaults to a transaction of its own. */
   readonly runSave?: SaveRunner;
+  /** The operator's pause. A paused link is refused and the ask is left waiting. */
+  readonly appPaused?: boolean;
 }
 
 function issuedOf(row: StoredIssued): IssuedTransaction {
@@ -191,7 +193,9 @@ export function dbSendStore(context: StoreContext): SendStore {
   return {
     addressBook: (userId) => bookOf(db, userId),
     saveProposal: (userId, draft, respond) =>
-      runSave((tx) => saveProposalIn(tx, audit, userId, draft, respond)),
+      runSave((tx) =>
+        saveProposalIn(tx, audit, userId, draft, respond, context.appPaused ?? false),
+      ),
     findProposal: async (userId, proposalId) => {
       const row = await getProposal(db, userId, proposalId);
       return row === null ? null : readStoredSend(row);

@@ -32,6 +32,8 @@ export const CONSENT_ERRORS = {
   too_many_waiting: 409,
   /** The decision approves a scope the screen didn't offer, or leaves out `read`. */
   scope_not_offered: 422,
+  /** The user has asked to delete this account, so a new connection is refused. */
+  deletion_requested: 409,
 } as const;
 export type ConsentError = keyof typeof CONSENT_ERRORS;
 
@@ -129,6 +131,7 @@ export function consentDecisionRoute(deps: ConsentDeps): UserRoute {
     screening: 'none',
     idempotency: 'none',
     handle: async (call) => {
+      if (call.user.deletionRequestedAt !== null) return refuse('deletion_requested');
       const hash = secretHash(call.input.request);
       const store = deps.storeFor(call.db);
       const seen = await store.readPendingRequest(hash, call.user.id);

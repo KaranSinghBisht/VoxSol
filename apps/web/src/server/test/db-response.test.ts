@@ -45,6 +45,7 @@ describe('dbErrorStatus', () => {
     agent_request_limit_pending: 429,
     agent_request_limit_hourly: 429,
     agent_paused: 409,
+    deletion_requested: 409,
     action_in_flight: 409,
     ledger_entry_not_found: 404,
     invalid_transition: 409,

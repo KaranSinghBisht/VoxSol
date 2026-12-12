@@ -44,13 +44,18 @@ export interface IssuedSwap {
   readonly messageHash: string;
   /** The highest block height the transaction can land at, by the server's own bound. */
   readonly lastValidBlockHeight: bigint;
+  /**
+   * Jupiter's own last valid block height for this order, when the order
+   * stated one. Submit uses it. Absent or null keeps the stored bound.
+   */
+  readonly quoteLastValidBlockHeight?: bigint | null;
   /** Lamports the wallet pays in network fees, as simulated. */
   readonly networkFee: bigint;
   /** Lamports into the wallet's own new token accounts, as simulated. */
   readonly accountDeposit: bigint;
   /** Jupiter's request ID for the order, for /execute. */
   readonly orderRequestId: string;
-  /** The minimum output this quote guarantees: what the user approves when signing it. */
+  /** Jupiter's minimum on this transaction. The approval records the sheet's promise. */
   readonly minOutput: bigint;
 }
 
@@ -111,6 +116,9 @@ export type SaveOutcome =
         | 'too_many_this_hour'
         | 'action_in_flight'
         | 'request_gone'
+        | 'request_answered'
+        | 'request_expired'
+        | 'request_paused'
         | 'request_mismatch';
     };
 

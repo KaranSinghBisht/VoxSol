@@ -33,6 +33,9 @@ export function settlementOf(phase: string, serverError: string | null): Settlem
 }
 
 function refusalOf(serverError: string | null): Settlement {
+  if (serverError === 'request_paused') return 'retry';
+  if (serverError === 'request_answered') return 'answered';
+  if (serverError === 'request_expired') return 'expired';
   if (serverError === 'request_gone' || serverError === 'request_mismatch') return 'gone';
   return 'retry';
 }

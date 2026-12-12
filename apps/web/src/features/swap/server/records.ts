@@ -5,6 +5,7 @@ import type { Language } from '@voxsol/spoken-preview';
 import type { z } from 'zod';
 import { paiseOf, rupeesText, type PriceSnapshot } from '@/features/send/amount';
 import { readRebuild, rebuildJson } from '@/features/send/server/records';
+import { promisedMinimum } from '../bounds';
 import type { SwapLegs } from '../landed';
 import type { IssuedSwap, StoredSwap, SwapRebuild } from './deps';
 
@@ -48,7 +49,11 @@ export interface SimulationAudit {
   readonly messageHash: string;
 }
 
-/** The approval entry: the bounds of the very transaction claimed, with the passkey. */
+/**
+ * The approval entry: the minimum the user approved, with the passkey.
+ * Recorded only when it sits on the fresh quote's floor, from that floor
+ * less the pair's drift up to the floor itself.
+ */
 export interface ApprovalAudit {
   readonly method: 'passkey';
   readonly inputMint: string;
@@ -59,13 +64,20 @@ export interface ApprovalAudit {
   readonly maxFeeLamports: string;
 }
 
-export function approvalAudit(proposal: StoredSwap, issued: IssuedSwap): ApprovalAudit {
+export function approvalAudit(
+  proposal: StoredSwap,
+  issued: IssuedSwap,
+  approved: bigint,
+): ApprovalAudit | null {
+  const floor = issued.minOutput;
+  const lower = promisedMinimum(proposal, floor);
+  if (approved < lower || approved > floor) return null;
   return {
     method: 'passkey',
     inputMint: TOKENS[proposal.from].mint,
     inputAmount: proposal.amount.toString(),
     outputMint: TOKENS[proposal.to].mint,
-    minOutputAmount: issued.minOutput.toString(),
+    minOutputAmount: approved.toString(),
     recipientAddress: null,
     maxFeeLamports: proposal.maxFeeLamports.toString(),
   };

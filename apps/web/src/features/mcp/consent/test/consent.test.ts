@@ -109,6 +109,13 @@ describe('the consent calls', () => {
     });
   });
 
+  it('reads a deletion as deleting when the page opens', async () => {
+    const signal = new AbortController().signal;
+    expect(
+      await openRequest(REQUEST, signal, answering(409, { error: 'deletion_requested' })),
+    ).toEqual(ok({ kind: 'deleting' }));
+  });
+
   it('approve read only, and follow only an https or loopback redirect', async () => {
     const signal = new AbortController().signal;
     const deps = answering(200, { redirect: 'https://claude.ai/api/mcp/auth_callback?code=c' });
@@ -126,6 +133,12 @@ describe('the consent calls', () => {
     expect(await sendDecision(HANDLE, true, signal, gone)).toEqual(ok({ kind: 'unknown' }));
     expect(isSafeRedirect('http://localhost:3118/callback?code=c')).toBe(true);
     expect(isSafeRedirect('http://evil.example/callback')).toBe(false);
+  });
+
+  it('reads a deletion as deleting when the user decides', async () => {
+    const signal = new AbortController().signal;
+    const deleting = answering(409, { error: 'deletion_requested' });
+    expect(await sendDecision(HANDLE, true, signal, deleting)).toEqual(ok({ kind: 'deleting' }));
   });
 });
 
@@ -166,7 +179,7 @@ describe('the consent flow', () => {
   });
 
   it('says why a request could not be opened, and retries a fault', () => {
-    for (const kind of ['invalid', 'too_many', 'onboarding'] as const) {
+    for (const kind of ['invalid', 'too_many', 'onboarding', 'deleting'] as const) {
       expect(consentStep(START, { type: 'opened', outcome: ok({ kind }) })).toEqual({
         phase: kind,
       });

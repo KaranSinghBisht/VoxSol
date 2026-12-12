@@ -83,7 +83,7 @@ describe('a send that answers an ask', () => {
     expect(await listInboxRequests(world.db, world.user.id)).toEqual([]);
     expect(await plan({ ...planBody(world), requestId: asked.id })).toEqual([
       409,
-      { error: 'request_gone' },
+      { error: 'request_answered' },
     ]);
   });
 
@@ -145,5 +145,51 @@ describe('a swap that answers an ask', () => {
       409,
       { error: 'request_gone' },
     ]);
+  });
+});
+
+describe('an ask while the operator has paused', () => {
+  async function paused<T>(work: () => Promise<T>): Promise<T> {
+    const previous = process.env.AI_PAUSED;
+    process.env.AI_PAUSED = '1';
+    try {
+      return await work();
+    } finally {
+      if (previous === undefined) delete process.env.AI_PAUSED;
+      else process.env.AI_PAUSED = previous;
+    }
+  }
+
+  it('does not link a swap ask, and still plans one the user started', async () => {
+    await paused(async () => {
+      const { world, asked, plan } = await askedToSwap();
+      expect(await plan({ ...swapBody(world), requestId: asked.id })).toEqual([
+        409,
+        { error: 'request_paused' },
+      ]);
+      expect(await listInboxRequests(world.db, world.user.id)).toHaveLength(1);
+      expect(await proposalCount(world)).toBe(0);
+      const [status] = await plan(swapBody(world));
+      expect(status).toBe(201);
+    });
+  });
+
+  it('does not link a send ask, and true is not a pause', async () => {
+    await paused(async () => {
+      const { world, asked, plan } = await askedToSend();
+      expect(await plan({ ...planBody(world), requestId: asked.id })).toEqual([
+        409,
+        { error: 'request_paused' },
+      ]);
+      expect(await listInboxRequests(world.db, world.user.id)).toHaveLength(1);
+    });
+    process.env.AI_PAUSED = 'true';
+    try {
+      const { world, asked, plan } = await askedToSwap();
+      const [status] = await plan({ ...swapBody(world), requestId: asked.id });
+      expect(status).toBe(201);
+    } finally {
+      delete process.env.AI_PAUSED;
+    }
   });
 });

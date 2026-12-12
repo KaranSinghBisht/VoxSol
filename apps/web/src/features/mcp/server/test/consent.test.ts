@@ -1,4 +1,4 @@
-import { upsertUser } from '@voxsol/db';
+import { requestAccountDeletion, upsertUser } from '@voxsol/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   newPrivyUserId,
@@ -146,5 +146,27 @@ describe('opening a request on the consent page', () => {
     expect(decided.status).toBe(403);
     expect((await calls.decide(undefined, handle, true, ['read'])).status).toBe(401);
     expect((await calls.decide(user.token, 'vxs_rq_short', true, ['read'])).status).toBe(400);
+  });
+});
+describe('a connection while the account is being deleted', () => {
+  it('refuses to open a connection while the account is being deleted', async () => {
+    const { calls, fragment, user } = await setup();
+    await requestAccountDeletion(database.app, user.user.id);
+    expect(await read(await calls.open(user.token, fragment))).toEqual([
+      409,
+      { error: 'deletion_requested' },
+      'no-store',
+    ]);
+  });
+
+  it('refuses a decision after the user has asked to delete the account', async () => {
+    const { calls, fragment, user } = await setup();
+    const handle = await openedHandle(calls, user.token, fragment);
+    await requestAccountDeletion(database.app, user.user.id);
+    expect(await read(await calls.decide(user.token, handle, true, ['read', 'propose']))).toEqual([
+      409,
+      { error: 'deletion_requested' },
+      'no-store',
+    ]);
   });
 });

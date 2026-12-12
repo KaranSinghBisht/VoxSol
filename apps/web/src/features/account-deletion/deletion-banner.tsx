@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { ON_FIELD, TEXT_BUTTON } from '@/ui/styles';
 import { formatDeletionDate } from './deletion-date';
-import { DELETION_API, erasedAlready, keepDeletion, loadDeletionDate } from './deletion-api';
+import { bannerAfterKeep, DELETION_API, keepDeletion, loadDeletionDate } from './deletion-api';
 import {
   deletionServerSnapshot,
   deletionSnapshot,
@@ -17,21 +17,17 @@ import {
 
 /**
  * One tap to keep the account. A slow answer must not clear a newer
- * sign-in's date. Nothing to keep after the date means it was erased: say
- * so, instead of hiding the line as if it had been kept.
+ * sign-in's date. When the server says this row was just made, the account
+ * is already gone: say so, instead of hiding the line as if it had been kept.
  */
-function keep(
-  due: string,
-  setBusy: (next: boolean) => void,
-  setGone: (next: boolean) => void,
-): Promise<void> {
+function keep(setBusy: (next: boolean) => void, setGone: (next: boolean) => void): Promise<void> {
   const seen = noteLoadStarted();
   setBusy(true);
   return keepDeletion(new AbortController().signal, DELETION_API).then(
     (outcome) => {
       setBusy(false);
       if (outcome.kind !== 'ok') return;
-      if (outcome.value === 'nothing_to_keep' && erasedAlready(due, Date.now())) setGone(true);
+      if (bannerAfterKeep(outcome.value) === 'gone') setGone(true);
       else publishDeletionIfCurrent(seen, null);
     },
     () => {
@@ -78,7 +74,7 @@ export function DeletionBanner({ userId }: { readonly userId: string }) {
         className={`${TEXT_BUTTON} self-start`}
         disabled={busy}
         onClick={() => {
-          if (!busy) void keep(due, setBusy, setGone);
+          if (!busy) void keep(setBusy, setGone);
         }}
       >
         {t('keep')}

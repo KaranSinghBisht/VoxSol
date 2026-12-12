@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { openReview, requestIdFor, settlePlan } from '../review-link';
 import { serverErrorCode, settlementOf, watchSettlement, WATCH_IDLE } from '../plan-settlement';
+import { ID, SEND_FIELDS, USER } from './fixtures';
 
 describe('what a plan did with the request id', () => {
   it('spends the id only once the plan has been answered', () => {
@@ -13,7 +15,12 @@ describe('what a plan did with the request id', () => {
 
   it('keeps the id when the plan failed for another reason, and drops it for gone or mismatch', () => {
     expect(settlementOf('refused', 'request_gone')).toBe('gone');
+    expect(settlementOf('refused', 'request_answered')).toBe('answered');
+    expect(settlementOf('refused', 'request_expired')).toBe('expired');
     expect(settlementOf('refused', 'request_mismatch')).toBe('gone');
+    expect(settlementOf('refused', 'request_paused')).toBe('retry');
+    const paused = settlePlan(openReview(USER, ID, 'claude', SEND_FIELDS), 'retry');
+    expect(requestIdFor(paused, SEND_FIELDS)).toBe(ID);
     expect(settlementOf('refused', 'insufficient_balance')).toBe('retry');
     expect(settlementOf('not_available', null)).toBe('retry');
     expect(serverErrorCode({ phase: 'ready' })).toBeNull();

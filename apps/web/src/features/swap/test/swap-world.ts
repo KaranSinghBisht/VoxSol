@@ -122,6 +122,8 @@ export interface SwapWorldOptions extends Omit<SwapShape, 'wallet'> {
   readonly feeBps?: number;
   readonly router?: 'metis' | 'jupiterz' | 'dflow' | 'okx';
   readonly referral?: boolean;
+  /** Jupiter's last valid block height for this order. The fake's default is 1_000_150. */
+  readonly lastValidBlockHeight?: bigint;
 }
 
 export async function makeSwapWorld(options: SwapWorldOptions = {}): Promise<SwapWorld> {

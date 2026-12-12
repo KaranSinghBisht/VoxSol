@@ -35,6 +35,7 @@ function createdOf(row: CreatedAgentRequest): CreatedAsk {
 function refusalOf(error: unknown): AskResult | null {
   if (!(error instanceof DbError)) return null;
   if (error.code === 'agent_paused') return 'paused';
+  if (error.code === 'deletion_requested') return 'deleting';
   if (error.code === 'agent_request_limit_pending' || error.code === 'agent_request_limit_hourly') {
     return 'limited';
   }

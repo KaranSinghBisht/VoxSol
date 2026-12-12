@@ -1,7 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import { readRoute, writeRoute, type UserRoute } from '@/server/user-route';
-import { EmptyRequest, PlanRequest, ProposalId, SubmitRequest } from '../contract';
+import { EmptyRequest, PlanRequest, ProposalId, SwapSubmitRequest } from '../contract';
 import { cancelSwap, listOpenSwaps } from './open-swaps';
 import { planSwap, type PlanInput } from './plan';
 import { requoteSwap } from './requote';
@@ -87,7 +87,7 @@ export function submitRoute(deps: SwapRouteDeps = {}): UserRoute {
     ...COMMON,
     name: 'swaps.submit',
     routePath: '/api/swaps/[id]/submit/route',
-    input: SubmitRequest,
+    input: SwapSubmitRequest,
     params: IdParams,
     screening: 'none',
     idempotency: 'none',

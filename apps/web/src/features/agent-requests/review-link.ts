@@ -21,7 +21,7 @@ export type AskFields =
       readonly unit: AmountUnit;
     };
 
-export type Standing = 'asked' | 'changed' | 'gone' | 'spent';
+export type Standing = 'asked' | 'changed' | 'gone' | 'spent' | 'answered' | 'expired';
 
 /** The open ask. `origin` is what was asked. `current` is what the form shows now. */
 export interface ReviewLink {
@@ -33,7 +33,7 @@ export interface ReviewLink {
   readonly standing: Standing;
 }
 
-export type Settlement = 'linked' | 'gone' | 'retry';
+export type Settlement = 'linked' | 'gone' | 'retry' | 'answered' | 'expired';
 
 export type ReviewAction = 'open' | 'edit' | 'expire' | 'press' | 'settle';
 
@@ -132,25 +132,28 @@ export function requestIdFor(link: ReviewLink | null, fields: AskFields): string
   return link.requestId;
 }
 
-/** A linked plan is forgotten. A mismatch or a gone ask stays on the form, with no id. */
+/** A linked plan is forgotten. Answered, expired and gone stay on the form, with no id. */
 export function settlePlan(link: ReviewLink, settlement: Settlement): ReviewLink {
   if (settlement === 'linked') return { ...link, standing: 'spent' };
-  if (settlement === 'gone') return { ...link, standing: 'gone' };
-  return link;
+  if (settlement === 'retry') return link;
+  return { ...link, standing: settlement };
 }
 
 /** The ask ran out while the form was open. The fields stay so the user can continue by hand. */
 export function expireReview(link: ReviewLink): ReviewLink {
   if (link.standing === 'spent') return link;
-  return { ...link, standing: 'gone' };
+  return { ...link, standing: 'expired' };
 }
 
-export type NoteKey = 'noteAsked' | 'noteAskedApp' | 'noteChanged' | 'noteGone';
+export type NoteKey =
+  'noteAsked' | 'noteAskedApp' | 'noteChanged' | 'noteGone' | 'noteAnswered' | 'noteRanOut';
 
-/** No line once the id is spent. A changed form says so. A gone ask says it no longer stands. */
+/** No line once the id is spent. Answered must not invite paying the same ask again. */
 export function noteKey(link: ReviewLink | null): NoteKey | null {
   if (link === null || link.standing === 'spent') return null;
   if (link.standing === 'gone') return 'noteGone';
+  if (link.standing === 'answered') return 'noteAnswered';
+  if (link.standing === 'expired') return 'noteRanOut';
   if (link.standing === 'changed') return 'noteChanged';
   return link.who === 'claude' ? 'noteAsked' : 'noteAskedApp';
 }

@@ -24,17 +24,30 @@ import type {
   TokenRecord,
 } from './oauth-types.ts';
 
+/** The deletion lock, then a refusal when this account has already asked to be deleted. */
+async function holdDeletion(tx: Tx, userId: string): Promise<void> {
+  await tx`select voxsol.lock_account_deletion(${userId}::uuid)`;
+  const rows = await tx`
+    select deletion_requested from voxsol.users where id = ${userId}::uuid
+  `;
+  const row = parseRow(z.object({ deletion_requested: z.boolean() }), rows[0]);
+  if (row.deletion_requested) throw new DbError('deletion_requested');
+}
+
 /**
- * Stores a grant and its one code, in one transaction. Nothing else changes
- * yet: the user's earlier grant to this client is replaced only when this
- * one connects (saveTokens), so an approval nobody completes disconnects
- * nothing.
+ * Stores a grant and its one code, in one transaction. The deletion lock is
+ * taken first: a deletion that has already been requested refuses the grant,
+ * and one that is waiting cannot revoke the grants and then lose this race.
+ * Nothing else changes yet: the user's earlier grant to this client is
+ * replaced only when this one connects (saveTokens), so an approval nobody
+ * completes disconnects nothing.
  */
 async function createGrant(db: Queryable, grant: NewGrant, code: CodeRecord): Promise<Grant> {
   const input = parseInput(NewGrantInput, grant);
   const codeInput = parseInput(CodeInput, code);
   return guard(() =>
     inTransaction(db, async (tx) => {
+      await holdDeletion(tx, input.userId);
       const rows = await tx`
         insert into voxsol.oauth_grants (
           user_id, client_id, client_name, redirect_uri, scopes, resource, lifetime_seconds

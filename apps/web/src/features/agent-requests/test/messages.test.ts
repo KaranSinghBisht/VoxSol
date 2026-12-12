@@ -35,4 +35,15 @@ describe('AgentRequests words', () => {
     expect(en.AgentRequests.review).toBe('Review');
     expect(en.AgentRequests.decline).toBe('No thanks');
   });
+
+  it('does not invite carrying on an ask that was already answered', () => {
+    const carry = 'You can carry on with it yourself';
+    expect(en.AgentRequests.noteAnswered).not.toContain(carry);
+    expect(en.Swap.errors.request_answered).not.toContain(carry);
+    expect(en.Send.errors.request_answered).not.toContain(carry);
+    expect(en.AgentRequests.noteRanOut).toContain(carry);
+    expect(en.Swap.errors.request_expired).toContain(carry);
+    expect(hi.AgentRequests.noteAnswered).not.toContain('खुद आगे');
+    expect(hi.AgentRequests.noteRanOut).toContain('खुद आगे');
+  });
 });

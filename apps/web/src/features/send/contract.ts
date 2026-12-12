@@ -281,6 +281,12 @@ export const SEND_ERRORS = {
   transaction_mismatch: 422,
   /** The named ask is not this user's, or it is no longer waiting. */
   request_gone: 409,
+  /** The ask was already answered, so paying it again would pay twice. */
+  request_answered: 409,
+  /** The ask ran out. The user can carry on with it themselves. */
+  request_expired: 409,
+  /** The operator has paused asks. The ask is still waiting, so the form keeps its id. */
+  request_paused: 409,
   /** The plan is not the ask's typed intent, so nothing was linked. */
   request_mismatch: 422,
   /** Submit: the wallet's signature is missing or doesn't verify. */

@@ -15,11 +15,13 @@ import type { ConsentScreen, DecisionAnswer, OpenAnswer } from './consent-api';
  *   forged link);
  * - too_many: the user already has 5 requests waiting;
  * - onboarding: the user has to finish setting up VoxSol first;
+ * - deleting: the user has asked to delete this account;
  * - failed: no usable answer; a retry opens the request again.
  */
 export type ConsentState =
   | {
-      readonly phase: 'loading' | 'unknown' | 'invalid' | 'too_many' | 'onboarding' | 'failed';
+      readonly phase:
+        'loading' | 'unknown' | 'invalid' | 'too_many' | 'onboarding' | 'deleting' | 'failed';
     }
   | {
       readonly phase: 'screen';
@@ -80,6 +82,7 @@ function afterOpening(outcome: ApiOutcome<OpenAnswer>): ConsentState {
 function afterDecision(state: ConsentState, outcome: ApiOutcome<DecisionAnswer>): ConsentState {
   if (state.phase !== 'deciding') return state;
   if (outcome.kind !== 'ok') return { phase: 'failed' };
+  if (outcome.value.kind === 'deleting') return { phase: 'deleting' };
   if (outcome.value.kind === 'unknown') return { phase: 'unknown' };
   return { ...state, phase: 'leaving', url: outcome.value.url };
 }

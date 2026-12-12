@@ -126,7 +126,8 @@ describe.skipIf(TEST_DATABASE_URL === undefined)('agent request races on a real 
     const calls = [review(left), review(right)];
     expect(await waitForBlocked(database.owner, 2), 'reviews never both blocked').toBe(true);
     await gate.release();
-    expect((await Promise.all(calls)).sort()).toEqual(['gone', 'linked']);
+    // The second review waits on the lock, then finds the first one's link: answered.
+    expect((await Promise.all(calls)).sort()).toEqual(['answered', 'linked']);
     const rows = await database.owner<{ n: number }[]>`
       select count(*)::int as n from voxsol.proposals where user_id = ${user.id}
     `;

@@ -310,18 +310,31 @@ describe('erasing in batches', () => {
   const batch = (erased: number, failed = 0, overdue = 0) => ({ erased, failed, overdue });
   const eraser = () => vi.fn<(db: Db, most: number) => Promise<ReturnType<typeof batch>>>();
 
-  it('asks for 10 at a time until a call finds fewer, and adds them up', async () => {
+  it('asks for 10 at a time until a call erases nobody, and adds them up', async () => {
     const erase = eraser()
       .mockResolvedValueOnce(batch(10))
       .mockResolvedValueOnce(batch(9, 1))
-      .mockResolvedValueOnce(batch(3, 1, 1));
+      .mockResolvedValueOnce(batch(3, 1, 1))
+      .mockResolvedValueOnce(batch(0, 1, 1));
     // The same failed account is met by every call: counted once, not per attempt.
     expect(await eraseInBatches(POOL, erase)).toEqual(batch(22, 1, 1));
     expect(erase.mock.calls.map(([, most]) => most)).toEqual([
       ERASE_BATCH,
       ERASE_BATCH,
       ERASE_BATCH,
+      ERASE_BATCH,
     ]);
+  });
+
+  it('carries on after a call that ran out of time with accounts still due', async () => {
+    // 0019 stops starting erasures after a second, so a short call is not the end.
+    const erase = eraser()
+      .mockResolvedValueOnce(batch(7))
+      .mockResolvedValueOnce(batch(7))
+      .mockResolvedValueOnce(batch(4))
+      .mockResolvedValueOnce(batch(0));
+    expect(await eraseInBatches(POOL, erase)).toEqual(batch(18));
+    expect(erase).toHaveBeenCalledTimes(4);
   });
 
   it('stops when a call erases nobody: the failing accounts in front would only fail again', async () => {

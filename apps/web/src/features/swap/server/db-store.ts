@@ -9,6 +9,7 @@ import {
   getSwapSearch,
   listIssuedTransactions,
   listOpenProposals,
+  simulationQuoteHeights,
   lockProposal,
   markProposalFailed,
   markProposalFinalized,
@@ -39,6 +40,7 @@ import type {
   SwapSettlement,
   SwapStore,
 } from './deps';
+import type { SimulationAudit } from './records';
 import { readStoredSwap } from './stored-swap';
 
 export type SaveRunner = (work: (tx: Tx) => Promise<SaveOutcome>) => Promise<SaveOutcome>;
@@ -47,9 +49,11 @@ export interface StoreContext {
   readonly db: Db;
   readonly audit: AuditWriter;
   readonly runSave?: SaveRunner;
+  /** The operator's pause. A paused link is refused and the ask is left waiting. */
+  readonly appPaused?: boolean;
 }
 
-function issuedOf(row: StoredIssued): IssuedSwap | null {
+function issuedOf(row: StoredIssued, quote: string | undefined): IssuedSwap | null {
   if (row.orderRequestId === null || row.minOutputAmount === null) return null;
   return {
     messageHash: row.messageHash,
@@ -58,7 +62,16 @@ function issuedOf(row: StoredIssued): IssuedSwap | null {
     accountDeposit: BigInt(row.accountDeposit),
     orderRequestId: row.orderRequestId,
     minOutput: BigInt(row.minOutputAmount),
+    quoteLastValidBlockHeight: quote === undefined ? null : BigInt(quote),
   };
+}
+
+/** The simulation entry, plus Jupiter's height when this order stated one. */
+function simulationData(simulation: SimulationAudit, issued: IssuedSwap) {
+  const changes = [...simulation.changes];
+  const quote = issued.quoteLastValidBlockHeight;
+  if (quote === undefined || quote === null) return { ...simulation, changes };
+  return { ...simulation, changes, quoteLastValidBlockHeight: quote.toString() };
 }
 
 function issuedRow(issued: IssuedSwap) {
@@ -110,6 +123,7 @@ async function saveIn(
   userId: string,
   draft: SwapDraft,
   respond: PlanAnswer,
+  appPaused: boolean,
 ): Promise<SaveOutcome> {
   const height = draft.finalizedHeight === null ? null : draft.finalizedHeight.toString();
   if (await actionInFlight(tx, userId, height)) return { ok: false, reason: 'action_in_flight' };
@@ -128,6 +142,7 @@ async function saveIn(
         unit: intent.amount.unit,
       },
       () => createProposal(tx, userId, askedBy(draft.requestId, draft.proposal)),
+      appPaused,
     );
     if (!linked.ok) return linked;
     created = linked.created;
@@ -136,7 +151,7 @@ async function saveIn(
   }
   const proposalId = created.id;
   await audit(tx, { kind: 'intent', proposalId, data: askedIntent(draft.requestId, draft.intent) });
-  const data = { ...draft.simulation, changes: [...draft.simulation.changes] };
+  const data = simulationData(draft.simulation, draft.issued);
   await audit(tx, { kind: 'simulation', proposalId, data });
   await recordIssuedTransaction(tx, userId, proposalId, issuedRow(draft.issued));
   return { ok: true, response: respond(proposalId, created.expiresAt) };
@@ -234,7 +249,7 @@ export function dbSwapStore(context: StoreContext): SwapStore {
     rows.flatMap((row) => readStoredSwap(row) ?? []);
   return {
     saveProposal: (userId, draft, respond) =>
-      runSave((tx) => saveIn(tx, audit, userId, draft, respond)),
+      runSave((tx) => saveIn(tx, audit, userId, draft, respond, context.appPaused ?? false)),
     findProposal: async (userId, proposalId) => {
       const row = await getProposal(db, userId, proposalId);
       return row === null ? null : readStoredSwap(row);
@@ -249,12 +264,15 @@ export function dbSwapStore(context: StoreContext): SwapStore {
         );
       }),
     ...searchStore(db),
-    issuedTransactions: async (userId, proposalId) =>
-      (await listIssuedTransactions(db, userId, proposalId)).flatMap((row) => issuedOf(row) ?? []),
+    issuedTransactions: async (userId, proposalId) => {
+      const rows = await listIssuedTransactions(db, userId, proposalId);
+      const quotes = await simulationQuoteHeights(db, userId, proposalId);
+      return rows.flatMap((row) => issuedOf(row, quotes.get(row.messageHash)) ?? []);
+    },
     recordRequote: (userId, proposalId, issued, simulation) =>
       transaction(db, async (tx) => {
         await recordIssuedTransaction(tx, userId, proposalId, issuedRow(issued));
-        const data = { ...simulation, changes: [...simulation.changes] };
+        const data = simulationData(simulation, issued);
         await audit(tx, { kind: 'simulation', proposalId, data });
         return 'recorded' as const;
       }).catch((error: unknown) => expected(error, REQUOTE_REFUSALS)),

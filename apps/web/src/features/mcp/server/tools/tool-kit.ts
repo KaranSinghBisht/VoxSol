@@ -58,7 +58,7 @@ export interface CreatedAsk {
 }
 
 /** Why an ask was not stored. The tool turns each into one fixed sentence. */
-export type AskRefusal = 'paused' | 'limited' | 'unknown_contact';
+export type AskRefusal = 'paused' | 'limited' | 'unknown_contact' | 'deleting';
 
 export type AskResult = CreatedAsk | AskRefusal;
 

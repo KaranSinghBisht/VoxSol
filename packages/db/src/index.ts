@@ -107,6 +107,7 @@ export {
   type IssuedTransaction,
   type NewIssuedTransaction,
 } from './proposals/issued.ts';
+export { simulationQuoteHeights } from './audit/quote-height.ts';
 export {
   PROPOSAL_LIFETIME_MS,
   PROPOSAL_SOURCES,

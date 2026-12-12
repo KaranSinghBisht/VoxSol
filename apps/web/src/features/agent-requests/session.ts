@@ -227,7 +227,7 @@ export function openAskExpired(
   userId: string | null,
 ): boolean {
   const link = reviewForUser(session.link, userId);
-  if (link === null || link.standing === 'spent' || link.standing === 'gone') return false;
+  if (link === null || (link.standing !== 'asked' && link.standing !== 'changed')) return false;
   if (!inbox.known || inbox.stale || inbox.declining.includes(link.requestId)) return false;
   const row = inbox.rows.find((each) => each.request.id === link.requestId);
   if (row === undefined) return true;

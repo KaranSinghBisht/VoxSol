@@ -5,7 +5,7 @@ import { bytesAddress } from '@/features/send/test/chain-fixtures';
 import { SWAP_FEE_CEILING } from '../bounds';
 import { planSwap } from '../server/plan';
 import { requoteSwap } from '../server/requote';
-import { MINIMUM, priorityFee, QUOTED, swapWire, type SwapShape } from './swap-fixtures';
+import { MINIMUM, priorityFee, PROMISED, QUOTED, swapWire, type SwapShape } from './swap-fixtures';
 import { makeSwapWorld, swapRequest, type SwapWorld } from './swap-world';
 
 describe('planSwap: a quote from Jupiter, checked and stored', () => {
@@ -33,7 +33,7 @@ describe('planSwap: a quote from Jupiter, checked and stored', () => {
     expect([stored?.status, stored?.amount, stored?.minOutput]).toEqual([
       'pending',
       10_000_000n,
-      MINIMUM,
+      PROMISED,
     ]);
     expect(world.store.audit.map((row) => row.kind)).toEqual(['intent', 'simulation']);
     const [issued] = world.store.issued.get(value.proposalId) ?? [];

@@ -52,6 +52,9 @@ export const LinkableRow = z.object({
   amount: z.string(),
   unit: z.enum(AMOUNT_UNITS),
   contact_id: RowId.nullable(),
+  proposal_id: RowId.nullable(),
+  status: z.enum(AGENT_STATUSES),
+  in_time: z.boolean(),
   open: z.boolean(),
 });
 

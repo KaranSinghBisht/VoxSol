@@ -31,7 +31,9 @@ export type OpenAnswer =
   /** The user already has 5 requests waiting. */
   | { readonly kind: 'too_many' }
   /** The user hasn't finished first use, which connecting needs. */
-  | { readonly kind: 'onboarding' };
+  | { readonly kind: 'onboarding' }
+  /** The user has asked to delete this account. */
+  | { readonly kind: 'deleting' };
 
 /** A route's fixed error code, or null. */
 function errorCode(body: unknown): string | null {
@@ -45,6 +47,7 @@ function openRefusal(status: number, body: unknown): ApiOutcome<OpenAnswer> | nu
   if (status === 400 && error === 'request_invalid') return ok({ kind: 'invalid' });
   if (status === 409 && error === 'too_many_waiting') return ok({ kind: 'too_many' });
   if (status === 403 && error === 'onboarding_required') return ok({ kind: 'onboarding' });
+  if (status === 409 && error === 'deletion_requested') return ok({ kind: 'deleting' });
   return null;
 }
 
@@ -85,7 +88,9 @@ export function isSafeRedirect(value: string): boolean {
 }
 
 export type DecisionAnswer =
-  { readonly kind: 'redirect'; readonly url: string } | { readonly kind: 'unknown' };
+  | { readonly kind: 'redirect'; readonly url: string }
+  | { readonly kind: 'unknown' }
+  | { readonly kind: 'deleting' };
 
 const Decided = z.strictObject({ redirect: z.string().refine(isSafeRedirect) });
 
@@ -113,8 +118,11 @@ export function sendDecision(
           ? ok({ kind: 'redirect', url: decided.data.redirect })
           : unavailable();
       },
-      readError: (status, body) =>
-        status === 404 && errorCode(body) === 'request_unknown' ? ok({ kind: 'unknown' }) : null,
+      readError: (status, body) => {
+        const error = errorCode(body);
+        if (status === 409 && error === 'deletion_requested') return ok({ kind: 'deleting' });
+        return status === 404 && error === 'request_unknown' ? ok({ kind: 'unknown' }) : null;
+      },
     },
     deps,
   );

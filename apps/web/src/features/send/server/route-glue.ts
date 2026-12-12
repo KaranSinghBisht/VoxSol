@@ -1,6 +1,7 @@
 import 'server-only';
 import { isAddress } from '@solana/kit';
 import { databaseClock, DbError } from '@voxsol/db';
+import { aiPausedByApp } from '@/features/agent-requests/server/ai-paused';
 import { onboardingStateOf } from '@/features/onboarding/server/onboarding-state';
 import type { ServerLog } from '@/observability/server-log';
 import { answerOk, KIT_ERRORS, refuse, type JsonBody } from '@/server/route-answers';
@@ -49,11 +50,12 @@ export async function stepDeps(
   runSave?: SaveRunner,
 ): Promise<SendServerDeps> {
   const now = (await databaseClock(call.db)).getTime();
-  const store = dbSendStore(
-    runSave === undefined
-      ? { db: call.db, audit: call.audit }
-      : { db: call.db, audit: call.audit, runSave },
-  );
+  const store = dbSendStore({
+    db: call.db,
+    audit: call.audit,
+    appPaused: aiPausedByApp(process.env),
+    ...(runSave === undefined ? {} : { runSave }),
+  });
   const chainFor = deps.chain ?? ((signal, log) => liveChain(process.env, signal, log));
   return {
     store,

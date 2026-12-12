@@ -19,6 +19,7 @@ import type { TestDatabase } from '@/server/test/support/test-database';
 import { onboardedUser } from '@/server/test/support/test-wallet';
 import type { SwapChoice } from '../approval';
 import { PlanResponse, RequoteResponse, SwapStatusResponse } from '../contract';
+import { PROMISED } from './swap-fixtures';
 import { prepareSwap } from '../prepare-swap';
 import {
   cancelRoute,
@@ -143,9 +144,22 @@ export function swapCallsOf(world: SwapRouteWorld, token: string | null = world.
     list: () => answer(routes.list(get('/api/swaps', token ?? undefined), deps)),
     requote: (id: string) =>
       answer(routes.requote(post(`/api/swaps/${id}/transaction`, {}, auth), deps, context(id))),
-    submit: (id: string, transaction: string) =>
+    // A null minimum posts the body a tab from before that field would send.
+    submit: (
+      id: string,
+      transaction: string,
+      minOutputAmount: string | null = PROMISED.toString(),
+    ) =>
       answer(
-        routes.submit(post(`/api/swaps/${id}/submit`, { transaction }, auth), deps, context(id)),
+        routes.submit(
+          post(
+            `/api/swaps/${id}/submit`,
+            minOutputAmount === null ? { transaction } : { transaction, minOutputAmount },
+            auth,
+          ),
+          deps,
+          context(id),
+        ),
       ),
     status: (id: string) =>
       answer(routes.status(get(`/api/swaps/${id}`, token ?? undefined), deps, context(id))),

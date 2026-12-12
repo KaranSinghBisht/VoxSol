@@ -1,3 +1,4 @@
+import type { TokenSymbol } from '@voxsol/intents/tokens';
 import { FEE_CAP_LAMPORTS } from '@/features/limits/sol-reserve';
 
 /**
@@ -52,6 +53,15 @@ export const STABLE_RATE_MARGIN_BPS = 30n;
  */
 export const SOL_DRIFT_BPS = 10n;
 export const STABLE_DRIFT_BPS = 2n;
+
+/** The minimum the sheet promises: Jupiter's floor, less this pair's drift. */
+export function promisedMinimum(
+  pair: { readonly from: TokenSymbol; readonly to: TokenSymbol },
+  minimum: bigint,
+): bigint {
+  const drift = pair.from === 'SOL' || pair.to === 'SOL' ? SOL_DRIFT_BPS : STABLE_DRIFT_BPS;
+  return minimum - (minimum * drift) / 10_000n;
+}
 
 /** The sheet shows the minimum's gap to the oracle's rate when it is over this. */
 export const ORACLE_GAP_SHOWN_BPS = 100n;

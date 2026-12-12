@@ -57,6 +57,8 @@ const SimulationEntry = entry(
       .string()
       .regex(/^[0-9a-f]{64}$/)
       .optional(),
+    /** Jupiter's last valid block height for this order, when it stated one. */
+    quoteLastValidBlockHeight: BaseUnits.optional(),
   }),
 );
 

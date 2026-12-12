@@ -154,8 +154,10 @@ async function resubmitOrFence(f: Follower, step: FollowStep): Promise<FollowSte
   const { api } = f.flow.deps;
   if (follow.resubmits < MAX_RESUBMITS) {
     const again = { ...follow, resubmits: follow.resubmits + 1 };
+    const approved = f.target.swap?.approval.output.minAmount.toString();
+    if (approved === undefined) return step;
     return stepOfSubmit(
-      await answered(f, api.submit(f.target.proposalId, follow.signedWire)),
+      await answered(f, api.submit(f.target.proposalId, follow.signedWire, approved)),
       again,
     );
   }
@@ -325,7 +327,10 @@ async function claimAndPost(
   const f = follower(flow, token, target, refresh, { view: 'sending', follow });
   f.submitting = true;
   begin(f);
-  const outcome = await answered(f, flow.deps.api.submit(proposalId, signedWire));
+  const outcome = await answered(
+    f,
+    flow.deps.api.submit(proposalId, signedWire, swap.approval.output.minAmount.toString()),
+  );
   if (!live(f)) return;
   f.submitting = false;
   f.step = stepOfSubmit(outcome, f.step.follow);

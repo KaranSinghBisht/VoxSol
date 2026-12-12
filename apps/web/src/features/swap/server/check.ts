@@ -139,6 +139,7 @@ export async function checkOrder(
     accountDeposit: observed.deposits.intoOwnAccounts,
     orderRequestId: order.facts.requestId,
     minOutput: order.facts.output.minimum,
+    quoteLastValidBlockHeight: order.facts.expiry.lastValidBlockHeight,
   };
   return { ok: true, value: { order, observed, issued, facts } };
 }

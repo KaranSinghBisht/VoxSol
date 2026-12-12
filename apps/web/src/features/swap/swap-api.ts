@@ -23,7 +23,11 @@ export interface SwapApi {
   plan(request: PlanRequest): SwapCall<PlanResponse>;
   list(): SwapCall<OpenSwapsResponse>;
   requote(proposalId: string): SwapCall<RequoteResponse>;
-  submit(proposalId: string, transaction: string): SwapCall<SwapStatusResponse>;
+  submit(
+    proposalId: string,
+    transaction: string,
+    minOutputAmount: string,
+  ): SwapCall<SwapStatusResponse>;
   status(proposalId: string): SwapCall<SwapStatusResponse>;
   cancel(proposalId: string): SwapCall<SwapStatusResponse>;
 }
@@ -104,8 +108,8 @@ export function createSwapApi(
   return {
     plan: (request) => planOnce(deps, signal, request, newKey),
     requote: (id) => post(path(id, 'transaction'), {}, reader(RequoteResponse)),
-    submit: (id, transaction) =>
-      post(path(id, 'submit'), { transaction }, reader(SwapStatusResponse)),
+    submit: (id, transaction, minOutputAmount) =>
+      post(path(id, 'submit'), { transaction, minOutputAmount }, reader(SwapStatusResponse)),
     cancel: (id) => post(path(id, 'cancel'), {}, reader(SwapStatusResponse)),
     status: (id) =>
       callApi<SwapAnswer<SwapStatusResponse>>(

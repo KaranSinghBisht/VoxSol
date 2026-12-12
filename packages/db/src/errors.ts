@@ -26,6 +26,7 @@ export const DB_ERROR_CODES = [
   'agent_request_limit_pending',
   'agent_request_limit_hourly',
   'agent_paused',
+  'deletion_requested',
   'action_in_flight',
   'ledger_entry_not_found',
   'invalid_transition',

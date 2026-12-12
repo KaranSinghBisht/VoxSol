@@ -9,7 +9,13 @@ import { prepareSwap, type Offer, type PreparedOutcome } from './prepare-swap';
 import type { SwapAnswer } from './swap-api';
 import type { Refresh, SwapFlow } from './swap-flow';
 import { followOwnSignature, holdStale, submitSigned, unprovenSignature } from './swap-follow';
-import { CHANGED_HOLD_MS, IDLE, type PreparedSwap, type SwapState } from './swap-state';
+import {
+  CHANGED_HOLD_MS,
+  IDLE,
+  type PreparedSwap,
+  type SwapRefusal,
+  type SwapState,
+} from './swap-state';
 
 /** useSigner's signCheckedTransaction: what is signed is what `latest` hands over after the passkey. */
 export type SignChecked = (
@@ -166,9 +172,66 @@ export async function refreshSwap(
   if (prepared !== null) settle(flow, token, prepared, swap.proposalId, { swap, changed });
 }
 
+/** A 429, or the chain moving under the check: one more try can pass. */
+function passingGlitch(refusal: SwapRefusal): boolean {
+  if (refusal.kind === 'unreachable') return refusal.rateLimited;
+  if (refusal.kind === 'check') return refusal.reason === 'state_changed';
+  if (refusal.kind !== 'server') return false;
+  const code = refusal.error.error;
+  return code === 'rate_limited' || code === 'simulation_failed';
+}
+
+type QuoteFetch =
+  | { readonly kind: 'ready'; readonly prepared: PreparedOutcome }
+  | { readonly kind: 'stopped'; readonly state: SwapState }
+  | { readonly kind: 'stale' };
+
+/** A quote that failed in a way one more try can pass. */
+function isPassingGlitch(fetched: QuoteFetch): boolean {
+  if (fetched.kind === 'stopped') {
+    return fetched.state.phase === 'refused' && passingGlitch(fetched.state.refusal);
+  }
+  return (
+    fetched.kind === 'ready' && !fetched.prepared.ok && passingGlitch(fetched.prepared.refusal)
+  );
+}
+
+/** One fresh quote, prepared, without calling the proposal off. */
+async function fetchedQuote(
+  flow: SwapFlow,
+  token: number,
+  swap: PreparedSwap,
+  atLeast: bigint,
+): Promise<QuoteFetch> {
+  const answer = valueOf(await flow.deps.api.requote(swap.proposalId));
+  if (!flow.isCurrent(token)) return { kind: 'stale' };
+  if (!answer.ok) return { kind: 'stopped', state: answer.state };
+  const offered = {
+    ...answer.value,
+    proposalId: swap.proposalId,
+    expiresAt: new Date(swap.expiresAt).toISOString(),
+  };
+  const offer = offerOf(offered, swap.prices, swap.language);
+  const prepared = await prepareSwap(swap.choice, offer, flow.deps, atLeast);
+  return flow.isCurrent(token) ? { kind: 'ready', prepared } : { kind: 'stale' };
+}
+
+/** Calls the proposal off and shows why this quote stopped. */
+function showStop(flow: SwapFlow, token: number, proposalId: string, fetched: QuoteFetch): void {
+  if (fetched.kind === 'stale') return;
+  drop(flow, proposalId);
+  if (fetched.kind === 'stopped') {
+    flow.set(token, fetched.state);
+    return;
+  }
+  if (!fetched.prepared.ok) {
+    flow.set(token, { phase: 'refused', refusal: fetched.prepared.refusal });
+  }
+}
+
 /**
  * A fresh quote for the same proposal, prepared as any other; null when
- * this step is over, or the server refused and the screen says so.
+ * this step is over, or the quote was refused and the proposal called off.
  */
 async function freshQuote(
   flow: SwapFlow,
@@ -176,20 +239,29 @@ async function freshQuote(
   swap: PreparedSwap,
   atLeast = 0n,
 ): Promise<PreparedOutcome | null> {
-  const answer = valueOf(await flow.deps.api.requote(swap.proposalId));
-  if (!flow.isCurrent(token)) return null;
-  if (!answer.ok) {
-    drop(flow, swap.proposalId);
-    flow.set(token, answer.state);
+  const fetched = await fetchedQuote(flow, token, swap, atLeast);
+  if (fetched.kind !== 'ready' || !fetched.prepared.ok) {
+    showStop(flow, token, swap.proposalId, fetched);
     return null;
   }
-  const offered = {
-    ...answer.value,
-    proposalId: swap.proposalId,
-    expiresAt: new Date(swap.expiresAt).toISOString(),
-  };
-  const offer = offerOf(offered, swap.prices, swap.language);
-  return prepareSwap(swap.choice, offer, flow.deps, atLeast);
+  return fetched.prepared;
+}
+
+/**
+ * The quote after the passkey. A passing glitch is tried once more, inside
+ * the proposal's own time, before the proposal is called off.
+ */
+async function quoteAfterPasskey(
+  flow: SwapFlow,
+  token: number,
+  approved: PreparedSwap,
+  atLeast: bigint,
+): Promise<QuoteFetch> {
+  const first = await fetchedQuote(flow, token, approved, atLeast);
+  if (!isPassingGlitch(first) || flow.deps.now() >= approved.expiresAt || !flow.isCurrent(token)) {
+    return first;
+  }
+  return fetchedQuote(flow, token, approved, atLeast);
 }
 
 export const refresh: Refresh = (flow, swap) => {
@@ -243,11 +315,21 @@ async function latestQuote(
   if (!flow.isCurrent(token)) return null;
   if (flow.deps.now() < approved.signableUntil) return approved;
   flow.set(token, { phase: 'signing', swap: approved, renewing: true });
-  const { minAmount } = approved.approval.output;
-  const prepared = await freshQuote(flow, token, approved, minAmount);
-  if (prepared === null || !flow.isCurrent(token)) return null;
+  const fetched = await quoteAfterPasskey(
+    flow,
+    token,
+    approved,
+    approved.approval.output.minAmount,
+  );
+  if (fetched.kind === 'stale' || !flow.isCurrent(token)) return null;
+  if (fetched.kind === 'stopped') {
+    showStop(flow, token, approved.proposalId, fetched);
+    return null;
+  }
+  const { prepared } = fetched;
   if (prepared.ok && !worse(prepared.swap, approved)) return prepared.swap;
-  settle(flow, token, prepared, approved.proposalId, { swap: approved, changed: false });
+  if (!prepared.ok) showStop(flow, token, approved.proposalId, fetched);
+  else settle(flow, token, prepared, approved.proposalId, { swap: approved, changed: false });
   return null;
 }
 

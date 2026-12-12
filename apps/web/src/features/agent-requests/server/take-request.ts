@@ -8,22 +8,35 @@ import {
 } from '@voxsol/db';
 
 /** The plan named a request that is not this payment, or is no longer waiting. */
-export type RequestLinkRefusal = 'request_gone' | 'request_mismatch';
+export type RequestLinkRefusal =
+  'request_gone' | 'request_mismatch' | 'request_answered' | 'request_expired' | 'request_paused';
 
 /**
  * Locks the user's request and requires the plan's typed intent to equal it.
  * A miss returns before any proposal exists, so the plan writes nothing.
+ * A pause answers on its own and leaves the ask waiting.
  */
 async function claimAgentRequest(
   tx: Tx,
   userId: string,
   requestId: string | undefined,
   match: AgentRequestMatch,
+  appPaused: boolean,
 ): Promise<RequestLinkRefusal | null> {
   if (requestId === undefined) return null;
-  const begun = await beginAgentLink(tx, userId, requestId, match);
+  const begun = await beginAgentLink(tx, userId, requestId, match, appPaused);
   if (begun === 'ready') return null;
-  return begun === 'mismatch' ? 'request_mismatch' : 'request_gone';
+  return refusalOf(begun);
+}
+
+function refusalOf(
+  begun: 'gone' | 'mismatch' | 'answered' | 'expired' | 'paused',
+): RequestLinkRefusal {
+  if (begun === 'paused') return 'request_paused';
+  if (begun === 'mismatch') return 'request_mismatch';
+  if (begun === 'answered') return 'request_answered';
+  if (begun === 'expired') return 'request_expired';
+  return 'request_gone';
 }
 
 /**
@@ -69,8 +82,9 @@ export async function withLinkedProposal<T extends { readonly id: string }>(
   requestId: string | undefined,
   match: AgentRequestMatch,
   create: () => Promise<T>,
+  appPaused = false,
 ): Promise<{ ok: false; reason: RequestLinkRefusal } | { ok: true; created: T }> {
-  const claimed = await claimAgentRequest(tx, userId, requestId, match);
+  const claimed = await claimAgentRequest(tx, userId, requestId, match, appPaused);
   if (claimed !== null) return { ok: false, reason: claimed };
   const created = await create();
   await finishAgentRequest(tx, userId, requestId, created.id);

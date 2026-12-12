@@ -41,6 +41,7 @@ export function consentOpenRoute(deps: ConsentDeps): UserRoute {
     screening: 'none',
     idempotency: 'none',
     handle: async (call) => {
+      if (call.user.deletionRequestedAt !== null) return refuse('deletion_requested');
       const params = { ...call.input, response_type: 'code', code_challenge_method: 'S256' };
       const check = checkAuthorization(params, deps.config, deps.clients);
       if (!check.ok) return refuse('request_invalid');

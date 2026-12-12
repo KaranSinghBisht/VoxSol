@@ -330,6 +330,8 @@ const CASES: Record<string, () => Promise<void>> = {
       }),
     ),
   verifyAuditChain: () => sees(db.verifyAuditChain(database.app, mallory.id), EMPTY_CHAIN),
+  simulationQuoteHeights: () =>
+    sees(db.simulationQuoteHeights(database.app, mallory.id, ids.claimed), new Map()),
   recordFirstUse: async () => {
     // Alice's wallet for Mallory: refused. Alice's signed statement replayed: stored once only.
     await refused(

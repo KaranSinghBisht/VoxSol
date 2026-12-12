@@ -14,6 +14,7 @@ export const TOO_LATE =
   'It is too late to cancel that request. The user has already opened it in VoxSol.';
 export const LIMITED =
   'Nothing was asked for. VoxSol allows three requests waiting at once, and ten in an hour.';
+export const DELETING = 'Nothing was asked for. The user has asked to delete this account.';
 export const PAUSE_SET = 'AI requests are paused. Only the user can lift this, in the VoxSol app.';
 export const CANCELLED = 'That request was cancelled. Nothing was sent.';
 export const NOTE = 'Nothing has moved. The user must approve it in VoxSol.';
@@ -82,6 +83,7 @@ const REFUSALS: Readonly<Record<AskRefusal, string>> = {
   paused: PAUSED,
   limited: LIMITED,
   unknown_contact: UNKNOWN_CONTACT,
+  deleting: DELETING,
 };
 
 /** Why the ask was not stored, as the model reads it. */

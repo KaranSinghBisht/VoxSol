@@ -16,6 +16,19 @@ import { TOKEN_WARNING_KEYS } from '@/features/token-policy/warnings';
 export { EmptyRequest, ProposalId, SubmitRequest };
 
 /**
+ * POST /api/swaps/{id}/submit. `minOutputAmount` is the minimum the user
+ * approved. It is recorded when it sits between the fresh floor and that
+ * floor less the pair's drift, and the submit is refused otherwise. A tab
+ * loaded before the field existed sends none, and must still be able to
+ * swap: the record then holds the bottom of that band.
+ */
+export const SwapSubmitRequest = z.strictObject({
+  transaction: WireTransaction,
+  minOutputAmount: PositiveU64String.optional(),
+});
+export type SwapSubmitRequest = z.infer<typeof SwapSubmitRequest>;
+
+/**
  * The API contract for swaps from the main wallet, shared by the browser
  * and the server routes, in the shape of sends' (features/send/contract.ts):
  * JSON bodies, `{ "error": <code> }` with a fixed code and its status,
@@ -26,8 +39,9 @@ export { EmptyRequest, ProposalId, SubmitRequest };
  * - GET /api/swaps: the user's open swaps (200 OpenSwapsResponse).
  * - POST /api/swaps/{id}/transaction: a fresh quote for the same swap, the
  *   re-quote rule's (empty body, 200 RequoteResponse).
- * - POST /api/swaps/{id}/submit: the signed transaction (SubmitRequest,
- *   200 SwapStatusResponse); handed to Jupiter's /execute at most once.
+ * - POST /api/swaps/{id}/submit: the signed transaction and the approved
+ *   minimum (SwapSubmitRequest, 200 SwapStatusResponse); handed to
+ *   Jupiter's /execute at most once.
  * - GET /api/swaps/{id}: where the swap stands (200 SwapStatusResponse).
  * - POST /api/swaps/{id}/cancel: call it off while pending (200).
  *
@@ -230,6 +244,12 @@ export const SWAP_ERRORS = {
   transaction_mismatch: 422,
   /** The named ask is not this user's, or it is no longer waiting. */
   request_gone: 409,
+  /** The ask was already answered, so paying it again would pay twice. */
+  request_answered: 409,
+  /** The ask ran out. The user can carry on with it themselves. */
+  request_expired: 409,
+  /** The operator has paused asks. The ask is still waiting, so the form keeps its id. */
+  request_paused: 409,
   /** The plan is not the ask's typed intent, so nothing was linked. */
   request_mismatch: 422,
   signature_invalid: 422,

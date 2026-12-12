@@ -1,6 +1,7 @@
 import 'server-only';
 import { isAddress } from '@solana/kit';
 import { databaseClock, DbError } from '@voxsol/db';
+import { aiPausedByApp } from '@/features/agent-requests/server/ai-paused';
 import { onboardingStateOf } from '@/features/onboarding/server/onboarding-state';
 import type { PricedSnapshot } from '@/features/send/server/deps';
 import { livePrices } from '@/features/send/server/live-deps';
@@ -43,11 +44,12 @@ export async function stepDeps(
   runSave?: SaveRunner,
 ): Promise<SwapServerDeps> {
   const now = (await databaseClock(call.db)).getTime();
-  const store = dbSwapStore(
-    runSave === undefined
-      ? { db: call.db, audit: call.audit }
-      : { db: call.db, audit: call.audit, runSave },
-  );
+  const store = dbSwapStore({
+    db: call.db,
+    audit: call.audit,
+    appPaused: aiPausedByApp(process.env),
+    ...(runSave === undefined ? {} : { runSave }),
+  });
   const chainFor = deps.chain ?? ((signal, log) => liveSwapChain(process.env, signal, log));
   const jupiterFor = deps.jupiter ?? ((log) => liveJupiter(process.env, log));
   return {

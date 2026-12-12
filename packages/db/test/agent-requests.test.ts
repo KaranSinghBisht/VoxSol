@@ -316,7 +316,7 @@ describe('linking and expiry', () => {
     expect(JSON.stringify(listed)).not.toContain('Asha');
     expect(JSON.stringify(listed)).not.toContain(mom.address);
     const second = await database.app.begin((tx) => beginAgentLink(tx, user.id, created.id, match));
-    expect(second).toBe('gone');
+    expect(second).toBe('answered');
     expect(await proposalCount(user.id)).toBe(1);
     expect(await declineAgentRequest(database.app, user.id, created.id)).toBe('gone');
     expect(await cancelAgentRequest(database.app, user.id, grant.id, created.id)).toBe('too_late');
@@ -325,6 +325,25 @@ describe('linking and expiry', () => {
     `;
     expect(afterCancel[0]?.status).toBe('pending');
     expect(afterCancel[0]?.proposal_id).not.toBeNull();
+  });
+
+  it('does not link an ask while the app is paused, and links it once the pause lifts', async () => {
+    const user = await newUser(database.app);
+    const grant = await proposeGrant(database.app, user.id);
+    const created = await createAgentRequest(database.app, user.id, {
+      ...ASKED_SWAP,
+      grantId: grant.id,
+      clientName: 'Claude',
+    });
+    const paused = await database.app.begin((tx) =>
+      beginAgentLink(tx, user.id, created.id, ASKED_SWAP, true),
+    );
+    expect(paused).toBe('paused');
+    expect(await listInboxRequests(database.app, user.id)).toHaveLength(1);
+    const open = await database.app.begin((tx) =>
+      beginAgentLink(tx, user.id, created.id, ASKED_SWAP, false),
+    );
+    expect(open).toBe('ready');
   });
 
   it('expires by the database clock, and the app cannot write the time or delete', async () => {
@@ -353,7 +372,7 @@ describe('linking and expiry', () => {
     await ageAgentRequest(database, created.id, 11);
     expect(
       await database.app.begin((tx) => beginAgentLink(tx, user.id, created.id, ASKED_SWAP)),
-    ).toBe('gone');
+    ).toBe('expired');
     expect(await expireAllAgentRequests(database.app)).toBe(1);
     const status = await database.app<{ status: string }[]>`
       select status from voxsol.agent_requests where id = ${created.id}

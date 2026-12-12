@@ -74,12 +74,22 @@ async function endingOf(tx: Tx, userId: string, contactId: string): Promise<stri
   return parseRow(z.object({ ending: z.string().length(4) }), rows[0]).ending;
 }
 
+async function refuseIfDeleting(tx: Tx, userId: string): Promise<void> {
+  const rows = await tx`
+    select deletion_requested_at is not null as deleting
+    from voxsol.users where id = ${userId}
+  `;
+  const row = parseRow(z.object({ deleting: z.boolean() }), rows[0]);
+  if (row.deleting) throw new DbError('deletion_requested');
+}
+
 async function insertRequest(
   tx: Tx,
   userId: string,
   input: RequestInput,
 ): Promise<CreatedAgentRequest> {
   if (input.kind === 'swap' && input.from === input.to) throw new DbError('invalid_input');
+  await refuseIfDeleting(tx, userId);
   const written = await writeRequest(tx, userId, input);
   const row = written.request;
   await appendAudit(tx, userId, { kind: 'agent_request', proposalId: null, data: askedOf(row) });

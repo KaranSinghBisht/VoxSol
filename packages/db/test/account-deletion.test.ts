@@ -316,6 +316,127 @@ describe('erasing accounts that are due', () => {
       });
     }
   });
+  it('erases a due account that sits behind ten that keep failing', async () => {
+    const blockers = await Promise.all(Array.from({ length: 10 }, () => newUser(database.app)));
+    const due = await newUser(database.app);
+    for (const user of blockers) await requestAccountDeletion(database.app, user.id);
+    await requestAccountDeletion(database.app, due.id);
+    await database.asOwner(async (sql) => {
+      await sql`alter table voxsol.users disable trigger users_stamp`;
+      for (const user of blockers) {
+        await sql`
+          update voxsol.users
+          set deletion_requested_at = voxsol.clock() - interval '20 days'
+          where id = ${user.id}::uuid
+        `;
+      }
+      await sql`alter table voxsol.users enable trigger users_stamp`;
+    });
+    await ageDeletionRequest(database, due.id, 'due');
+    const ids = blockers.map((user) => user.id).join(',');
+    await database.asOwner(async (sql) => {
+      await sql`
+        create function voxsol.block_listed_users()
+        returns trigger
+        language plpgsql
+        as $fn$
+        begin
+          if current_setting('voxsol.block_erase', true) is not null
+            and old.id::text = any (string_to_array(current_setting('voxsol.block_erase', true), ','))
+          then
+            raise exception using errcode = 'VX008', message = 'blocked';
+          end if;
+          return old;
+        end
+        $fn$
+      `;
+      await sql`
+        create trigger block_listed_users
+        before delete on voxsol.users
+        for each row execute function voxsol.block_listed_users()
+      `;
+      await sql`select set_config('voxsol.block_erase', ${ids}, false)`;
+    });
+    try {
+      await eraseDueUsers(database.app, 10);
+      expect(await getUser(database.app, due.id)).toBeNull();
+      for (const user of blockers) expect(await getUser(database.app, user.id)).not.toBeNull();
+    } finally {
+      await database.asOwner(async (sql) => {
+        await sql`drop trigger if exists block_listed_users on voxsol.users`;
+        await sql`drop function if exists voxsol.block_listed_users()`;
+        await sql`select set_config('voxsol.block_erase', '', false)`;
+      });
+    }
+  });
+  it('erases exactly most accounts when more than that are due', async () => {
+    const due = await Promise.all(Array.from({ length: 4 }, () => newUser(database.app)));
+    for (const user of due) await requestAccountDeletion(database.app, user.id);
+    for (const user of due) await ageDeletionRequest(database, user.id, 'due');
+    expect((await eraseDueUsers(database.app, 2)).erased).toBe(2);
+    const left = await Promise.all(due.map((user) => getUser(database.app, user.id)));
+    expect(left.filter((user) => user !== null)).not.toHaveLength(0);
+  });
+
+  it('returns before the next account once a failing erasure has used a second', async () => {
+    const first = await newUser(database.app);
+    const slow = await newUser(database.app);
+    const behind = await newUser(database.app);
+    for (const user of [first, slow, behind]) {
+      await requestAccountDeletion(database.app, user.id);
+    }
+    await database.asOwner(async (sql) => {
+      await sql`alter table voxsol.users disable trigger users_stamp`;
+      await sql`
+        update voxsol.users set deletion_requested_at = voxsol.clock() - interval '90 days'
+        where id = ${first.id}::uuid
+      `;
+      await sql`
+        update voxsol.users set deletion_requested_at = voxsol.clock() - interval '89 days'
+        where id = ${slow.id}::uuid
+      `;
+      await sql`
+        update voxsol.users set deletion_requested_at = voxsol.clock() - interval '88 days'
+        where id = ${behind.id}::uuid
+      `;
+      await sql`alter table voxsol.users enable trigger users_stamp`;
+      await sql`
+        create function voxsol.slow_failing_erase()
+        returns trigger
+        language plpgsql
+        set search_path = pg_catalog, pg_temp
+        as $fn$
+        begin
+          if current_setting('voxsol.slow_erase', true) is not null
+            and old.id::text = current_setting('voxsol.slow_erase', true) then
+            perform pg_catalog.pg_sleep(1.2);
+            raise exception using errcode = 'VX008', message = 'slow';
+          end if;
+          return old;
+        end
+        $fn$
+      `;
+      await sql`
+        create trigger slow_failing_erase
+        before delete on voxsol.users
+        for each row execute function voxsol.slow_failing_erase()
+      `;
+      await sql`select set_config('voxsol.slow_erase', ${slow.id}, false)`;
+    });
+    try {
+      const batch = await eraseDueUsers(database.app, 10);
+      expect(batch.erased).toBeGreaterThanOrEqual(1);
+      expect(await getUser(database.app, first.id)).toBeNull();
+      expect(await getUser(database.app, slow.id)).not.toBeNull();
+      expect(await getUser(database.app, behind.id)).not.toBeNull();
+    } finally {
+      await database.asOwner(async (sql) => {
+        await sql`drop trigger if exists slow_failing_erase on voxsol.users`;
+        await sql`drop function if exists voxsol.slow_failing_erase()`;
+        await sql`select set_config('voxsol.slow_erase', '', false)`;
+      });
+    }
+  }, 20_000);
 });
 
 describe('signing in again after erasure', () => {

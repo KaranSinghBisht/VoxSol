@@ -11,7 +11,7 @@ import { useInbox } from './inbox-provider';
 import { inboxCardShows, shownRows, type LiveRequest } from './inbox-rows';
 import type { InboxRequestBody } from './inbox-schema';
 import { homePause } from './pause-copy';
-import { askFields, rowCopy, whoOf, type RowCopy } from './row-words';
+import { askFields, namesWho, rowCopy, whoOf, type RowCopy } from './row-words';
 import type { WaitPhrase } from './countdown';
 
 interface CardProps {
@@ -235,7 +235,7 @@ function AskRow({
   const t = useTranslations('AgentRequests');
   const copy = rowCopy(row.request, book, receivedAt, now);
   if (copy === null) return null;
-  const named = copy.line.key === 'notInBook' || copy.line.key === 'unreadable';
+  const named = namesWho(copy.line.key);
   return (
     <li className="flex min-w-0 flex-col gap-2 border-t border-border pt-3">
       <p className="font-bold">
@@ -267,7 +267,14 @@ function AskRow({
 function AskHeadline({ copy }: { readonly copy: RowCopy }) {
   const t = useTranslations('AgentRequests');
   const line = copy.line;
-  if (line.key === 'notInBook' || line.key === 'unreadable') return t(line.key);
+  if (
+    line.key === 'notInBook' ||
+    line.key === 'unreadable' ||
+    line.key === 'bookPending' ||
+    line.key === 'solInMoney'
+  ) {
+    return t(line.key);
+  }
   const who = t(copy.who === 'claude' ? 'whoClaude' : 'whoApp');
   if (line.key === 'swapToken')
     return t('swapToken', { who, amount: line.amount, from: line.from, to: line.to });

@@ -24,10 +24,12 @@ export function askDeletion(
   return callApi({ path: '/api/me/deletion', method: 'POST', signal, read: readDate }, deps);
 }
 
-const NothingToKeep = z.object({ error: z.literal('nothing_to_keep') });
+const KeepRefusal = z.object({
+  error: z.union([z.literal('nothing_to_keep'), z.literal('account_gone')]),
+});
 
-/** What a tap on Keep found: the ask undone, or no ask left to undo. */
-export type KeepResult = 'kept' | 'nothing_to_keep';
+/** What a tap on Keep found: the ask undone, nothing to undo, or the account already gone. */
+export type KeepResult = 'kept' | 'nothing_to_keep' | 'account_gone';
 
 /** DELETE /api/me/deletion. One tap, with no extra confirmation. */
 export function keepDeletion(
@@ -40,19 +42,21 @@ export function keepDeletion(
       method: 'DELETE',
       signal,
       read: (body) => (Answer.safeParse(body).success ? ok('kept') : unavailable()),
-      readError: (status, body) =>
-        status === 409 && NothingToKeep.safeParse(body).success ? ok('nothing_to_keep') : null,
+      readError: (status, body) => {
+        const parsed = KeepRefusal.safeParse(body);
+        return status === 409 && parsed.success ? ok(parsed.data.error) : null;
+      },
     },
     deps,
   );
 }
 
 /**
- * Whether a Keep that found nothing to undo means the account is gone: only
- * once its date has passed. Before that, another tab kept it.
+ * What the banner does with Keep's answer. The server says when the account
+ * is already gone. This does not compare the date with the device's clock.
  */
-export function erasedAlready(due: string, now: number): boolean {
-  return now >= Date.parse(due);
+export function bannerAfterKeep(result: KeepResult): 'gone' | 'clear' {
+  return result === 'account_gone' ? 'gone' : 'clear';
 }
 
 /**

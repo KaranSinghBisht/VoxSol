@@ -15,7 +15,14 @@ function line(copy: RowCopy, locale: keyof typeof catalogs): string {
 }
 
 function values(row: RowLine): Record<string, string | number> {
-  if (row.key === 'notInBook' || row.key === 'unreadable') return {};
+  if (
+    row.key === 'notInBook' ||
+    row.key === 'unreadable' ||
+    row.key === 'bookPending' ||
+    row.key === 'solInMoney'
+  ) {
+    return {};
+  }
   if (row.key === 'swapToken') return { amount: row.amount, from: row.from, to: row.to };
   if (row.key === 'swapMoney')
     return { symbol: row.symbol, amount: row.amount, from: row.from, to: row.to };
@@ -84,18 +91,49 @@ describe('what a row says', () => {
 
   it('does not review a book that has not loaded or one that failed to verify, and shows no server name', () => {
     const request = sendRequest({ contactName: 'SecretPayee' });
-    for (const state of [
-      { state: 'loading' },
-      { state: 'failed' },
-      { state: 'not_available' },
-    ] as const) {
+    for (const state of [{ state: 'loading' }, { state: 'not_available' }] as const) {
       const copy = rowCopy(request, state, NOW, NOW);
-      expect(copy?.line.key).toBe('notInBook');
+      expect(copy?.line.key).toBe('bookPending');
       expect(copy?.review).toBe(false);
+      expect(line(copy ?? words(request), 'en')).toBe("This ask can't be reviewed yet.");
+      expect(line(copy ?? words(request), 'hi')).not.toContain('कॉन्टैक्ट');
       expect(JSON.stringify(copy)).not.toContain('SecretPayee');
+      expect(askFields(request, state)).toBeNull();
     }
+    const failed = rowCopy(request, { state: 'failed' }, NOW, NOW);
+    expect(failed?.line.key).toBe('notInBook');
+    expect(failed?.review).toBe(false);
+    expect(JSON.stringify(failed)).not.toContain('SecretPayee');
     const aside = rowCopy(request, book([entry('SecretPayee', RAVI, 'name_rule')]), NOW, NOW);
     expect(JSON.stringify(aside)).not.toContain('SecretPayee');
+  });
+
+  it('does not offer review for rupees or dollars of SOL, on a send or a swap', () => {
+    const saved = book([entry('Ravi', RAVI)]);
+    const why = 'Give the amount of SOL in SOL. Rupees and dollars work for USDC and USDT.';
+    const refused = [
+      swapRequest({ from: 'SOL', to: 'USDC', amount: '500', unit: 'inr' }),
+      swapRequest({ from: 'SOL', to: 'USDT', amount: '5', unit: 'usd' }),
+      sendRequest({ token: 'SOL', amount: '500', unit: 'inr' }),
+      sendRequest({ token: 'SOL', amount: '5', unit: 'usd' }),
+    ];
+    for (const request of refused) {
+      const copy = words(request, [entry('Ravi', RAVI)]);
+      expect(copy.review).toBe(false);
+      expect(copy.line.key).toBe('solInMoney');
+      expect(line(copy, 'en')).toBe(why);
+      expect(line(copy, 'hi')).toContain('SOL');
+      expect(askFields(request, saved)).toBeNull();
+    }
+    const offered = [
+      swapRequest({ from: 'USDC', to: 'SOL', amount: '500', unit: 'inr' }),
+      swapRequest({ from: 'USDT', to: 'SOL', amount: '5', unit: 'usd' }),
+      sendRequest({ token: 'USDC', amount: '500', unit: 'inr' }),
+      sendRequest({ token: 'USDT', amount: '5', unit: 'usd' }),
+    ];
+    for (const request of offered) {
+      expect(words(request, [entry('Ravi', RAVI)]).review).toBe(true);
+    }
   });
 
   it('will not review a swap that has no tokens, and fills a matched send from the book', () => {

@@ -38,9 +38,11 @@ export function worldApi(world: SwapWorld): SwapApi & { submits: number } {
       toAnswer(await planSwap(world.user, PlanRequest.parse(request), world.deps)),
     list: async () => toAnswer(await listOpenSwaps(world.user, world.deps)),
     requote: async (id: string) => toAnswer(await requoteSwap(world.user, id, world.deps)),
-    submit: async (id: string, transaction: string) => {
+    submit: async (id: string, transaction: string, minOutputAmount: string) => {
       api.submits += 1;
-      return toAnswer(await submitSwap(world.user, id, { transaction }, world.deps));
+      return toAnswer(
+        await submitSwap(world.user, id, { transaction, minOutputAmount }, world.deps),
+      );
     },
     status: async (id: string) => toAnswer(await swapStatus(world.user, id, world.deps)),
     cancel: async (id: string) => toAnswer(await cancelStep(world.user, id, world.deps)),

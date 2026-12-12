@@ -266,7 +266,7 @@ describe('a request does not approve itself', () => {
     const proposal = await getProposal(database.app, user.id, linked.response.proposalId);
     expect(proposal?.source).toBe('mcp');
     const again = await save(user.id, draftFor(contact.id, '1.5', asked.id));
-    expect(again).toMatchObject({ ok: false, reason: 'request_gone' });
+    expect(again).toMatchObject({ ok: false, reason: 'request_answered' });
   });
 
   it('keeps source app when the plan names no request', async () => {

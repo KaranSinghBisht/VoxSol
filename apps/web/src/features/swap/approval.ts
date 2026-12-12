@@ -14,8 +14,7 @@ import {
   ceilBps,
   feeOverBound,
   feePercentOf,
-  SOL_DRIFT_BPS,
-  STABLE_DRIFT_BPS,
+  promisedMinimum,
   SWAP_DEPOSIT_CEILING,
   SWAP_FEE_CEILING,
 } from './bounds';
@@ -76,8 +75,7 @@ function feeOf(choice: SwapChoice, facts: SwapFacts): number | ApprovalRefusal {
  * as its own minimum covers it.
  */
 function promised(choice: SwapChoice, minimum: bigint, atLeast: bigint): bigint {
-  const drift = choice.from === 'SOL' || choice.to === 'SOL' ? SOL_DRIFT_BPS : STABLE_DRIFT_BPS;
-  const lowered = minimum - (minimum * drift) / 10_000n;
+  const lowered = promisedMinimum(choice, minimum);
   return lowered < atLeast && atLeast <= minimum ? atLeast : lowered;
 }
 

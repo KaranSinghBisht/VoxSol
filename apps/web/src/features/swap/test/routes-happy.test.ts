@@ -10,7 +10,7 @@ import {
   type TestDatabase,
 } from '@/server/test/support/test-database';
 import { OpenSwapsResponse } from '../contract';
-import { AMOUNT, MINIMUM, QUOTED } from './swap-fixtures';
+import { AMOUNT, MINIMUM, PROMISED, QUOTED } from './swap-fixtures';
 import {
   checkedAndSigned,
   parseStatus,
@@ -60,7 +60,7 @@ async function expectAudit(world: SwapRouteWorld, signature: string) {
     inputMint: TOKENS.USDC.mint,
     inputAmount: AMOUNT.toString(),
     outputMint: TOKENS.USDT.mint,
-    minOutputAmount: MINIMUM.toString(),
+    minOutputAmount: PROMISED.toString(),
     recipientAddress: null,
     maxFeeLamports: '1000000',
   });
@@ -73,6 +73,22 @@ function legsOf(entry: Awaited<ReturnType<typeof getLedgerEntry>>) {
 }
 
 describe('a swap the wallet pays for, end to end over the routes', () => {
+  it('takes a submit from a tab loaded before the approved minimum was sent', async () => {
+    const world = await swapRouteWorld(database, privy);
+    const calls = swapCallsOf(world);
+    const plan = await plannedSwap(world);
+    const { signed, signature } = await checkedAndSigned(world, plan);
+    world.jupiter.execute = {
+      status: 200,
+      body: { status: 'Success', code: 0, signature, slot: SLOT.toString() },
+    };
+    const [status, body] = await calls.submit(plan.proposalId, signed, null);
+    expect([status, parseStatus(body)]).toEqual([
+      200,
+      { status: 'submitted', signature, transactionId: signature, failure: null },
+    ]);
+  });
+
   it('plans, passes the browser’s check, submits once, lands, and is final with its ledger entry', async () => {
     const world = await swapRouteWorld(database, privy);
     const calls = swapCallsOf(world);

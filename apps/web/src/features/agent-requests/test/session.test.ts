@@ -117,4 +117,23 @@ describe('an ask that expires while the form is open', () => {
     expect(openAskExpired(opened, { ...live, declining: [ID] }, 0, USER)).toBe(false);
     expect(openAskExpired(opened, live, 0, null)).toBe(false);
   });
+
+  it('does not expire an ask that was already answered or already expired', () => {
+    const opened = reduceSession(EMPTY_SESSION, review).session;
+    if (opened.link === null) throw new Error('setup');
+    const live = {
+      ...EMPTY_INBOX,
+      userId: USER,
+      known: true,
+      rows: [
+        { request: swapRequest({ id: ID, secondsLeft: 30 }), receivedAt: 0, declineError: false },
+      ],
+    };
+    const answered = { ...opened, link: { ...opened.link, standing: 'answered' as const } };
+    const expired = { ...opened, link: { ...opened.link, standing: 'expired' as const } };
+    expect(openAskExpired(answered, live, 30_000, USER)).toBe(false);
+    expect(openAskExpired(expired, live, 30_000, USER)).toBe(false);
+    expect(noteFor(answered, USER, 'send')).toBe('noteAnswered');
+    expect(noteFor(expired, USER, 'send')).toBe('noteRanOut');
+  });
 });

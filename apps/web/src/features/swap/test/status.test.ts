@@ -5,7 +5,7 @@ import { listOpenSwaps } from '../server/open-swaps';
 import { planSwap } from '../server/plan';
 import { swapStatus } from '../server/status';
 import { submitSwap } from '../server/submit';
-import { AMOUNT, MINIMUM, QUOTED } from './swap-fixtures';
+import { AMOUNT, MINIMUM, PROMISED, QUOTED } from './swap-fixtures';
 import {
   NOW,
   strangersInto,
@@ -25,7 +25,12 @@ async function submitted(options: SwapWorldOptions = {}) {
   if (!plan.ok) throw new Error(plan.body.error);
   const signed = await signedBy(world, plan.value.transaction);
   world.jupiter.execute = 'network';
-  await submitSwap(world.user, plan.value.proposalId, { transaction: signed }, world.deps);
+  await submitSwap(
+    world.user,
+    plan.value.proposalId,
+    { transaction: signed, minOutputAmount: PROMISED.toString() },
+    world.deps,
+  );
   return { world, id: plan.value.proposalId, signed };
 }
 

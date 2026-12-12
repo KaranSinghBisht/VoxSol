@@ -31,6 +31,7 @@ const CONFLICTS: ReadonlySet<DbErrorCode> = new Set<DbErrorCode>([
   'action_in_flight',
   'conflict',
   'agent_paused',
+  'deletion_requested',
   'wallet_mismatch',
   'wallet_taken',
 ]);

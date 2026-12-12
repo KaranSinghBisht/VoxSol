@@ -5,7 +5,7 @@ import { finalizedHeightOn } from '@/features/chain/server/finalized-height';
 import { tokenWarnings } from '@/features/token-policy/warnings';
 import { rupeesText } from '@/features/send/amount';
 import { simulationAudit } from '@/features/send/server/records';
-import { SWAP_FEE_CEILING } from '../bounds';
+import { promisedMinimum, SWAP_FEE_CEILING } from '../bounds';
 import type { PlanRequest, PlanResponseJson } from '../contract';
 import { buildSwapPreview } from '../swap-preview';
 import type { CheckedOrder } from './check';
@@ -25,9 +25,10 @@ function draftOf(
   finalizedHeight: bigint | null,
 ): SwapDraft | null {
   const { facts, observed, issued, order } = checked;
+  const promised = promisedMinimum(input.intent, issued.minOutput);
   const preview = buildSwapPreview(
     observed,
-    { to: input.intent.to, minimum: issued.minOutput, routingFee: facts.routingFee },
+    { to: input.intent.to, minimum: promised, routingFee: facts.routingFee },
     valued.prices,
     input.language,
   );
@@ -46,7 +47,7 @@ function draftOf(
         inputMint: TOKENS[input.intent.from].mint,
         inputAmount: valued.amount.toString(),
         outputMint: TOKENS[input.intent.to].mint,
-        minOutputAmount: issued.minOutput.toString(),
+        minOutputAmount: promised.toString(),
         maxFeeLamports: SWAP_FEE_CEILING.toString(),
       },
       unsignedTransaction: order.transaction,

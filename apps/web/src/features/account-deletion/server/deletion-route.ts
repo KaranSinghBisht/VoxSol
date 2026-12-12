@@ -13,8 +13,10 @@ import { writeRoute, type UserRoute } from '@/server/user-route';
 /** Codes these routes answer with, besides the kit's. */
 export const DELETION_ERRORS = {
   ...KIT_ERRORS,
-  /** No ask to undo: kept already, or erased (and this request made a fresh row). */
+  /** No ask to undo: kept already. */
   nothing_to_keep: 409,
+  /** This request's row was just made, so the account it replaced is already gone. */
+  account_gone: 409,
 } as const;
 
 const SPEC = {
@@ -50,7 +52,9 @@ export function keepAccountRoute(): UserRoute {
     routePath: '/api/me/deletion/route',
     handle: async (call) => {
       const kept = await keepAccount(call.db, call.user.id);
-      return kept ? answerOk({ deletionDate: null }) : refuse('nothing_to_keep');
+      if (kept) return answerOk({ deletionDate: null });
+      const justMade = call.user.createdAt.getTime() === call.user.lastSeenAt.getTime();
+      return refuse(justMade ? 'account_gone' : 'nothing_to_keep');
     },
   });
 }

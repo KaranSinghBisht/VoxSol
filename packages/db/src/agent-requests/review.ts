@@ -101,23 +101,28 @@ function sameAsk(row: z.output<typeof LinkableRow>, match: AgentRequestMatch): b
 
 /**
  * Locks this user's request until `tx` ends. `ready` means a proposal of
- * `match` may link to it. `gone` means it is not waiting, or the connection
- * that made it has been cut off. `mismatch` means it is waiting for a
- * different intent, and this leaves it unlinked. Two reviews take turns on
- * `for update`, so the second sees the first's link.
+ * `match` may link to it. `answered` means a proposal already did.
+ * `expired` means it ran out. `gone` means it is not waiting, or the
+ * connection that made it has been cut off. `mismatch` means it is waiting
+ * for a different intent, and this leaves it unlinked. `appPaused` returns
+ * `paused` before any row is read, so the ask stays waiting and linkable
+ * later. Two reviews take turns on `for update`, so the second sees the
+ * first's link.
  */
 export async function beginAgentLink(
   tx: Tx,
   userId: string,
   requestId: string,
   match: AgentRequestMatch,
-): Promise<'ready' | 'gone' | 'mismatch'> {
+  appPaused = false,
+): Promise<'ready' | 'gone' | 'mismatch' | 'answered' | 'expired' | 'paused'> {
   const id = parseInput(UserId, userId);
   const request = parseInput(RowId, requestId);
   const expected = parseInput(AgentRequestMatch, match);
+  if (appPaused) return 'paused';
   return guard(async () => {
     const rows = await tx`
-      select r.*, (
+      select r.*, r.expires_at > voxsol.clock() as in_time, (
         r.status = 'pending' and r.proposal_id is null and r.expires_at > voxsol.clock()
         and exists (
           select 1 from voxsol.oauth_grants g
@@ -130,9 +135,16 @@ export async function beginAgentLink(
     `;
     if (rows[0] === undefined) return 'gone';
     const row = parseRow(LinkableRow, rows[0]);
-    if (!row.open) return 'gone';
+    if (!row.open) return closedLink(row);
     return sameAsk(row, expected) ? 'ready' : 'mismatch';
   });
+}
+
+/** Why a request that is not still waiting cannot be linked. */
+function closedLink(row: z.output<typeof LinkableRow>): 'answered' | 'expired' | 'gone' {
+  if (row.proposal_id !== null) return 'answered';
+  if (row.status === 'expired' || (row.status === 'pending' && !row.in_time)) return 'expired';
+  return 'gone';
 }
 
 /**

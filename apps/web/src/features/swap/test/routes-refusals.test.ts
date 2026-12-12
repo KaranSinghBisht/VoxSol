@@ -19,7 +19,7 @@ import {
 import { onboardedUser } from '@/server/test/support/test-wallet';
 import { OpenSwapsResponse } from '../contract';
 import { MAX_ISSUED_PER_SWAP } from '../server/requote';
-import { swapWire } from './swap-fixtures';
+import { MINIMUM, PROMISED, swapWire } from './swap-fixtures';
 import {
   checkedAndSigned,
   nextQuote,
@@ -268,6 +268,71 @@ describe('POST /api/swaps/{id}/submit', () => {
       { error: 'blockhash_expired' },
     ]);
     expect(world.jupiter.executed).toEqual([]);
+  });
+
+  it('refuses when Jupiter’s own last valid height is already inside the margin', async () => {
+    const world = await swapRouteWorld(database, privy);
+    const [order] = world.jupiter.orders;
+    if (order === undefined) throw new Error('setup');
+    world.jupiter.orders = [{ ...order, lastValidBlockHeight: 1_000_100n }];
+    const plan = await plannedSwap(world);
+    expect(plan.lastValidBlockHeight).toBe('1000225');
+    const { signed } = await checkedAndSigned(world, plan);
+    world.chain.base.heights.confirmed = 1_000_090n;
+    expect(await swapCallsOf(world).submit(plan.proposalId, signed)).toEqual([
+      409,
+      { error: 'blockhash_expired' },
+    ]);
+    expect(world.jupiter.executed).toEqual([]);
+  });
+
+  it('refuses when Jupiter’s stated height is above the server’s own bound', async () => {
+    const world = await swapRouteWorld(database, privy);
+    const [order] = world.jupiter.orders;
+    if (order === undefined) throw new Error('setup');
+    world.jupiter.orders = [{ ...order, lastValidBlockHeight: 1_000_400n }];
+    const plan = await plannedSwap(world);
+    expect(plan.lastValidBlockHeight).toBe('1000400');
+    const { signed } = await checkedAndSigned(world, plan);
+    world.chain.base.heights.confirmed = 1_000_320n;
+    expect(await swapCallsOf(world).submit(plan.proposalId, signed)).toEqual([
+      409,
+      { error: 'blockhash_expired' },
+    ]);
+    expect(world.jupiter.executed).toEqual([]);
+  });
+
+  it('refuses when the chain height moves while the finalized height is read', async () => {
+    const world = await swapRouteWorld(database, privy);
+    const plan = await plannedSwap(world);
+    const { signed } = await checkedAndSigned(world, plan);
+    const read = world.chain.finalizedPoint.bind(world.chain);
+    world.chain.finalizedPoint = () => {
+      world.chain.base.heights.confirmed = 1_000_145n;
+      return read();
+    };
+    expect(await swapCallsOf(world).submit(plan.proposalId, signed)).toEqual([
+      409,
+      { error: 'blockhash_expired' },
+    ]);
+    expect(world.jupiter.executed).toEqual([]);
+  });
+
+  it('refuses an approved minimum outside the fresh floor, and claims nothing', async () => {
+    const world = await swapRouteWorld(database, privy);
+    const plan = await plannedSwap(world);
+    const { signed } = await checkedAndSigned(world, plan);
+    const calls = swapCallsOf(world);
+    expect(await calls.submit(plan.proposalId, signed, (PROMISED - 1n).toString())).toEqual([
+      422,
+      { error: 'check_refused' },
+    ]);
+    expect(await calls.submit(plan.proposalId, signed, (MINIMUM + 1n).toString())).toEqual([
+      422,
+      { error: 'check_refused' },
+    ]);
+    expect(world.jupiter.executed).toEqual([]);
+    expect(await storedSwapStatus(world, plan.proposalId)).toBe('pending');
   });
 
   it('refuses a proposal past its 10 minutes, by the database’s clock', async () => {
