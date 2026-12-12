@@ -58,6 +58,7 @@ jobs:
       - run: pnpm test
       - run: pnpm test:package
       - run: pnpm --filter @voxsol/web build
+      - run: pnpm --filter @voxsol/emergency build
 
       # Starts the production build with next start and checks over HTTP that
       # every HTML page carries the CSP and its nonce (apps/web/scripts/smoke.ts).

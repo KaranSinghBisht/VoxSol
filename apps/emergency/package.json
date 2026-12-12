@@ -1,0 +1,27 @@
+{
+  "name": "@voxsol/emergency",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A static page that stops an AI allowance and brings its money home without VoxSol's server.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@solana/kit": "catalog:",
+    "@solana/wallet-standard-features": "catalog:",
+    "@voxsol/allowance": "workspace:*",
+    "@voxsol/solana": "workspace:*",
+    "@wallet-standard/app": "catalog:"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

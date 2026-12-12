@@ -54,6 +54,8 @@ export {
   SwigInstruction,
 } from './program';
 export type { SwigAccounts } from './program';
+export { ID_DOMAIN, allowanceId, discoverAllowances } from './discover';
+export type { ClassifiedAccount, Discovery, DiscoveryRead } from './discover';
 export { decodeSwigState, readSwigLayout, rolesOf, TailKind } from './state';
 export type { RoleSpan, SwigHeader, SwigLayout, SwigRole, SwigState } from './state';
 export { estimateSlotTime, REACHED_MARGIN_SLOTS, SLOT_TIME_UNKNOWN } from './clock';

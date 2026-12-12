@@ -67,6 +67,11 @@ catalog:
   # Privy's optional Solana peers, which its install guide adds for Solana
   # wallets. Their peer range is @solana/kit ^8.5.0.
   '@solana/kit': 8.6.0
+  # Wallet Standard for the emergency page. getWallets is 1.1.1 (3 Jun 2026).
+  # solana:signAndSendTransaction is 1.5.0 (10 Sep 2026). Both are the latest
+  # on npm. Checked on 12 Dec 2026.
+  '@wallet-standard/app': 1.1.1
+  '@solana/wallet-standard-features': 1.5.0
   '@solana-program/memo': 0.16.0
   '@solana-program/system': 0.16.0
   '@solana-program/token': 0.18.0
