@@ -10,6 +10,7 @@ import {
   type RouteBody as RouteBodyType,
 } from './route-schema';
 import type { SolPricePair } from './sol-amount';
+import { CLAIM_DEADLINE_MS } from '../gate/constants';
 import type { RouteInstruction, TradeAsk } from '../gate/spend-types';
 
 async function postJson<T>(
@@ -142,7 +143,7 @@ export async function claimAsk(
       },
       readError: claimRefusal,
     },
-    deps,
+    { ...deps, deadlineMs: deps.deadlineMs ?? CLAIM_DEADLINE_MS },
   );
   return outcome.kind === 'ok' ? outcome.value : 'lost';
 }

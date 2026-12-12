@@ -310,6 +310,28 @@ describe('the housekeeping job', () => {
       summary: { erasedAccounts: batch.erased, stuckAccounts: null },
     });
   });
+
+  it('erases accounts even when the settles never answer', async () => {
+    let release: () => void = () => undefined;
+    const erased = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const hang = (): Promise<number> => new Promise(() => undefined);
+    let calls = 0;
+    const { job } = setup({
+      settle: hang,
+      settleSwaps: hang,
+      settleClaims: hang,
+      eraseDue: () => {
+        calls += 1;
+        release();
+        return Promise.resolve({ erased: 1, failed: 0, overdue: 0 });
+      },
+    });
+    void job.run({});
+    await erased;
+    expect(calls).toBe(1);
+  });
 });
 
 describe('erasing in batches', () => {

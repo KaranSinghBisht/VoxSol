@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import type { Db } from '@voxsol/db';
 import { describe, expect, it } from 'vitest';
 import { runClaim, type ClaimInput } from '../server/claim-decide';
+import { answerClaim } from '../server/routes';
 import { pairNearPyth } from '../server/claim-pyth';
 
 const DB = {} as Db;
@@ -160,19 +160,116 @@ describe('deciding a claim', () => {
     expect(pairNearPyth({ price: 100n, conf: 0n, portfolio: 116n }, pyth)).toBe(false);
   });
 
-  it('reads Pyth the way the swap route does', () => {
-    const source = readFileSync(new URL('../server/claim-pyth.ts', import.meta.url), 'utf8');
-    expect(source).toContain('PYTH_SOL_USD_ACCOUNT');
-    expect(source).toContain('CLOCK_SYSVAR');
-    expect(source).toContain('readSolUsd');
-    expect(source).toContain('getMultipleAccounts');
+  it('refuses a pair whose confidence is wider than the server allows', () => {
+    const pyth = { price: 10_000n, conf: 0n };
+    expect(pairNearPyth({ price: 10_000n, conf: 101n, portfolio: 10_000n }, pyth)).toBe(false);
   });
 
-  it('is what the claim route calls', () => {
-    const source = readFileSync(new URL('../server/routes.ts', import.meta.url), 'utf8');
-    const claim = source.slice(source.indexOf('function allowanceClaim'));
-    expect(claim).toContain('runClaim');
-    expect(claim).not.toContain('claimAllowanceSignature');
-    expect(claim).not.toContain('allowanceRelease');
+  it('refuses a pair whose price plus confidence is more than 15% from Pyth', () => {
+    const pyth = { price: 10_000n, conf: 0n };
+    expect(pairNearPyth({ price: 11_400n, conf: 101n, portfolio: 11_400n }, pyth)).toBe(false);
+  });
+
+  it('accepts a pair just inside the confidence limit and the 15% band', () => {
+    const pyth = { price: 10_000n, conf: 0n };
+    expect(pairNearPyth({ price: 11_400n, conf: 100n, portfolio: 11_400n }, pyth)).toBe(true);
+    expect(pairNearPyth({ price: 10_000n, conf: 100n, portfolio: 10_000n }, pyth)).toBe(true);
+  });
+
+  it('writes nothing when the request has already ended', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let claims = 0;
+    let seen: AbortSignal | undefined;
+    const sol = { price: 100_000_000n, conf: 0n, portfolio: 100_000_000n };
+    const result = await runClaim(
+      DB,
+      'user',
+      {},
+      { ...INPUT, baseUnits: '1000000000', sol },
+      () =>
+        Promise.resolve({
+          kind: 'send',
+          from: null,
+          token: 'SOL',
+          amount: '102',
+          unit: 'inr',
+        }),
+      () => {
+        claims += 1;
+        return Promise.resolve('claimed');
+      },
+      (_env, signal) => {
+        seen = signal;
+        return Promise.resolve({ price: 100_000_000n, conf: 0n });
+      },
+      controller.signal,
+    );
+    expect(seen?.aborted).toBe(true);
+    expect(claims).toBe(0);
+    expect(result).toBe('request_gone');
+  });
+
+  it('writes nothing for a token ask when the request has already ended', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let claims = 0;
+    let pythReads = 0;
+    const result = await runClaim(
+      DB,
+      'user',
+      {},
+      INPUT,
+      () => Promise.resolve(waiting),
+      () => {
+        claims += 1;
+        return Promise.resolve('claimed');
+      },
+      () => {
+        pythReads += 1;
+        return Promise.resolve(null);
+      },
+      controller.signal,
+    );
+    expect(result).toBe('request_gone');
+    expect(claims).toBe(0);
+    expect(pythReads).toBe(0);
+  });
+});
+
+describe('the claim route', () => {
+  type Call = Parameters<typeof answerClaim>[0];
+
+  function callWith(signal: AbortSignal, logged: string[]): Call {
+    return {
+      db: DB,
+      user: { id: 'user' } as Call['user'],
+      input: { requestId: INPUT.requestId, signature: 'sig', baseUnits: '1000000' },
+      signal,
+      log: (event: string) => {
+        logged.push(event);
+      },
+    };
+  }
+
+  it('hands the request signal to the claim, and refuses with its code', async () => {
+    const ended = new AbortController();
+    ended.abort();
+    let seen: AbortSignal | undefined;
+    const logged: string[] = [];
+    const decide: typeof runClaim = (_db, _user, _env, _input, _read, _claim, _pyth, signal) => {
+      seen = signal;
+      return Promise.resolve('request_gone');
+    };
+    const answer = await answerClaim(callWith(ended.signal, logged), {}, decide);
+    expect(seen).toBe(ended.signal);
+    expect(answer).toEqual({ ok: false, error: 'request_gone' });
+    expect(logged).toEqual(['allowance.claim']);
+  });
+
+  it('answers a stored claim with its outcome', async () => {
+    const decide: typeof runClaim = () => Promise.resolve('claimed');
+    const answer = await answerClaim(callWith(new AbortController().signal, []), {}, decide);
+    expect(answer).toEqual({ ok: true, status: 200, body: { outcome: 'claimed' } });
   });
 });

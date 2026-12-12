@@ -301,9 +301,13 @@ describe('releasing an allowance claim', () => {
     for (const item of made) await ageAllowanceClaim(database, item.id, 61);
     expect(await listUnpaidAllowanceClaims(database.app, user.id)).toEqual([]);
     const aged = await listEveryUnpaidAllowanceClaim(database.app);
-    for (const item of made) {
+    const oldest = made.slice(0, 3);
+    for (const item of oldest) {
       expect(aged.some((row) => row.signature === item.sig && row.userId === user.id)).toBe(true);
     }
+    const newest = made[3];
+    if (newest === undefined) throw new Error('four claims');
+    expect(aged.some((row) => row.signature === newest.sig)).toBe(false);
     for (let index = 0; index < 51; index += 1) {
       const other = await newUser(database.app);
       const otherGrant = await proposeGrant(database.app, other.id);
@@ -319,8 +323,51 @@ describe('releasing an allowance claim', () => {
     }
     const job = await listEveryUnpaidAllowanceClaim(database.app);
     expect(job).toHaveLength(50);
-    for (const item of made) {
+    for (const item of oldest) {
       expect(job.some((row) => row.signature === item.sig)).toBe(true);
     }
+    expect(job.some((row) => row.signature === newest.sig)).toBe(false);
+  });
+
+  it('still proves another user when one user has sixty claims that never prove', async () => {
+    const heavy = await newUser(database.app);
+    const grant = await proposeGrant(database.app, heavy.id);
+    const heavyIds: { id: string; sig: string }[] = [];
+    for (let index = 0; index < 60; index += 1) {
+      // Ten asks in an hour is the limit, so each ten leave the hour before the next ten.
+      if (index > 0 && index % 10 === 0) {
+        for (const item of heavyIds.slice(index - 10, index)) {
+          await ageAgentRequest(database, item.id, 61);
+        }
+      }
+      const created = await createAgentRequest(database.app, heavy.id, {
+        ...ASKED_SWAP,
+        grantId: grant.id,
+        clientName: 'Claude',
+      });
+      const sig = signature(`crowd:${created.id}`);
+      expect(await claimAllowanceSignature(database.app, heavy.id, created.id, sig, '1')).toBe(
+        'claimed',
+      );
+      // Eleven minutes expires the ask, so another can be stored. The claim time stays.
+      await ageAgentRequest(database, created.id, 11);
+      heavyIds.push({ id: created.id, sig });
+    }
+    for (const item of heavyIds) await ageAllowanceClaim(database, item.id, 500);
+    const light = await newUser(database.app);
+    const lightGrant = await proposeGrant(database.app, light.id);
+    const created = await createAgentRequest(database.app, light.id, {
+      ...ASKED_SWAP,
+      grantId: lightGrant.id,
+      clientName: 'Claude',
+    });
+    const lightSig = signature(`light:${created.id}`);
+    expect(await claimAllowanceSignature(database.app, light.id, created.id, lightSig, '1')).toBe(
+      'claimed',
+    );
+    await ageAllowanceClaim(database, created.id, 200);
+    const run = await listEveryUnpaidAllowanceClaim(database.app);
+    expect(run.filter((row) => row.userId === heavy.id)).toHaveLength(3);
+    expect(run.some((row) => row.signature === lightSig && row.userId === light.id)).toBe(true);
   });
 });

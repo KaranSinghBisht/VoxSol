@@ -24,11 +24,18 @@ import {
   type Settled,
   type SignedSpend,
 } from './offer-send';
-import type { PayOffer, TradeOffer } from './offer-props';
 import type { SolPricePair } from './sol-amount';
 
 function current(held: Bag, generation: number): boolean {
   return held.live && held.generation === generation;
+}
+
+/** A flight that outlived its sheet must not leave the next person stuck on it. */
+function leaveStale(held: Bag, sets: OfferSets, generation: number): boolean {
+  if (current(held, generation)) return false;
+  held.busy = false;
+  if (held.machine?.phase === 'signing') sets.machine(null);
+  return true;
 }
 
 /** A fresh read. A direct property check would stay narrowed across an await. */
@@ -137,16 +144,14 @@ function hear(held: Bag, next: SpendResult, sets: OfferSets): void {
 }
 
 /**
- * The ask, the form, and the deps this tap will use. Read once, before the
- * signature, so a later edit of the sheet cannot change the claim or the send.
+ * The ask and the deps this tap will use. Read once, before the signature,
+ * so a later edit of the sheet cannot change the claim or the send.
  */
 interface TapShot {
   readonly deps: SpendDeps;
   readonly chain: BrowserChain | null;
   readonly stored: StoredAsk;
   readonly target: ClaimTarget | null;
-  readonly pay: PayOffer | null;
-  readonly trade: TradeOffer | null;
   readonly userId: string;
 }
 
@@ -159,8 +164,6 @@ function shotOf(held: Bag): TapShot | null {
     chain: held.chain,
     stored,
     target: pinnedTarget(held),
-    pay: held.pay,
-    trade: held.trade,
     userId: held.userId,
   };
 }
@@ -215,7 +218,7 @@ async function after(
   const flight = { posted: false };
   try {
     const signed = await pending;
-    if (!current(held, armed.generation)) return;
+    if (leaveStale(held, sets, armed.generation)) return;
     if (!signed.ok) {
       held.busy = false;
       if (signed.failure !== 'withheld') failClosed(held, sets);
@@ -223,7 +226,7 @@ async function after(
     }
     await broadcast(held, sets, signed.value, armed, flight, shot);
   } catch {
-    if (!current(held, armed.generation)) return;
+    if (leaveStale(held, sets, armed.generation)) return;
     held.busy = false;
     if (thrownAfterSend(flight.posted) === 'cannot_tell') {
       cannotTell(shot, sets);
@@ -279,7 +282,7 @@ async function broadcast(
       flight.posted = true;
     },
   });
-  if (!current(held, armed.generation)) return;
+  if (leaveStale(held, sets, armed.generation)) return;
   held.busy = false;
   settle(held, shot, sets, outcome);
 }
@@ -417,10 +420,13 @@ async function readySigner(
 }
 
 async function openSheet(held: Bag, sets: OfferSets, signal: AbortSignal): Promise<void> {
+  // The ask and the form are taken together, before the device key loads.
+  // A later form would claim this ask for a payment the proof does not match.
   const requestId = held.requestId;
-  const input = await readySigner(held, sets, signal);
-  if (input === null) return;
-  const prepared = await prepareSpend(input);
+  const form = lookInput(held, signal);
+  const ready = await readySigner(held, sets, signal);
+  if (ready === null || form === null) return;
+  const prepared = await prepareSpend(form);
   if (!going(held, signal)) return;
   if (prepared === null) {
     sets.sentence('notSent');

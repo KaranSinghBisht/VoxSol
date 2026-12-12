@@ -163,6 +163,8 @@ export async function releaseAllowanceClaim(
 const READ_CAP = 3;
 /** The daily job proves at most this many unpaid claims, oldest first, including older ones. */
 const JOB_CAP = 50;
+/** At most this many unpaid claims from one user in a daily run, so one user cannot fill it. */
+const PER_USER = 3;
 
 async function recentUnpaid(db: Queryable, userId: string): Promise<UnpaidClaim[]> {
   const rows = await db`
@@ -180,10 +182,15 @@ async function recentUnpaid(db: Queryable, userId: string): Promise<UnpaidClaim[
 
 async function oldestUnpaid(db: Queryable): Promise<UnpaidClaim[]> {
   const rows = await db`
-    select user_id, allowance_signature as signature
-    from voxsol.agent_requests
-    where allowance_signature is not null and allowance_paid_at is null
-      and status = 'pending' and proposal_id is null
+    select user_id, signature
+    from (
+      select user_id, allowance_signature as signature, allowance_claimed_at, id,
+        row_number() over (partition by user_id order by allowance_claimed_at, id) as n
+      from voxsol.agent_requests
+      where allowance_signature is not null and allowance_paid_at is null
+        and status = 'pending' and proposal_id is null
+    ) ranked
+    where n <= ${PER_USER}
     order by allowance_claimed_at, id
     limit ${JOB_CAP}
   `;
@@ -199,7 +206,7 @@ export async function listUnpaidAllowanceClaims(
   return guard(() => recentUnpaid(db, id));
 }
 
-/** The oldest unpaid claims, at most fifty, for the daily job. Claims older than an hour are included. */
+/** The oldest unpaid claims for the daily job, at most three per user and fifty in all. */
 export async function listEveryUnpaidAllowanceClaim(db: Queryable): Promise<UnpaidClaim[]> {
   return guard(() => oldestUnpaid(db));
 }

@@ -174,17 +174,19 @@ export interface BroadcastRecord {
 
 /**
  * Marks the permit spent: a second submit cannot send it again, and is told
- * the first did (`already_sent`). One signed too long ago (SEND_WITHIN_MS)
- * is `stale`, and is not marked.
+ * the first did (`already_sent`). One signed too long ago is `stale`, and is
+ * not marked. withinMs is SEND_WITHIN_MS, or less when a claim still has to
+ * finish before these bytes go out.
  */
 export function takeForBroadcast(
   permit: AllowancePermit,
+  withinMs: number = SEND_WITHIN_MS,
 ): BroadcastRecord | 'stale' | 'already_sent' | 'not_checked' {
   const record = permits.get(permit);
   if (record === undefined) return 'not_checked';
   if (record.spent) return 'already_sent';
   const atMs = record.now();
-  if (atMs > record.mintedAtMs + SEND_WITHIN_MS) return 'stale';
+  if (atMs > record.mintedAtMs + withinMs) return 'stale';
   record.spent = true;
   return {
     operation: record.operation,

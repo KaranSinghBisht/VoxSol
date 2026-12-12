@@ -2,9 +2,10 @@ import { getBase64Decoder, type Address } from '@solana/kit';
 import { chainVerdict, type ChainVerdict } from '@/features/send/send-follow-view';
 import { LIFE_LAG_BLOCKS } from '@/features/send/send-state';
 import { postRemembered, rememberSignature, type BroadcastResult } from './broadcast';
+import { CLAIM_DEADLINE_MS, JOURNAL_WAIT_MS, SEND_WITHIN_MS } from './constants';
 import { SETTLED } from './follow';
 import type { Journal, JournalEntry } from './journal';
-import type { Delay } from './journal-wait';
+import { journalAnswer, type Delay } from './journal-wait';
 import { permitKnown, readSignedPermit, takeForBroadcast, type AllowancePermit } from './permit';
 import type { AllowanceChain, SentAllowance } from './types';
 
@@ -76,7 +77,7 @@ async function openSigned(
   if (!permitKnown(input.permit)) return { ok: false, code: 'not_checked' };
   const signed = await readSignedPermit(input.permit, input.signed);
   if (signed === null) return { ok: false, code: 'changed_after_signing' };
-  const record = takeForBroadcast(input.permit);
+  const record = takeForBroadcast(input.permit, sendWindow(input));
   if (typeof record === 'string') return { ok: false, code: record };
   const signature = signed.signature;
   return {
@@ -97,12 +98,16 @@ async function claimHeld(input: SubmitInput, signature: string): Promise<ClaimHo
   }
 }
 
+/** An ask keeps the full send life only when nothing has to be claimed first. */
+function sendWindow(input: SubmitInput): number {
+  if (input.claim === undefined) return SEND_WITHIN_MS;
+  return SEND_WITHIN_MS - JOURNAL_WAIT_MS - CLAIM_DEADLINE_MS;
+}
+
 async function dropRow(input: SubmitInput, signature: string): Promise<void> {
-  try {
-    await input.journal.remove(signature);
-  } catch {
-    // A row that stays blocks a second payment until a follow can read it.
-  }
+  // A delete that throws or never answers must not hold the spend lock.
+  // The row then stays until a follow can read it.
+  await journalAnswer(() => input.journal.remove(signature), input.delay);
 }
 
 /** Nothing was posted. The row stays so a follow can end it once the blockhash dies. */

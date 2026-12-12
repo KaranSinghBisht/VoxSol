@@ -1,5 +1,6 @@
 import { getAddressDecoder } from '@solana/kit';
 import type { BrowserChain } from '@/features/chain/browser-chain';
+import { callRpc, type ChainResult } from '@/features/chain/json-rpc';
 import { describe, expect, it } from 'vitest';
 import { allowanceJournal } from '../gate/journal';
 import type { AllowancePermit } from '../gate/permit';
@@ -166,5 +167,76 @@ describe('claiming inside a broadcast', () => {
     );
     expect(result).toBe('confirmed');
     expect((await journal.get('user')).status).toBe('empty');
+  });
+});
+
+/** The three shapes sendTransaction returns when the node may already have the bytes. */
+async function produced(kind: 'unreachable' | 'http' | 'processed'): Promise<ChainResult<string>> {
+  const fetchImpl: typeof fetch = () => {
+    if (kind === 'unreachable') return Promise.reject(new Error('timed out'));
+    if (kind === 'http') return Promise.resolve(new Response('down', { status: 500 }));
+    return Promise.resolve(
+      Response.json({
+        jsonrpc: '2.0',
+        id: 1,
+        error: { code: -32002, message: 'Transaction already processed' },
+      }),
+    );
+  };
+  return callRpc(
+    ['https://rpc.test'],
+    'sendTransaction',
+    ['wire', { encoding: 'base64', skipPreflight: false, preflightCommitment: 'confirmed' }],
+    { fetch: fetchImpl, pause: () => Promise.resolve() },
+  );
+}
+
+describe('a send the node may already have', () => {
+  it.each([
+    ['unreachable', 'unreachable'],
+    ['a 5xx', 'http'],
+    ['already processed', 'processed'],
+  ] as const)('follows the signature when sendTransaction came back %s', async (_label, kind) => {
+    const posted = await produced(kind);
+    expect(posted.ok).toBe(false);
+    const seen: string[] = [];
+    const chain = {
+      getSignatureStatus: (signature: string) => {
+        seen.push(signature);
+        return Promise.resolve({
+          ok: true,
+          value: { value: { state: 'finalized', failed: false }, contextSlot: 1n, source: 'a' },
+        });
+      },
+      getFinalizedPoint: () =>
+        Promise.resolve({
+          ok: true,
+          value: { value: { height: 0n }, contextSlot: 1n, source: 'a' },
+        }),
+      historyWindow: () => 10_000n,
+    } as unknown as BrowserChain;
+    const journal = allowanceJournal(() => memoryDatabase().factory);
+    const result = await sendSigned(
+      deps(journal),
+      chain,
+      signed,
+      null,
+      new AbortController().signal,
+      {
+        readSignature: () => Promise.resolve({ signature: SIG }),
+        mark: () => Promise.resolve('marked'),
+        submit: () =>
+          Promise.resolve({
+            ok: true,
+            sent: sent(),
+            journaled: true,
+            accepted: false,
+            rejected: false,
+          }),
+      },
+    );
+    expect(result).toBe('confirmed');
+    expect(result).not.toBe('not_sent');
+    expect(seen).toEqual([SIG]);
   });
 });

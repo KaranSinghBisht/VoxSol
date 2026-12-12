@@ -130,3 +130,19 @@ export const SEND_WITHIN_MS = 28_000;
 
 /** Nothing waits longer than this for IndexedDB, which in some browsers never answers. */
 export const JOURNAL_WAIT_MS = 2_000;
+
+/**
+ * How long the claim call may take when a pay or a trade has an ask.
+ * The journal may use JOURNAL_WAIT_MS and this call may use this long, and
+ * both have to finish inside SEND_WITHIN_MS. The bytes die about 32 seconds
+ * after the blockhash (150 blocks at about 218 ms). Ten seconds, the usual
+ * API deadline, plus the 15 seconds allowed for signing, would use almost
+ * the whole 28 seconds, so a slow claim would either refuse a real tap or
+ * send bytes that can no longer land. Four seconds covers one same-origin
+ * POST and a token refresh. A slower claim is lost: the row stays and
+ * nothing is sent. The server may still have stored it, and then the ask
+ * stays claimed by a signature that never went out until the server
+ * releases it ten minutes on, which is the ask's whole life. The server's
+ * Pyth read is held to CLAIM_PYTH_DEADLINE_MS so the route answers in time.
+ */
+export const CLAIM_DEADLINE_MS = 4_000;

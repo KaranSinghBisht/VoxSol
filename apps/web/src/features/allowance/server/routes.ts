@@ -14,7 +14,7 @@ import { reportConfigProblem } from '@/features/portfolio/server/config-report';
 import { readPortfolioKeys } from '@/features/portfolio/server/env';
 import { sharedJupiterLimiter } from '@/features/swap/server/live-deps';
 import type { ServerLog } from '@/observability/server-log';
-import { answerOk, refuse, type JsonBody } from '@/server/route-answers';
+import { answerOk, refuse, type JsonBody, type RouteAnswer } from '@/server/route-answers';
 import type { ScreenAddresses } from '@/server/route-screening';
 import { screenWithStoredList } from '@/server/route-screening';
 import { writeRoute, type UserRoute } from '@/server/user-route';
@@ -170,6 +170,40 @@ export function allowanceAnswered(env: EnvSource = process.env): UserRoute {
   });
 }
 
+type ClaimCall = Pick<
+  AllowanceCall<z.output<typeof ClaimRequest>>,
+  'db' | 'user' | 'input' | 'signal' | 'log'
+>;
+
+/**
+ * The claim route's work. The request's signal goes to runClaim, so a
+ * request that has ended reads no more and writes no claim.
+ */
+export async function answerClaim(
+  call: ClaimCall,
+  env: EnvSource,
+  decide = runClaim,
+): Promise<RouteAnswer<AllowanceError>> {
+  const result = await decide(
+    call.db,
+    call.user.id,
+    env,
+    {
+      requestId: call.input.requestId,
+      signature: call.input.signature,
+      baseUnits: call.input.baseUnits,
+      sol: solPair(call.input.sol),
+    },
+    undefined,
+    undefined,
+    undefined,
+    call.signal,
+  );
+  if (result === 'claimed' || result === 'already') return answerOk({ outcome: result });
+  call.log('allowance.claim', { code: result });
+  return refuse(result);
+}
+
 /** POST /api/allowance/claim. Stores the signature and the base units before broadcast. */
 export function allowanceClaim(env: EnvSource = process.env): UserRoute {
   return writeRoute<z.output<typeof ClaimRequest>, undefined, AllowanceError>({
@@ -180,16 +214,6 @@ export function allowanceClaim(env: EnvSource = process.env): UserRoute {
     input: ClaimRequest,
     screening: 'none',
     idempotency: 'none',
-    handle: async (call) => {
-      const result = await runClaim(call.db, call.user.id, env, {
-        requestId: call.input.requestId,
-        signature: call.input.signature,
-        baseUnits: call.input.baseUnits,
-        sol: solPair(call.input.sol),
-      });
-      if (result === 'claimed' || result === 'already') return answerOk({ outcome: result });
-      call.log('allowance.claim', { code: result });
-      return refuse(result);
-    },
+    handle: (call) => answerClaim(call, env),
   });
 }

@@ -52,10 +52,14 @@ async function settleRows(
   db: Db,
   rows: readonly UnpaidClaim[],
   options: ServerRpcOptions,
+  finished: () => boolean = () => false,
 ): Promise<number> {
   const chain = createServerChain(options);
   let count = 0;
-  for (const row of rows) count += await oneClaim(db, row, chain, options);
+  for (const row of rows) {
+    if (finished()) break;
+    count += await oneClaim(db, row, chain, options);
+  }
   return count;
 }
 
@@ -75,9 +79,27 @@ export async function settleUserClaims(
   return settleRows(db, await listUnpaidAllowanceClaims(db, userId), options);
 }
 
+/**
+ * No new claim starts after this much of the daily job. A claim already
+ * started finishes. Sends and swaps may each use 120 seconds and this route
+ * may run 300, so fifty reads at about eight seconds each would run past
+ * that limit. Forty seconds keeps this step short, but it does not make the
+ * whole run fit: in a long Helius outage the items already started can
+ * still carry the run past 300 seconds. Erasure runs before the settles so
+ * it is never the step that is cut off. The inbox pass is capped at three
+ * and does not use this budget.
+ */
+export const CLAIMS_BUDGET_MS = 40_000;
+
 /** The same pass for every user, from the daily job. */
-export async function settleAllClaims(db: Db, env: EnvSource): Promise<number> {
+export async function settleAllClaims(
+  db: Db,
+  env: EnvSource,
+  elapsed: () => number = () => performance.now(),
+): Promise<number> {
   const options = rpcOf(env);
   if (options === null) return 0;
-  return settleRows(db, await listEveryUnpaidAllowanceClaim(db), options);
+  const started = elapsed();
+  const rows = await listEveryUnpaidAllowanceClaim(db);
+  return settleRows(db, rows, options, () => elapsed() - started > CLAIMS_BUDGET_MS);
 }

@@ -141,10 +141,12 @@ export interface HousekeepingSteps {
 
 /**
  * Expires overdue proposals, deletes app logs past 180 days, idempotency
- * keys past a day and the Claude connection's dead rows, settles
- * submitted sends and swaps the chain has decided, and erases accounts
- * that asked at least 7 days ago. Each step runs even if another failed,
- * and all are safe to repeat: a second run finds nothing left to do.
+ * keys past a day and the Claude connection's dead rows, then erases
+ * accounts that asked at least 7 days ago, then settles submitted sends,
+ * swaps, and claims. Erasure is a promise to the person, so it runs before
+ * the settles, which come back the next day. A settle that never answers
+ * must not hold erasure back. Each step runs even if another failed, and
+ * all are safe to repeat: a second run finds nothing left to do.
  */
 export function housekeepingJob(deps: HousekeepingDeps = DEFAULTS): Job {
   return {
@@ -157,12 +159,12 @@ export function housekeepingJob(deps: HousekeepingDeps = DEFAULTS): Job {
       const pruned = await step(() => deps.prune(access.db));
       const prunedKeys = await step(() => deps.pruneKeys(access.db));
       const prunedOAuth = await step(() => deps.pruneOAuth(access.db));
+      const { erased, stuck } = await eraseSteps(() => deps.eraseDue(access.db));
       const settled = await step(() => deps.settle(access.db, env));
       const settledSwaps = await step(() => deps.settleSwaps(access.db, env));
       const settledClaims = await step(() => deps.settleClaims(access.db, env));
       const expiredAgentRequests = await step(() => deps.expireAgentRequests(access.db));
       const prunedAgentRequests = await step(() => deps.pruneAgentRequests(access.db));
-      const { erased, stuck } = await eraseSteps(() => deps.eraseDue(access.db));
       return housekeepingOutcome({
         expired,
         pruned,

@@ -8,6 +8,7 @@ import { callRpc, type ChainResult } from '@/features/chain/json-rpc';
 import { readBalances } from '../balances';
 import type { DeviceKeySigner } from '../device/status';
 import { allowanceJournal, gatePay, sameSpend, submitSpend, type SpendDeps } from '../gate';
+import { CLAIM_DEADLINE_MS, JOURNAL_WAIT_MS, SEND_WITHIN_MS } from '../gate/constants';
 import type { SpendLoaded } from '../gate/spend-types';
 import { settleSignature } from '../spend/offer-send';
 import { signDevice } from '@/features/signing/sign-device';
@@ -47,10 +48,14 @@ async function loadSpend(beta: Beta): Promise<SpendLoaded> {
   };
 }
 
-function opened(beta: Beta, load: () => Promise<SpendLoaded | null> = () => loadSpend(beta)) {
+function opened(
+  beta: Beta,
+  load: () => Promise<SpendLoaded | null> = () => loadSpend(beta),
+  now: () => number = () => NOW,
+) {
   const chain = spendChainOf(beta.svm);
   const journal = allowanceJournal(() => memoryDatabase().factory);
-  const deps: SpendDeps = { userId: 'user', journal, now: () => NOW, chain, load };
+  const deps: SpendDeps = { userId: 'user', journal, now, chain, load };
   return { chain, journal, deps };
 }
 
@@ -72,9 +77,9 @@ function deviceSigner(device: KeyPairSigner): DeviceKeySigner {
   };
 }
 
-async function signedPay() {
+async function signedPay(now: () => number = () => NOW) {
   const beta = await setUpBeta();
-  const { chain, journal, deps } = opened(beta);
+  const { chain, journal, deps } = opened(beta, () => loadSpend(beta), now);
   const ask = payAsk(beta, DOLLAR);
   const first = await gatePay(deps, ask);
   if (!first.ok) throw new Error(chain.lastFailure());
@@ -317,15 +322,152 @@ describe('a send the node may already have', () => {
       ) as { Allowance: { spend: { cannotTellPay: string; notSent: string } } };
       expect(words.Allowance.spend.cannotTellPay).toContain('We cannot tell yet');
       expect(words.Allowance.spend.notSent).toBe('Nothing was sent.');
-      const actions = readFileSync(new URL('../spend/offer-actions.ts', import.meta.url), 'utf8');
-      const settle = actions.slice(
-        actions.indexOf('function settle('),
-        actions.indexOf('function hear('),
-      );
-      expect(settle).toContain('sentenceOf(outcome, role)');
       expect((await ready.journal.get('user')).status).toBe('empty');
     },
   );
+
+  it('keeps the row when the claim throws, and sends nothing', async () => {
+    const ready = await signedPay();
+    let sends = 0;
+    const sent = await submitSpend(memoryLocks(), {
+      permit: ready.permit,
+      signed: ready.bytes,
+      userId: 'user',
+      chain: {
+        ...ready.chain,
+        sendTransaction: () => {
+          sends += 1;
+          return Promise.resolve({ ok: true as const, value: 'nope' });
+        },
+      },
+      journal: ready.journal,
+      delay: hang,
+      deviceAddress: () => Promise.resolve(ready.permit.summary.signer),
+      claim: () => Promise.reject(new Error('claim broke')),
+    });
+    expect(sent.ok).toBe(true);
+    if (!sent.ok) return;
+    expect(sent.accepted).toBe(false);
+    expect(sent.rejected).toBe(false);
+    expect(sends).toBe(0);
+    expect((await ready.journal.get('user')).status).not.toBe('empty');
+  });
+
+  it('gives request_gone when a refused claim delete never answers, and the lock is free', async () => {
+    const ready = await signedPay();
+    let wrote = false;
+    const delay = () => (wrote ? Promise.resolve() : new Promise<void>(() => undefined));
+    const journal = {
+      get: (userId: string) => ready.journal.get(userId),
+      put: (entry: Parameters<typeof ready.journal.put>[0]) =>
+        ready.journal.put(entry).then(() => {
+          wrote = true;
+        }),
+      remove: () => new Promise<boolean>(() => undefined),
+    };
+    const locks = memoryLocks();
+    const sent = await submitSpend(locks, {
+      permit: ready.permit,
+      signed: ready.bytes,
+      userId: 'user',
+      chain: {
+        ...ready.chain,
+        sendTransaction: () => Promise.resolve({ ok: true as const, value: 'nope' }),
+      },
+      journal,
+      delay,
+      deviceAddress: () => Promise.resolve(ready.permit.summary.signer),
+      claim: () => Promise.resolve('refused'),
+    });
+    expect(sent).toEqual({ ok: false, code: 'request_gone' });
+    const again = await submitSpend(locks, {
+      permit: ready.permit,
+      signed: ready.bytes,
+      userId: 'user',
+      chain: ready.chain,
+      journal,
+      delay: hang,
+      deviceAddress: () => Promise.resolve(ready.permit.summary.signer),
+      claim: () => Promise.resolve('claimed'),
+    });
+    expect(again).toEqual({ ok: false, code: 'unresolved_journal' });
+  });
+
+  it('takes an ask only while the claim can still finish, and still sends a payment with no ask', async () => {
+    const limit = SEND_WITHIN_MS - JOURNAL_WAIT_MS - CLAIM_DEADLINE_MS;
+    let at = NOW;
+    const edge = await signedPay(() => at);
+    at = NOW + limit;
+    let sends = 0;
+    const taken = await submitSpend(memoryLocks(), {
+      permit: edge.permit,
+      signed: edge.bytes,
+      userId: 'user',
+      chain: {
+        ...edge.chain,
+        sendTransaction: () => {
+          sends += 1;
+          return Promise.resolve({ ok: true as const, value: 'posted' });
+        },
+      },
+      journal: edge.journal,
+      delay: hang,
+      deviceAddress: () => Promise.resolve(edge.permit.summary.signer),
+      claim: () => Promise.resolve('claimed'),
+    });
+    expect(taken.ok).toBe(true);
+    if (!taken.ok) return;
+    expect(taken.accepted).toBe(true);
+    expect(sends).toBe(1);
+
+    at = NOW;
+    const late = await signedPay(() => at);
+    at = NOW + limit + 1;
+    let lateSends = 0;
+    let claims = 0;
+    const refused = await submitSpend(memoryLocks(), {
+      permit: late.permit,
+      signed: late.bytes,
+      userId: 'user',
+      chain: {
+        ...late.chain,
+        sendTransaction: () => {
+          lateSends += 1;
+          return Promise.resolve({ ok: true as const, value: 'posted' });
+        },
+      },
+      journal: late.journal,
+      delay: hang,
+      deviceAddress: () => Promise.resolve(late.permit.summary.signer),
+      claim: () => {
+        claims += 1;
+        return Promise.resolve('claimed');
+      },
+    });
+    expect(refused).toEqual({ ok: false, code: 'stale' });
+    expect(lateSends).toBe(0);
+    expect(claims).toBe(0);
+    expect((await late.journal.get('user')).status).toBe('empty');
+    const open = await submitSpend(memoryLocks(), {
+      permit: late.permit,
+      signed: late.bytes,
+      userId: 'user',
+      chain: {
+        ...late.chain,
+        sendTransaction: () => {
+          lateSends += 1;
+          return Promise.resolve({ ok: true as const, value: 'posted' });
+        },
+      },
+      journal: late.journal,
+      delay: hang,
+      deviceAddress: () => Promise.resolve(late.permit.summary.signer),
+    });
+    expect(open.ok).toBe(true);
+    if (!open.ok) return;
+    expect(open.accepted).toBe(true);
+    expect(lateSends).toBe(1);
+  });
 
   it('has no browser path that releases a claim', () => {
     const route = new URL('../../../app/api/allowance/release/route.ts', import.meta.url);

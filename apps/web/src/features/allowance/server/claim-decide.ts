@@ -25,7 +25,7 @@ type WriteClaim = (
   baseUnits: string,
 ) => Promise<'claimed' | 'already' | 'gone'>;
 
-type ReadPyth = (env: EnvSource) => Promise<SolUsdPrice | null>;
+type ReadPyth = (env: EnvSource, signal?: AbortSignal) => Promise<SolUsdPrice | null>;
 
 function solRupeeAsk(ask: WaitingAsk): boolean {
   const symbol = ask.kind === 'swap' ? ask.from : ask.token;
@@ -38,11 +38,13 @@ async function pythAllows(
   sol: SolPricePair | null,
   env: EnvSource,
   readPyth: ReadPyth,
+  signal?: AbortSignal,
 ): Promise<boolean> {
   if (!solRupeeAsk(ask)) return true;
   if (sol === null) return false;
-  const pyth = await readPyth(env);
-  return pyth !== null && pairNearPyth(sol, pyth);
+  const pyth = await readPyth(env, signal);
+  if (signal?.aborted === true || pyth === null) return false;
+  return pairNearPyth(sol, pyth);
 }
 
 /** The pair the browser pinned, or null when the ask is not priced in SOL rupees. */
@@ -68,13 +70,16 @@ export async function runClaim(
   read: ReadAsk = readWaitingAsk,
   claim: WriteClaim = claimAllowanceSignature,
   readPyth: ReadPyth = readServerSolUsd,
+  signal?: AbortSignal,
 ): Promise<ClaimAnswer> {
   if (aiPausedByApp(env)) return 'request_paused';
   const ask = await read(db, userId, input.requestId);
   if (ask === null || !unitsMatchClaim(ask, BigInt(input.baseUnits), input.sol)) {
     return 'request_gone';
   }
-  if (!(await pythAllows(ask, input.sol, env, readPyth))) return 'request_gone';
+  if (!(await pythAllows(ask, input.sol, env, readPyth, signal))) return 'request_gone';
+  // The browser has already counted an ended request as lost. Do not store it.
+  if (signal?.aborted === true) return 'request_gone';
   const result = await claim(db, userId, input.requestId, input.signature, input.baseUnits);
   return result === 'gone' ? 'request_gone' : result;
 }

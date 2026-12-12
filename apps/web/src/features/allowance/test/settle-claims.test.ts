@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Db } from '@voxsol/db';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerRpcError } from '@/features/chain/server/server-rpc';
-import { settleAllClaims, settleUserClaims } from '../server/settle-claims';
+import { CLAIMS_BUDGET_MS, settleAllClaims, settleUserClaims } from '../server/settle-claims';
 
 const listUnpaid = vi.hoisted(() => vi.fn());
 const listEvery = vi.hoisted(() => vi.fn());
@@ -107,6 +107,44 @@ describe('settling unpaid claims', () => {
     prove.mockResolvedValue('unproven');
     expect(await settleAllClaims(DB, { HELIUS_API_KEY: 'k' })).toBe(0);
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start another claim once the daily budget has passed', async () => {
+    readPortfolioKeys.mockReturnValue(KEYS);
+    listEvery.mockResolvedValue([ROW, { userId: 'other', signature: 'sig2' }]);
+    let now = 0;
+    let reads = 0;
+    createServerChain.mockReturnValue({
+      signatureStatus: () => {
+        reads += 1;
+        now = CLAIMS_BUDGET_MS + 1;
+        return Promise.resolve({ state: 'pending' });
+      },
+    });
+    const count = await settleAllClaims(DB, { HELIUS_API_KEY: 'k' }, () => now);
+    expect(reads).toBe(1);
+    expect(count).toBe(0);
+  });
+
+  it('starts a claim 39 seconds into the job, and none after 40', async () => {
+    readPortfolioKeys.mockReturnValue(KEYS);
+    listEvery.mockResolvedValue([
+      ROW,
+      { userId: 'second', signature: 'sig2' },
+      { userId: 'third', signature: 'sig3' },
+    ]);
+    const clock = [39_000, 41_000];
+    let now = 0;
+    let reads = 0;
+    createServerChain.mockReturnValue({
+      signatureStatus: () => {
+        now = clock[reads] ?? now;
+        reads += 1;
+        return Promise.resolve({ state: 'pending' });
+      },
+    });
+    await settleAllClaims(DB, { HELIUS_API_KEY: 'k' }, () => now);
+    expect(reads).toBe(2);
   });
 
   it('skips a signature the node cannot answer', async () => {
