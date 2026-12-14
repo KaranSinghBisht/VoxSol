@@ -14,7 +14,7 @@ The Solana wallet you can talk to in English, Hindi or Hinglish, and safely hand
 - AI agents can only spend from an allowance whose limits the blockchain enforces.
 - The model never produces addresses or raw transactions. It returns a typed intent, and code builds the transaction.
 
-Status: the invite-only beta is live at [voxsol.app](https://voxsol.app). Signing in, the portfolio, receiving, sending, swaps and Activity work; voice, the Claude connection and the AI allowance come next. See [PROGRESS.md](PROGRESS.md).
+Status: the invite-only beta is live at [voxsol.app](https://voxsol.app). Signing in, the portfolio, receiving, sending, swaps and Activity work. Voice, the Claude connection and the AI allowance are built and switched off: the allowance waits for an outside review of its limits, and the other two for tests with real phones and real Claude accounts. See [PROGRESS.md](PROGRESS.md).
 
 ## Monorepo layout
 
@@ -27,6 +27,7 @@ Status: the invite-only beta is live at [voxsol.app](https://voxsol.app). Signin
 | `packages/commands`       | A rule-based parser from Hindi, English and Hinglish commands to typed intents, with its evaluation set                                                        |
 | `packages/db`             | The Postgres schema and queries: users, the signed address book, proposals, the ledger, the hash-chained audit log, the sanctions list                         |
 | `packages/allowance`      | The AI allowance on Swig: hand-written instruction builders and tests that run the real program (see its README for the findings)                              |
+| `apps/emergency`          | A static page for the day voxsol.app is down or not trusted: stop the AI and bring an allowance's money home with your own wallet                              |
 
 ## Run it locally
 
@@ -63,7 +64,7 @@ The beta runs at https://voxsol.app and is invite-only: an allowlist in Privy de
 - **Hosting.** Vercel builds `apps/web` from the `v2` branch (`main` after launch). A production build goes live only after both CI jobs on GitHub have passed for the same commit: the main job, and the database race tests on a real Postgres. Functions run in Mumbai (`bom1`) on Node 22.
 - **Environment.** Production has six variables, set in Vercel and nowhere else: `NEXT_PUBLIC_PRIVY_APP_ID` (the production Privy app, separate from the development one), `SITE_ORIGIN` (`https://voxsol.app`, the only origin a state-changing request may come from) and the secrets `HELIUS_API_KEY`, `JUPITER_API_KEY`, `CRON_SECRET` (the daily jobs answer only to it) and `DATABASE_URL` (the app's own database login, never the owner's). The Privy app secret is deliberately not set: the server checks sign-ins against Privy's public keys and needs no secret. Preview builds have no variables, so they show a setup notice and sign nobody in. `apps/web/.env.example` documents every variable.
 - **Daily jobs.** Vercel runs three (`apps/web/vercel.json`): the sanctions list refresh, a check of the beta tokens' issuer powers, and clean-up.
-- **Two switches, both off.** The Claude connection (`MCP_ENABLED`) and voice (`VOICE_ENABLED`, with a provider key) answer 404 until their variables are set; each feature's README lists what must be true first.
+- **Three switches, all off.** The Claude connection (`MCP_ENABLED`) and voice (`VOICE_ENABLED`, with a provider key) answer 404 until their variables are set, and the AI allowance stays hidden until `ALLOWANCE_ENABLED` is turned on in its code; each feature's README lists what must be true first.
 - **One address.** `www.voxsol.app` and the project's `vercel.app` address redirect to `https://voxsol.app`, the only origin the production Privy app accepts.
 - **Search engines** are asked not to index the site until sign-ups open.
 
@@ -73,7 +74,7 @@ To check a deployment, run the HTTP smoke test against it. It only reads:
 pnpm smoke https://voxsol.app
 ```
 
-To rehearse on mainnet, with your own Helius and Jupiter keys in the environment: sends and swaps up to the passkey for a public wallet, and the AI's trades on a fork. It signs and sends nothing:
+To rehearse on mainnet, with your own Helius and Jupiter keys in the environment: sends and swaps up to the passkey for a public wallet, and the whole AI allowance (setup, a payment, a swap, Stop, the fee money home and Move home) on a copy of mainnet. It signs and sends nothing:
 
 ```bash
 pnpm rehearse
