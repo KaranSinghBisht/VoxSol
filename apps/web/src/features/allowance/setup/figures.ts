@@ -9,7 +9,7 @@ export interface ShownFigures {
   readonly fee: bigint;
   readonly leaves: readonly bigint[];
   readonly deposits: bigint;
-  /** The device key's 0.01 SOL. It is not rent, and it does not come back. */
+  /** The device key's 0.01 SOL. It is not rent. A stop sends what is left of it home. */
   readonly float: bigint;
 }
 

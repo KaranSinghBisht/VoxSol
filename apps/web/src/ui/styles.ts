@@ -5,6 +5,12 @@ const BUTTON = `inline-flex min-h-12 items-center justify-center gap-2 rounded-x
 
 export const PRIMARY_BUTTON = `${BUTTON} bg-primary text-primary-foreground`;
 export const SECONDARY_BUTTON = `${BUTTON} border border-border hover:bg-muted`;
+/**
+ * A button that stays chosen, marked with aria-pressed. Chosen shows by its
+ * colour and a tick, not by its words alone: without it, a tap on a person
+ * in the allowance's setup changed nothing anyone could see.
+ */
+export const CHOICE_BUTTON = `${BUTTON} border border-border hover:bg-muted aria-pressed:border-2 aria-pressed:border-primary aria-pressed:bg-primary/15`;
 /** Anything that speaks or listens, and nothing else. */
 export const VOICE_BUTTON = `${BUTTON} bg-voice text-voice-foreground`;
 /** A plain underlined button, for something small beside other words. */

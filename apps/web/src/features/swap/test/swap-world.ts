@@ -106,7 +106,12 @@ export interface SwapWorld {
   readonly chain: FakeSwapChain;
   readonly jupiter: FakeJupiter;
   readonly scenario: Scenario;
-  readonly logs: { readonly event: string; readonly fields: Readonly<Record<string, LogValue>> }[];
+  readonly logs: {
+    readonly event: string;
+    readonly fields: Readonly<Record<string, LogValue>>;
+    /** True for a line on the info log, not the error log. */
+    readonly info?: true;
+  }[];
   readonly wallet: Wallet;
   readonly user: SwapUser;
   readonly listed: Set<string>;
@@ -181,6 +186,9 @@ function depsOf(world: SwapWorld): SwapServerDeps {
     clock: () => world.now,
     log: (event, fields = {}) => {
       world.logs.push({ event, fields });
+    },
+    info: (event, fields = {}) => {
+      world.logs.push({ event, fields, info: true });
     },
   };
 }

@@ -93,7 +93,7 @@ describe('callRpc: only a network failure or a timeout moves on', () => {
   it.each([
     ['a JSON-RPC error', { text: (id: number) => errorAnswer(id) }, 'refused'],
     ['an HTTP 403 for the origin', { status: 403, text: () => '' }, 'refused'],
-    ['an HTTP 500', { status: 500, text: () => '{}' }, 'refused'],
+    ['an HTTP 501', { status: 501, text: () => '{}' }, 'refused'],
     ['an HTML page', { text: () => '<html>' }, 'malformed'],
     ['another request ID', { text: () => latestBlockhashAnswer(999_999, BLOCKHASH) }, 'malformed'],
     [
@@ -116,6 +116,19 @@ describe('callRpc: only a network failure or a timeout moves on', () => {
 describe.each<[string, FakeReply]>([
   ['a node behind the slot it was asked to be at', { text: behindAnswer }],
   ['too many requests this second', { status: 429, text: () => 'slow down' }],
+  [
+    'a server fault, as PublicNode answered on 14 Dec 2026',
+    {
+      status: 500,
+      text: (id: number) =>
+        JSON.stringify({
+          jsonrpc: '2.0',
+          error: { code: -32701, message: 'broker: node error' },
+          id,
+        }),
+    },
+  ],
+  ['a gateway with no node behind it', { status: 503, text: () => 'unavailable' }],
 ])('callRpc: %s', (_name, notNow) => {
   function patiently(replies: FakeReply[], urls = [FIRST, SECOND]) {
     const fake = fakeFetch(replies);

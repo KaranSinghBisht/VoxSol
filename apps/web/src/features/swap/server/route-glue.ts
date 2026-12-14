@@ -5,7 +5,7 @@ import { aiPausedByApp } from '@/features/agent-requests/server/ai-paused';
 import { onboardingStateOf } from '@/features/onboarding/server/onboarding-state';
 import type { PricedSnapshot } from '@/features/send/server/deps';
 import { livePrices } from '@/features/send/server/live-deps';
-import type { ServerLog } from '@/observability/server-log';
+import { logServerInfo, type ServerLog } from '@/observability/server-log';
 import { answerOk, KIT_ERRORS, refuse, type JsonBody } from '@/server/route-answers';
 import type { HandlerAnswer, UserCall } from '@/server/user-route';
 import { SWAP_ERRORS } from '../contract';
@@ -60,6 +60,7 @@ export async function stepDeps(
     prices: deps.prices ?? (() => livePrices(process.env)),
     clock: () => now,
     log: call.log,
+    info: logServerInfo,
   };
 }
 

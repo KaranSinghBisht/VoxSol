@@ -99,7 +99,8 @@ describe('submitSwap: the transaction it issued, signed by the wallet', () => {
       },
     });
     expect(world.jupiter.executed).toHaveLength(1);
-    expect(world.logs.map((line) => line.event)).toContain('swap.executed');
+    const executed = world.logs.find((line) => line.event === 'swap.executed');
+    expect(executed?.info).toBe(true);
   });
 
   it('claims the re-quoted transaction with that quote’s own minimum', async () => {

@@ -227,5 +227,8 @@ export interface SwapServerDeps {
   readonly prices: () => Promise<PricedSnapshot>;
   /** Epoch milliseconds by the database's clock, read once per request. */
   readonly clock: () => number;
+  /** Faults the steps handle themselves. */
   readonly log: ServerLog;
+  /** Lines about things that went right, such as a swap Jupiter says landed. */
+  readonly info: ServerLog;
 }

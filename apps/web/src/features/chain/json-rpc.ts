@@ -1,6 +1,12 @@
 // scripts/rpc-shape.ts imports this file under plain Node: only packages and
 // relative imports with their extension.
-import { ASK_AGAIN_PAUSES_MS, NODE_BEHIND, pause, TOO_MANY_REQUESTS } from './ask-again.ts';
+import {
+  ASK_AGAIN_PAUSES_MS,
+  NODE_BEHIND,
+  pause,
+  SERVER_FAULTS,
+  TOO_MANY_REQUESTS,
+} from './ask-again.ts';
 import { accountsPerRead } from './endpoints.ts';
 import { parseJsonWithBigInts, stringifyJsonWithBigInts } from './json.ts';
 import { METHODS, envelopeSchema, type RpcMethod, type RpcResult } from './rpc-schemas.ts';
@@ -60,7 +66,9 @@ async function askOnce(url: string, body: string, id: number, deps: JsonRpcDeps)
     if (!response.ok) {
       // An HTTP error is the endpoint's answer, such as a refused origin or a fault.
       await response.body?.cancel().catch(() => undefined);
-      if (response.status === TOO_MANY_REQUESTS) return 'not-now';
+      if (response.status === TOO_MANY_REQUESTS || SERVER_FAULTS.has(response.status)) {
+        return 'not-now';
+      }
       return { kind: 'answered', result: { ok: false, failure: 'refused' } };
     }
     const text = await readCapped(response, MAX_RPC_RESPONSE_BYTES);
@@ -101,8 +109,8 @@ function judge(text: string, id: number): Answered | 'not-now' {
 /**
  * Calls `method` on the first endpoint that answers. Every answer is final,
  * a refusal included: trying elsewhere after a refusal would let a caller
- * shop for a node that says yes. (One that only says "not now" is asked
- * again, ask-again.ts.) Only a network failure or a timeout moves on to the
+ * shop for a node that says yes. (One that only says "not now", or fails
+ * with a server fault, is asked again, ask-again.ts.) Only a network failure or a timeout moves on to the
  * next endpoint, and when none answers the call fails closed as
  * `unreachable`. A result is validated against the method's schema before it
  * is returned. Nothing an endpoint does makes it throw; only a bigint

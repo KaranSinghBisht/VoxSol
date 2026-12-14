@@ -125,7 +125,7 @@ function afterExecute(
   outcome: ExecuteOutcome | 'not_sent',
 ) {
   if (outcome === 'not_sent') return answer(SUBMITTED(signed.signature, null));
-  deps.log('swap.executed', { outcome: describeOutcome(outcome) });
+  deps.info('swap.executed', { outcome: describeOutcome(outcome) });
   const id = outcome.kind === 'landed' ? outcome.signature : outcome.lookup.transactionId;
   return answer(SUBMITTED(signed.signature, id));
 }

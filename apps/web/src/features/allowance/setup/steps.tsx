@@ -4,7 +4,7 @@ import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
 import { useTranslations } from 'next-intl';
 import type { BookEntry } from '@/features/contacts/verify-book';
 import { ALLOWANCE_TOKENS } from '../constants';
-import { CARD, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { CARD, CHOICE_BUTTON, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { parseAmount, rupeeText, type AmountField, type AmountText } from './amounts';
 import type { PermitSummary } from '../gate/summary';
 import { figuresFromPermit } from './figures';
@@ -49,6 +49,15 @@ export function IntroStep(props: { readonly onNext: () => void; readonly onClose
   );
 }
 
+/** The tick on a chosen button. Screen readers hear aria-pressed instead. */
+function Tick({ shown }: { readonly shown: boolean }) {
+  return (
+    <span aria-hidden="true" className={`w-4 shrink-0 ${shown ? '' : 'invisible'}`}>
+      ✓
+    </span>
+  );
+}
+
 export function WhoStep(props: {
   readonly contacts: readonly BookEntry[];
   readonly selected: readonly string[];
@@ -64,25 +73,33 @@ export function WhoStep(props: {
       <p>{t('who.hint')}</p>
       <button
         type="button"
-        className={SECONDARY_BUTTON}
+        className={CHOICE_BUTTON}
         aria-pressed={props.selected.length === 0}
         onClick={props.onNobody}
       >
+        <Tick shown={props.selected.length === 0} />
         {t('who.nobody')}
       </button>
-      {props.contacts.map((contact) => (
-        <button
-          key={contact.address}
-          type="button"
-          className={SECONDARY_BUTTON}
-          aria-pressed={props.selected.includes(contact.address)}
-          onClick={() => {
-            props.onToggle(contact.address);
-          }}
-        >
-          {contact.name} {contact.address}
-        </button>
-      ))}
+      {props.contacts.map((contact) => {
+        const chosen = props.selected.includes(contact.address);
+        return (
+          <button
+            key={contact.address}
+            type="button"
+            className={`${CHOICE_BUTTON} py-2`}
+            aria-pressed={chosen}
+            onClick={() => {
+              props.onToggle(contact.address);
+            }}
+          >
+            <Tick shown={chosen} />
+            <span className="flex min-w-0 flex-col items-start text-left">
+              <span>{contact.name} </span>
+              <span className="font-mono text-xs font-normal break-all">{contact.address}</span>
+            </span>
+          </button>
+        );
+      })}
       <NextButtons onNext={props.onNext} onClose={props.onClose} />
     </>
   );

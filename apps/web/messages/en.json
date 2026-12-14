@@ -20,7 +20,7 @@
   },
   "Auth": {
     "betaLabel": "Invite-only beta",
-    "betaToday": "Working today: your portfolio, receiving, sending and swapping. Voice and the AI allowance come next.",
+    "betaToday": "Working today: your portfolio, receiving, sending, swapping and the AI allowance. Voice comes next.",
     "betaInvite": "No invitation yet? Write to <link>{email}</link>.",
     "signInHint": "Invited? Sign in with Google, email or a passkey.",
     "signIn": "Sign in",
@@ -993,7 +993,7 @@
       "who": {
         "title": "Who it can pay",
         "nobody": "Nobody, only swaps",
-        "hint": "Up to three people. A tap shows the name and the whole address."
+        "hint": "Up to three people. Tap a person to choose them, and tap again to take them off."
       },
       "amount": {
         "title": "How much",
@@ -1016,7 +1016,7 @@
         "nobody": "Nobody. Only swaps.",
         "cost": "What it costs",
         "rent": "Rent for the allowance account stays with that account. Rent for the new token accounts comes back when you move the money home.",
-        "float": "{float} SOL stays with the AI for fees, and does not come back.",
+        "float": "{float} SOL stays with the AI for fees. What it does not use comes back when you stop it.",
         "network": "Network fees, about {fee} SOL.",
         "approvals": "You will be asked to approve {count} times."
       },

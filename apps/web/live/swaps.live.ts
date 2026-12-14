@@ -50,6 +50,7 @@ async function planned(value: string, from: TokenSymbol, to: TokenSymbol) {
       prices: () => livePrices(process.env),
       clock: Date.now,
       log: server.log,
+      info: server.log,
     },
   );
   const words = server.taken();

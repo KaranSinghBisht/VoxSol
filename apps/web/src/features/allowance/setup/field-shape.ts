@@ -13,8 +13,14 @@ import {
 } from '../sizing';
 import { configBytesOf } from './config-bytes';
 
-/** Not the wallet. The plan refuses a device that is the same key. */
-const SHAPE_DEVICE = address('11111111111111111111111111111111');
+/**
+ * A stand-in for the device key: 32 bytes of 1, a plain address that is
+ * neither a program nor the wallet (the plan refuses a device that is the
+ * same key). The plan pays the fee float to it, so it is writable: a
+ * program's address, such as the System Program's, makes the plan throw,
+ * which once hid the amount field on every device.
+ */
+const SHAPE_DEVICE = address('4vJ9JU1bJJE96FWSJKvHsmmFADCg4gpZQff4P3bkLKi');
 const SHAPE_ID = new Uint8Array(32);
 
 function ownersOf(contactKey: string): readonly Address[] | null {
