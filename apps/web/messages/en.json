@@ -1076,5 +1076,30 @@
       "window_full": "{amount} left today.",
       "inAll": "{amount} left in all."
     }
+  },
+  "DeviceCheck": {
+    "pageTitle": "Device check",
+    "title": "Can this browser hold an AI allowance key?",
+    "intro": "This page tests what an AI allowance needs from your browser. It makes test keys, uses them and deletes them. It does not touch your wallet or any money, and you do not need to sign in.",
+    "run": "Run the checks",
+    "running": "Checking…",
+    "checks": {
+      "verify": "Checks signatures",
+      "hold": "Makes, stores and uses a key",
+      "sealed": "The key cannot be copied out, before or after it is stored",
+      "kept": "The key is still there after the page reloads"
+    },
+    "results": {
+      "pass": "Passed",
+      "fail": "Failed",
+      "waiting": "Reload, then run again"
+    },
+    "allPassed": "Everything passed. This browser can hold an AI allowance key.",
+    "someFailed": "Something failed. Copy the results and send them to us.",
+    "reloadToFinish": "So far so good. Reload this page and run the checks again to finish the last one.",
+    "persisted": "This browser has promised to keep VoxSol's storage.",
+    "notPersisted": "This browser has not promised to keep VoxSol's storage, so it may clear a key if VoxSol is not opened for a while.",
+    "copy": "Copy the results",
+    "copied": "Copied"
   }
 }
