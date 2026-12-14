@@ -9,9 +9,10 @@ import { MAX_COMMAND_LENGTH, readCommand, type PayableContact } from './command'
 
 type Note =
   | { readonly kind: 'unknown'; readonly reason: UnknownReason }
-  | { readonly kind: 'not_a_send' | 'cleared' | 'token_amount_needed' };
+  | { readonly kind: 'filled' | 'not_a_send' | 'cleared' | 'token_amount_needed' };
 
 const NOTE_KEYS = {
+  filled: 'commandFilled',
   cleared: 'commandCleared',
   not_a_send: 'commandNotSend',
   token_amount_needed: 'commandTokenAmount',
@@ -27,18 +28,21 @@ function noteText(
 
 interface CommandBoxProps {
   readonly contacts: readonly PayableContact[];
-  readonly onSend: (choice: SendChoice) => void;
+  readonly onRead: (choice: SendChoice) => void;
   /** The text the box starts with (a heard command's words), taken once on mount. */
   readonly initialText?: string;
 }
 
 /**
  * A typed command, read by the rule-based parser in this browser (no
- * model): "Mummy ko 500 rupaye bhejo" starts the same send the form would.
- * A command it doesn't fully understand says why in words and leaves the
- * form as it was; nothing is guessed.
+ * model): "Mummy ko 500 rupaye bhejo" fills the form, as Swap's box does,
+ * so the form's own button and the AI allowance's offer under it are the
+ * only ways to start. Until 14 Dec 2026 it started a send from the main
+ * wallet, and a payment asked for from the allowance went from the main
+ * wallet. A command it doesn't fully understand says why in words and
+ * leaves the form as it was; nothing is guessed.
  */
-export function CommandBox({ contacts, onSend, initialText = '' }: CommandBoxProps) {
+export function CommandBox({ contacts, onRead, initialText = '' }: CommandBoxProps) {
   const t = useTranslations('Send');
   const reasons = useTranslations('UnknownReason');
   const id = useId();
@@ -48,8 +52,8 @@ export function CommandBox({ contacts, onSend, initialText = '' }: CommandBoxPro
     event.preventDefault();
     const reading = readCommand(text, contacts);
     if (reading.kind === 'send') {
-      setNote(null);
-      onSend(reading.choice);
+      setNote({ kind: 'filled' });
+      onRead(reading.choice);
       return;
     }
     if (reading.kind === 'cancel') setText('');

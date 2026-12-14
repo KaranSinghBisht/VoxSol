@@ -59,34 +59,55 @@ function unreadyBook(
   return <p role="status">{t(state === 'loading' ? 'loading' : 'notAvailable')}</p>;
 }
 
-function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStartProps) {
-  const t = useTranslations('Send');
-  const language = useLocale();
-  const [currency] = useCurrency();
-  const { view, reload } = useAddressBook(userId, wallet);
+type TypedFill = { readonly choice: SendChoice; readonly n: number };
+
+/** A typed command's choice, as Swap's box keeps it. A new ask replaces it. */
+function useTypedFill(generation: number, handoff: CommandHandoff, userId: string) {
+  const [typed, setTyped] = useState<TypedFill | null>(null);
+  // The first keystroke creates a draft at the generation already showing, so it must not.
+  const [seen, setSeen] = useState(generation);
+  if (seen !== generation) {
+    setSeen(generation);
+    setTyped(null);
+  }
   // The heard words, read once (peek is pure) and cleared only after this
   // form has mounted, so a discarded render loses nothing.
   const [initialText] = useState(() => handoff.peek(userId, 'send') ?? '');
   useEffect(() => {
     handoff.clear(userId, 'send');
   }, [handoff, userId]);
+  return { typed, setTyped, initialText };
+}
+
+function draftOf(choice: SendChoice): SendDraft {
+  return {
+    contact: choice.contact,
+    token: choice.token,
+    value: choice.amount.value,
+    unit: choice.amount.unit,
+  };
+}
+
+function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStartProps) {
+  const t = useTranslations('Send');
+  const language = useLocale();
+  const [currency] = useCurrency();
+  const { view, reload } = useAddressBook(userId, wallet);
+  const { typed, setTyped, initialText } = useTypedFill(ask?.generation ?? 0, handoff, userId);
   if (view.state !== 'verified') return unreadyBook(view.state, t, reload);
   const { book } = view;
   if (book.status === 'unusable') return <p role="alert">{t('unusableBook')}</p>;
   const payable = book.entries.filter((entry) => entry.setAside === null);
   if (payable.length === 0) return <p>{t('noContacts')}</p>;
-  const byHand = (choice: SendChoice) => {
-    controller.start(choice, { bookChange: book.change, language });
-  };
   return (
     <>
       {ask !== null && ask.note !== null && <p>{ask.note}</p>}
       <SendForm
-        key={ask?.generation ?? 0}
+        key={`${String(ask?.generation ?? 0)}-${String(typed?.n ?? 0)}`}
         contacts={payable}
         currency={currency}
-        filled={ask?.filled ?? null}
-        pinnedUnit={ask?.pinnedUnit ?? null}
+        filled={typed?.choice ?? ask?.filled ?? null}
+        pinnedUnit={typed === null ? (ask?.pinnedUnit ?? null) : typed.choice.amount.unit}
         onEdit={ask?.onEdit}
         onMissingContact={ask?.onMissingContact}
         onSend={(choice) => {
@@ -96,7 +117,14 @@ function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStar
           <AllowanceUnderSend userId={userId} wallet={wallet} ask={ask} draft={draft} />
         )}
       />
-      <CommandBox contacts={payable} onSend={byHand} initialText={initialText} />
+      <CommandBox
+        contacts={payable}
+        initialText={initialText}
+        onRead={(choice) => {
+          setTyped({ choice, n: (typed?.n ?? 0) + 1 });
+          ask?.onEdit(draftOf(choice));
+        }}
+      />
     </>
   );
 }
