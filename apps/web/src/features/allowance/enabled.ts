@@ -3,7 +3,9 @@
  * out and setup today; spending later) are not even mounted until this is
  * true: a Swig account at the derived address can be made by anyone, so the
  * screens must not appear for one before the feature is switched on. It
- * stays off until an outside review; turning it on is its own commit.
+ * stays off until the owner has tried it with real money, after the AI
+ * review of 14 Dec 2026 (docs/reviews/2026-12-14-codex); turning it on is its
+ * own commit.
  */
 export const ALLOWANCE_ENABLED: boolean = false;
 

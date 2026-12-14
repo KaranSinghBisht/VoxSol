@@ -14,7 +14,7 @@ The Solana wallet you can talk to in English, Hindi or Hinglish, and safely hand
 - AI agents can only spend from an allowance whose limits the blockchain enforces.
 - The model never produces addresses or raw transactions. It returns a typed intent, and code builds the transaction.
 
-Status: the invite-only beta is live at [voxsol.app](https://voxsol.app). Signing in, the portfolio, receiving, sending, swaps and Activity work. Voice, the Claude connection and the AI allowance are built and switched off: the allowance waits for an outside review of its limits, and the other two for tests with real phones and real Claude accounts. See [PROGRESS.md](PROGRESS.md).
+Status: the invite-only beta is live at [voxsol.app](https://voxsol.app). Signing in, the portfolio, receiving, sending, swaps and Activity work. Voice, the Claude connection and the AI allowance are built and switched off: the allowance had an AI review on 14 Dec ([docs/reviews](docs/reviews/2026-12-14-codex/README.md)) and waits for a first test with real money, and the other two for tests with real phones and real Claude accounts. See [PROGRESS.md](PROGRESS.md).
 
 ## Monorepo layout
 

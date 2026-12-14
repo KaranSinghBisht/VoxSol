@@ -183,7 +183,7 @@ From the security review of this library. The screens lane must not:
 - **run two refills at once** (above).
 - **leave a half-finished setup unrecovered:** if a setup transaction fails, read the chain, run `matchesPreset`, and either finish the missing roles or Stop AI and Move home; never leave funds in an allowance whose roles do not match.
 
-**Before the first rupee:** the mainnet-fork run of real Jupiter routes passing again (`pnpm --filter @voxsol/allowance rehearse`, below); the library's tests on the live program, with the browser pausing the AI when the program changes; and an outside review of the check, the refill and Swig's `sign_v2.rs` at the deployed commit.
+**Before the first rupee:** the mainnet-fork run of real Jupiter routes passing again (`pnpm --filter @voxsol/allowance rehearse`, below); the library's tests on the live program, with the browser pausing the AI when the program changes; and a review of the check and Swig's `sign_v2.rs` at the deployed commit. On 14 Dec 2026 the fork run and the live tests passed, and the review was by AI only: Codex traced the check and read `sign_v2.rs` at that commit but did not search for ways around it ([docs/reviews/2026-12-14-codex](../../docs/reviews/2026-12-14-codex/README.md)). No person has reviewed it.
 
 ## What the tests establish
 
