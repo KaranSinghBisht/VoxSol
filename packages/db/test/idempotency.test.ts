@@ -29,6 +29,32 @@ function lookup(overrides: Partial<IdempotencyLookup> = {}): IdempotencyLookup {
 const ANSWER = { status: 201, body: { proposal: 'p1', change: 3 } };
 
 describe('idempotency keys', () => {
+  it('keeps prices with fractions exactly, for a plan answer replayed to a retry', async () => {
+    const user = await newUser(database.app);
+    const key = lookup({ route: 'swaps.plan' });
+    const answer = {
+      status: 201,
+      body: { valuation: { inrPerUsd: 90.1534, usdPrices: { SOL: 132.27, USDC: 0.99987 } } },
+    };
+    await saveIdempotentAnswer(database.app, user.id, key, answer);
+    expect(await checkIdempotencyKey(database.app, user.id, key)).toEqual({
+      kind: 'answered',
+      answer,
+    });
+  });
+
+  it('still refuses a number JSON cannot hold', async () => {
+    const user = await newUser(database.app);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(
+        saveIdempotentAnswer(database.app, user.id, lookup(), {
+          status: 201,
+          body: { price: bad },
+        }),
+      ).rejects.toMatchObject({ code: 'invalid_input' });
+    }
+  });
+
   it('finds nothing, then the stored answer under the same key, route and body', async () => {
     const user = await newUser(database.app);
     const key = lookup();
@@ -97,9 +123,10 @@ describe('idempotency keys', () => {
 
   it('refuses a body that is not a JSON object, or a status outside 2xx', async () => {
     const user = await newUser(database.app);
+    // A fraction is fine (plan answers carry prices); a number JSON can't hold is not.
     const bad: IdempotentAnswer[] = [
       { status: 500, body: {} },
-      { status: 200, body: { amount: 1.5 } },
+      { status: 200, body: { amount: Number.NaN } },
     ];
     for (const answer of bad) {
       const run = saveIdempotentAnswer(database.app, user.id, lookup(), answer);

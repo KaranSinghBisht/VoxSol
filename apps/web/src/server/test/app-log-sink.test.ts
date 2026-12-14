@@ -125,7 +125,7 @@ describe('the app log sink writes', () => {
     expect(onFailure).toHaveBeenCalledWith('error', 'observability.app_log_write_failed', {
       lines: 1,
       dbError: 'invalid_input',
-      failure: 'DbError',
+      failure: 'DbError (invalid_input)',
     });
   });
 
@@ -151,7 +151,7 @@ describe('the app log sink never throws', () => {
     expect(onFailure).toHaveBeenCalledWith('error', 'observability.app_log_write_failed', {
       lines: 1,
       dbError: 'unavailable',
-      failure: 'DbError',
+      failure: 'DbError (unavailable)',
     });
   });
 
@@ -167,7 +167,7 @@ describe('the app log sink never throws', () => {
     expect(onFailure).toHaveBeenCalledWith('error', 'observability.app_log_skipped', {
       lines: 1,
       dbError: 'database_error',
-      failure: 'DbError',
+      failure: 'DbError (database_error)',
     });
   });
 

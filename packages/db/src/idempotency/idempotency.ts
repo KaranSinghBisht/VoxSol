@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { Queryable } from '../client.ts';
 import { guard } from '../errors.ts';
-import { JsonObjectSchema, type JsonObject } from '../json.ts';
+import { AnswerJsonObjectSchema, type JsonObject } from '../json.ts';
 import { parseInput, parseRow, UserId } from '../schemas.ts';
 
 /** A key the client chose: a UUID, lower case. */
@@ -23,7 +23,7 @@ export type IdempotencyLookup = z.input<typeof Lookup>;
 
 const Answer = z.strictObject({
   status: z.int().min(200).max(299),
-  body: JsonObjectSchema,
+  body: AnswerJsonObjectSchema,
 });
 
 /** The answer a write gave: its status and JSON body. */
@@ -46,7 +46,7 @@ const StoredRow = z.object({
   route: z.string(),
   request_hash: z.string(),
   status: z.number(),
-  body: JsonObjectSchema,
+  body: AnswerJsonObjectSchema,
 });
 
 /** What the user's key holds, if anything. Kept a day (prune_idempotency_keys). */

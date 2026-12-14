@@ -1,3 +1,4 @@
+import { DbError } from '@voxsol/db';
 import { errors } from 'jose';
 import { describe, expect, it } from 'vitest';
 import { describeError, errorName } from '../error-detail';
@@ -28,6 +29,15 @@ describe('describeError', () => {
       code: 'ERR_SOMETHING',
     });
     expect(describeError(error)).toBe('Error (ERR_SOMETHING, UND_ERR_SOCKET)');
+  });
+
+  it("adds a database error's own code and SQLSTATE, and nothing else of it", () => {
+    expect(describeError(new DbError('invalid_input'))).toBe('DbError (invalid_input)');
+    expect(describeError(new DbError('permission_denied', '42501'))).toBe(
+      'DbError (permission_denied, 42501)',
+    );
+    const odd = Object.assign(new DbError('database_error'), { sqlState: RESPONSE_TEXT });
+    expect(describeError(odd)).toBe('DbError (database_error)');
   });
 
   it('never includes the message, however much it says', () => {

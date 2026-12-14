@@ -4,6 +4,10 @@ import 'server-only';
 const ERROR_NAME = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
 /** A fixed error code, such as ECONNRESET, UND_ERR_SOCKET or ERR_JWKS_TIMEOUT. */
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+/** @voxsol/db's own fixed codes, such as invalid_input or permission_denied. */
+const DATABASE_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+/** A Postgres SQLSTATE, such as 23505 or 42501. */
+const SQL_STATE = /^[0-9A-Z]{5}$/;
 
 /**
  * An error's class name, for a log line. Classes set their own names, but
@@ -27,7 +31,9 @@ export function errorName(error: Error): string {
  */
 export function describeError(error: unknown): string {
   if (!(error instanceof Error)) return 'non-error thrown';
-  const codes = [codeOf(error), codeOf(error.cause)].filter((code) => code !== undefined);
+  const codes = [codeOf(error), codeOf(error.cause), ...databaseCodes(error)].filter(
+    (code) => code !== undefined,
+  );
   const suffix = codes.length === 0 ? '' : ` (${codes.join(', ')})`;
   return `${errorName(error)}${suffix}`;
 }
@@ -37,4 +43,18 @@ function codeOf(value: unknown): string | undefined {
   if (typeof value !== 'object' || value === null || !('code' in value)) return undefined;
   const code: unknown = value.code;
   return typeof code === 'string' && ERROR_CODE.test(code) ? code : undefined;
+}
+
+/**
+ * A DbError's code and SQLSTATE (@voxsol/db keeps both, and never the
+ * driver's message): "DbError (invalid_input)", "DbError (permission_denied,
+ * 42501)". Without them a database failure reads as just "DbError".
+ */
+function databaseCodes(error: Error): (string | undefined)[] {
+  if (errorName(error) !== 'DbError') return [];
+  const { code, sqlState } = error as { code?: unknown; sqlState?: unknown };
+  return [
+    typeof code === 'string' && DATABASE_CODE.test(code) ? code : undefined,
+    typeof sqlState === 'string' && SQL_STATE.test(sqlState) ? sqlState : undefined,
+  ];
 }
