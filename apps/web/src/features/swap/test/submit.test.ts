@@ -71,23 +71,6 @@ describe('submitSwap: the transaction it issued, signed by the wallet', () => {
     expect(world.store.ledger).toEqual([]);
   });
 
-  it('still swaps for a tab loaded before the approved minimum was sent, recording the bottom of the band', async () => {
-    const { world, plan, signed } = await planned();
-    const signature = walletSignature(world, signed);
-    world.jupiter.execute = {
-      status: 200,
-      body: { status: 'Success', code: 0, signature, slot: '400999000' },
-    };
-    const result = await submitSwap(
-      world.user,
-      plan.proposalId,
-      { transaction: signed },
-      world.deps,
-    );
-    expect(result).toMatchObject({ ok: true, value: { status: 'submitted', signature } });
-    expect(world.store.audit[2]?.data).toMatchObject({ minOutputAmount: PROMISED.toString() });
-  });
-
   it('hands nothing over on a second submit, at the same moment or later', async () => {
     const { world, plan, signed } = await planned();
     const [first, second] = await Promise.all([

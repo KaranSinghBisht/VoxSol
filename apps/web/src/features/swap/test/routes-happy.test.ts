@@ -73,20 +73,14 @@ function legsOf(entry: Awaited<ReturnType<typeof getLedgerEntry>>) {
 }
 
 describe('a swap the wallet pays for, end to end over the routes', () => {
-  it('takes a submit from a tab loaded before the approved minimum was sent', async () => {
+  it('refuses a submit without the approved minimum, and executes nothing', async () => {
     const world = await swapRouteWorld(database, privy);
     const calls = swapCallsOf(world);
     const plan = await plannedSwap(world);
-    const { signed, signature } = await checkedAndSigned(world, plan);
-    world.jupiter.execute = {
-      status: 200,
-      body: { status: 'Success', code: 0, signature, slot: SLOT.toString() },
-    };
+    const { signed } = await checkedAndSigned(world, plan);
     const [status, body] = await calls.submit(plan.proposalId, signed, null);
-    expect([status, parseStatus(body)]).toEqual([
-      200,
-      { status: 'submitted', signature, transactionId: signature, failure: null },
-    ]);
+    expect([status, body]).toEqual([400, { error: 'invalid_request' }]);
+    expect(world.jupiter.executed).toHaveLength(0);
   });
 
   it('plans, passes the browser’s check, submits once, lands, and is final with its ledger entry', async () => {

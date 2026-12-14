@@ -18,13 +18,13 @@ export { EmptyRequest, ProposalId, SubmitRequest };
 /**
  * POST /api/swaps/{id}/submit. `minOutputAmount` is the minimum the user
  * approved. It is recorded when it sits between the fresh floor and that
- * floor less the pair's drift, and the submit is refused otherwise. A tab
- * loaded before the field existed sends none, and must still be able to
- * swap: the record then holds the bottom of that band.
+ * floor less the pair's drift, and the submit is refused otherwise. It is
+ * required: the browser has sent it since 12 Dec 2026, and the fallback
+ * for tabs loaded before then is gone.
  */
 export const SwapSubmitRequest = z.strictObject({
   transaction: WireTransaction,
-  minOutputAmount: PositiveU64String.optional(),
+  minOutputAmount: PositiveU64String,
 });
 export type SwapSubmitRequest = z.infer<typeof SwapSubmitRequest>;
 

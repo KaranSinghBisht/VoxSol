@@ -8,7 +8,6 @@ import {
 } from '@voxsol/solana/jupiter';
 import { finalizedHeightOn } from '@/features/chain/server/finalized-height';
 import { describeError } from '@/observability/error-detail';
-import { promisedMinimum } from '../bounds';
 import type { SwapStatusJson, SwapSubmitRequest } from '../contract';
 import type { ClaimOutcome, IssuedSwap, StoredSwap, SwapServerDeps, SwapUser } from './deps';
 import { walletFor } from './plan-steps';
@@ -170,11 +169,7 @@ async function submit(
   const finalizedHeight = await finalizedHeightOn(deps.chain, deps.log, 'swap_submit');
   const issued = await issuedFor(deps, user.id, proposalId, signed.value);
   if (typeof issued === 'string') return refuse(issued);
-  const approved =
-    request.minOutputAmount === undefined
-      ? promisedMinimum(proposal, issued.minOutput)
-      : BigInt(request.minOutputAmount);
-  const approval = approvalAudit(proposal, issued, approved);
+  const approval = approvalAudit(proposal, issued, BigInt(request.minOutputAmount));
   if (approval === null) return refuse('check_refused');
   const context = { userId: user.id, wallet: owner.wallet, proposal };
   const run = await execute(deps, context, signed.value, issued, approval, finalizedHeight);
