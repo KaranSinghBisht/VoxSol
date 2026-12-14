@@ -14,7 +14,7 @@ The Solana wallet you can talk to in English, Hindi or Hinglish, and safely hand
 - AI agents can only spend from an allowance whose limits the blockchain enforces.
 - The model never produces addresses or raw transactions. It returns a typed intent, and code builds the transaction.
 
-Status: the invite-only beta is live at [voxsol.app](https://voxsol.app). Signing in, the portfolio, receiving, sending, swaps and Activity work. Voice, the Claude connection and the AI allowance are built and switched off: the allowance had an AI review on 14 Dec ([docs/reviews](docs/reviews/2026-12-14-codex/README.md)) and waits for a first test with real money, and the other two for tests with real phones and real Claude accounts. See [PROGRESS.md](PROGRESS.md).
+Status: the invite-only beta is live at [voxsol.app](https://voxsol.app). Signing in, the portfolio, receiving, sending, swaps, Activity and the AI allowance are on. The allowance went on on 14 Dec after an AI review ([docs/reviews](docs/reviews/2026-12-14-codex/README.md)); no person has reviewed it yet. The Claude connection is on while only the owner's accounts can sign in, until a test with two real Claude accounts passes, and voice is built and off until its phone test. See [PROGRESS.md](PROGRESS.md).
 
 ## Monorepo layout
 
@@ -64,7 +64,7 @@ The beta runs at https://voxsol.app and is invite-only: an allowlist in Privy de
 - **Hosting.** Vercel builds `apps/web` from the `v2` branch (`main` after launch). A production build goes live only after both CI jobs on GitHub have passed for the same commit: the main job, and the database race tests on a real Postgres. Functions run in Mumbai (`bom1`) on Node 22.
 - **Environment.** Production has six variables, set in Vercel and nowhere else: `NEXT_PUBLIC_PRIVY_APP_ID` (the production Privy app, separate from the development one), `SITE_ORIGIN` (`https://voxsol.app`, the only origin a state-changing request may come from) and the secrets `HELIUS_API_KEY`, `JUPITER_API_KEY`, `CRON_SECRET` (the daily jobs answer only to it) and `DATABASE_URL` (the app's own database login, never the owner's). The Privy app secret is deliberately not set: the server checks sign-ins against Privy's public keys and needs no secret. Preview builds have no variables, so they show a setup notice and sign nobody in. `apps/web/.env.example` documents every variable.
 - **Daily jobs.** Vercel runs three (`apps/web/vercel.json`): the sanctions list refresh, a check of the beta tokens' issuer powers, and clean-up.
-- **Three switches, all off.** The Claude connection (`MCP_ENABLED`) and voice (`VOICE_ENABLED`, with a provider key) answer 404 until their variables are set, and the AI allowance stays hidden until `ALLOWANCE_ENABLED` is turned on in its code; each feature's README lists what must be true first.
+- **Three switches.** The AI allowance's is in its code (`ALLOWANCE_ENABLED`, on since 14 Dec). The Claude connection (`MCP_ENABLED`, on since 14 Dec for the owner's accounts only) and voice (`VOICE_ENABLED`, with a provider key, off) answer 404 until their variables are set. Each feature's README lists what must be true first.
 - **One address.** `www.voxsol.app` and the project's `vercel.app` address redirect to `https://voxsol.app`, the only origin the production Privy app accepts.
 - **Search engines** are asked not to index the site until sign-ups open.
 

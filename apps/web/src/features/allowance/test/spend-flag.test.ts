@@ -2,39 +2,6 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import {
-  DELETE as answeredDelete,
-  GET as answeredGet,
-  OPTIONS as answeredOptions,
-  PATCH as answeredPatch,
-  POST as answeredPost,
-  PUT as answeredPut,
-} from '@/app/api/allowance/answered/route';
-import {
-  DELETE as claimDelete,
-  GET as claimGet,
-  OPTIONS as claimOptions,
-  PATCH as claimPatch,
-  POST as claimPost,
-  PUT as claimPut,
-} from '@/app/api/allowance/claim/route';
-import {
-  DELETE as routeDelete,
-  GET as routeGet,
-  OPTIONS as routeOptions,
-  PATCH as routePatch,
-  POST as routePost,
-  PUT as routePut,
-} from '@/app/api/allowance/route/route';
-import {
-  DELETE as screenDelete,
-  GET as screenGet,
-  OPTIONS as screenOptions,
-  PATCH as screenPatch,
-  POST as screenPost,
-  PUT as screenPut,
-} from '@/app/api/allowance/screen/route';
-import { ALLOWANCE_ENABLED } from '../enabled';
 
 const SRC = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -107,8 +74,7 @@ function staticGate(start: string): string | null {
 }
 
 describe('the spend flag', () => {
-  it('stays off, and Send and Swap do not load the offer while it is off', () => {
-    expect(ALLOWANCE_ENABLED).toBe(false);
+  it('keeps the offer behind the switch: Send and Swap load it only after the switch is read', () => {
     const slot = readFileSync(join(SRC, 'features/allowance/spend/offer-slot.tsx'), 'utf8');
     const flag = slot.indexOf('if (!allowanceShown()) return null');
     const loaded = slot.indexOf("import('./offer-live')");
@@ -155,22 +121,5 @@ describe('the spend flag', () => {
     expect(en.Allowance.exit.unfinishedTrade).toContain('We cannot tell yet');
     expect(en.Allowance.exit.unfinishedPay).not.toMatch(/\bsafe\b/);
     expect(en.Allowance.exit.unfinishedTrade).not.toMatch(/\bsafe\b/);
-  });
-
-  it('answers 404 for every method while the switch is off', async () => {
-    const routes = [
-      [answeredGet, answeredPost, answeredPut, answeredPatch, answeredDelete, answeredOptions],
-      [claimGet, claimPost, claimPut, claimPatch, claimDelete, claimOptions],
-      [routeGet, routePost, routePut, routePatch, routeDelete, routeOptions],
-      [screenGet, screenPost, screenPut, screenPatch, screenDelete, screenOptions],
-    ];
-    for (const handlers of routes) {
-      for (const handle of handlers) {
-        const response = await handle(new Request('http://localhost/api/allowance'));
-        expect(response.status).toBe(404);
-        expect(await response.json()).toEqual({ error: 'not_found' });
-        expect(response.headers.get('cache-control')).toBe('no-store');
-      }
-    }
   });
 });

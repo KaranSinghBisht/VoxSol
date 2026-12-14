@@ -15,9 +15,6 @@ import type { Block } from '../markdown.ts';
 const LOCALES = ['en', 'hi'] as const;
 const FILES = LEGAL_DOCUMENTS.flatMap((name) => LOCALES.map((locale) => ({ name, locale })));
 
-/** The disclaimer has no "last updated" line. */
-const DATED = FILES.filter((file) => file.name !== 'disclaimer');
-
 async function source(name: string, locale: string): Promise<string> {
   return await readFile(path.join(LEGAL_DIRECTORY, `${name}.${locale}.md`), 'utf8');
 }
@@ -53,10 +50,16 @@ describe('the published documents', () => {
     expect(text).not.toContain('\u2014');
   });
 
-  it.each(DATED)('$name.$locale shows the 2 December 2026 date', async ({ name, locale }) => {
-    const text = await source(name, locale);
-    expect(text).toContain(locale === 'en' ? '2 December 2026' : '2 दिसंबर 2026');
-  });
+  // The disclaimer has no "last updated" line.
+  it.each(LEGAL_DOCUMENTS.filter((name) => name !== 'disclaimer'))(
+    '%s says when it was last updated, the same day in English and Hindi',
+    async (name) => {
+      const english = /^Last updated: (\d{1,2}) December 2026$/m.exec(await source(name, 'en'));
+      const hindi = /^अंतिम अपडेट: (\d{1,2}) दिसंबर 2026$/m.exec(await source(name, 'hi'));
+      expect(english?.[1]).toBeDefined();
+      expect(hindi?.[1]).toBe(english?.[1]);
+    },
+  );
 
   it.each(LEGAL_DOCUMENTS)('%s has the same sections in English and Hindi', async (name) => {
     const [english, hindi] = await Promise.all(

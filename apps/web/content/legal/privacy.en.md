@@ -1,6 +1,6 @@
 # VoxSol Privacy Notice
 
-Last updated: 12 December 2026
+Last updated: 14 December 2026
 
 This notice explains what personal data VoxSol collects, why, who sees it, and your rights. It follows India's Digital Personal Data Protection Act, 2023 ("DPDP Act").
 
@@ -54,7 +54,7 @@ What each sees:
 - Sarvam AI sees your audio and text for the assistant's voice.
 - Claude on Bedrock sees the text of your request and needed context, to make a structured command. It never sees your keys.
 - Jupiter and Helius see wallet addresses and transaction data.
-- PublicNode sees your IP address and your wallet address, because your browser reads Solana through it to check every transaction before you approve. When you approve a send or a swap, your browser gives the signed transaction to VoxSol's server, which passes it to Helius.
+- PublicNode sees your IP address and your wallet address, because your browser reads Solana through it to check every transaction before you approve. When you approve a send or a swap, your browser gives the signed transaction to VoxSol's server, which passes it to Helius. If you use the AI allowance, your browser sends its Stop and Move home transactions to Solana itself, through PublicNode, so they work even when VoxSol's server does not.
 - If you connect an app such as Claude, that app sees what you allow it to read: your balances, your contacts' names with shortened addresses, your recent activity, and the status of what it asked for. It can ask you to approve a payment or a swap, which you check in VoxSol and approve or decline. It is run by another company under its own policy.
 
 Your data goes outside India to some of these services. Where we can, we pick India regions.

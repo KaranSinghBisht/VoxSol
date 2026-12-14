@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ALLOWANCE_ENABLED } from '../enabled';
 
 const SRC = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -15,8 +14,7 @@ function leaves(value: unknown, prefix: string): string[] {
 }
 
 describe('the setup flag', () => {
-  it('stays off, and the sheet is not imported while it is off', () => {
-    expect(ALLOWANCE_ENABLED).toBe(false);
+  it('keeps the sheet behind the switch: it loads only after the switch is read', () => {
     const entry = readFileSync(join(SRC, 'features/allowance/setup/entry.tsx'), 'utf8');
     const home = readFileSync(join(SRC, 'features/auth/signed-in-view.tsx'), 'utf8');
     const flag = entry.indexOf('if (!ALLOWANCE_ENABLED) return null');

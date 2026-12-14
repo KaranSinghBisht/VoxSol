@@ -1,6 +1,6 @@
 # The AI allowance in the browser
 
-Four parts are built: finding and reading a user's allowance accounts, the device key that will sign for them, the gate that decides whether an exit may be signed, and the screens that call that gate. `use-signer.ts` only type-imports `AllowancePermit`. `ALLOWANCE_ENABLED` is false, and the way out is on the page anyway.
+Four parts are built: finding and reading a user's allowance accounts, the device key that will sign for them, the gate that decides whether an exit may be signed, and the screens that call that gate. `use-signer.ts` only type-imports `AllowancePermit`. `ALLOWANCE_ENABLED` is true since 14 Dec 2026 (it was false while the slices were built), and the way out is on the page either way.
 
 ## Finding and reading the allowance
 
@@ -111,7 +111,7 @@ One Ed25519 key pair per user, per browser profile, generated in the browser as 
 - `device/store.ts`: the thin IndexedDB wrapper. It opens `voxsol-allowance` (version 2, object stores `device-keys`, `presets` and `journal`). `device-keys` and `presets` are keyed by user id. `journal` is keyed by signature, with an index on user id, so one user's exit cannot replace another transaction that has not landed. It does get, put-if-absent and delete, and writes with `durability: 'strict'`. A closed connection is reopened, and every caller shares that one opening. A failure drops the stored connection only when it is still the one that failed, then the operation tries once more.
 - `device/persistence.ts`: `navigator.storage.persist()` and `persisted()`.
 - `device/status.ts`: the problem codes and the result types.
-- `enabled.ts`: `ALLOWANCE_ENABLED`, off.
+- `enabled.ts`: `ALLOWANCE_ENABLED`, on since 14 Dec 2026.
 
 ### The capability probe
 

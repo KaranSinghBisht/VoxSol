@@ -58,6 +58,7 @@ import {
   rpcOriginsOf,
   SOLANA_RPC_URLS_ENV,
 } from '../src/features/chain/endpoints.ts';
+import { ALLOWANCE_ENABLED } from '../src/features/allowance/enabled.ts';
 import { buildContentSecurityPolicy, REPORTING_ENDPOINTS } from '../src/security/csp.ts';
 import { mcpChecks, mcpMode, type McpMode } from './smoke-mcp.ts';
 
@@ -307,7 +308,7 @@ const WRITE_ROUTES = [
   `/api/agent/requests/${SOME_PROPOSAL}/decline`,
 ];
 
-/** Allowance routes answer 404 while the flag is off, as if they didn't exist. */
+/** Allowance routes: 404 while its switch (a code constant) is off, as if they didn't exist. */
 const ALLOWANCE_ROUTES = [
   '/api/allowance/route',
   '/api/allowance/screen',
@@ -332,6 +333,19 @@ function voiceChecks(voiceOn: boolean): Check[] {
     }
     return api(method, path, 401, 'unauthorized');
   });
+}
+
+/** Each allowance route answers 404 while it is off; while on, 401 without a token, a foreign write refused, and 405 for GET. */
+function allowanceChecks(on: boolean): Check[] {
+  return ALLOWANCE_ROUTES.flatMap((path) =>
+    on
+      ? [
+          api('POST', path, 401, 'unauthorized'),
+          foreignWrite(path),
+          api('GET', path, 405, 'method_not_allowed'),
+        ]
+      : [api('POST', path, 404, 'not_found'), api('GET', path, 404, 'not_found')],
+  );
 }
 
 /** Not a real secret: a deployment must refuse it like any other wrong one. */
@@ -521,10 +535,7 @@ const BASE_CHECKS: readonly Check[] = [
   api('GET', '/api/swaps', 401, 'unauthorized'),
   api('GET', `/api/swaps/${SOME_PROPOSAL}`, 401, 'unauthorized'),
   ...WRITE_ROUTES.flatMap((path) => [api('POST', path, 401, 'unauthorized'), foreignWrite(path)]),
-  ...ALLOWANCE_ROUTES.flatMap((path) => [
-    api('POST', path, 404, 'not_found'),
-    api('GET', path, 404, 'not_found'),
-  ]),
+  ...allowanceChecks(ALLOWANCE_ENABLED),
   api('DELETE', '/api/me/deletion', 401, 'unauthorized'),
   api('GET', '/api', 404, 'not_found'),
   api('GET', '/api/missing', 404, 'not_found'),

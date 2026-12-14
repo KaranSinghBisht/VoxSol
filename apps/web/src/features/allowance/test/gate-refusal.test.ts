@@ -2,7 +2,6 @@ import { generateKeyPairSigner, getAddressDecoder, type Address } from '@solana/
 import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import { USDC } from '@voxsol/allowance/testing';
 import { describe, expect, it } from 'vitest';
-import { ALLOWANCE_ENABLED } from '../enabled';
 import { gateMoveHome, gateStop } from '../gate';
 import { broadcastAfterJournal } from '../gate/broadcast';
 import { allowanceJournal, type JournalEntry } from '../gate/journal';
@@ -286,8 +285,8 @@ describe('refusals around an exit', () => {
     await held;
   });
 
-  it('pin mismatching, API down, flag off, Web Locks missing, and IndexedDB throwing, all at once, the user can still stop and move money home', async () => {
-    expect(ALLOWANCE_ENABLED).toBe(false);
+  // The gate never reads the switch (gate-boundary.test.ts), so this holds with it off too.
+  it('pin mismatching, API down, Web Locks missing, and IndexedDB throwing, all at once, the user can still stop and move money home', async () => {
     expect(await allowanceLock(null, 'user', () => Promise.resolve(1))).toEqual({
       ok: false,
       code: 'locks_unavailable',
