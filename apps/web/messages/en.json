@@ -1026,7 +1026,9 @@
         "leaves": "{amount} leaves",
         "deposits": "{amount} SOL set aside for rent",
         "float": "{amount} SOL stays with the AI for fees.",
-        "approve": "Approve"
+        "approve": "Approve",
+        "sending": "Sent. Waiting for Solana to confirm...",
+        "loading": "Getting the next step ready..."
       },
       "cancel": "Cancel",
       "again": "This changed: {what}. Please check it again.",

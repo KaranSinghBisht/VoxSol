@@ -44,6 +44,13 @@ export interface RunState {
   exitArmed: boolean;
   exitNote: boolean;
   left: 'stopped' | 'home' | null;
+  /**
+   * A signed transaction is on its way and Solana has not settled it. The
+   * screen says so and its buttons do nothing: on 14 Dec 2026 the approve
+   * screen sat unchanged through the wait and every tap asked for the
+   * passkey again.
+   */
+  sending: boolean;
 }
 
 export interface Bag {
@@ -79,7 +86,12 @@ export function emptyRun(): RunState {
     exitArmed: false,
     exitNote: false,
     left: null,
+    sending: false,
   };
+}
+
+function sending(setRun: SetRun, now: boolean): void {
+  setRun((run) => ({ ...run, sending: now }));
 }
 
 function quiet(setRun: SetRun): void {
@@ -295,7 +307,10 @@ async function finishStep(
   );
 }
 
-/** The passkey is the first call. Nothing is awaited before `sign`. The promise is the step. */
+/**
+ * The passkey is the first call. Nothing is awaited before `sign`. The promise
+ * is the step, and the step holds the tap until Solana has settled it.
+ */
 export function startApprove(
   step: number,
   userId: string,
@@ -312,12 +327,15 @@ export function startApprove(
   const shown = refs.current.shown;
   if (permit === null || shown === null || refs.current.signing) return Promise.resolve();
   refs.current.signing = true;
-  return sign(permit, () =>
-    reload(shown, userId, wallet, step, chain, refs, dispatch, setRun),
-  ).then((signed) => {
-    refs.current.signing = false;
-    return finishStep(signed, step, userId, chain, refs, dispatch, setRun, live, hooks);
-  });
+  return sign(permit, () => reload(shown, userId, wallet, step, chain, refs, dispatch, setRun))
+    .then(async (signed) => {
+      if (signed.ok) sending(setRun, true);
+      await finishStep(signed, step, userId, chain, refs, dispatch, setRun, live, hooks);
+    })
+    .finally(() => {
+      refs.current.signing = false;
+      sending(setRun, false);
+    });
 }
 
 async function oneExit(
@@ -403,7 +421,10 @@ async function finishExit(
   else quiet(setRun);
 }
 
-/** The passkey is the first call. Nothing is awaited before `sign`. */
+/**
+ * The passkey is the first call. Nothing is awaited before `sign`. The tap is
+ * held until Solana has settled it.
+ */
 export function startExit(
   kind: 'stop' | 'home',
   userId: string,
@@ -417,8 +438,13 @@ export function startExit(
   const permit = kind === 'stop' ? refs.current.stop : refs.current.home;
   if (permit === null || refs.current.signing) return;
   refs.current.signing = true;
-  void sign(permit, () => reloadExit(kind, wallet, chain, refs, setRun)).then((signed) => {
-    refs.current.signing = false;
-    void finishExit(signed, kind, userId, chain, refs, setRun, live);
-  });
+  void sign(permit, () => reloadExit(kind, wallet, chain, refs, setRun))
+    .then(async (signed) => {
+      if (signed.ok) sending(setRun, true);
+      await finishExit(signed, kind, userId, chain, refs, setRun, live);
+    })
+    .finally(() => {
+      refs.current.signing = false;
+      sending(setRun, false);
+    });
 }

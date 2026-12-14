@@ -66,6 +66,7 @@ function SetupBody(props: { readonly userId: string; readonly wallet: string }) 
       exitArmed={run.exitArmed}
       exitNote={run.exitNote}
       left={run.left}
+      sending={run.sending}
       onApprove={run.onApprove}
       onStop={run.onStop}
       onMoveHome={run.onMoveHome}

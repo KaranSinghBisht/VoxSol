@@ -28,6 +28,7 @@ interface FrameProps {
   readonly exitArmed: boolean;
   readonly exitNote: boolean;
   readonly left: 'stopped' | 'home' | null;
+  readonly sending: boolean;
   readonly onApprove: () => void;
   readonly onStop: () => void;
   readonly onMoveHome: () => void;
@@ -199,19 +200,35 @@ function CheckPane(props: FrameProps) {
   );
 }
 
+function Sending(props: { readonly shown: boolean }) {
+  const t = useTranslations('Allowance.setup');
+  return props.shown ? <p role="status">{t('approve.sending')}</p> : null;
+}
+
 function ApprovePane(props: FrameProps) {
   const t = useTranslations('Allowance.setup');
-  if (props.summary === null) return null;
+  if (props.summary === null) return <p role="status">{t('approve.loading')}</p>;
+  const approve = (): void => {
+    if (!props.sending) props.onApprove();
+  };
   return (
     <>
       <h2 className="text-lg font-semibold">{t('approve.title')}</h2>
       <ApproveFigures summary={props.summary} />
-      <button type="button" className={PRIMARY_BUTTON} onClick={props.onApprove}>
+      <Sending shown={props.sending} />
+      <button
+        type="button"
+        className={`${PRIMARY_BUTTON} aria-disabled:opacity-60`}
+        aria-disabled={props.sending}
+        onClick={approve}
+      >
         {t('approve.approve')}
       </button>
-      <button type="button" className={SECONDARY_BUTTON} onClick={closeOf(props.dispatch)}>
-        {t('cancel')}
-      </button>
+      {!props.sending && (
+        <button type="button" className={SECONDARY_BUTTON} onClick={closeOf(props.dispatch)}>
+          {t('cancel')}
+        </button>
+      )}
     </>
   );
 }
@@ -243,8 +260,13 @@ function RetryPane(props: FrameProps) {
           {t('tryAgain')}
         </button>
       ) : null}
+      <Sending shown={props.sending} />
       {offers.includes('stop') ? (
-        <ExitButtons armed={props.exitArmed} onStop={props.onStop} onHome={props.onMoveHome} />
+        <ExitButtons
+          armed={props.exitArmed && !props.sending}
+          onStop={props.onStop}
+          onHome={props.onMoveHome}
+        />
       ) : null}
     </>
   );
@@ -256,7 +278,12 @@ function ExitsPane(props: FrameProps) {
       <h2 className="text-lg font-semibold">{t('halfway')}</h2>
       {props.exitNote && <p role="alert">{t('again', { what: t('change.summary') })}</p>}
       {props.summary !== null && <ApproveFigures summary={props.summary} />}
-      <ExitButtons armed={props.exitArmed} onStop={props.onStop} onHome={props.onMoveHome} />
+      <Sending shown={props.sending} />
+      <ExitButtons
+        armed={props.exitArmed && !props.sending}
+        onStop={props.onStop}
+        onHome={props.onMoveHome}
+      />
     </>
   );
 }
