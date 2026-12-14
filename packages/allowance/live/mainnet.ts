@@ -25,8 +25,11 @@ export interface MainnetAccount {
   readonly data: Uint8Array;
 }
 
-async function read(addresses: readonly Address[]): Promise<(MainnetAccount | null)[]> {
-  const response = await fetch(URL, {
+/** Waits after an HTTP 429 from Helius's free plan, which limits requests per second. */
+const BUSY_WAITS_MS = [1_000, 2_000, 4_000, 8_000];
+
+function post(addresses: readonly Address[]): Promise<Response> {
+  return fetch(URL, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': process.env.HELIUS_API_KEY ?? '' },
     body: JSON.stringify({
@@ -37,6 +40,22 @@ async function read(addresses: readonly Address[]): Promise<(MainnetAccount | nu
     }),
     signal: AbortSignal.timeout(60_000),
   });
+}
+
+/** A read, asked again after a short wait while Helius answers "too many requests". */
+async function postPatiently(addresses: readonly Address[]): Promise<Response> {
+  let response = await post(addresses);
+  for (const ms of BUSY_WAITS_MS) {
+    if (response.status !== 429) return response;
+    await response.body?.cancel();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    response = await post(addresses);
+  }
+  return response;
+}
+
+async function read(addresses: readonly Address[]): Promise<(MainnetAccount | null)[]> {
+  const response = await postPatiently(addresses);
   if (!response.ok) throw new Error(`mainnet answered HTTP ${String(response.status)}`);
   const { result } = Answer.parse(await response.json());
   return result.value.map((account) =>

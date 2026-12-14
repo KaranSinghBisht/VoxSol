@@ -7,5 +7,11 @@ import base from './vitest.config.ts';
  */
 export default defineConfig({
   ...base,
-  test: { ...base.test, include: ['live/**/*.live.ts'], testTimeout: 180_000 },
+  // One file at a time, for the same per-second limits on the free keys.
+  test: {
+    ...base.test,
+    include: ['live/**/*.live.ts'],
+    testTimeout: 180_000,
+    fileParallelism: false,
+  },
 });

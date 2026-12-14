@@ -9,5 +9,12 @@ import base from './vitest.config.ts';
  */
 export default defineConfig({
   ...base,
-  test: { ...base.test, include: ['live/**/*.live.ts'], testTimeout: 120_000 },
+  // One file at a time: they share the free Jupiter and Helius keys, whose
+  // per-second limits turn parallel files into refusals that are not ours.
+  test: {
+    ...base.test,
+    include: ['live/**/*.live.ts'],
+    testTimeout: 120_000,
+    fileParallelism: false,
+  },
 });
