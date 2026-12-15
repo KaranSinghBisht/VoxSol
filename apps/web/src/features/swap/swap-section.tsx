@@ -22,6 +22,8 @@ import { useSigner, type Signer } from '@/features/signing/use-signer';
 import type { CommandHandoff } from '@/features/voice/command-handoff';
 import { AllowanceOffer } from '@/features/allowance/spend/offer-slot';
 import { swapRequestId, tradeOffer } from '@/features/allowance/spend/offer-fill';
+import type { OfferStatus } from '@/features/allowance/spend/offer-props';
+import { mainButtonOf } from '@/features/send/send-form';
 import { CARD, FIELD, SECONDARY_BUTTON } from '@/ui/styles';
 import type { SwapChoice } from './approval';
 import { MAX_COMMAND_LENGTH, readSwapCommand } from './swap-command';
@@ -94,8 +96,31 @@ function CommandBox({
 
 type CommandFill = { readonly choice: SwapChoice; readonly n: number };
 
+/** Words handed from Home: read once, on arrival, with this screen's own parser. */
+interface Handed {
+  readonly text: string;
+  readonly start: boolean;
+  readonly choice: SwapChoice | null;
+}
+
+function handedOf(handoff: CommandHandoff, userId: string | null): Handed {
+  const text = handoff.peek(userId, 'swap') ?? '';
+  const reading = text === '' ? null : readSwapCommand(text);
+  return {
+    text,
+    start: handoff.starts(userId, 'swap'),
+    choice: reading?.kind === 'swap' ? reading.choice : null,
+  };
+}
+
 function useCommandFill(generation: number, handoff: CommandHandoff, userId: string | null) {
-  const [filled, setFilled] = useState<CommandFill | null>(null);
+  // The handed words, read once (peek is pure) and cleared only after this
+  // section has mounted, so a discarded render loses nothing. A swap they
+  // name fills the form at once; anything else stays in the box.
+  const [handed] = useState(() => handedOf(handoff, userId));
+  const [filled, setFilled] = useState<CommandFill | null>(() =>
+    handed.choice === null ? null : { choice: handed.choice, n: 1 },
+  );
   // A new ask (a new generation) replaces a command fill. The first keystroke
   // creates a draft at the generation already showing, so it must not.
   const [seen, setSeen] = useState(generation);
@@ -103,13 +128,23 @@ function useCommandFill(generation: number, handoff: CommandHandoff, userId: str
     setSeen(generation);
     setFilled(null);
   }
-  // The heard words, read once (peek is pure) and cleared only after this
-  // section has mounted, so a discarded render loses nothing.
-  const [initialText] = useState(() => handoff.peek(userId, 'swap') ?? '');
   useEffect(() => {
     handoff.clear(userId, 'swap');
   }, [handoff, userId]);
-  return { filled, setFilled, initialText };
+  return { filled, setFilled, initialText: handed.choice === null ? handed.text : '', handed };
+}
+
+/**
+ * After a tap on "Swap from my main wallet" on Home, the check starts once,
+ * as if the form's own button had been pressed; the passkey still approves.
+ */
+function useHandedStart(handed: Handed, ready: boolean, start: (choice: SwapChoice) => void): void {
+  const done = useRef(false);
+  useEffect(() => {
+    if (done.current || !ready || !handed.start || handed.choice === null) return;
+    done.current = true;
+    start(handed.choice);
+  });
 }
 
 function SwapBody({
@@ -133,6 +168,9 @@ function SwapBody({
     ask?.onSettled(settlement);
   });
   const fill = useCommandFill(ask?.generation ?? 0, handoff, userId);
+  useHandedStart(fill.handed, canStart(state), (choice) => {
+    startAsked(controller, language, ask, armed, choice);
+  });
   return (
     <>
       {signer.status === 'no-mfa' && <p role="note">{t('mfa_not_enrolled')}</p>}
@@ -163,11 +201,13 @@ function AllowanceUnderSwap({
   wallet,
   ask,
   choice,
+  onStatus,
 }: {
   readonly userId: string;
   readonly wallet: Address;
   readonly ask: SwapAsk | null;
   readonly choice: SwapChoice;
+  readonly onStatus: (status: OfferStatus) => void;
 }) {
   return (
     <AllowanceOffer
@@ -176,6 +216,7 @@ function AllowanceUnderSwap({
       requestId={swapRequestId(ask, choice)}
       pay={null}
       trade={tradeOffer(choice)}
+      onStatus={onStatus}
     />
   );
 }
@@ -196,6 +237,7 @@ interface SwapReadyProps {
 
 function SwapReady({ ask, language, controller, armed, fill, userId, wallet }: SwapReadyProps) {
   const { filled, setFilled, initialText } = fill;
+  const [status, setStatus] = useState<OfferStatus>('looking');
   return (
     <>
       {ask !== null && ask.note !== null && <p>{ask.note}</p>}
@@ -207,11 +249,18 @@ function SwapReady({ ask, language, controller, armed, fill, userId, wallet }: S
         onSwap={(choice) => {
           startAsked(controller, language, ask, armed, choice);
         }}
+        main={userId === null ? 'lead' : mainButtonOf(status)}
         allowance={
           userId === null
             ? undefined
             : (choice) => (
-                <AllowanceUnderSwap userId={userId} wallet={wallet} ask={ask} choice={choice} />
+                <AllowanceUnderSwap
+                  userId={userId}
+                  wallet={wallet}
+                  ask={ask}
+                  choice={choice}
+                  onStatus={setStatus}
+                />
               )
         }
       />
@@ -268,7 +317,7 @@ export function SwapSection({
   );
 }
 
-/** The form's own button. A command only fills the form; it does not plan. */
+/** The form's own button, and words handed with "Swap from my main wallet". A typed command only fills the form. */
 function startAsked(
   controller: SwapController,
   language: 'en' | 'hi',

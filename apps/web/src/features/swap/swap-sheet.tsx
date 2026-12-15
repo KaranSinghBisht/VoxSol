@@ -116,6 +116,7 @@ export function SwapSheet({ state, onApprove, onCancel }: SwapSheetProps) {
   else if (changed) notice = t('changed');
   return (
     <ApprovalSheet
+      from="main"
       preview={swap.preview}
       details={<SwapDetails swap={swap} />}
       warnings={warnings}

@@ -15,11 +15,13 @@ import { useSendAsk, type SendAsk } from '@/features/agent-requests/ask-fill';
 import { serverErrorCode } from '@/features/agent-requests/plan-settlement';
 import { AllowanceOffer } from '@/features/allowance/spend/offer-slot';
 import { payOffer, sendRequestId } from '@/features/allowance/spend/offer-fill';
+import type { OfferStatus } from '@/features/allowance/spend/offer-props';
 import type { CommandHandoff } from '@/features/voice/command-handoff';
 import { CARD } from '@/ui/styles';
 import type { SendChoice } from './approval';
 import { CommandBox } from './command-box';
-import { SendForm, type SendDraft } from './send-form';
+import { readCommand, type PayableContact } from './command';
+import { mainButtonOf, SendForm, type SendDraft } from './send-form';
 import { SendProgress } from './send-progress';
 import type { SendController } from './send-controller';
 import type { SendSlot } from './send-slot';
@@ -73,10 +75,11 @@ function useTypedFill(generation: number, handoff: CommandHandoff, userId: strin
   // The heard words, read once (peek is pure) and cleared only after this
   // form has mounted, so a discarded render loses nothing.
   const [initialText] = useState(() => handoff.peek(userId, 'send') ?? '');
+  const [start] = useState(() => handoff.starts(userId, 'send'));
   useEffect(() => {
     handoff.clear(userId, 'send');
   }, [handoff, userId]);
-  return { typed, setTyped, initialText };
+  return { typed, setTyped, initialText, start };
 }
 
 function draftOf(choice: SendChoice): SendDraft {
@@ -90,15 +93,79 @@ function draftOf(choice: SendChoice): SendDraft {
 
 function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStartProps) {
   const t = useTranslations('Send');
-  const language = useLocale();
-  const [currency] = useCurrency();
   const { view, reload } = useAddressBook(userId, wallet);
-  const { typed, setTyped, initialText } = useTypedFill(ask?.generation ?? 0, handoff, userId);
+  const fill = useTypedFill(ask?.generation ?? 0, handoff, userId);
+  // Survives the ready view remounting, so handed words fill or start once.
+  const handledRef = useRef(false);
   if (view.state !== 'verified') return unreadyBook(view.state, t, reload);
   const { book } = view;
   if (book.status === 'unusable') return <p role="alert">{t('unusableBook')}</p>;
   const payable = book.entries.filter((entry) => entry.setAside === null);
   if (payable.length === 0) return <p>{t('noContacts')}</p>;
+  return (
+    <SendReady
+      userId={userId}
+      wallet={wallet}
+      controller={controller}
+      ask={ask}
+      armed={armed}
+      payable={payable}
+      bookChange={book.change}
+      fill={fill}
+      handledRef={handledRef}
+    />
+  );
+}
+
+interface SendReadyProps {
+  readonly userId: string;
+  readonly wallet: Address;
+  readonly controller: SendController;
+  readonly ask: SendAsk | null;
+  readonly armed: RefObject<boolean>;
+  readonly payable: readonly PayableContact[];
+  readonly bookChange: number;
+  readonly fill: ReturnType<typeof useTypedFill>;
+  readonly handledRef: RefObject<boolean>;
+}
+
+/**
+ * Words handed from Home are read into the form on arrival, against this
+ * browser's verified book. After a tap on "Pay from my main wallet" the
+ * check starts at once; the passkey still approves. Words that are not a
+ * payment stay in the box, to be read and explained there.
+ */
+function useHandedWords(props: SendReadyProps): string {
+  const { fill, payable, handledRef } = props;
+  const [reading] = useState(() =>
+    fill.initialText === '' ? null : readCommand(fill.initialText, payable),
+  );
+  const language = useLocale();
+  useEffect(() => {
+    if (handledRef.current || reading?.kind !== 'send') return;
+    handledRef.current = true;
+    fill.setTyped((now) => ({ choice: reading.choice, n: (now?.n ?? 0) + 1 }));
+    props.ask?.onEdit(draftOf(reading.choice));
+    if (!fill.start) return;
+    startAsked(
+      props.controller,
+      props.bookChange,
+      language,
+      props.ask,
+      props.armed,
+      reading.choice,
+    );
+  });
+  return reading?.kind === 'send' ? '' : fill.initialText;
+}
+
+function SendReady(props: SendReadyProps) {
+  const { userId, wallet, ask, payable, fill } = props;
+  const language = useLocale();
+  const [currency] = useCurrency();
+  const [status, setStatus] = useState<OfferStatus>('looking');
+  const boxText = useHandedWords(props);
+  const { typed, setTyped } = fill;
   return (
     <>
       {ask !== null && ask.note !== null && <p>{ask.note}</p>}
@@ -111,15 +178,22 @@ function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStar
         onEdit={ask?.onEdit}
         onMissingContact={ask?.onMissingContact}
         onSend={(choice) => {
-          startAsked(controller, book.change, language, ask, armed, choice);
+          startAsked(props.controller, props.bookChange, language, ask, props.armed, choice);
         }}
+        main={mainButtonOf(status)}
         allowance={(draft) => (
-          <AllowanceUnderSend userId={userId} wallet={wallet} ask={ask} draft={draft} />
+          <AllowanceUnderSend
+            userId={userId}
+            wallet={wallet}
+            ask={ask}
+            draft={draft}
+            onStatus={setStatus}
+          />
         )}
       />
       <CommandBox
         contacts={payable}
-        initialText={initialText}
+        initialText={boxText}
         onRead={(choice) => {
           setTyped({ choice, n: (typed?.n ?? 0) + 1 });
           ask?.onEdit(draftOf(choice));
@@ -134,11 +208,13 @@ function AllowanceUnderSend({
   wallet,
   ask,
   draft,
+  onStatus,
 }: {
   readonly userId: string;
   readonly wallet: Address;
   readonly ask: SendAsk | null;
   readonly draft: SendDraft;
+  readonly onStatus: (status: OfferStatus) => void;
 }) {
   return (
     <AllowanceOffer
@@ -147,11 +223,12 @@ function AllowanceUnderSend({
       requestId={sendRequestId(ask, draft)}
       pay={payOffer(draft)}
       trade={null}
+      onStatus={onStatus}
     />
   );
 }
 
-/** The form's own button. The command box never carries a request id. */
+/** The form's own button, and words handed with "Pay from my main wallet". The command box never carries a request id. */
 function startAsked(
   controller: SendController,
   bookChange: number,

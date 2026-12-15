@@ -152,7 +152,14 @@ function Active({
       >
         {t(HEADING_KEY[block.heading])}
       </h2>
-      {block.balancesUnknown ? <p>{t('holdingsUnknown')}</p> : <Holdings lines={block.holdings} />}
+      {block.balancesUnknown ? (
+        <p>{t('holdingsUnknown')}</p>
+      ) : (
+        <div className="flex flex-col gap-1">
+          <p className="font-medium">{t('holdingsLabel')}</p>
+          <Holdings lines={block.holdings} />
+        </div>
+      )}
       {block.left.length > 0 && <SpendLeft lines={block.left} slot={block.slot} />}
       <CapabilityList items={block.capabilities} />
       <Press

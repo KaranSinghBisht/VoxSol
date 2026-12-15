@@ -5,6 +5,8 @@ import { ALLOWANCE_TOKENS } from '../constants';
 /** One token on one non-root role. Pay and trade are not added together. */
 export interface SpendLeftLine {
   readonly roleId: number;
+  /** A role with contacts pays people; one without swaps. Said above its lines. */
+  readonly use: 'pay' | 'trade';
   readonly symbol: TokenSymbol;
   readonly today: TokenView;
   readonly total: bigint | null;
@@ -27,6 +29,7 @@ function pushRole(lines: SpendLeftLine[], role: RoleView): void {
     if (known === undefined) continue;
     lines.push({
       roleId: role.id,
+      use: role.contacts.length > 0 ? 'pay' : 'trade',
       symbol: known.symbol,
       today: token,
       total: token.total,

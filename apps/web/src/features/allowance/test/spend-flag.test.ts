@@ -74,20 +74,25 @@ function staticGate(start: string): string | null {
 }
 
 describe('the spend flag', () => {
-  it('keeps the offer behind the switch: Send and Swap load it only after the switch is read', () => {
+  it('keeps the offer behind the switch: Send, Swap and Ask load it only after the switch is read', () => {
     const slot = readFileSync(join(SRC, 'features/allowance/spend/offer-slot.tsx'), 'utf8');
-    const flag = slot.indexOf('if (!allowanceShown()) return null');
+    const flag = slot.indexOf('if (!allowanceShown()) return <NotShown');
     const loaded = slot.indexOf("import('./offer-live')");
     expect(flag).toBeGreaterThan(-1);
     expect(loaded).toBeGreaterThan(flag);
     expect(slot).not.toMatch(/from ['"]\.\/offer-live['"]/);
-    for (const name of ['features/send/send-section.tsx', 'features/swap/swap-section.tsx']) {
+    const screens = [
+      'features/send/send-section.tsx',
+      'features/swap/swap-section.tsx',
+      'features/ask/ask-action.tsx',
+    ];
+    for (const name of screens) {
       const text = readFileSync(join(SRC, name), 'utf8');
       expect(text, name).toContain('spend/offer-slot');
       expect(text, name).not.toContain('offer-live');
       expect(text, name).not.toContain('sign-device');
     }
-    for (const name of ['features/send/send-section.tsx', 'features/swap/swap-section.tsx']) {
+    for (const name of [...screens, 'features/ask/ask-card.tsx']) {
       expect(staticGate(join(SRC, name)), name).toBeNull();
     }
     for (const path of files(join(SRC, 'features/agent-requests'))) {
@@ -114,8 +119,8 @@ describe('the spend flag', () => {
     const blob = JSON.stringify(en.Allowance.spend) + JSON.stringify(en.Allowance.limit);
     const both = blob + JSON.stringify(hi.Allowance.spend) + JSON.stringify(hi.Allowance.limit);
     expect(both).not.toMatch(/\b(?:safe|done)\b|\u2014/);
-    expect(en.Allowance.spend.offer).toBe('Use the AI allowance instead');
-    expect(en.Allowance.spend.from).toBe('From the AI allowance');
+    expect(en.Allowance.spend.payButton).toBe('Pay from the AI allowance');
+    expect(en.Allowance.spend.tradeButton).toBe('Swap with the AI allowance');
     expect(en.Allowance.spend.confirmed).toBe('Solana has confirmed it.');
     expect(en.Allowance.exit.unfinishedPay).toContain('We cannot tell yet');
     expect(en.Allowance.exit.unfinishedTrade).toContain('We cannot tell yet');

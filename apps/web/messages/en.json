@@ -262,7 +262,7 @@
   },
   "Ask": {
     "title": "Ask VoxSol",
-    "intro": "Type what you want to do. Nothing moves until you approve it in Send or Swap.",
+    "intro": "Type what you want. VoxSol checks it on Solana first, and nothing moves until you approve it.",
     "placeholder": "Send 1 SOL to Mummy, or ask the price of SOL",
     "read": "Ask",
     "namesLoading": "Your contacts are still loading, so names won't work yet. Try again in a moment.",
@@ -404,10 +404,11 @@
     "amountHint": "For an amount in rupees or dollars, VoxSol works out the {token} amount at today's price and shows it to you before you approve.",
     "amountProblem": "Enter an amount, such as 0.5 or 200.",
     "review": "Check the transaction",
+    "payMain": "Pay from my main wallet",
     "commandLabel": "Or type it",
     "commandHint": "For example: Mummy ko 500 rupaye bhejo",
     "commandRead": "Read it",
-    "commandFilled": "Filled in above. Check it, then press Check the transaction, or use the AI allowance.",
+    "commandFilled": "Filled in above. Check it, then choose which money pays.",
     "commandNotSend": "This box only sends money to a contact. For anything else, use the rest of the app.",
     "commandCleared": "Cleared. Nothing was sent.",
     "commandTokenAmount": "To send SOL, give the amount in SOL, such as 0.05 SOL. Rupees and dollars work for USDC and USDT.",
@@ -509,6 +510,7 @@
     "amountProblem": "Enter an amount, such as 0.5 or 200.",
     "sameToken": "Choose two different tokens.",
     "review": "Check the swap",
+    "swapMain": "Swap from my main wallet",
     "commandLabel": "Or type it",
     "commandHint": "For example: 10 USDC ko SOL mein badlo",
     "commandRead": "Read it",
@@ -687,11 +689,14 @@
   },
   "Approval": {
     "title": "Check before you approve",
+    "fromMain": "From your main wallet",
+    "fromAllowance": "From your AI allowance",
     "previewLabel": "What will change",
     "checked": "VoxSol checked this transaction on the Solana network itself, from this device.",
     "warnings": "Good to know",
     "cap": "During the beta, one transaction can be worth up to {cap}.",
     "approve": "Approve with your passkey",
+    "approveAllowance": "Approve",
     "cancel": "Cancel"
   },
   "CheckRefusal": {
@@ -913,7 +918,8 @@
       "corrupt": "This saved step does not match what was signed.",
       "unread": "We could not read what this allowance holds.",
       "holdingsUnknown": "What this allowance holds could not be read.",
-      "wrappedHolding": "Wrapped {amount}",
+      "wrappedHolding": "{amount}, wrapped for swaps",
+      "holdingsLabel": "In it now",
       "feeShort": "Your wallet needs a little SOL for the network fee.",
       "keyNotRemoved": "The AI's permission is gone from Solana, but its key could not be removed from this phone.",
       "closeFailed": "Closing the empty accounts did not go through, so this try leaves them open.",
@@ -1054,9 +1060,11 @@
       "tryAgain": "Try again"
     },
     "spend": {
-      "offer": "Use the AI allowance instead",
-      "leftToday": "{amount} left today.",
-      "from": "From the AI allowance",
+      "payButton": "Pay from the AI allowance",
+      "tradeButton": "Swap with the AI allowance",
+      "leftTap": "{amount} left today. No passkey needed.",
+      "looking": "Checking whether your AI allowance can do this…",
+      "opening": "Getting it ready and checking it on Solana…",
       "leftAfter": "{amount} left today afterwards.",
       "feeLow": "The fee money is low. Stop the allowance and set it up again.",
       "noAccount": "This person has no account for that token. Pay them once from your main wallet first.",
@@ -1077,7 +1085,9 @@
       "unknown": "{amount} left today. When it refills is not known.",
       "no_refill": "{amount} left today. It does not refill.",
       "window_full": "{amount} left today.",
-      "inAll": "{amount} left in all."
+      "inAll": "{amount} left in all.",
+      "forSwaps": "For swaps",
+      "forPayments": "For payments"
     }
   },
   "DeviceCheck": {

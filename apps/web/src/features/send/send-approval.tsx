@@ -112,6 +112,7 @@ export function SendApproval({ state, onApprove, onCancel }: SendApprovalProps) 
   else if (changed) notice = t('changed');
   return (
     <ApprovalSheet
+      from="main"
       preview={send.preview}
       details={<SendDetails send={send} />}
       warnings={warnings}

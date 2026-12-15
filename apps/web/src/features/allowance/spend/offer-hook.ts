@@ -66,6 +66,7 @@ function useOfferLook(
     let live = true;
     const input = lookInput(held, controller.signal);
     if (input === null) {
+      sets.look({ kind: 'hidden' });
       return () => {
         controller.abort();
       };
@@ -86,10 +87,17 @@ function ackOffer(held: Bag, sets: OfferSets): void {
   sets.machine(acknowledge(state));
 }
 
-function useBoundActions(bag: RefObject<Bag>, sets: OfferSets) {
+function useBoundActions(
+  bag: RefObject<Bag>,
+  sets: OfferSets,
+  setOpening: (opening: boolean) => void,
+) {
   const onOpen = useCallback(() => {
-    void begin(bag.current, sets);
-  }, [bag, sets]);
+    setOpening(true);
+    void begin(bag.current, sets).finally(() => {
+      setOpening(false);
+    });
+  }, [bag, sets, setOpening]);
   const onApprove = useCallback(() => {
     tap(bag.current, sets);
   }, [bag, sets]);
@@ -108,7 +116,13 @@ function useSpendBag() {
   const [machine, setMachine] = useState<SpendMachine | null>(null);
   const [sentence, setSentence] = useState<Sentence | null>(null);
   const [look, setLook] = useState<ButtonLook>({ kind: 'hidden' });
+  const [settled, setSettled] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [label, setLabel] = useState<string | null>(null);
+  const rememberLook = useCallback((next: ButtonLook) => {
+    setLook(next);
+    setSettled(true);
+  }, []);
   const rememberMachine = useCallback((next: SpendMachine | null) => {
     bag.current.machine = next;
     setMachine(next);
@@ -121,10 +135,10 @@ function useSpendBag() {
     (): OfferSets => ({
       machine: rememberMachine,
       sentence: rememberSentence,
-      look: setLook,
+      look: rememberLook,
       label: setLabel,
     }),
-    [rememberMachine, rememberSentence, setLook, setLabel],
+    [rememberMachine, rememberSentence, rememberLook, setLabel],
   );
   useEffect(() => {
     const held = bag.current;
@@ -135,7 +149,7 @@ function useSpendBag() {
       held.follow.abort();
     };
   }, [bag]);
-  return { bag, machine, sentence, look, label, sets };
+  return { bag, machine, sentence, look, settled, opening, setOpening, label, sets };
 }
 
 /** The offer. The device key is loaded before the sheet, and the tap signs with nothing awaited first. */
@@ -163,11 +177,13 @@ export function useAllowanceOffer(props: OfferProps): OfferModel {
     offerKey(props),
     holdingsStamp(holdings),
   );
-  const actions = useBoundActions(held.bag, held.sets);
+  const actions = useBoundActions(held.bag, held.sets, held.setOpening);
   return offerView({
     machine: held.machine,
     sentence: held.sentence,
     look: held.look,
+    settled: held.settled,
+    opening: held.opening,
     label: held.label,
     ...actions,
   });

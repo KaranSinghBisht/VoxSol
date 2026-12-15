@@ -20,6 +20,12 @@ export interface ApprovalSheetProps {
     readonly speech: string;
     readonly diff: BalanceDiff;
   };
+  /**
+   * Which money this spends: the main wallet (approved with the passkey) or
+   * the AI allowance (approved with a tap, signed by this device's key).
+   * Said at the top, so the two can't be mistaken for each other.
+   */
+  readonly from: 'main' | 'allowance';
   /** The action's own rows: for a send, the amount, the recipient, the fee and any deposit. */
   readonly details: ReactNode;
   /** Warnings to read before approving, already in the page's language. */
@@ -36,8 +42,9 @@ export interface ApprovalSheetProps {
 }
 
 /**
- * The approval sheet, for any action a passkey approves (a send today, a
- * swap next): the preview sentence with "Hear it", the action's details,
+ * The approval sheet, for a send or a swap from the main wallet (the
+ * passkey approves) or from the AI allowance (a tap approves): which money
+ * it spends, the preview sentence with "Hear it", the action's details,
  * its warnings and the beta cap, then Approve and Cancel. Every word on it
  * comes from this browser: the preview from its own simulation, the rest
  * from the message files. Approve must call the signer straight from the
@@ -58,6 +65,9 @@ export function ApprovalSheet(props: ApprovalSheetProps) {
       <h3 id={titleId} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
         {t('title')}
       </h3>
+      <p className="self-start rounded-full border border-current px-3 py-1 text-sm font-semibold">
+        {t(props.from === 'main' ? 'fromMain' : 'fromAllowance')}
+      </p>
       <div>
         <VoiceLine />
         <p className="sr-only">{t('previewLabel')}</p>
@@ -72,24 +82,46 @@ export function ApprovalSheet(props: ApprovalSheetProps) {
       <p className="text-sm text-muted-foreground">{t('cap', { cap })}</p>
       {props.notice !== null && <p role="alert">{props.notice}</p>}
       {props.busy !== null && <p role="status">{props.busy}</p>}
-      <div className="flex flex-col gap-3">
-        <button
-          type="button"
-          className={`${PRIMARY_BUTTON} min-h-14 text-lg aria-disabled:opacity-60`}
-          aria-disabled={!approvable}
-          onClick={() => {
-            if (approvable) props.onApprove();
-          }}
-        >
-          {t('approve')}
-        </button>
-        {props.onCancel !== null && (
-          <button type="button" className={SECONDARY_BUTTON} onClick={props.onCancel}>
-            {t('cancel')}
-          </button>
-        )}
-      </div>
+      <SheetButtons
+        from={props.from}
+        approvable={approvable}
+        onApprove={props.onApprove}
+        onCancel={props.onCancel}
+      />
     </section>
+  );
+}
+
+function SheetButtons({
+  from,
+  approvable,
+  onApprove,
+  onCancel,
+}: {
+  readonly from: ApprovalSheetProps['from'];
+  readonly approvable: boolean;
+  readonly onApprove: () => void;
+  readonly onCancel: (() => void) | null;
+}) {
+  const t = useTranslations('Approval');
+  return (
+    <div className="flex flex-col gap-3">
+      <button
+        type="button"
+        className={`${PRIMARY_BUTTON} min-h-14 text-lg aria-disabled:opacity-60`}
+        aria-disabled={!approvable}
+        onClick={() => {
+          if (approvable) onApprove();
+        }}
+      >
+        {t(from === 'main' ? 'approve' : 'approveAllowance')}
+      </button>
+      {onCancel !== null && (
+        <button type="button" className={SECONDARY_BUTTON} onClick={onCancel}>
+          {t('cancel')}
+        </button>
+      )}
+    </div>
   );
 }
 

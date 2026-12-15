@@ -1,12 +1,13 @@
 import type { TokenSymbol } from '@voxsol/intents/tokens';
 import type { SpendMachine } from './machine';
 import type { ButtonLook } from './offer-look';
-import type { OfferProps } from './offer-props';
+import type { OfferProps, OfferStatus } from './offer-props';
 
 export type Sentence = 'confirmed' | 'failed' | 'notSent' | 'cannotTellPay' | 'cannotTellTrade';
 
 export type OfferModel =
   | { readonly kind: 'hidden' }
+  | { readonly kind: 'looking' }
   | {
       readonly kind: 'note';
       readonly note: 'fee_low' | 'payee_no_account';
@@ -19,6 +20,8 @@ export type OfferModel =
       readonly symbol: TokenSymbol;
       readonly decimals: number;
       readonly sentence: Sentence | null;
+      /** The tap was taken and the sheet is being checked: the button waits. */
+      readonly opening: boolean;
       readonly onOpen: () => void;
     }
   | {
@@ -35,6 +38,9 @@ export interface ViewState {
   readonly machine: SpendMachine | null;
   readonly sentence: Sentence | null;
   readonly look: ButtonLook;
+  /** False until the first look has answered. */
+  readonly settled: boolean;
+  readonly opening: boolean;
   readonly label: string | null;
   readonly onOpen: () => void;
   readonly onApprove: () => void;
@@ -60,7 +66,17 @@ export function offerView(state: ViewState): OfferModel {
   if (state.sentence === 'failed' || state.sentence === 'notSent') {
     return { kind: 'sentence', sentence: state.sentence };
   }
+  if (!state.settled) return { kind: 'looking' };
   return { kind: 'hidden' };
+}
+
+/** What the screen around the offer needs to place its main-wallet button. */
+export function statusOf(model: OfferModel): OfferStatus {
+  if (model.kind === 'looking') return 'looking';
+  if (model.kind === 'button') return 'offer';
+  if (model.kind === 'hidden' || model.kind === 'note') return 'none';
+  if (heldBack(model.sentence)) return 'settled';
+  return model.kind === 'sheet' ? 'sheet' : 'none';
 }
 
 function sheetOf(state: ViewState, machine: SpendMachine): OfferModel {
@@ -82,6 +98,7 @@ function buttonOf(state: ViewState, look: Extract<ButtonLook, { kind: 'ready' }>
     symbol: look.symbol,
     decimals: look.decimals,
     sentence: state.sentence,
+    opening: state.opening,
     onOpen: state.onOpen,
   };
 }

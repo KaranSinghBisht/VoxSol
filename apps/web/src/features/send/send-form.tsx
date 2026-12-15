@@ -3,8 +3,9 @@
 import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { OfferStatus } from '@/features/allowance/spend/offer-props';
 import type { CurrencyCode } from '@/features/portfolio/currencies';
-import { FIELD, PRIMARY_BUTTON } from '@/ui/styles';
+import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import type { SendChoice } from './approval';
 import type { PayableContact } from './command';
 import { formChoice, unitsOffered, type AmountUnit } from './form-choice';
@@ -29,8 +30,24 @@ interface SendFormProps {
   readonly pinnedUnit?: AmountUnit | null;
   readonly onEdit?: (draft: SendDraft) => void;
   readonly onMissingContact?: () => void;
-  /** Under the form's own button. The form does not decide whether it shows. */
+  /** Above the form's own button. The form does not decide whether it shows. */
   readonly allowance?: (draft: SendDraft) => ReactNode;
+  /**
+   * The form's own button, which pays from the main wallet: `lead` is the
+   * usual "Check the transaction"; `instead` is "Pay from my main wallet",
+   * under the allowance's button when that can pay; `hidden` while the
+   * allowance's sheet is open or its payment has gone through.
+   */
+  readonly main?: MainButton;
+}
+
+export type MainButton = 'lead' | 'instead' | 'hidden';
+
+/** Where the main wallet's button goes, from what the allowance's offer shows. Swap uses it too. */
+export function mainButtonOf(status: OfferStatus): MainButton {
+  if (status === 'offer') return 'instead';
+  if (status === 'sheet' || status === 'settled') return 'hidden';
+  return 'lead';
 }
 
 interface Fields {
@@ -208,11 +225,19 @@ export function SendForm(props: SendFormProps) {
         onChange={form.setValue}
       />
       <UnitSelect form={form} />
-      <button type="submit" className={PRIMARY_BUTTON}>
-        {t('review')}
-      </button>
       {props.allowance?.(formDraft(props, form))}
+      <MainSubmit main={props.main ?? 'lead'} />
     </form>
+  );
+}
+
+function MainSubmit({ main }: { readonly main: MainButton }) {
+  const t = useTranslations('Send');
+  if (main === 'hidden') return null;
+  return (
+    <button type="submit" className={main === 'lead' ? PRIMARY_BUTTON : SECONDARY_BUTTON}>
+      {t(main === 'lead' ? 'review' : 'payMain')}
+    </button>
   );
 }
 

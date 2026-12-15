@@ -4,7 +4,8 @@ import { DecimalAmount } from '@voxsol/intents';
 import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
 import { useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode } from 'react';
-import { FIELD, PRIMARY_BUTTON } from '@/ui/styles';
+import type { MainButton } from '@/features/send/send-form';
+import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import type { SwapChoice } from './approval';
 import { swapUnitAccepted, swapUnits } from './swap-units';
 
@@ -18,8 +19,10 @@ interface SwapFormProps {
   readonly pinnedUnit?: Unit | null;
   /** A change the user made. Not called when the form first shows a fill. */
   readonly onEdit?: (choice: SwapChoice) => void;
-  /** Under the form's own button. The form does not decide whether it shows. */
+  /** Above the form's own button. The form does not decide whether it shows. */
   readonly allowance?: (choice: SwapChoice) => ReactNode;
+  /** The main wallet's button, placed as in Send's form. */
+  readonly main?: MainButton;
 }
 
 function TokenSelect(props: {
@@ -192,7 +195,14 @@ function SwapFields({
   );
 }
 
-export function SwapForm({ filled, onSwap, pinnedUnit = null, onEdit, allowance }: SwapFormProps) {
+export function SwapForm({
+  filled,
+  onSwap,
+  pinnedUnit = null,
+  onEdit,
+  allowance,
+  main = 'lead',
+}: SwapFormProps) {
   const t = useTranslations('Swap');
   const draft = useSwapDraft(filled, pinnedUnit);
   return (
@@ -204,10 +214,12 @@ export function SwapForm({ filled, onSwap, pinnedUnit = null, onEdit, allowance 
       }}
     >
       <SwapFields draft={draft} pinnedUnit={pinnedUnit} onEdit={onEdit} />
-      <button type="submit" className={PRIMARY_BUTTON}>
-        {t('review')}
-      </button>
       {allowance?.(draft.choice)}
+      {main !== 'hidden' && (
+        <button type="submit" className={main === 'lead' ? PRIMARY_BUTTON : SECONDARY_BUTTON}>
+          {t(main === 'lead' ? 'review' : 'swapMain')}
+        </button>
+      )}
     </form>
   );
 }

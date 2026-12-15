@@ -29,17 +29,31 @@ export function SpendLeft({
     samplesAtMs: 0,
     nowMs: 0,
   };
+  const roles = [...new Set(lines.map((line) => line.roleId))];
   return (
-    <ul className="flex flex-col gap-1">
-      {lines.map((line) => (
-        <li key={`${String(line.roleId)}-${line.symbol}`}>
-          <p>{words(t, limitSentence(line.today, line.symbol, clock), locale)}</p>
-          {line.total !== null && (
-            <p>{t('inAll', { amount: amountText(line.total, line.decimals, line.symbol) })}</p>
-          )}
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-3">
+      {roles.map((roleId) => {
+        const own = lines.filter((line) => line.roleId === roleId);
+        const use = own[0]?.use ?? 'trade';
+        return (
+          <div key={roleId} className="flex flex-col gap-1">
+            <p className="font-medium">{t(use === 'pay' ? 'forPayments' : 'forSwaps')}</p>
+            <ul className="flex flex-col gap-1">
+              {own.map((line) => (
+                <li key={`${String(line.roleId)}-${line.symbol}`}>
+                  <p>{words(t, limitSentence(line.today, line.symbol, clock), locale)}</p>
+                  {line.total !== null && (
+                    <p className="text-sm text-muted-foreground">
+                      {t('inAll', { amount: amountText(line.total, line.decimals, line.symbol) })}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

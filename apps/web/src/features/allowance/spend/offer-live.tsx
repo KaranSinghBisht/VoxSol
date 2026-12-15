@@ -1,8 +1,9 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import { useEffect, useRef } from 'react';
 import { ApprovalSheet } from '@/features/approval/approval-sheet';
-import { SECONDARY_BUTTON, TEXT_BUTTON } from '@/ui/styles';
+import { PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_BUTTON } from '@/ui/styles';
 import { ALLOWANCE_TOKENS } from '../constants';
 import { allowanceShown } from '../enabled';
 import type { AllowancePermit } from '../gate/permit';
@@ -10,26 +11,69 @@ import type { SpendShown } from '../gate/summary';
 import { amountText } from './amount-text';
 import type { ScreenOutcome } from './machine';
 import { useAllowanceOffer } from './offer-hook';
-import { canLeave, type OfferModel, type Sentence } from './offer-model';
-import type { OfferProps } from './offer-props';
+import { canLeave, statusOf, type OfferModel, type Sentence } from './offer-model';
+import type { OfferProps, OfferStatus } from './offer-props';
 import { spendPreview } from './sheet-words';
 
 type Phrase = ReturnType<typeof useTranslations<'Allowance.spend'>>;
 type SheetModel = Extract<OfferModel, { kind: 'sheet' }>;
 
+type Role = 'pay' | 'trade';
+
 /** The offer, loaded only after the flag. The flag is checked again so a direct import stays blank. */
 export function AllowanceOfferLive(props: OfferProps) {
   const model = useAllowanceOffer(props);
+  const asked = props.opensItself === true;
+  useReportStatus(statusOf(model), props.onStatus);
+  useOpensItself(model, asked);
   if (!allowanceShown()) return null;
-  return <OfferBody model={model} />;
+  return <OfferBody model={model} role={props.trade === null ? 'pay' : 'trade'} asked={asked} />;
 }
 
-function OfferBody({ model }: { readonly model: OfferModel }) {
+function useReportStatus(
+  status: OfferStatus,
+  onStatus: ((status: OfferStatus) => void) | undefined,
+): void {
+  useEffect(() => {
+    onStatus?.(status);
+  }, [status, onStatus]);
+}
+
+/**
+ * Ask's offer opens its checked sheet once, as soon as the allowance says it
+ * can. Opening is not signing: the sheet still waits for the Approve tap.
+ * After a Cancel the button stays a button.
+ */
+function useOpensItself(model: OfferModel, asked: boolean): void {
+  const opened = useRef(false);
+  const open = model.kind === 'button' && !model.opening ? model.onOpen : null;
+  useEffect(() => {
+    if (!asked || opened.current || open === null) return;
+    opened.current = true;
+    open();
+  }, [asked, open]);
+}
+
+function OfferBody({
+  model,
+  role,
+  asked,
+}: {
+  readonly model: OfferModel;
+  readonly role: Role;
+  readonly asked: boolean;
+}) {
   if (model.kind === 'hidden') return null;
+  if (model.kind === 'looking') return asked ? <Looking /> : null;
   if (model.kind === 'note') return <Note note={model.note} sentence={model.sentence} />;
   if (model.kind === 'sentence') return <Outcome sentence={model.sentence} />;
-  if (model.kind === 'button') return <OfferButton model={model} />;
+  if (model.kind === 'button') return <OfferButton model={model} role={role} />;
   return <SpendSheet model={model} />;
+}
+
+function Looking() {
+  const t = useTranslations('Allowance.spend');
+  return <p role="status">{t('looking')}</p>;
 }
 
 function Outcome({ sentence }: { readonly sentence: Sentence }) {
@@ -53,16 +97,31 @@ function Note({
   );
 }
 
-function OfferButton({ model }: { readonly model: Extract<OfferModel, { kind: 'button' }> }) {
+/** The allowance's own button, as big as the main wallet's: what it pays from is in its name. */
+function OfferButton({
+  model,
+  role,
+}: {
+  readonly model: Extract<OfferModel, { kind: 'button' }>;
+  readonly role: Role;
+}) {
   const t = useTranslations('Allowance.spend');
   const amount = amountText(model.left, model.decimals, model.symbol);
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-2">
       {model.sentence !== null && <p role="status">{t(model.sentence)}</p>}
-      <button type="button" className={TEXT_BUTTON} onClick={model.onOpen}>
-        {t('offer')}
+      <button
+        type="button"
+        className={`${PRIMARY_BUTTON} aria-disabled:opacity-60`}
+        aria-disabled={model.opening}
+        onClick={() => {
+          if (!model.opening) model.onOpen();
+        }}
+      >
+        {t(role === 'trade' ? 'tradeButton' : 'payButton')}
       </button>
-      <p>{t('leftToday', { amount })}</p>
+      {model.opening && <p role="status">{t('opening')}</p>}
+      <p className="text-sm text-muted-foreground">{t('leftTap', { amount })}</p>
     </div>
   );
 }
@@ -128,6 +187,7 @@ function CheckedSheet({
     <div className="flex flex-col gap-3">
       {model.sentence !== null && <p role="status">{t(model.sentence)}</p>}
       <ApprovalSheet
+        from="allowance"
         preview={preview}
         details={<SheetDetails model={model} spend={spend} />}
         warnings={warningsOf(model.machine.screen, t)}
@@ -158,7 +218,6 @@ function SheetDetails({
   const left = leftAfter(spend);
   return (
     <div className="flex flex-col gap-1">
-      <p>{t('from')}</p>
       {left !== '' && <p>{t('leftAfter', { amount: left })}</p>}
       {model.machine.phase === 'changed' && (
         <button type="button" className={TEXT_BUTTON} onClick={model.onAck}>

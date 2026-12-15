@@ -5,7 +5,7 @@ import { MAX_COMMAND_LENGTH } from '@voxsol/commands';
 import type { DecimalString } from '@/features/portfolio/holdings';
 import type { TokenSymbol } from '@voxsol/intents';
 import { useLocale, useTranslations } from 'next-intl';
-import { useId, useState, useSyncExternalStore } from 'react';
+import { useId, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useAddressBook } from '@/features/contacts/use-address-book';
 import { formatMoney } from '@/features/portfolio/currencies';
 import { formatTokenAmount } from '@/features/portfolio/display';
@@ -13,10 +13,11 @@ import {
   portfolioServerSnapshot,
   portfolioSnapshot,
   subscribePortfolio,
-  type PortfolioSnapshot,
 } from '@/features/portfolio/loaded-holdings';
 import type { CommandHandoff } from '@/features/voice/command-handoff';
+import type { PayableContact } from '@/features/send/command';
 import { CARD, FIELD, PRIMARY_BUTTON } from '@/ui/styles';
+import { AskAction } from './ask-action';
 import { handoffOf, payableNames, readAsk, type AskReading } from './read-ask';
 import { spotAnswer, type SpotAnswer } from './spot-answer';
 
@@ -30,13 +31,16 @@ interface AskCardProps {
 
 /**
  * One typed box on the signed-in home. It reads with the same parser as
- * voice, answers a price or a balance from the portfolio already loaded,
- * and otherwise only hands the typed text to Send or Swap. Nothing moves here.
+ * voice and answers a price or a balance from the portfolio already loaded.
+ * A payment or a swap is done from here: the AI allowance's checked sheet
+ * opens in the card when the allowance can pay, and one tap approves it;
+ * otherwise "Pay from my main wallet" hands the words to Send or Swap, which
+ * start the check for the passkey. Nothing moves without that tap.
  * The card does not look at whether voice is switched on.
  */
 export function AskCard(props: AskCardProps) {
   if (!isAddress(props.wallet)) {
-    return <AskBox {...props} names={[]} namesReady={false} loading={false} />;
+    return <AskBox {...props} contacts={[]} names={[]} namesReady={false} loading={false} />;
   }
   return <AskWithBook {...props} wallet={props.wallet} />;
 }
@@ -44,36 +48,37 @@ export function AskCard(props: AskCardProps) {
 function AskWithBook(props: AskCardProps & { readonly wallet: Address }) {
   const { view } = useAddressBook(props.userId, props.wallet);
   const namesReady = view.state === 'verified' && view.book.status === 'usable';
+  const contacts = namesReady ? view.book.entries.filter((entry) => entry.setAside === null) : [];
   const names = namesReady ? payableNames(view.book.entries) : [];
   return (
-    <AskBox {...props} names={names} namesReady={namesReady} loading={view.state === 'loading'} />
+    <AskBox
+      {...props}
+      contacts={contacts}
+      names={names}
+      namesReady={namesReady}
+      loading={view.state === 'loading'}
+    />
   );
 }
 
 interface AskBoxProps extends AskCardProps {
+  readonly contacts: readonly PayableContact[];
   readonly names: readonly string[];
   readonly namesReady: boolean;
   readonly loading: boolean;
 }
 
-function AskBox({ names, namesReady, loading, handoff, openSend, openSwap }: AskBoxProps) {
+function AskBox(props: AskBoxProps) {
+  const { contacts, names, namesReady, loading, handoff, openSend, openSwap } = props;
   const t = useTranslations('Ask');
   const titleId = useId();
-  const loaded = useSyncExternalStore(
-    subscribePortfolio,
-    portfolioSnapshot,
-    portfolioServerSnapshot,
-  );
   const [text, setText] = useState('');
   const [reading, setReading] = useState<AskReading | null>(null);
-  const handOff = () => {
-    const hand = reading === null ? null : handoffOf(reading.target, text);
-    if (hand === null) return;
-    handoff.put(hand.target, hand.text);
-    if (hand.target === 'send') openSend();
-    else openSwap();
+  // Each Ask is a new answer, so the allowance's offer starts afresh.
+  const [asks, setAsks] = useState(0);
+  const handOff = (start: boolean) => {
+    handWords(reading, text, start, { handoff, openSend, openSwap });
   };
-
   return (
     <section aria-labelledby={titleId} className={CARD}>
       <h2 id={titleId} className="text-xl font-bold">
@@ -88,13 +93,52 @@ function AskBox({ names, namesReady, loading, handoff, openSend, openSwap }: Ask
         }}
         onRead={() => {
           setReading(readAsk(text, { contacts: [...names] }, namesReady));
+          setAsks((n) => n + 1);
         }}
       />
       {reading !== null && (
-        <AskResult reading={reading} loaded={loaded} loading={loading} onUse={handOff} />
+        <AskResult reading={reading} loading={loading}>
+          {doable(reading) && (
+            <AskAction
+              key={asks}
+              userId={props.userId}
+              wallet={props.wallet}
+              text={text}
+              target={reading.target}
+              contacts={contacts}
+              onMain={() => {
+                handOff(true);
+              }}
+              onOpen={() => {
+                handOff(false);
+              }}
+            />
+          )}
+        </AskResult>
       )}
     </section>
   );
+}
+
+/** The words go to Send or Swap as typed; that screen reads them again. */
+function handWords(
+  reading: AskReading | null,
+  text: string,
+  start: boolean,
+  to: Pick<AskCardProps, 'handoff' | 'openSend' | 'openSwap'>,
+): void {
+  const hand = reading === null ? null : handoffOf(reading.target, text);
+  if (hand === null) return;
+  to.handoff.put(hand.target, hand.text, start);
+  if (hand.target === 'send') to.openSend();
+  else to.openSwap();
+}
+
+/** A payment or a swap the parser understood, with names that were ready to check. */
+function doable(
+  reading: AskReading,
+): reading is AskReading & { readonly target: NonNullable<AskReading['target']> } {
+  return reading.target !== null && !reading.namesPending && reading.words.key !== 'unknown';
 }
 
 function AskForm({
@@ -139,26 +183,26 @@ function AskForm({
 
 function AskResult({
   reading,
-  loaded,
   loading,
-  onUse,
+  children,
 }: {
   readonly reading: AskReading;
-  readonly loaded: PortfolioSnapshot;
   readonly loading: boolean;
-  readonly onUse: () => void;
+  readonly children: ReactNode;
 }) {
-  const tVoice = useTranslations('Voice');
+  const loaded = useSyncExternalStore(
+    subscribePortfolio,
+    portfolioSnapshot,
+    portfolioServerSnapshot,
+  );
   const spot = spotAnswer(reading.intent, loaded);
   return (
-    <div className="flex flex-col gap-2" role="status">
-      <UnderstoodLine reading={reading} loading={loading} />
-      <SpotLines spot={spot} />
-      {reading.target !== null && (
-        <button type="button" className={`${PRIMARY_BUTTON} self-start`} onClick={onUse}>
-          {reading.target === 'send' ? tVoice('useInSend') : tVoice('useInSwap')}
-        </button>
-      )}
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2" role="status">
+        <UnderstoodLine reading={reading} loading={loading} />
+        <SpotLines spot={spot} />
+      </div>
+      {children}
     </div>
   );
 }
