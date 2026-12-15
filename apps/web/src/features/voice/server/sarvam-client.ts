@@ -102,14 +102,15 @@ function thrownFailure(error: unknown): ProviderResult<never> {
   return failed(aborted ? 'timeout' : 'network', true);
 }
 
-/** Posts one request and reads a capped answer with `read`, every failure a fixed result. */
-async function exchange<T>(
+/** Posts one request and reads a capped answer with `read`, every failure a fixed result. Ask's model uses it too. */
+export async function exchange<T>(
   fetchImpl: typeof fetch,
   request: { readonly url: string; readonly init: RequestInit; readonly maxBytes: number },
   read: (text: string) => T | null,
   signal: AbortSignal,
+  timeoutMs: number = PROVIDER_TIMEOUT_MS,
 ): Promise<ProviderResult<T>> {
-  const stop = AbortSignal.any([signal, AbortSignal.timeout(PROVIDER_TIMEOUT_MS)]);
+  const stop = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
   try {
     const response = await fetchImpl(request.url, {
       ...request.init,

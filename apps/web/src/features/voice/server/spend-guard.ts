@@ -20,9 +20,18 @@ export type GuardedCall<T> =
   | { readonly kind: 'refused'; readonly error: SpendRefusal }
   | { readonly kind: 'called'; readonly result: ProviderResult<T> };
 
-/** The units a call is settled to: all it reserved, or none only when it cannot have been billed. */
-function usedUnits(result: ProviderResult<unknown>, reserved: number): number {
-  return result.ok || result.billed ? reserved : 0;
+/**
+ * The units a call is settled to: what the provider says it used, never
+ * above the reservation, when the call can tell (a model counts its
+ * tokens); otherwise all it reserved; none only when it cannot have been billed.
+ */
+function usedUnits<T>(
+  result: ProviderResult<T>,
+  reserved: number,
+  counted?: (value: T) => number,
+): number {
+  if (!result.ok) return result.billed ? reserved : 0;
+  return counted === undefined ? reserved : Math.min(reserved, counted(result.value));
 }
 
 /**
@@ -42,6 +51,7 @@ export async function guardedCall<T>(
   spend: { readonly kind: SpendKind; readonly units: number },
   call: () => Promise<ProviderResult<T>>,
   log: ServerLog,
+  counted?: (value: T) => number,
 ): Promise<GuardedCall<T>> {
   const reservation = await reserveSpend(db, userId, spend);
   if (reservation.outcome !== 'reserved') {
@@ -51,7 +61,7 @@ export async function guardedCall<T>(
   }
   const result = await call();
   try {
-    await settleSpend(db, userId, reservation.callId, usedUnits(result, spend.units));
+    await settleSpend(db, userId, reservation.callId, usedUnits(result, spend.units, counted));
   } catch (error) {
     if (!(error instanceof DbError)) throw error;
     log('voice.settle_failed', { kind: spend.kind, code: error.code });

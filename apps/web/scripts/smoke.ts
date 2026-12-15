@@ -44,6 +44,7 @@
  * checks. A deployment is expected off too; once voice is switched on there,
  * add --voice-on, and the routes must refuse a request without a token:
  *   pnpm --filter @voxsol/web smoke https://voxsol.app --voice-on
+ * The model behind Ask (features/ask) works the same way, with --ask-on.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -323,6 +324,13 @@ const VOICE_ROUTES = [
   ['GET', '/api/voice/status'],
   ['GET', '/api/voice/transcribe'],
 ] as const;
+
+/** The model behind Ask (features/ask): 404 while its switch is off; with --ask-on, 401 without a token, 405 for GET. */
+function askChecks(askOn: boolean): Check[] {
+  const path = '/api/ask/read';
+  if (!askOn) return [api('POST', path, 404, 'not_found'), api('GET', path, 404, 'not_found')];
+  return [api('POST', path, 401, 'unauthorized'), api('GET', path, 405, 'method_not_allowed')];
+}
 
 /** Each voice route answers 404 while voice is off; with --voice-on, 401 without a token (405 for a method it doesn't take). */
 function voiceChecks(voiceOn: boolean): Check[] {
@@ -647,10 +655,14 @@ async function reportingMode(origin: string): Promise<boolean> {
 
 /**
  * `expected`: the state a local server was started in; a deployment's is read from it.
- * `voiceOn`: the deployment has voice switched on (--voice-on).
+ * `on`: what the deployment has switched on (--voice-on, --ask-on).
  */
-async function runChecks(origin: string, expected?: boolean, voiceOn = false): Promise<number> {
-  const checks = [...BASE_CHECKS, ...voiceChecks(voiceOn)];
+async function runChecks(
+  origin: string,
+  expected?: boolean,
+  on: { readonly voice: boolean; readonly ask: boolean } = { voice: false, ask: false },
+): Promise<number> {
+  const checks = [...BASE_CHECKS, ...voiceChecks(on.voice), ...askChecks(on.ask)];
   const reporting = await reportingMode(origin);
   process.stdout.write(
     `Error reporting: ${reporting ? 'on (the policy asks for violation reports)' : 'off (no Sentry DSN)'}\n`,
@@ -720,21 +732,23 @@ function deployedOrigin(argument: string | undefined): string | null {
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const reporting = args.includes('--reporting');
-  const voiceOn = args.includes('--voice-on');
+  const on = { voice: args.includes('--voice-on'), ask: args.includes('--ask-on') };
   const deployed = deployedOrigin(args.find((arg) => !arg.startsWith('--')));
   if (deployed !== null) {
     if (reporting)
       throw new Error('--reporting is for a local server; a deployment is read as it is.');
     process.stdout.write(`Smoke test against the deployment at ${deployed}\n\n`);
-    return await runChecks(deployed, undefined, voiceOn);
+    return await runChecks(deployed, undefined, on);
   }
-  if (voiceOn)
-    throw new Error('--voice-on is for a deployment; a local server runs with voice off.');
+  if (on.voice || on.ask)
+    throw new Error('--voice-on and --ask-on are for a deployment; a local server has both off.');
   const off = await localRun(reporting, 'off', (origin) => runChecks(origin, reporting));
   if (reporting) return off;
   // The same build again with the connection switched on: its own checks only.
-  const on = await localRun(false, 'on', (origin) => runList(origin, false, mcpChecks('on', page)));
-  return off === 0 && on === 0 ? 0 : 1;
+  const mcp = await localRun(false, 'on', (origin) =>
+    runList(origin, false, mcpChecks('on', page)),
+  );
+  return off === 0 && mcp === 0 ? 0 : 1;
 }
 
 try {

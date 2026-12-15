@@ -269,7 +269,13 @@
     "namesUnavailable": "आपके कॉन्टैक्ट लोड नहीं हो पाए, इसलिए नाम अभी काम नहीं करेंगे।",
     "portfolioNotLoaded": "आपका बैलेंस अभी लोड नहीं हुआ है। थोड़ी देर में फिर कोशिश करें।",
     "priceMissing": "अभी {symbol} की कीमत उपलब्ध नहीं है।",
-    "balanceLine": "{amount} {symbol}"
+    "balanceLine": "{amount} {symbol}",
+    "modelNote": "अगर VoxSol के अपने नियम इसे न समझ पाएँ, तो Sarvam का एक AI मॉडल आपके लिखे शब्द पढ़ता है।",
+    "thinking": "पढ़ रहे हैं…",
+    "didYouMean": "क्या आपका मतलब यह था?",
+    "byModel": "इसे एक AI मॉडल ने पढ़ा है। अभी कुछ नहीं भेजा गया।",
+    "yes": "हाँ, यही",
+    "no": "नहीं"
   },
   "AgentRequests": {
     "label": "आपकी मंज़ूरी का इंतज़ार",

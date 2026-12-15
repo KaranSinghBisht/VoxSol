@@ -5,7 +5,7 @@ import { MAX_COMMAND_LENGTH } from '@voxsol/commands';
 import type { DecimalString } from '@/features/portfolio/holdings';
 import type { TokenSymbol } from '@voxsol/intents';
 import { useLocale, useTranslations } from 'next-intl';
-import { useId, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useId, useSyncExternalStore, type ReactNode } from 'react';
 import { useAddressBook } from '@/features/contacts/use-address-book';
 import { formatMoney } from '@/features/portfolio/currencies';
 import { formatTokenAmount } from '@/features/portfolio/display';
@@ -18,8 +18,10 @@ import type { CommandHandoff } from '@/features/voice/command-handoff';
 import type { PayableContact } from '@/features/send/command';
 import { CARD, FIELD, PRIMARY_BUTTON } from '@/ui/styles';
 import { AskAction } from './ask-action';
-import { handoffOf, payableNames, readAsk, type AskReading } from './read-ask';
+import { DidYouMean } from './did-you-mean';
+import { handoffOf, payableNames, type AskReading } from './read-ask';
 import { spotAnswer, type SpotAnswer } from './spot-answer';
+import { useAsk } from './use-ask';
 
 interface AskCardProps {
   readonly userId: string;
@@ -36,7 +38,8 @@ interface AskCardProps {
  * opens in the card when the allowance can pay, and one tap approves it;
  * otherwise "Pay from my main wallet" hands the words to Send or Swap, which
  * start the check for the passkey. Nothing moves without that tap.
- * The card does not look at whether voice is switched on.
+ * Words the rules understand nothing of go to a language model, which can
+ * only suggest (use-ask.ts). The card does not look at whether voice is on.
  */
 export function AskCard(props: AskCardProps) {
   if (!isAddress(props.wallet)) {
@@ -69,65 +72,73 @@ interface AskBoxProps extends AskCardProps {
 }
 
 function AskBox(props: AskBoxProps) {
-  const { contacts, names, namesReady, loading, handoff, openSend, openSwap } = props;
   const t = useTranslations('Ask');
   const titleId = useId();
-  const [text, setText] = useState('');
-  const [reading, setReading] = useState<AskReading | null>(null);
-  // Each Ask is a new answer, so the allowance's offer starts afresh.
-  const [asks, setAsks] = useState(0);
-  const handOff = (start: boolean) => {
-    handWords(reading, text, start, { handoff, openSend, openSwap });
-  };
+  const asking = useAsk(props.names, props.namesReady);
+  const { state } = asking;
   return (
     <section aria-labelledby={titleId} className={CARD}>
       <h2 id={titleId} className="text-xl font-bold">
         {t('title')}
       </h2>
       <p className="text-muted-foreground">{t('intro')}</p>
-      <AskForm
-        text={text}
-        onText={(next) => {
-          setText(next);
-          setReading(null);
-        }}
-        onRead={() => {
-          setReading(readAsk(text, { contacts: [...names] }, namesReady));
-          setAsks((n) => n + 1);
-        }}
-      />
-      {reading !== null && (
-        <AskResult reading={reading} loading={loading}>
-          {doable(reading) && (
-            <AskAction
-              key={asks}
-              userId={props.userId}
-              wallet={props.wallet}
-              text={text}
-              target={reading.target}
-              contacts={contacts}
-              onMain={() => {
-                handOff(true);
-              }}
-              onOpen={() => {
-                handOff(false);
-              }}
-            />
-          )}
-        </AskResult>
+      <AskForm text={asking.text} onText={asking.setText} onRead={asking.ask} />
+      <p className="text-sm text-muted-foreground">{t('modelNote')}</p>
+      {state.phase === 'thinking' && <p role="status">{t('thinking')}</p>}
+      {state.phase === 'confirm' && (
+        <DidYouMean
+          reading={state.suggestion.reading}
+          onYes={() => {
+            asking.accept(state.suggestion.command);
+          }}
+          onNo={asking.reject}
+        />
+      )}
+      {state.phase === 'answered' && (
+        <Answered key={asking.asks} {...props} text={asking.text} reading={state.reading} />
       )}
     </section>
   );
 }
 
+/** What the words came to, and the payment or swap itself when that is what they ask for. */
+function Answered({
+  text,
+  reading,
+  ...props
+}: AskBoxProps & { readonly text: string; readonly reading: AskReading }) {
+  const handOff = (start: boolean) => {
+    handWords(reading, text, start, props);
+  };
+  return (
+    <AskResult reading={reading} loading={props.loading}>
+      {doable(reading) && (
+        <AskAction
+          userId={props.userId}
+          wallet={props.wallet}
+          text={text}
+          target={reading.target}
+          contacts={props.contacts}
+          onMain={() => {
+            handOff(true);
+          }}
+          onOpen={() => {
+            handOff(false);
+          }}
+        />
+      )}
+    </AskResult>
+  );
+}
+
 /** The words go to Send or Swap as typed; that screen reads them again. */
 function handWords(
-  reading: AskReading | null,
+  reading: AskReading,
   text: string,
   start: boolean,
   to: Pick<AskCardProps, 'handoff' | 'openSend' | 'openSwap'>,
 ): void {
-  const hand = reading === null ? null : handoffOf(reading.target, text);
+  const hand = handoffOf(reading.target, text);
   if (hand === null) return;
   to.handoff.put(hand.target, hand.text, start);
   if (hand.target === 'send') to.openSend();

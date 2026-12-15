@@ -269,7 +269,13 @@
     "namesUnavailable": "Your contacts couldn't be loaded, so names won't work right now.",
     "portfolioNotLoaded": "Your balances haven't loaded yet. Try again in a moment.",
     "priceMissing": "There's no price for {symbol} right now.",
-    "balanceLine": "{amount} {symbol}"
+    "balanceLine": "{amount} {symbol}",
+    "modelNote": "If VoxSol's own rules can't read it, an AI model from Sarvam reads the words you typed.",
+    "thinking": "Reading that…",
+    "didYouMean": "Did you mean this?",
+    "byModel": "An AI model read this. Nothing has moved.",
+    "yes": "Yes, that's it",
+    "no": "No"
   },
   "AgentRequests": {
     "label": "Waiting for your approval",

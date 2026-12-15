@@ -2,18 +2,16 @@ import { z } from 'zod';
 import type { Queryable } from '../client.ts';
 import { guard } from '../errors.ts';
 import { parseInput, parseRow, UserId } from '../schemas.ts';
-import { SPEND_KINDS, SPEND_RULES } from './spend-rules.ts';
+import { maxUnits, SPEND_KINDS } from './spend-rules.ts';
 
 /** One paid call to reserve for: a kind and a number of the provider's own units. */
-export const SpendRequest = z.strictObject({
-  kind: z.enum(SPEND_KINDS),
-  /** Whole seconds of audio (rounded up), or characters; at least 1, at most the kind's cap. */
-  units: z
-    .number()
-    .int()
-    .min(1)
-    .max(Math.max(SPEND_RULES.sttMaxSeconds, SPEND_RULES.ttsMaxCharacters)),
-});
+export const SpendRequest = z
+  .strictObject({
+    kind: z.enum(SPEND_KINDS),
+    /** Whole seconds of audio (rounded up), characters, or tokens; at least 1, at most the kind's cap. */
+    units: z.number().int().min(1),
+  })
+  .refine((request) => request.units <= maxUnits(request.kind), { path: ['units'] });
 export type SpendRequest = z.input<typeof SpendRequest>;
 
 /** A reservation's ID, as the database numbers calls. */

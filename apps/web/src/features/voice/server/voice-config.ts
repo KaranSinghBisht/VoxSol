@@ -21,9 +21,14 @@ const SARVAM_KEY = /^[\x21-\x7e]{16,256}$/;
  */
 export function readVoiceConfig(env: EnvSource): VoiceConfig | null {
   if (env.VOICE_ENABLED !== '1') return null;
+  const sarvamKey = readSarvamKey(env);
+  return sarvamKey === null ? null : { sarvamKey };
+}
+
+/** The key when it is in that shape, else null. Ask's model uses the same one (features/ask/server). */
+export function readSarvamKey(env: EnvSource): string | null {
   const key = env.SARVAM_API_KEY;
-  if (key === undefined || !SARVAM_KEY.test(key)) return null;
-  return { sarvamKey: key };
+  return key === undefined || !SARVAM_KEY.test(key) ? null : key;
 }
 
 /** The answer of a voice route while voice is off: the same JSON 404 as any unknown /api path. */

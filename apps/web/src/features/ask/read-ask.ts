@@ -28,6 +28,16 @@ export function readAsk(text: string, context: CommandContext, namesReady: boole
   };
 }
 
+/** A typed intent that did not come from the rules, in the same shape. */
+export function readingOf(intent: Intent): AskReading {
+  return {
+    intent,
+    words: heardWords(intent),
+    target: commandTarget(intent),
+    namesPending: false,
+  };
+}
+
 /** Payable names only, and only ones the parser's own name rule accepts. */
 export function payableNames(
   entries: readonly { readonly name: string; readonly setAside: string | null }[],

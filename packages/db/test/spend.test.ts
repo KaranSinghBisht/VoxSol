@@ -65,6 +65,8 @@ describe('the rules', () => {
       tts_max_characters: SPEND_RULES.ttsMaxCharacters,
       stt_per_minute: String(SPEND_RULES.sttPerMinute),
       tts_per_thousand: String(SPEND_RULES.ttsPerThousand),
+      llm_max_tokens: SPEND_RULES.llmMaxTokens,
+      llm_per_million: String(SPEND_RULES.llmPerMillion),
     });
   });
 
@@ -77,6 +79,7 @@ describe('the rules', () => {
       ...[0, 1, 2, 7, 99, 333, 599, 600].map(
         (units) => ['text_to_speech' as const, units] as const,
       ),
+      ...[0, 1, 2, 1_999, 2_465, 5_000].map((units) => ['language_model' as const, units] as const),
     ];
     for (const [kind, units] of cases) {
       const [row] = await database.app`select voxsol.spend_cost(${kind}, ${units}) as cost`;
@@ -90,10 +93,12 @@ describe('the rules', () => {
   it('refuse an unknown kind and units past a cap, in both', async () => {
     expect(() => spendCost('speech_to_text', 16)).toThrow(RangeError);
     expect(() => spendCost('text_to_speech', 601)).toThrow(RangeError);
+    expect(() => spendCost('language_model', 5_001)).toThrow(RangeError);
     const sql = (kind: string, units: number) => () =>
       database.app`select voxsol.spend_cost(${kind}, ${units})`;
     expect(await failureOf(sql('speech_to_text', 16))).toBe('invalid_input');
     expect(await failureOf(sql('text_to_speech', 601))).toBe('invalid_input');
+    expect(await failureOf(sql('language_model', 5_001))).toBe('invalid_input');
     expect(await failureOf(sql('model', 1))).toBe('invalid_input');
     expect(await failureOf(sql('text_to_speech', -1))).toBe('invalid_input');
   });
@@ -198,6 +203,18 @@ describe('reserving and settling', () => {
     expect((await readSpendStanding(database.app, user.id)).daySpent).toBe(
       spendCost('text_to_speech', 10),
     );
+  });
+
+  it('reserves a model call in tokens and gives back what it did not use', async () => {
+    const user = await newUser(database.app);
+    const most = { kind: 'language_model', units: SPEND_RULES.llmMaxTokens } as const;
+    const held = await reserveSpend(database.app, user.id, most);
+    expect(held.cost).toBe(spendCost('language_model', SPEND_RULES.llmMaxTokens));
+    expect(await settleSpend(database.app, user.id, callIdOf(held), 2_465)).toBe(
+      spendCost('language_model', 2_465),
+    );
+    const { daySpent } = await readSpendStanding(database.app, user.id);
+    expect(daySpent).toBe(spendCost('language_model', 2_465));
   });
 
   it('refuses zero units, units past a cap, an unknown kind and an unknown user', async () => {

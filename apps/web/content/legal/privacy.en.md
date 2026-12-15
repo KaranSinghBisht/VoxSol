@@ -1,6 +1,6 @@
 # VoxSol Privacy Notice
 
-Last updated: 14 December 2026
+Last updated: 15 December 2026
 
 This notice explains what personal data VoxSol collects, why, who sees it, and your rights. It follows India's Digital Personal Data Protection Act, 2023 ("DPDP Act").
 
@@ -34,25 +34,23 @@ We do not sell your data. We do not use it for advertising.
 
 These services process data for us. The Service needs them to work.
 
-| Service                       | What it does                                                                        | Where                                               |
-| ----------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Privy                         | Wallet and login                                                                    | USA                                                 |
-| Google                        | Sign-in                                                                             | USA                                                 |
-| Sarvam AI                     | Speech to text, and voice                                                           | India                                               |
-| Amazon Web Services (Bedrock) | Runs the Claude AI model                                                            | Mumbai where the model is available, otherwise USA  |
-| Helius                        | Solana data and transaction sending                                                 | USA                                                 |
-| PublicNode                    | Your browser reads Solana through it, to check every transaction before you approve | Global                                              |
-| Jupiter                       | Swap quotes and routing                                                             | Global service                                      |
-| Supabase                      | Database                                                                            | India (Mumbai)                                      |
-| Vercel                        | Hosting                                                                             | Served globally, with the voice functions in Mumbai |
-| Cloudflare                    | Domain, DNS, email forwarding                                                       | Global                                              |
-| Upstash                       | Rate limiting                                                                       | India (Mumbai)                                      |
-| Sentry                        | Error reports                                                                       | USA                                                 |
+| Service    | What it does                                                                        | Where                                               |
+| ---------- | ----------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Privy      | Wallet and login                                                                    | USA                                                 |
+| Google     | Sign-in                                                                             | USA                                                 |
+| Sarvam AI  | Speech to text, voice, and the AI model that reads some typed requests              | India                                               |
+| Helius     | Solana data and transaction sending                                                 | USA                                                 |
+| PublicNode | Your browser reads Solana through it, to check every transaction before you approve | Global                                              |
+| Jupiter    | Swap quotes and routing                                                             | Global service                                      |
+| Supabase   | Database                                                                            | India (Mumbai)                                      |
+| Vercel     | Hosting                                                                             | Served globally, with the voice functions in Mumbai |
+| Cloudflare | Domain, DNS, email forwarding                                                       | Global                                              |
+| Upstash    | Rate limiting                                                                       | India (Mumbai)                                      |
+| Sentry     | Error reports                                                                       | USA                                                 |
 
 What each sees:
 
-- Sarvam AI sees your audio and text for the assistant's voice.
-- Claude on Bedrock sees the text of your request and needed context, to make a structured command. It never sees your keys.
+- Sarvam AI sees your audio and text for the assistant's voice. When VoxSol's own rules cannot read a request you type in Ask, its AI model sees the words you typed, to suggest what you meant. It does not get your contacts, your balances or your wallet address from us, and it never sees your keys.
 - Jupiter and Helius see wallet addresses and transaction data.
 - PublicNode sees your IP address and your wallet address, because your browser reads Solana through it to check every transaction before you approve. When you approve a send or a swap, your browser gives the signed transaction to VoxSol's server, which passes it to Helius. If you use the AI allowance, your browser sends its Stop and Move home transactions to Solana itself, through PublicNode, so they work even when VoxSol's server does not.
 - If you connect an app such as Claude, that app sees what you allow it to read: your balances, your contacts' names with shortened addresses, your recent activity, and the status of what it asked for. It can ask you to approve a payment or a swap, which you check in VoxSol and approve or decline. It is run by another company under its own policy.
