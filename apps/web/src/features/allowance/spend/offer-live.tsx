@@ -11,6 +11,7 @@ import type { SpendShown } from '../gate/summary';
 import { amountText } from './amount-text';
 import type { ScreenOutcome } from './machine';
 import { useAllowanceOffer } from './offer-hook';
+import type { OfferNote } from './offer-look';
 import { canLeave, statusOf, type OfferModel, type Sentence } from './offer-model';
 import type { OfferProps, OfferStatus } from './offer-props';
 import { spendPreview } from './sheet-words';
@@ -19,6 +20,8 @@ type Phrase = ReturnType<typeof useTranslations<'Allowance.spend'>>;
 type SheetModel = Extract<OfferModel, { kind: 'sheet' }>;
 
 type Role = 'pay' | 'trade';
+
+const NOTE_KEYS = { fee_low: 'feeLow', payee_no_account: 'noAccount', paused: 'paused' } as const;
 
 /** The offer, loaded only after the flag. The flag is checked again so a direct import stays blank. */
 export function AllowanceOfferLive(props: OfferProps) {
@@ -85,14 +88,14 @@ function Note({
   note,
   sentence,
 }: {
-  readonly note: 'fee_low' | 'payee_no_account';
+  readonly note: OfferNote;
   readonly sentence: Sentence | null;
 }) {
   const t = useTranslations('Allowance.spend');
   return (
     <div className="flex flex-col gap-1">
       {sentence !== null && <p role="status">{t(sentence)}</p>}
-      <p role="note">{t(note === 'fee_low' ? 'feeLow' : 'noAccount')}</p>
+      <p role="note">{t(NOTE_KEYS[note])}</p>
     </div>
   );
 }

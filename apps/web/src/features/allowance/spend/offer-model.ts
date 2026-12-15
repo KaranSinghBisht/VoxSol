@@ -1,6 +1,6 @@
 import type { TokenSymbol } from '@voxsol/intents/tokens';
 import type { SpendMachine } from './machine';
-import type { ButtonLook } from './offer-look';
+import type { ButtonLook, OfferNote } from './offer-look';
 import type { OfferProps, OfferStatus } from './offer-props';
 
 export type Sentence = 'confirmed' | 'failed' | 'notSent' | 'cannotTellPay' | 'cannotTellTrade';
@@ -10,7 +10,7 @@ export type OfferModel =
   | { readonly kind: 'looking' }
   | {
       readonly kind: 'note';
-      readonly note: 'fee_low' | 'payee_no_account';
+      readonly note: OfferNote;
       readonly sentence: Sentence | null;
     }
   | { readonly kind: 'sentence'; readonly sentence: Sentence }

@@ -36,9 +36,18 @@ export interface Prepared {
   readonly sol: SolPricePair | null;
 }
 
+/**
+ * Why the allowance can't pay, said under the main wallet's button:
+ * - fee_low: the device key's fee money is low;
+ * - payee_no_account: the person has no account for that token yet;
+ * - paused: Swig's program on chain is not the build VoxSol checked (the
+ *   pin), so the gate refuses every spend until the pin is moved on.
+ */
+export type OfferNote = 'fee_low' | 'payee_no_account' | 'paused';
+
 export type ButtonLook =
   | { readonly kind: 'hidden' }
-  | { readonly kind: 'note'; readonly note: 'fee_low' | 'payee_no_account' }
+  | { readonly kind: 'note'; readonly note: OfferNote }
   | {
       readonly kind: 'ready';
       readonly left: bigint;
@@ -207,13 +216,17 @@ function fromAnswer(answer: SpendAnswer, prepared: Prepared): ButtonLook {
 
 /**
  * Whether this form can be paid from the allowance, from a fresh read.
- * Fee-low and a missing payee account are notes. Every other no stays quiet.
+ * A changed Swig program, fee-low and a missing payee account are notes.
+ * Every other no stays quiet.
  */
 export async function buttonLook(input: LookInput): Promise<ButtonLook> {
   const prepared = await prepareSpend(input);
   if (prepared === null) return { kind: 'hidden' };
   const loaded = await loadSpendSession(input.chain, input.userId);
   if (loaded === null || input.signal.aborted) return { kind: 'hidden' };
+  // The gate refuses every spend on this; say so instead of offering a tap it will refuse.
+  if (!loaded.pin.ok && loaded.pin.problem === 'pin_mismatch')
+    return { kind: 'note', note: 'paused' };
   const exists = await payeeExists(input, prepared);
   if (exists === null || halted(input.signal)) return { kind: 'hidden' };
   const wanted = intent(prepared, exists);

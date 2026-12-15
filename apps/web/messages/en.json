@@ -1068,6 +1068,7 @@
       "leftAfter": "{amount} left today afterwards.",
       "feeLow": "The fee money is low. Stop the allowance and set it up again.",
       "noAccount": "This person has no account for that token. Pay them once from your main wallet first.",
+      "paused": "The AI allowance is paused. Swig, the program on Solana that holds its limits, has been updated, and VoxSol spends only through a version it has checked. Pay from your main wallet for now. Your money in the allowance can still come home.",
       "cannotTellPay": "A payment from this allowance was signed. We cannot tell yet whether it went through.",
       "cannotTellTrade": "A swap from this allowance was signed. We cannot tell yet whether it went through.",
       "listed": "This address is on a sanctions list, so this payment stops.",

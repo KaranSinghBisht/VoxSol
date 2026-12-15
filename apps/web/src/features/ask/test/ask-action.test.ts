@@ -73,6 +73,20 @@ describe('where the main wallet goes beside the allowance', () => {
   });
 });
 
+describe('a Swig upgrade the pin does not match (15 Dec)', () => {
+  it('says the allowance is paused instead of offering a tap the gate refuses', () => {
+    const look = read('../../allowance/spend/offer-look.ts');
+    const pin = look.indexOf("loaded.pin.problem === 'pin_mismatch'");
+    expect(pin).toBeGreaterThan(-1);
+    expect(look.indexOf("return { kind: 'note', note: 'paused' }", pin)).toBeGreaterThan(pin);
+    expect(pin).toBeLessThan(look.indexOf('await canSpend('));
+    const paused = offerView(view({ look: { kind: 'note', note: 'paused' } }));
+    expect(paused).toEqual({ kind: 'note', note: 'paused', sentence: null });
+    expect(statusOf(paused)).toBe('none');
+    expect(read('../../allowance/spend/offer-live.tsx')).toContain("paused: 'paused'");
+  });
+});
+
 describe('the hand-off to Send and Swap', () => {
   it('starts the check only when "from my main wallet" was tapped, for that user and screen', () => {
     const handoff = createCommandHandoff('did:privy:a');
@@ -160,6 +174,9 @@ describe('the words', () => {
       expect(m.Approval?.approveAllowance).toBeTruthy();
     }
     expect(en.Send?.payMain).toBe('Pay from my main wallet');
+    const spend = (m: typeof en) => (m.Allowance as { spend: Record<string, string> }).spend;
+    expect(spend(en).paused).toContain('paused');
+    expect(spend(hi).paused).toBeTruthy();
     expect(en.Approval?.approveAllowance).toBe('Approve');
     expect(JSON.stringify([en.Ask, hi.Ask, en.Approval, hi.Approval])).not.toContain('—');
   });
