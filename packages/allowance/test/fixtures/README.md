@@ -2,7 +2,7 @@
 
 Two Solana program binaries the tests load into LiteSVM. Nothing here is used at runtime by the app.
 
-## `swig.so`: Swig, the build live on mainnet since 10 Dec 2026
+## `swig.so`: Swig, the build live on mainnet since 14 Dec 2026
 
 **Notice, as Swig's source states it** (`README.md`, License section, at the commit below):
 
@@ -13,10 +13,10 @@ Two Solana program binaries the tests load into LiteSVM. Nothing here is used at
 > Unless required by applicable law or agreed to in writing, software distributed under the license is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 
 - **License:** GNU Affero General Public License v3.0. The full text is in [`AGPL-3.0.txt`](AGPL-3.0.txt), copied from https://www.gnu.org/licenses/agpl-3.0.txt on 7 Dec 2026. This license applies to this binary only; the rest of VoxSol is MIT. The tests load the binary as data into a local virtual machine; nothing VoxSol ships links to or contains it.
-- **Corresponding source:** commit `fd754cb381292d2986ac7fe6c4397af09e43d468` of https://github.com/anagrambuild/swig-wallet, at https://github.com/anagrambuild/swig-wallet/tree/fd754cb381292d2986ac7fe6c4397af09e43d468. Swig published it in pull request 272 as the source of this build.
-- **Where the binary comes from:** the account `Bb6gN8CtkMXf7cfXKnWysmdBg5B8EZfP5kus5TsyH5Es` on Solana mainnet, which holds the deployed program, read on 11 Dec 2026. The account's 45-byte header and the empty space after the program are left out; the program itself is unmodified.
-- **File SHA-256:** `4bed1e8b3ad367bc2bd05aacf7d1ffccae0d4f2c3109f1983d5c2b94fd025b60` (473,064 bytes).
-- **Executable hash** (SHA-256 with trailing zero bytes removed, the hash OtterSec and `solana-verify` compare): `a8abcaf3e92769a35cd27c7031858f20ebc5b1a7178051a9a8c53f49bba35b90`, the one Swig states in pull request 272 and the one `swig-live.json` pins.
+- **Corresponding source:** commit `8ed975769c89b59170aff5242c0ad289e728d7f9` of https://github.com/anagrambuild/swig-wallet, at https://github.com/anagrambuild/swig-wallet/tree/8ed975769c89b59170aff5242c0ad289e728d7f9. Swig published it in pull request 272 as the source of this build.
+- **Where the binary comes from:** the account `Bb6gN8CtkMXf7cfXKnWysmdBg5B8EZfP5kus5TsyH5Es` on Solana mainnet, which holds the deployed program, read on 15 Dec 2026. The account's 45-byte header and the empty space after the program are left out; the program itself is unmodified.
+- **File SHA-256:** `299d02195b68343e503203685aa204ed7834528a5790b3df4d2d43032e346230` (485,768 bytes).
+- **Executable hash** (SHA-256 with trailing zero bytes removed, the hash OtterSec and `solana-verify` compare): `cdf1882603adb2b1f29b28e100667bab5855f90dbe9ddade7ae00b5a04ff26f8`, the one Swig states in pull request 272 and the one `swig-live.json` pins.
 - **[CHECK]** For a lawyer: whether committing this unmodified AGPL-3.0 binary to VoxSol's public MIT repository, with this notice, the license text and the link to its source, meets AGPL-3.0 section 6 (conveying object code with the corresponding source offered from a third-party server, section 6(d)) and section 5 (an aggregate with VoxSol's own code); and whether anything more is needed if the repository is ever distributed in another form.
 
 To run the same tests against whatever is on mainnet now, run `pnpm --filter @voxsol/allowance test:live`.
