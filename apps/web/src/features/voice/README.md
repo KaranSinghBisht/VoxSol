@@ -8,7 +8,7 @@ A voice turn is:
 
 1. **Speech to text** with Sarvam Saaras v4 in codemix mode, on our server.
 2. **The rule-based parser** in `@voxsol/commands`, with the names in the user's address book. No language model: the Claude credits have not arrived, and the parser has zero wrong actions on its hostile set. The step is one function type, `TranscriptResolver` (`server/transcript-resolver.ts`); a model can take its place later, and whatever it answers still goes through `resolveTranscript`, which holds it to the parser's rules (an `Intent`, a saved contact, no address).
-3. **The same screens a typed command opens.** The voice section shows what was heard and what the parser understood; "Use in Send" or "Use in Swap" carries the words (never the intent) to that screen's command entry, where that screen's own parser reads them again (in Send, against the address book this browser verified). Nothing moves from the voice section.
+3. **Ask, as if typed.** The voice section shows what was heard, and the words go through Ask (`features/ask/ask-heard.tsx`): its rules against the address book this browser verified, its model only when the rules understand nothing, then the same checked sheet, approved with a tap (the allowance) or the passkey (the main wallet). Voice itself approves nothing.
 4. **Speech out** with Sarvam Bulbul v4 Flash, of a sentence `@voxsol/spoken-preview` writes on our server from the preview's structured fields. The browser never sends a sentence.
 
 Nothing a transcript says becomes an address, an amount on screen or a sentence about money: the transcript goes through the parser, its refusals stand, and the preview and its spoken form come from the simulation, as they do for typing.
@@ -75,7 +75,7 @@ A turn is about ₹0.10 to hear (5 to 10 seconds) and ₹0.60 to speak a preview
 
 ## The hook in the Send and Swap forms
 
-The voice section puts the heard words in a hand-off (`command-handoff.ts`) and opens the screen the parser's own result names (`command-target.ts`): a send opens Send, a swap opens Swap, and anything else offers neither. The words are carried as text only, never the intent, the amount or an address, and are bound to the screen they were meant for; the screen that receives them reads them again with its own parser, exactly as when they are typed. The hand-off belongs to one signed-in user, and a different user never receives the previous user's words; a hand-off with no owner holds nothing.
+The voice section gives the heard words to Ask, in place (`heard-command.tsx`). For a payment or swap from the main wallet, Ask puts the words in a hand-off (`command-handoff.ts`), as text only, never the intent, and opens the screen the parser's own result names (`command-target.ts`): a send opens Send, a swap opens Swap. That screen reads them again with its own parser, fills its form and, after a tap on "from my main wallet" within the last minute, starts the check.
 
 1. `SendSection` and `SwapSection` each take `handoff: CommandHandoff` (the signed-in view passes `voice.handoff`).
 2. Each command box takes `initialText?: string` and starts its `useState` with it; the screen reads `handoff.peek(owner, target) ?? ''` in that initializer (a pure read), then calls `handoff.clear(owner, target)` in a `useEffect`, so the words appear once and a render that React throws away loses nothing.
@@ -117,7 +117,7 @@ On a midrange Android phone (Chrome) and an iPhone (Safari), on 4G, signed in wi
 4. Say a name not saved ("Ravi ko 500 bhejo"): "That name isn't in your contacts." Say "Mom ko bhejo": "How much?".
 5. Read an address out loud: the transcript is withheld and nothing is understood.
 6. Hold the button past 15 seconds: it sends by itself. Tap Cancel while listening: nothing is sent.
-7. "Use in Send" opens Send with the words in its command box; "Use in Swap" opens Swap the same way. Each reads them again with its own parser, and nothing starts until the user taps. A quote, price, balance or cancel offers neither.
+7. A payment or a swap opens its checked sheet right there when the AI allowance can pay, with Approve and Cancel; otherwise "Pay from my main wallet" or "Swap from my main wallet" opens Send or Swap with the check started. Something the rules can't read gets "Did you mean this?" first, or a plain answer.
 8. The example preview plays in the browser's voice and costs nothing. VoxSol's AI voice is heard on a real preview from the approval sheet (a send or a swap), while the status says ready: time to first sound, then Stop at once, 5 times. On iPhone, play once after a recording and check the volume is normal (play-and-record released).
 9. Lock the phone while listening: the turn is cancelled. Deny the microphone in site settings: the section says so and typing still works.
 10. Note on each step whether codemix wrote Hindi names in Devanagari ("मॉम"): a Latin-saved name then does not match (below).

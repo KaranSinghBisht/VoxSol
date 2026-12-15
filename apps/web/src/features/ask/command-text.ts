@@ -4,6 +4,11 @@ import { contactNameKey } from '@voxsol/intents/contact-name';
 
 type Action = Extract<Intent, { type: 'send' | 'swap' }>;
 
+/** "1.50" as "1.5" and "2.0" as "2", as the rules write an amount they read. */
+function plain(value: string): string {
+  return value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value;
+}
+
 function amountWords(token: string, amount: Action['amount']): string {
   if (amount.unit === 'token') return `${amount.value} ${token}`;
   return `${amount.unit === 'inr' ? '₹' : '$'}${amount.value} of ${token}`;
@@ -55,11 +60,12 @@ export function commandText(
   said: string,
 ): string | null {
   if (intent.type !== 'send' && intent.type !== 'swap') return null;
-  let action: Action = intent;
+  const amount = { ...intent.amount, value: plain(intent.amount.value) };
+  let action: Action = { ...intent, amount };
   if (intent.type === 'send') {
     const contact = namedContact(intent.contact, contacts, said);
     if (contact === undefined) return null;
-    action = { ...intent, contact };
+    action = { ...intent, amount, contact };
   }
   const text = wordsFor(action);
   return sameAction(action, parseCommand(text, { contacts: [...contacts] })) ? text : null;

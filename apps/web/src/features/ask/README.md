@@ -1,6 +1,6 @@
 # Ask
 
-One box on Home: type a payment, a swap, or a question about a price or a balance, in English, Hindi or Hinglish.
+One box on Home: type a payment, a swap, or a question about a price or a balance, in English, Hindi or Hinglish. Words heard by voice come here too (`ask-heard.tsx`) and are taken exactly as if they had been typed.
 
 ## Who reads the words
 

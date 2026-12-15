@@ -92,7 +92,12 @@ describe('the spend flag', () => {
       expect(text, name).not.toContain('offer-live');
       expect(text, name).not.toContain('sign-device');
     }
-    for (const name of [...screens, 'features/ask/ask-card.tsx']) {
+    const around = [
+      'features/ask/ask-card.tsx',
+      'features/ask/ask-outcome.tsx',
+      'features/voice/voice-section.tsx',
+    ];
+    for (const name of [...screens, ...around]) {
       expect(staticGate(join(SRC, name)), name).toBeNull();
     }
     for (const path of files(join(SRC, 'features/agent-requests'))) {

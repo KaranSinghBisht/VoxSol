@@ -90,19 +90,26 @@ const VoiceSection = lazy(() =>
 );
 
 /** The voice section, while the server says voice is on; nothing otherwise. */
-export function VoiceSectionEntry({ voice }: { readonly voice: VoiceEntry }) {
-  if (voice.status === null) return null;
+export function VoiceSectionEntry({
+  voice,
+  userId,
+  wallet,
+}: {
+  readonly voice: VoiceEntry;
+  readonly userId: string;
+  readonly wallet: string | null;
+}) {
+  if (voice.status === null || wallet === null) return null;
   return (
     <Suspense fallback={<VoiceLoading />}>
       <VoiceSection
         state={voice.status.state}
-        onUseInSend={(text) => {
-          voice.handoff.put('send', text);
-          voice.openSend();
-        }}
-        onUseInSwap={(text) => {
-          voice.handoff.put('swap', text);
-          voice.openSwap();
+        place={{
+          userId,
+          wallet,
+          handoff: voice.handoff,
+          openSend: voice.openSend,
+          openSwap: voice.openSwap,
         }}
       />
     </Suspense>

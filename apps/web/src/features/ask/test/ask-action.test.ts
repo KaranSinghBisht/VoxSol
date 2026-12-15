@@ -118,9 +118,18 @@ describe('the screens, read as source', () => {
     expect(action).toContain('opensItself');
     expect(action).toContain('requestId={null}');
     expect(action).toContain("send('payMain')");
-    const card = read('../ask-card.tsx');
-    expect(card).toContain('handOff(true)');
-    expect(card).not.toContain('useInSend');
+    const outcome = read('../ask-outcome.tsx');
+    expect(outcome).toContain('handOff(true)');
+    expect(outcome).not.toContain('useInSend');
+  });
+
+  it('takes heard words the same way as typed ones, and voice approves nothing', () => {
+    const heard = read('../../voice/heard-command.tsx');
+    expect(heard).toContain('<AskHeard {...place} said={answer.transcript} />');
+    expect(heard).toContain("!answer.withheld && answer.transcript !== ''");
+    const ask = read('../ask-heard.tsx');
+    expect(ask).toContain('<AskOutcome');
+    expect(heard + ask).not.toMatch(/onApprove|handoff\.put|signCheckedTransaction/);
   });
 
   it('opens the sheet once on its own, and never signs without the Approve tap', () => {

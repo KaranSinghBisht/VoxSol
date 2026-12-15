@@ -52,6 +52,19 @@ describe('a payment or swap the model suggests', () => {
     ).toBe('swap 0.02 SOL to USDC');
   });
 
+  it('keeps an amount the model wrote with trailing zeros', () => {
+    const said = 'pay mummy';
+    for (const [value, plain] of [
+      ['0.20', '0.2'],
+      ['1.50', '1.5'],
+      ['2.0', '2'],
+      ['100', '100'],
+    ] as const) {
+      const command = commandText(send({ amount: { value, unit: 'token' } }), NAMES, said);
+      expect(command, value).toBe(`send ${plain} USDC to Mummy`);
+    }
+  });
+
   it('is dropped when the person is not saved, or not in the words', () => {
     const said = 'shoot mummy half a dollar of usdc';
     expect(commandText(send({ contact: 'Papa' }), NAMES, 'pay papa half a dollar')).toBeNull();

@@ -50,11 +50,19 @@ export function useAsk(names: readonly string[], namesReady: boolean) {
     if (next.kind === 'confirm') setState({ phase: 'confirm', suggestion: next });
     else answer(next.reading);
   };
-  const ask = () => {
+  const read = (said: string) => {
     call.current?.abort();
-    const rules = readAsk(text, { contacts: [...names] }, namesReady);
-    if (needsModel(rules, namesReady) && text.trim() !== '') void toModel(text, rules);
+    const rules = readAsk(said, { contacts: [...names] }, namesReady);
+    if (needsModel(rules, namesReady) && said.trim() !== '') void toModel(said, rules);
     else answer(rules);
+  };
+  const ask = () => {
+    read(text);
+  };
+  /** Words that did not come from the box (heard by voice), read at once. */
+  const start = (said: string) => {
+    setTextState(said);
+    read(said);
   };
   const accept = (command: string) => {
     setTextState(command);
@@ -64,5 +72,7 @@ export function useAsk(names: readonly string[], namesReady: boolean) {
     setTextState(next);
     reset();
   };
-  return { text, state, asks, setText, ask, accept, reject: reset };
+  return { text, state, asks, setText, ask, start, accept, reject: reset };
 }
+
+export type Asking = ReturnType<typeof useAsk>;

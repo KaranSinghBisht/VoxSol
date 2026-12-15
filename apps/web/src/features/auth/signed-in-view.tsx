@@ -246,7 +246,9 @@ function AccountScreens(props: AccountScreensProps) {
             <SwapSection slot={props.swapSlot} handoff={props.voice.handoff} />
           </Suspense>
         )}
-        {props.canSwitch && props.section === 'voice' && <VoiceSectionEntry voice={props.voice} />}
+        {props.canSwitch && props.section === 'voice' && (
+          <VoiceSectionEntry voice={props.voice} userId={props.userId} wallet={props.wallet} />
+        )}
         {props.canSwitch && props.section === 'activity' && <ActivitySection />}
         {props.canSwitch && props.section === 'contacts' && <ContactsSection />}
         {(!props.canSwitch || props.section === 'home') && (
