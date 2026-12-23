@@ -1,19 +1,22 @@
 import 'server-only';
 import type { Address } from '@solana/kit';
-import type { UsdPrice, UsdPrices, WalletBalances } from '../holdings';
+import type { UsdPrice, UsdPrices, UserBalances } from '../holdings';
 import { getUsdRates, type UsdRates } from './fx';
-import { fetchWalletBalances } from './helius';
 import { fetchUsdPrices } from './jupiter';
 import { createTtlCache, type TtlCache } from './ttl-cache';
+import { readUserBalances } from './user-balances';
 
 /** Where the portfolio's data comes from. Tests pass stand-ins, so no test touches the network. */
 export interface PortfolioSources {
-  /** `fresh` skips any balances kept for the address: asked for right after a send. */
+  /**
+   * What the user has, in their wallet and their AI allowance. `fresh` skips
+   * any balances kept for the address: asked for right after a send.
+   */
   readonly balances: (
     address: Address,
     heliusApiKey: string,
     options?: { readonly fresh?: boolean },
-  ) => Promise<WalletBalances>;
+  ) => Promise<UserBalances>;
   readonly usdPrices: (mints: readonly string[], jupiterApiKey: string) => Promise<UsdPrices>;
   readonly usdRates: () => Promise<UsdRates>;
 }
@@ -36,18 +39,20 @@ export interface CachedSourcesOptions {
  * `sources`, with each address's balances reused for 15 seconds and each
  * mint's price for 30, and with identical calls that run at the same time
  * sharing one upstream call. So switching currency, or a quick refresh,
- * costs no Helius or Jupiter call. Exchange rates keep their own cache
- * (fx.ts). In memory, per server instance (see ttl-cache.ts).
+ * costs no Helius or Jupiter call. Balances whose allowance couldn't be read
+ * aren't kept, so the next refresh looks again. Exchange rates keep their
+ * own cache (fx.ts). In memory, per server instance (see ttl-cache.ts).
  */
 export function cachedSources(
   sources: PortfolioSources,
   options: CachedSourcesOptions = {},
 ): PortfolioSources {
   const now = options.now ?? Date.now;
-  const balances = createTtlCache<WalletBalances>({
+  const balances = createTtlCache<UserBalances>({
     freshForMs: BALANCES_FRESH_MS,
     maxEntries: MAX_ADDRESSES,
     now: options.now,
+    keep: ({ allowance }) => allowance !== 'unavailable',
   });
   const prices = createTtlCache<UsdPrice | null>({
     freshForMs: PRICES_FRESH_MS,
@@ -96,7 +101,7 @@ async function pricesPerMint(
 
 /** The live sources, cached in this server instance's memory. */
 export const LIVE_SOURCES: PortfolioSources = cachedSources({
-  balances: (address, apiKey) => fetchWalletBalances(address, { apiKey }),
+  balances: (address, apiKey) => readUserBalances(address, apiKey),
   usdPrices: (mints, apiKey) => fetchUsdPrices(mints, { apiKey }),
   usdRates: getUsdRates,
 });

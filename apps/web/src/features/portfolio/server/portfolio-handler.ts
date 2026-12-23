@@ -19,7 +19,7 @@ import {
   type FxQuote,
   type Holdings,
   type UsdPrices,
-  type WalletBalances,
+  type UserBalances,
 } from '../holdings';
 import { TOKENS } from '../tokens';
 import { reportConfigProblem } from './config-report';
@@ -71,11 +71,12 @@ type PortfolioAnswer = Holdings & { readonly asOf: string };
  *
  * The wallet is the one on the user record, never a query parameter, so the
  * address does not land in the host's request log. A user with no verified
- * wallet is refused. Only a balance failure fails the request (502), and
- * only a missing or malformed Helius key is unavailable (503). Without
- * prices, an exchange rate or a usable Jupiter key, the balances still come
- * back, unvalued, with `pricesUnavailable` set. USD never asks for exchange
- * rates.
+ * wallet is refused. The user's AI allowance counts in the total beside the
+ * wallet; when it can't be read the answer says so. Only the wallet's own
+ * balances failing fails the request (502), and only a missing or malformed
+ * Helius key is unavailable (503). Without prices, an exchange rate or a
+ * usable Jupiter key, the balances still come back, unvalued, with
+ * `pricesUnavailable` set. USD never asks for exchange rates.
  *
  * After this server records the user's own send or swap as final, the next
  * read skips the balance cache once. A query cannot ask for that.
@@ -196,7 +197,7 @@ async function loadBalances(
   heliusKey: string,
   sources: PortfolioSources,
   log: ServerLog,
-): Promise<WalletBalances> {
+): Promise<UserBalances> {
   try {
     // Only a read this server marked, after a final send or swap, skips the cache.
     const refresh = takeBalanceRefresh(address);

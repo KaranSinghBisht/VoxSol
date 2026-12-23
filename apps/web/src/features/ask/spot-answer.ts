@@ -1,15 +1,19 @@
 import type { Intent, TokenSymbol } from '@voxsol/intents';
 import type { CurrencyCode } from '@/features/portfolio/currencies';
 import type { DecimalString } from '@/features/portfolio/holdings';
-import type { PortfolioSnapshot } from '@/features/portfolio/loaded-holdings';
+import type { LoadedToken, PortfolioSnapshot } from '@/features/portfolio/loaded-holdings';
+
+export interface BalanceLine {
+  readonly symbol: TokenSymbol;
+  readonly amount: DecimalString;
+  /** In the AI allowance, not in the wallet. */
+  readonly inAllowance: boolean;
+}
 
 export type SpotAnswer =
   | { readonly kind: 'none' }
   | { readonly kind: 'not-loaded' }
-  | {
-      readonly kind: 'balance';
-      readonly lines: readonly { readonly symbol: TokenSymbol; readonly amount: DecimalString }[];
-    }
+  | { readonly kind: 'balance'; readonly lines: readonly BalanceLine[] }
   | {
       readonly kind: 'price';
       readonly symbol: string;
@@ -28,14 +32,21 @@ export function spotAnswer(intent: Intent, loaded: PortfolioSnapshot): SpotAnswe
   if (intent.type === 'get_portfolio') {
     return {
       kind: 'balance',
-      lines: loaded.tokens.map((token) => ({ symbol: token.symbol, amount: token.amount })),
+      lines: [...linesOf(loaded.tokens, false), ...linesOf(loaded.allowance, true)],
     };
   }
-  const holding = loaded.tokens.find((token) => token.symbol === intent.token);
+  // Either holding knows the price: the wallet's list leaves out a token it holds none of.
+  const holding = [...loaded.tokens, ...loaded.allowance].find(
+    (token) => token.symbol === intent.token,
+  );
   return {
     kind: 'price',
     symbol: intent.token,
     price: holding?.price ?? null,
     currency: loaded.currency,
   };
+}
+
+function linesOf(tokens: readonly LoadedToken[], inAllowance: boolean): readonly BalanceLine[] {
+  return tokens.map(({ symbol, amount }) => ({ symbol, amount, inAllowance }));
 }

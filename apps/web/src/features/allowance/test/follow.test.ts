@@ -1,6 +1,7 @@
 import { getAddressDecoder, getBase64Decoder } from '@solana/kit';
 import type { SignatureSeen } from '@/features/chain/browser-chain';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { askAfterMoves } from '@/features/portfolio/money-moved';
 import { JOURNAL_STORE } from '../database';
 import { followAllowance } from '../gate/follow';
 import { allowanceJournal, sentOf, type JournalEntry } from '../gate/journal';
@@ -311,5 +312,32 @@ describe('following an allowance signature', () => {
     );
     expect(settled).toEqual({ ok: false, code: 'settled', verdict: 'final' });
     expect(calls).toBe(0);
+  });
+});
+
+describe('the balances card hears of a move', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** How often the balances are asked for once `kind` has been seen on the chain. */
+  async function asksAfter(kind: 'not_found' | 'pending' | 'final', height = 0n): Promise<number> {
+    const ask = vi.fn();
+    const stop = askAfterMoves(ask);
+    const seenChain = chain({ kind, height, statusSource: 'a', pointSource: 'a', window: 10_000n });
+    await followAllowance(seenChain, sentOf(entry()));
+    vi.advanceTimersByTime(60_000);
+    stop();
+    return ask.mock.calls.length;
+  }
+
+  it('only when it is final: not while it is pending, and not when it never happened', async () => {
+    expect(await asksAfter('final')).toBe(2);
+    expect(await asksAfter('pending')).toBe(0);
+    expect(await asksAfter('not_found')).toBe(0);
+    expect(await asksAfter('not_found', HEIGHT + 1_000n)).toBe(0);
   });
 });

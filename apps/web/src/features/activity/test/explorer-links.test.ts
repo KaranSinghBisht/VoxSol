@@ -57,11 +57,13 @@ describe('the explorer link, which shows every address in full', () => {
     ]);
   });
 
-  it('is offered for the user’s own transactions: sends, swaps, moves between wallets, and what left outside VoxSol', () => {
+  it('is offered for the user’s own transactions: sends, swaps, moves between wallets, what the AI spent, and what left outside VoxSol', () => {
     const own = [
       send(),
       send({ kind: 'swap', signature: signatureOf(252), counterparty: null }),
-      send({ kind: 'between_wallets', signature: signatureOf(253) }),
+      send({ kind: 'between_wallets', signature: signatureOf(253), counterparty: null }),
+      send({ kind: 'allowance_send', signature: signatureOf(249), counterparty: STRANGER }),
+      send({ kind: 'allowance_swap', signature: signatureOf(248), counterparty: null }),
       send({
         kind: 'outside',
         source: 'chain',

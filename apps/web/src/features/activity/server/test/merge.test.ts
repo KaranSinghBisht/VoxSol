@@ -3,20 +3,15 @@ import type { SignatureInfo } from '@/features/chain/server/server-history';
 import {
   chainPositions,
   CHAIN_SOURCES,
+  eachSource,
   FIRST_PAGE,
   type ChainPosition,
   type ChainSource,
   type LedgerPosition,
   type ListingCursor,
 } from '../cursor';
-import {
-  mergeActivity,
-  type ChainBuffers,
-  type LedgerItem,
-  type SourceBuffer,
-  type Verdict,
-} from '../merge';
-import { info, ledgerItem, receiveVerdict, sigOf } from './fixtures';
+import { mergeActivity, type LedgerItem, type SourceBuffer, type Verdict } from '../merge';
+import { info, ledgerItem, lists, receiveVerdict, sigOf } from './fixtures';
 
 /** Everything a wallet has, newest first: the ledger and each chain list in full. */
 interface World {
@@ -49,12 +44,7 @@ function page(world: World, cursor: ListingCursor, sizes: { limit: number; list:
   const chain =
     positions === null
       ? null
-      : (Object.fromEntries(
-          CHAIN_SOURCES.map((source) => [
-            source,
-            chainSlice(world.chain[source], positions[source], sizes.list),
-          ]),
-        ) as unknown as ChainBuffers);
+      : eachSource((source) => chainSlice(world.chain[source], positions[source], sizes.list));
   return mergeActivity({
     cursor,
     ledger: ledgerSlice(world.ledger, cursor.ledger, sizes.limit),
@@ -79,7 +69,7 @@ function pageThrough(world: World, sizes: { limit: number; list: number }) {
   return { listed, pages };
 }
 
-const EMPTY_CHAIN = { wallet: [], USDC: [], USDT: [] };
+const EMPTY_CHAIN = eachSource((): readonly SignatureInfo[] => []);
 
 describe('mergeActivity: merge and ordering', () => {
   it('lists the ledger and the chain together, newest first', () => {
@@ -183,25 +173,26 @@ describe('mergeActivity: merge and ordering', () => {
   });
 });
 
-/** A wallet with a mixed history: 23 ledger entries, receives in all three lists, and own transactions. */
+/** A user with a mixed history: 23 ledger entries, transactions in all six lists, and own transactions. */
 function busyWorld(): World {
   const ledger = Array.from({ length: 23 }, (_, i) => ledgerItem(`l${String(i)}`, 1000 - i * 40));
-  const lists: Record<ChainSource, SignatureInfo[]> = { wallet: [], USDC: [], USDT: [] };
+  const chain = eachSource((): SignatureInfo[] => []);
   const verdicts = new Map<string, Verdict>();
   for (let i = 0; i < 60; i += 1) {
     const slot = 2000 - i * 30;
     const label = `t${String(i)}`;
-    const source = CHAIN_SOURCES[i % 3] ?? 'wallet';
-    lists[source].push(info(label, slot, 1000 - i * 15));
-    // Every fifth one is also in the wallet's own list, as when a sender opens the token account.
-    if (source !== 'wallet' && i % 5 === 0) lists.wallet.push(info(label, slot, 1000 - i * 15));
+    const source = CHAIN_SOURCES[i % CHAIN_SOURCES.length] ?? 'wallet';
+    chain[source].push(info(label, slot, 1000 - i * 15));
+    // Every fifth one is also in the wallet's own list, as when a sender opens the
+    // token account, or the wallet sets up or stops an allowance.
+    if (source !== 'wallet' && i % 5 === 0) chain.wallet.push(info(label, slot, 1000 - i * 15));
     verdicts.set(
       sigOf(label),
       i % 4 === 0 ? { kind: 'skip', reason: 'ledger' } : receiveVerdict(1n),
     );
   }
-  for (const source of CHAIN_SOURCES) lists[source].sort((a, b) => Number(b.slot - a.slot));
-  return { ledger, chain: lists, verdicts };
+  for (const source of CHAIN_SOURCES) chain[source].sort((a, b) => Number(b.slot - a.slot));
+  return { ledger, chain, verdicts };
 }
 
 function expectedOrder(world: World): string[] {
@@ -238,9 +229,9 @@ describe('mergeActivity: the cursor', () => {
     const world: World = {
       ledger: [],
       chain: {
+        ...EMPTY_CHAIN,
         wallet: [info('w', 60, 60), shared, info('w2', 40, 40)],
         USDC: [shared, info('u', 30, 30)],
-        USDT: [],
       },
       verdicts: new Map([
         [sigOf('w'), receiveVerdict(1n)],
@@ -263,22 +254,27 @@ describe('mergeActivity: the cursor', () => {
     const result = mergeActivity({
       cursor: FIRST_PAGE,
       ledger: { items: [], exhausted: true },
-      chain: {
-        wallet: { items: [], exhausted: false },
-        USDC: { items: [info('u50', 50, 50)], exhausted: true },
-        USDT: { items: [], exhausted: true },
-      },
+      chain: lists<SourceBuffer<SignatureInfo>>(
+        {
+          wallet: { items: [], exhausted: false },
+          USDC: { items: [info('u50', 50, 50)], exhausted: true },
+        },
+        { items: [], exhausted: true },
+      ),
       verdicts: new Map([[sigOf('u50'), receiveVerdict(1n)]]),
       limit: 20,
     });
     expect(result.entries).toEqual([]);
-    expect(result.cursor?.chain).toEqual({ wallet: 'start', USDC: 'start', USDT: 'end' });
+    expect(result.cursor?.chain).toEqual(
+      lists<ChainPosition>({ wallet: 'start', USDC: 'start' }, 'end'),
+    );
   });
 
   it('waits for a list it has read to the end of, rather than list older entries first', () => {
     const world: World = {
       ledger: [],
       chain: {
+        ...EMPTY_CHAIN,
         wallet: [
           info('w100', 100, 100),
           info('w99', 99, 99),
@@ -286,7 +282,6 @@ describe('mergeActivity: the cursor', () => {
           info('w10', 10, 10),
         ],
         USDC: [info('u50', 50, 50)],
-        USDT: [],
       },
       verdicts: new Map(
         ['w100', 'w99', 'w98', 'w10', 'u50'].map((label) => [sigOf(label), receiveVerdict(1n)]),
@@ -305,9 +300,8 @@ describe('mergeActivity: the cursor', () => {
     const world: World = {
       ledger: [],
       chain: {
+        ...EMPTY_CHAIN,
         wallet: [info('a', 70, 70), info('b', 70, 70), info('c', 70, 70), info('d', 60, 60)],
-        USDC: [],
-        USDT: [],
       },
       verdicts: new Map(['a', 'b', 'c', 'd'].map((label) => [sigOf(label), receiveVerdict(1n)])),
     };
@@ -322,7 +316,7 @@ describe('mergeActivity: the cursor', () => {
     const crowded = Array.from({ length: 4 }, (_, i) => info(`s${String(i)}`, 90, 90));
     const world: World = {
       ledger: [ledgerItem('new', 100), ledgerItem('old', 10)],
-      chain: { wallet: crowded, USDC: [], USDT: [] },
+      chain: { ...EMPTY_CHAIN, wallet: crowded },
       verdicts: new Map(crowded.map((item) => [item.signature, receiveVerdict(1n)])),
     };
     const first = page(world, FIRST_PAGE, { limit: 20, list: 4 });
@@ -335,22 +329,81 @@ describe('mergeActivity: the cursor', () => {
     const verdicts = new Map<string, Verdict>([[sigOf('a'), receiveVerdict(1n)]]);
     const world: World = {
       ledger: [ledgerItem('l', 5)],
-      chain: { wallet: [info('a', 30, 30), info('b', 20, 20)], USDC: [], USDT: [] },
+      chain: { ...EMPTY_CHAIN, wallet: [info('a', 30, 30), info('b', 20, 20)] },
       verdicts,
     };
     const first = page(world, FIRST_PAGE, { limit: 20, list: 25 });
     expect(first.stoppedUnread).toBe(true);
     expect(first.entries.map((entry) => entry.signature)).toEqual([sigOf('a')]);
-    expect(first.cursor?.chain).toEqual({
-      wallet: { after: sigOf('a') },
-      USDC: 'end',
-      USDT: 'end',
-    });
+    expect(first.cursor?.chain).toEqual(
+      lists<ChainPosition>({ wallet: { after: sigOf('a') } }, 'end'),
+    );
     expect(first.cursor?.ledger).toBe('start');
     verdicts.set(sigOf('b'), receiveVerdict(2n));
     const second = page(world, first.cursor ?? FIRST_PAGE, { limit: 20, list: 25 });
     expect(second.entries.map((entry) => entry.signature)).toEqual([sigOf('b'), sigOf('l')]);
     expect(second.cursor).toBeNull();
+  });
+
+  it('keeps the allowances it was given from page to page, whatever becomes of the chain', () => {
+    const start: ListingCursor = { ...FIRST_PAGE, allowances: [4, 1] };
+    const world: World = {
+      ledger: [ledgerItem('a', 30), ledgerItem('b', 20)],
+      chain: { ...EMPTY_CHAIN, allowance1: [info('ai', 25, 25)] },
+      verdicts: new Map([[sigOf('ai'), receiveVerdict(1n)]]),
+    };
+    const first = page(world, start, { limit: 1, list: 25 });
+    expect(first.cursor?.allowances).toEqual([4, 1]);
+    const second = page(world, first.cursor ?? FIRST_PAGE, { limit: 1, list: 25 });
+    expect(second.entries.map((entry) => entry.signature)).toEqual([sigOf('ai')]);
+    expect(second.cursor?.allowances).toEqual([4, 1]);
+    const unread = mergeActivity({
+      cursor: start,
+      ledger: ledgerSlice(world.ledger, 'start', 1),
+      chain: null,
+      verdicts: new Map(),
+      limit: 1,
+    });
+    expect(unread.cursor).toMatchObject({ chain: 'unavailable', allowances: [4, 1] });
+  });
+
+  it('keeps saying why the chain is no longer read, to the end of the listing', () => {
+    for (const chain of ['cut', 'unavailable'] as const) {
+      const later = mergeActivity({
+        cursor: { ...FIRST_PAGE, chain },
+        ledger: { items: [ledgerItem('a', 30), ledgerItem('b', 20)], exhausted: true },
+        chain: null,
+        verdicts: new Map(),
+        limit: 1,
+      });
+      expect(later.entries.map((entry) => entry.signature)).toEqual([sigOf('a')]);
+      expect(later.cursor?.chain).toBe(chain);
+    }
+  });
+
+  it('waits for the ledger’s next page rather than list something older before it', () => {
+    const merged = mergeActivity({
+      cursor: FIRST_PAGE,
+      ledger: { items: [ledgerItem('a', 30)], exhausted: false },
+      chain: {
+        ...eachSource(() => ({ items: [], exhausted: true })),
+        wallet: { items: [info('old', 10, 10)], exhausted: true },
+      },
+      verdicts: new Map([[sigOf('old'), receiveVerdict(1n)]]),
+      limit: 20,
+    });
+    expect(merged.entries.map((entry) => entry.signature)).toEqual([sigOf('a')]);
+    expect(merged.cursor).not.toBeNull();
+  });
+
+  it('puts the chain’s entry first when the ledger’s has the very same time', () => {
+    const world: World = {
+      ledger: [ledgerItem('ledger', 30)],
+      chain: { ...EMPTY_CHAIN, wallet: [info('chain', 30, 30)] },
+      verdicts: new Map([[sigOf('chain'), receiveVerdict(1n)]]),
+    };
+    const { entries } = page(world, FIRST_PAGE, { limit: 20, list: 25 });
+    expect(entries.map((entry) => entry.signature)).toEqual([sigOf('chain'), sigOf('ledger')]);
   });
 
   it('counts transactions of other tokens and unreadable ones, and lists neither', () => {
@@ -359,11 +412,13 @@ describe('mergeActivity: the cursor', () => {
       chain: {
         ...EMPTY_CHAIN,
         wallet: [info('x', 3, 3), info('y', 2, 2), info('z', 1, 1)],
+        allowance1: [info('named', 4, 4)],
       },
       verdicts: new Map<string, Verdict>([
         [sigOf('x'), { kind: 'skip', reason: 'other_token' }],
         [sigOf('y'), { kind: 'skip', reason: 'unreadable' }],
         [sigOf('z'), { kind: 'skip', reason: 'failed' }],
+        [sigOf('named'), { kind: 'skip', reason: 'nothing' }],
       ]),
     };
     const result = page(world, FIRST_PAGE, { limit: 20, list: 25 });

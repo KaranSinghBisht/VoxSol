@@ -7,8 +7,17 @@ import {
   type Db,
   type NewLedgerEntry,
 } from '@voxsol/db';
+import type { Address } from '@solana/kit';
+import { allowanceId, SWIG_PROGRAM_ADDRESS } from '@voxsol/allowance';
 import { TOKENS } from '@voxsol/intents/tokens';
+import type { RawAccount } from '@voxsol/solana/observe';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  allowanceAddresses,
+  SERVER_SCAN_IDS,
+  type OwnAllowance,
+} from '@/features/allowance/server/own-allowances';
+import { rawAccount, swigConfig } from '@/features/allowance/test/helpers';
 import {
   get,
   newPrivyUserId,
@@ -23,7 +32,11 @@ import {
   type TestDatabase,
 } from '@/server/test/support/test-database';
 import { addressOf, onboardedUser, throwawayWallet } from '@/server/test/support/test-wallet';
-import type { SignatureInfo, TransactionRead } from '@/features/chain/server/server-history';
+import {
+  SIGNATURES_PER_CALL_MAX,
+  type SignatureInfo,
+  type TransactionRead,
+} from '@/features/chain/server/server-history';
 import { ActivityResponse } from '../../contract';
 import {
   activityRoute,
@@ -31,11 +44,13 @@ import {
   DAILY_PAGES,
   type ActivityRouteDeps,
 } from '../activity-route';
-import { encodeCursor } from '../cursor';
+import { decodeCursor, encodeCursor, type ChainPosition } from '../cursor';
 import type { CallLimiter } from '../rpc-limiter';
-import { createChainCaches, sourceAccounts, type ActivityChain } from '../chain-reads';
-import { liveActivityChain } from '../live-deps';
-import { fakeChain, info, sigOf, transaction } from './fixtures';
+import { createChainCaches, type ActivityChain } from '../chain-reads';
+import { dbActivityStore, liveActivityChain } from '../live-deps';
+import { PAGE_LIMIT } from '../load-activity';
+import { accountsOf } from '../own-accounts';
+import { fakeChain, info, lists, sigOf, transaction } from './fixtures';
 
 let database: TestDatabase;
 let privy: TestPrivy;
@@ -67,8 +82,11 @@ async function setLedgerTimes(times: Readonly<Record<string, string>>): Promise<
   });
 }
 
-/** An onboarded user with Mom in the book and a send to her in the ledger. */
-async function userWithSend(db: Db) {
+/** An onboarded user with `to` (Mom, unless said) in the book and a send to them in the ledger. */
+async function userWithSend(
+  db: Db,
+  to: (wallet: Address) => Promise<Address> | Address = () => MOM,
+) {
   const wallet = await throwawayWallet();
   const privyUserId = newPrivyUserId();
   const user = await onboardedUser(db, privyUserId, wallet.address);
@@ -79,7 +97,7 @@ async function userWithSend(db: Db) {
       changeNumber: 1,
       action: 'add',
       name: 'Mom',
-      address: MOM,
+      address: await to(wallet.address),
       bookHash: 'ab'.repeat(32),
       signer: wallet.address,
       signature: sigOf(`book:${user.id}`),
@@ -148,6 +166,47 @@ function usdcReceive(wallet: string, sender: string, amount: bigint): Transactio
         { accountIndex: 1, mint: USDC, owner: sender, amount: 10_000_000n - amount },
         { accountIndex: 2, mint: USDC, owner: wallet, amount },
       ],
+    }),
+  };
+}
+
+/** Allowance `n` of this wallet as it is on chain: an account with the wallet as its root. */
+async function onChain(
+  main: Address,
+  n: number,
+  root = main,
+): Promise<[OwnAllowance, Map<Address, RawAccount>]> {
+  const allowance = await allowanceAddresses(main, n);
+  const roles = [{ id: 0, authority: root, actions: [{ kind: 'all' as const }] }];
+  const data = swigConfig(roles, { id: await allowanceId(main, n) });
+  const account = rawAccount({ programOwner: SWIG_PROGRAM_ADDRESS, data });
+  return [allowance, new Map([[allowance.config, account]])];
+}
+
+/** The AI pays `amount` USDC from the allowance to `to`: the main wallet isn't in it. */
+function aiPays(allowance: OwnAllowance, to: string, amount: bigint): TransactionRead {
+  const from = allowance.wallet;
+  return {
+    kind: 'found',
+    transaction: transaction({
+      accounts: [addressOf(45), allowance.config, addressOf(46), addressOf(47)],
+      preTokenBalances: [{ accountIndex: 2, mint: USDC, owner: from, amount: 9_000_000n }],
+      postTokenBalances: [
+        { accountIndex: 2, mint: USDC, owner: from, amount: 9_000_000n - amount },
+        { accountIndex: 3, mint: USDC, owner: to, amount },
+      ],
+    }),
+  };
+}
+
+/** The main wallet moves `lamports` into the allowance. */
+function movedIn(allowance: OwnAllowance, main: string, lamports: bigint): TransactionRead {
+  return {
+    kind: 'found',
+    transaction: transaction({
+      accounts: [main, allowance.config, allowance.wallet],
+      preBalances: [90_000_000n, 1n, 1n],
+      postBalances: [89_995_000n - lamports, 1n, 1n + lamports],
     }),
   };
 }
@@ -246,10 +305,10 @@ describe('GET /api/activity', () => {
   it('never lists the other leg of a ledger entry twice, and never reads it from the chain', async () => {
     const { wallet, user, proposalId, token } = await userWithSend(database.app);
     await recordLedgerEntry(database.app, user.id, sendEntry('mine', proposalId));
-    const accounts = await sourceAccounts(wallet);
+    const own = await accountsOf(wallet, []);
     const chain = fakeChain({
       [wallet]: [info('mine', 5, FUTURE)],
-      [accounts.USDC]: [info('mine', 5, FUTURE)],
+      [String(own.lists.USDC)]: [info('mine', 5, FUTURE)],
     });
     const { page: listed } = await page(routeWith(chain).route, token);
     expect(listed?.entries.map((entry) => entry.signature)).toEqual([sigOf('mine')]);
@@ -277,8 +336,14 @@ describe('GET /api/activity', () => {
     }
     const { page: listed } = await page(route, alice.token);
     expect(listed?.entries).toEqual([]);
-    const accounts = await sourceAccounts(alice.wallet);
-    expect(chain.calls.map((call) => call.target).sort()).toEqual(Object.values(accounts).sort());
+    const { lists: hers } = await accountsOf(alice.wallet, []);
+    const [looked, ...histories] = chain.calls.map((call) => call.target);
+    expect(histories.sort()).toEqual([hers.wallet, hers.USDC, hers.USDT].sort());
+    // Her allowances are looked for at addresses worked out from her wallet alone.
+    const ids = Array.from({ length: SERVER_SCAN_IDS }, (_, n) =>
+      allowanceAddresses(alice.wallet, n),
+    );
+    expect(looked).toBe((await Promise.all(ids)).map(({ config }) => config).join(' '));
   });
 
   it('refuses a cursor not in its shape', async () => {
@@ -297,15 +362,17 @@ describe('GET /api/activity', () => {
     });
     const deadline = new AbortController();
     let pageSignal: AbortSignal | null = null;
-    const silent: ActivityChain = {
-      signatures: () => {
-        asked();
-        return new Promise((_resolve, reject) => {
-          pageSignal?.addEventListener('abort', () => {
-            reject(new Error('aborted'));
-          });
+    const noAnswer = () => {
+      asked();
+      return new Promise<never>((_resolve, reject) => {
+        pageSignal?.addEventListener('abort', () => {
+          reject(new Error('aborted'));
         });
-      },
+      });
+    };
+    const silent: ActivityChain = {
+      accounts: noAnswer,
+      signatures: noAnswer,
       transaction: () => Promise.reject(new Error('not asked')),
     };
     const route = activityRoute({
@@ -324,6 +391,17 @@ describe('GET /api/activity', () => {
     expect(listed?.chain).toBe('unavailable');
     expect(listed?.entries.map((entry) => entry.signature)).toEqual([sigOf('still-shown')]);
     expect(listed?.cursor).toBeNull();
+  });
+
+  it('tells the operator when the chain gave a page nothing', async () => {
+    const { wallet, token } = await userWithSend(database.app);
+    const down = () => Promise.reject(new Error('the provider is down'));
+    const chain = fakeChain({ [wallet]: [info('unseen', 10, FUTURE)] });
+    for (const broken of [{ accounts: down }, { signatures: down }]) {
+      const { deps, log } = routeDeps(privy, database.app);
+      await routeWith({ ...chain, ...broken }).route(get('/api/activity', token), deps);
+      expect(log.mock.calls.map(([event]) => event)).toEqual(['activity.chain_unavailable']);
+    }
   });
 
   it('shows the ledger, with a notice, when the server has no usable RPC key', async () => {
@@ -364,11 +442,103 @@ describe('GET /api/activity', () => {
     let cursor: string | undefined;
     for (let pages = 0; pages < 20; pages += 1) {
       const { page: next } = await page(route, token, cursor);
+      // A page that has read its share says nothing went wrong, because nothing did.
+      expect(next?.chain).toBe('ok');
       listed.push(...(next?.entries ?? []).map((entry) => entry.signature));
       if (next?.cursor === null || next === null) break;
       cursor = next.cursor;
     }
     expect(listed).toEqual([...receives.map((each) => each.signature), ...labels.map(sigOf)]);
+  });
+
+  it('goes on after a whole page of the ledger, and says all along that a block was too full to list', async () => {
+    const { wallet, user, token } = await userWithSend(database.app);
+    const labels = Array.from({ length: PAGE_LIMIT + 1 }, (_, i) => `full${String(i)}`);
+    const times: Record<string, string> = {};
+    for (const [i, label] of labels.entries()) {
+      await recordLedgerEntry(database.app, user.id, sendEntry(label, null));
+      times[sigOf(label)] = new Date(Date.UTC(2026, 11, 8, 10, 0, 59 - i)).toISOString();
+    }
+    await setLedgerTimes(times);
+    const crowded = Array.from({ length: SIGNATURES_PER_CALL_MAX }, (_, i) =>
+      info(`crowd${String(i)}`, 900, PAST),
+    );
+    const { route } = routeWith(fakeChain({ [wallet]: crowded }));
+    const { page: first } = await page(route, token);
+    expect(first?.chain).toBe('cut');
+    expect(first?.entries).toHaveLength(PAGE_LIMIT);
+    const { page: second } = await page(route, token, first?.cursor ?? undefined);
+    expect(second?.chain).toBe('cut');
+    expect(second?.cursor).toBeNull();
+    const listed = [...(first?.entries ?? []), ...(second?.entries ?? [])];
+    expect(listed.map((entry) => entry.signature)).toEqual(labels.map(sigOf));
+  });
+
+  it('lists everything of a user whose six lists are all full', async () => {
+    const { wallet, token } = await userWithSend(database.app);
+    const opened = await Promise.all([2, 5, 9].map((n) => onChain(wallet, n)));
+    const newest = [...opened].reverse().map(([allowance]) => allowance);
+    const { lists: accounts } = await accountsOf(wallet, newest);
+    // 30 in each list, in turn: more in all than a page asks the ledger about for one list.
+    const history = new Map<string, SignatureInfo[]>();
+    const reads = new Map<string, TransactionRead>();
+    for (const [offset, account] of Object.values(accounts).entries()) {
+      const allowance = newest.find(({ config }) => config === account);
+      const list = Array.from({ length: 30 }, (_, i) => {
+        const at = 6 * i + offset;
+        return info(`six${String(at)}`, 5_000 - at, FUTURE - at);
+      });
+      history.set(String(account), list);
+      const one =
+        allowance === undefined
+          ? usdcReceive(wallet, STRANGER, 5_000_000n)
+          : aiPays(allowance, MOM, 1_000_000n);
+      for (const { signature } of list) reads.set(signature, one);
+    }
+    const allow = () => ({ ok: true as const });
+    const chain = fakeChain(
+      Object.fromEntries(history),
+      reads,
+      new Map(opened.flatMap(([, found]) => [...found])),
+    );
+    const { route } = routeWith(chain, { budget: allow, dailyBudget: allow });
+    const listed: string[] = [];
+    let cursor: string | undefined;
+    for (let pages = 0; pages < 40; pages += 1) {
+      const { page: next } = await page(route, token, cursor);
+      expect(next?.chain).toBe('ok');
+      listed.push(...(next?.entries ?? []).map((entry) => entry.signature));
+      if (next === null || next.cursor === null) break;
+      cursor = next.cursor;
+    }
+    expect(listed).toEqual(Array.from({ length: 180 }, (_, i) => sigOf(`six${String(i)}`)));
+  });
+
+  it('asks the ledger about more signatures than one lookup takes', async () => {
+    const { user } = await userWithSend(database.app);
+    for (const label of ['first', 'last']) {
+      await recordLedgerEntry(database.app, user.id, sendEntry(label, null));
+    }
+    const between = Array.from({ length: 1_500 }, (_, i) => sigOf(`between${String(i)}`));
+    const store = dbActivityStore(database.app, user.id);
+    const found = await store.ledgerSignaturesAmong([sigOf('first'), ...between, sigOf('last')]);
+    expect(found).toEqual([sigOf('first'), sigOf('last')]);
+    expect(await store.ledgerSignaturesAmong([])).toEqual([]);
+  });
+
+  it('says a read failed partway, and goes on from there', async () => {
+    const { wallet, token } = await userWithSend(database.app);
+    const receives = [info('late', 1002, FUTURE), info('early', 1001, FUTURE - 1)];
+    const reads = new Map([[sigOf('late'), usdcReceive(wallet, STRANGER, 5_000_000n)]]);
+    const { route } = routeWith(fakeChain({ [wallet]: receives }, reads));
+    const { page: first } = await page(route, token);
+    expect(first?.chain).toBe('incomplete');
+    expect(first?.entries.map((entry) => entry.signature)).toEqual([sigOf('late')]);
+    // Back again, the same read is asked for from where the first page stopped.
+    reads.set(sigOf('early'), usdcReceive(wallet, STRANGER, 5_000_000n));
+    const { page: second } = await page(route, token, first?.cursor ?? undefined);
+    expect(second?.chain).toBe('ok');
+    expect(second?.entries.map((entry) => entry.signature)).toEqual([sigOf('early')]);
   });
 
   it('refuses with rate_limited past either page budget, before reading anything', async () => {
@@ -407,9 +577,20 @@ describe('GET /api/activity', () => {
     });
     const madeUp = encodeCursor({
       ledger: 'end',
-      chain: { wallet: { after: sigOf('q3') }, USDC: 'end', USDT: 'end' },
+      chain: lists<ChainPosition>({ wallet: { after: sigOf('q3') } }, 'end'),
+      allowances: [],
     });
     expect(await page(route, alice.token, madeUp)).toMatchObject({
+      status: 410,
+      body: { error: 'cursor_expired' },
+    });
+  });
+
+  it('refuses a cursor handed out before the AI allowance was listed, so the list starts again', async () => {
+    const { token } = await userWithSend(database.app);
+    const older = { v: 1, ledger: 'end', chain: { wallet: 'start', USDC: 'end', USDT: 'end' } };
+    const cursor = Buffer.from(JSON.stringify(older)).toString('base64url');
+    expect(await page(routeWith(fakeChain({})).route, token, cursor)).toMatchObject({
       status: 410,
       body: { error: 'cursor_expired' },
     });
@@ -450,5 +631,114 @@ describe('GET /api/activity', () => {
         { direction: 'in', token: 'USDC', amount: '71185000', valueThen: null },
       ],
     });
+  });
+});
+
+describe('GET /api/activity with an AI allowance', () => {
+  it('lists what the AI spent, found in the allowance’s own history, and the move into it', async () => {
+    const { wallet, token } = await userWithSend(database.app);
+    const [allowance, accounts] = await onChain(wallet, 0);
+    const chain = fakeChain(
+      {
+        [wallet]: [info('setup', 10, PAST)],
+        [allowance.config]: [info('ai-paid', 20, FUTURE), info('setup', 10, PAST)],
+      },
+      new Map([
+        [sigOf('ai-paid'), aiPays(allowance, MOM, 2_000_000n)],
+        [sigOf('setup'), movedIn(allowance, wallet, 30_000_000n)],
+      ]),
+      accounts,
+    );
+    const { page: listed } = await page(routeWith(chain).route, token);
+    expect(listed?.chain).toBe('ok');
+    expect(listed?.entries).toMatchObject([
+      {
+        signature: sigOf('ai-paid'),
+        kind: 'allowance_send',
+        legs: [{ direction: 'out', token: 'USDC', amount: '2000000', valueThen: null }],
+        counterparty: MOM,
+        feeLamports: null,
+      },
+      {
+        signature: sigOf('setup'),
+        kind: 'between_wallets',
+        legs: [{ direction: 'out', token: 'SOL', amount: '30000000', valueThen: null }],
+        counterparty: null,
+        feeLamports: '5000',
+      },
+    ]);
+    // In both histories, read from the chain once.
+    const reads = chain.calls.filter((call) => call.method === 'transaction');
+    expect(reads.map((call) => call.target)).toEqual([sigOf('ai-paid'), sigOf('setup')]);
+  });
+
+  it('lists a send the user made to their own allowance as a move, naming no stranger', async () => {
+    const own = async (main: Address) => (await allowanceAddresses(main, 0)).wallet;
+    const { wallet, user, proposalId, token } = await userWithSend(database.app, own);
+    await recordLedgerEntry(database.app, user.id, sendEntry('topped-up', proposalId));
+    const [, accounts] = await onChain(wallet, 0);
+    const { page: listed } = await page(routeWith(fakeChain({}, new Map(), accounts)).route, token);
+    expect(listed?.entries).toMatchObject([
+      { signature: sigOf('topped-up'), kind: 'between_wallets', counterparty: null },
+    ]);
+  });
+
+  it('leaves out an allowance account that has another wallet at its root', async () => {
+    const { wallet, token } = await userWithSend(database.app);
+    const [planted, accounts] = await onChain(wallet, 0, STRANGER);
+    const chain = fakeChain(
+      {
+        [wallet]: [info('sent', 10, FUTURE)],
+        [planted.config]: [info('not-mine', 20, FUTURE)],
+      },
+      new Map([[sigOf('sent'), movedIn(planted, wallet, 30_000_000n)]]),
+      accounts,
+    );
+    const { page: listed } = await page(routeWith(chain).route, token);
+    expect(chain.calls.map((call) => call.target)).not.toContain(planted.config);
+    expect(listed?.entries).toMatchObject([
+      { signature: sigOf('sent'), kind: 'outside', counterparty: planted.wallet },
+    ]);
+  });
+
+  it('looks for allowances once a listing, and pages through their history from the cursor', async () => {
+    const { wallet, token } = await userWithSend(database.app);
+    const [allowance, accounts] = await onChain(wallet, 7);
+    const paid = Array.from({ length: 30 }, (_, i) =>
+      info(`paid${String(i)}`, 500 - i, FUTURE - i),
+    );
+    const chain = fakeChain(
+      { [allowance.config]: paid },
+      new Map(paid.map((each) => [each.signature, aiPays(allowance, MOM, 1_000_000n)])),
+      accounts,
+    );
+    const { route } = routeWith(chain, {
+      budget: () => ({ ok: true }),
+      dailyBudget: () => ({ ok: true }),
+    });
+    const listed: string[] = [];
+    let cursor: string | undefined;
+    for (let pages = 0; pages < 20; pages += 1) {
+      const { page: next } = await page(route, token, cursor);
+      listed.push(...(next?.entries ?? []).map((entry) => entry.signature));
+      if (next === null || next.cursor === null) break;
+      expect(decodeCursor(next.cursor)?.allowances).toEqual([7]);
+      cursor = next.cursor;
+    }
+    expect(listed).toEqual(paid.map((each) => each.signature));
+    expect(chain.calls.filter((call) => call.method === 'accounts')).toHaveLength(1);
+  });
+
+  it('shows the ledger alone when it can’t tell which allowances are the user’s', async () => {
+    const { wallet, user, proposalId, token } = await userWithSend(database.app);
+    await recordLedgerEntry(database.app, user.id, sendEntry('still-there', proposalId));
+    // A move into the allowance would otherwise be listed as money that left the user.
+    const chain: ActivityChain = {
+      ...fakeChain({ [wallet]: [info('setup', 10, FUTURE)] }),
+      accounts: () => Promise.reject(new Error('the provider is down')),
+    };
+    const { page: listed } = await page(routeWith(chain).route, token);
+    expect(listed?.chain).toBe('unavailable');
+    expect(listed?.entries.map((entry) => entry.signature)).toEqual([sigOf('still-there')]);
   });
 });

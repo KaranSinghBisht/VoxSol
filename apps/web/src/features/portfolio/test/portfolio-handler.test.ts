@@ -31,8 +31,11 @@ const READ_AT = Date.parse('2026-12-03T10:00:00.000Z');
 function liveLikeSources(): PortfolioSources {
   return {
     balances: vi.fn<PortfolioSources['balances']>().mockResolvedValue({
-      lamports: 2_000_000_000n,
-      tokenAccounts: [{ mint: TOKENS.USDC.mint, amount: 10_000_000n }],
+      wallet: {
+        lamports: 2_000_000_000n,
+        tokenAccounts: [{ mint: TOKENS.USDC.mint, amount: 10_000_000n }],
+      },
+      allowance: null,
       fetchedAt: READ_AT,
     }),
     usdPrices: vi.fn<PortfolioSources['usdPrices']>().mockResolvedValue(
@@ -147,6 +150,7 @@ describe('handlePortfolioRequest: answers', () => {
         { symbol: 'SOL', amount: '2', price: 18000, value: 36000, change24hPct: 5 },
         { symbol: 'USDC', amount: '10', price: 90, value: 900, change24hPct: 0 },
       ],
+      allowance: { state: 'none' },
       // When the balances were read, not when this request was answered.
       asOf: '2026-12-03T10:00:00.000Z',
     });
@@ -177,7 +181,10 @@ describe('handlePortfolioRequest: answers', () => {
 
   it('reports an unknown 24-hour change, never "no change", when Jupiter has none', async () => {
     const { deps, sources } = setup();
-    vi.mocked(sources.balances).mockResolvedValue({ lamports: 2_000_000_000n, tokenAccounts: [] });
+    vi.mocked(sources.balances).mockResolvedValue({
+      wallet: { lamports: 2_000_000_000n, tokenAccounts: [] },
+      allowance: null,
+    });
     vi.mocked(sources.usdPrices).mockResolvedValue(
       new Map([[TOKENS.SOL.mint, { usdPrice: 200, change24hPct: null }]]),
     );
@@ -259,6 +266,7 @@ describe('handlePortfolioRequest: server faults', () => {
           { symbol: 'SOL', amount: '2', price: null, value: null, change24hPct: null },
           { symbol: 'USDC', amount: '10', price: null, value: null, change24hPct: null },
         ],
+        allowance: { state: 'none' },
         asOf: '2026-12-03T10:00:00.000Z',
       });
       expect(log).toHaveBeenCalledWith('portfolio.prices_unavailable', {
@@ -308,6 +316,7 @@ describe('handlePortfolioRequest: server faults', () => {
           { symbol: 'SOL', amount: '2', price: null, value: null, change24hPct: null },
           { symbol: 'USDC', amount: '10', price: null, value: null, change24hPct: null },
         ],
+        allowance: { state: 'none' },
         asOf: '2026-12-03T10:00:00.000Z',
       });
       expect(sources.balances).toHaveBeenCalledWith(WALLET, HELIUS_KEY);

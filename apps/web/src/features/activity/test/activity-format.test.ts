@@ -6,6 +6,7 @@ import {
   feeInSol,
   statusKey,
   storedValue,
+  titleKey,
 } from '../activity-format';
 import { receive, send, signatureOf } from './entries';
 
@@ -47,6 +48,21 @@ describe('how an entry is shown', () => {
     expect(feeInSol(send(), 'en')).toBe('0.000005');
     expect(feeInSol(send({ feeLamports: '0' }), 'en')).toBeNull();
     expect(feeInSol(receive('SOL', 1n, null), 'en')).toBeNull();
+  });
+
+  it('titles a move to or from the AI allowance by which way the money went', () => {
+    const leg = (direction: 'in' | 'out') =>
+      ({ direction, token: 'USDC', amount: '5', valueThen: null }) as const;
+    const move = (...ways: ('in' | 'out')[]) =>
+      titleKey(send({ kind: 'between_wallets', legs: ways.map(leg) }));
+    expect(move('out', 'out')).toBe('to_allowance');
+    expect(move('in')).toBe('from_allowance');
+    // Neither way, or both: it says whose it was and doesn't guess.
+    expect(move()).toBe('between_wallets');
+    expect(move('in', 'out')).toBe('between_wallets');
+    for (const kind of ['send', 'swap', 'outside', 'allowance_send', 'allowance_swap'] as const) {
+      expect(titleKey(send({ kind }))).toBe(kind);
+    }
   });
 
   it('words a failure by how it failed', () => {

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { getBase58Decoder } from '@solana/kit';
+import { getBase58Decoder, type Address } from '@solana/kit';
+import type { RawAccount } from '@voxsol/solana/observe';
 import type { TokenSymbol } from '@voxsol/intents/tokens';
 import type {
   HistoryTransaction,
@@ -9,6 +10,7 @@ import type {
 } from '@/features/chain/server/server-history';
 import type { ActivityEntry } from '../../contract';
 import type { ActivityChain } from '../chain-reads';
+import { eachSource, type ChainSource } from '../cursor';
 import type { LedgerItem, Verdict } from '../merge';
 
 const base58 = getBase58Decoder();
@@ -22,6 +24,11 @@ export function sigOf(label: string): string {
 
 export function info(label: string, slot: number, seconds: number, failed = false): SignatureInfo {
   return { signature: sigOf(label), slot: BigInt(slot), failed, blockTime: BigInt(seconds) };
+}
+
+/** What the test names for some lists, and `rest` for every other. */
+export function lists<T>(given: Partial<Record<ChainSource, T>>, rest: T): Record<ChainSource, T> {
+  return eachSource((source) => given[source] ?? rest);
 }
 
 /** A ledger entry as the merge takes it, at `seconds`. */
@@ -78,17 +85,23 @@ export interface FakeChain extends ActivityChain {
 }
 
 /**
- * A chain read from these lists (by account, newest first) and these
- * transactions, honouring `before` and `limit` as the RPC does, and
- * recording every call.
+ * A chain read from these lists (by account, newest first), these
+ * transactions and these accounts (no allowance, unless one is named),
+ * honouring `before` and `limit` as the RPC does, and recording every call.
  */
 export function fakeChain(
   lists: Readonly<Record<string, readonly SignatureInfo[]>>,
   transactions: ReadonlyMap<string, TransactionRead> = new Map(),
+  onChain: ReadonlyMap<Address, RawAccount> = new Map(),
 ): FakeChain {
   const calls: FakeChain['calls'][number][] = [];
   return {
     calls,
+    accounts: (addresses) => {
+      calls.push({ method: 'accounts', target: addresses.join(' ') });
+      const accounts = addresses.map((address) => onChain.get(address) ?? null);
+      return Promise.resolve({ slot: 1n, accounts });
+    },
     signatures: (account, page) => {
       calls.push({ method: 'signatures', target: account, page });
       const list = lists[account] ?? [];

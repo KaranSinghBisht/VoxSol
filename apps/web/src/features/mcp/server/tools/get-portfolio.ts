@@ -16,19 +16,29 @@ import {
 /** A value in the user's currency, to the cent: the screen rounds the same way. */
 const Money = z.string().regex(/^\d+\.\d{2}$/);
 
+const Tokens = z.array(
+  z.strictObject({
+    symbol: z.enum(TOKEN_SYMBOLS),
+    amount: z.string(),
+    value: Money.nullable(),
+  }),
+);
+
 export const PortfolioOutput = z.strictObject({
   wallet: z.string(),
   currency: z.string(),
   asOf: z.string(),
   pricesUnavailable: z.boolean(),
+  /** The wallet and the AI allowance together, as on the screen. */
   total: Money.nullable(),
-  tokens: z.array(
-    z.strictObject({
-      symbol: z.enum(TOKEN_SYMBOLS),
-      amount: z.string(),
-      value: Money.nullable(),
-    }),
-  ),
+  /** The wallet's own. */
+  tokens: Tokens,
+  /** `unavailable`: it couldn't be read, and `total` leaves it out. */
+  aiAllowance: z.strictObject({
+    state: z.enum(['none', 'unavailable', 'held']),
+    value: Money.nullable(),
+    tokens: Tokens,
+  }),
 });
 export type PortfolioOutput = z.infer<typeof PortfolioOutput>;
 
@@ -36,23 +46,31 @@ function money(value: number | null): string | null {
   return value === null || !Number.isFinite(value) ? null : value.toFixed(2);
 }
 
+function tokensOutput(tokens: readonly TokenHolding[]): z.infer<typeof Tokens> {
+  return tokens.map(({ symbol, amount, value }) => ({ symbol, amount, value: money(value) }));
+}
+
 /**
  * The portfolio screen's own data, reduced to what a model needs: the
  * wallet masked, each supported token by our own symbol with its exact
- * amount, and values to the cent. No mint, no price history, no advice.
+ * amount, and values to the cent. The AI allowance is apart, since what is
+ * in it can't be sent from the wallet. No mint, no price history, no advice.
  */
 export function portfolioOutput(wallet: string, holdings: ToolHoldings): PortfolioOutput {
+  const { allowance } = holdings;
+  const held = allowance.state === 'held' ? allowance : { value: null, tokens: [] };
   return {
     wallet: masked(wallet),
     currency: holdings.currency,
     asOf: holdings.asOf,
     pricesUnavailable: holdings.pricesUnavailable,
     total: money(holdings.total),
-    tokens: holdings.tokens.map((token: TokenHolding) => ({
-      symbol: token.symbol,
-      amount: token.amount,
-      value: money(token.value),
-    })),
+    tokens: tokensOutput(holdings.tokens),
+    aiAllowance: {
+      state: allowance.state,
+      value: money(held.value),
+      tokens: tokensOutput(held.tokens),
+    },
   };
 }
 
@@ -75,7 +93,7 @@ export const GET_PORTFOLIO: ToolDefinition = {
       {
         title: 'VoxSol balances',
         description:
-          "The user's VoxSol wallet balances: each supported token's exact amount, and its value in the user's currency when prices are available. The wallet address is shortened.",
+          "The user's VoxSol balances: each supported token's exact amount in their wallet, what their AI allowance holds beside it, and values in the user's currency when prices are available. The total covers both. The wallet address is shortened.",
         inputSchema: z.strictObject({}),
         outputSchema: PortfolioOutput,
         annotations: READ_ONLY,

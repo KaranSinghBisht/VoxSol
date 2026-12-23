@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Holdings } from '../holdings';
+import type { AllowanceHoldings, Holdings } from '../holdings';
 import { readAsOf, readHoldingsResponse } from '../holdings-response';
 
 const HOLDINGS: Holdings = {
@@ -14,6 +14,7 @@ const HOLDINGS: Holdings = {
     { symbol: 'USDC', amount: '10', price: 90, value: 900, change24hPct: 0 },
     { symbol: 'USDT', amount: '5.25', price: null, value: null, change24hPct: null },
   ],
+  allowance: { state: 'none' },
 };
 
 /** What the server sends, as the client receives it. */
@@ -29,7 +30,9 @@ describe('readAsOf', () => {
     ['a body without it', HOLDINGS],
     ['a time that is not a date', { ...HOLDINGS, asOf: 'soon' }],
     ['a number', { ...HOLDINGS, asOf: 1_764_756_000_000 }],
+    ['a small number, which JavaScript would read as a year', { ...HOLDINGS, asOf: 5 }],
     ['a body that is not an object', 'nope'],
+    ['no body', null],
   ])('is null for %s', (_label, value) => {
     expect(readAsOf(body(value))).toBeNull();
   });
@@ -55,6 +58,47 @@ describe('readHoldingsResponse', () => {
       tokens: [{ symbol: 'SOL', amount: '1', price: null, value: null, change24hPct: null }],
     };
     expect(readHoldingsResponse(body(unpriced), 'INR')).toEqual(unpriced);
+  });
+
+  it.each([
+    ['nothing in one', { state: 'none' }],
+    ['one that could not be read', { state: 'unavailable' }],
+    [
+      'money in one',
+      {
+        state: 'held',
+        value: 180,
+        tokens: [{ symbol: 'USDC', amount: '2', price: 90, value: 180, change24hPct: 0 }],
+      },
+    ],
+    [
+      'money in one without a price',
+      {
+        state: 'held',
+        value: null,
+        tokens: [{ symbol: 'USDT', amount: '2', price: null, value: null, change24hPct: null }],
+      },
+    ],
+  ] satisfies [string, AllowanceHoldings][])('reads the AI allowance: %s', (_label, allowance) => {
+    const holdings: Holdings = { ...HOLDINGS, allowance };
+    expect(readHoldingsResponse(body(holdings), 'INR')).toEqual(holdings);
+  });
+
+  // Read as "none", any of these would quietly drop the user's money from the screen.
+  it.each([
+    ['a body that does not say', undefined],
+    ['null', null],
+    ['a state it does not know', { state: 'empty' }],
+    ['money with no value given', { state: 'held', tokens: HOLDINGS.tokens }],
+    ['money whose value is a string', { state: 'held', value: '180', tokens: HOLDINGS.tokens }],
+    ['money with no tokens', { state: 'held', value: 180, tokens: [] }],
+    ['money with no token list', { state: 'held', value: 180 }],
+    [
+      'money with a malformed token',
+      { state: 'held', value: 180, tokens: [{ ...HOLDINGS.tokens[0], amount: 1 }] },
+    ],
+  ])('refuses %s for the AI allowance', (_label, allowance) => {
+    expect(readHoldingsResponse(body({ ...HOLDINGS, allowance }), 'INR')).toBeNull();
   });
 
   it('refuses holdings in another currency, such as an answer to an earlier choice', () => {
@@ -85,5 +129,13 @@ describe('readHoldingsResponse', () => {
     const [first, ...rest] = HOLDINGS.tokens;
     const tokens = [{ ...first, ...change }, ...rest];
     expect(readHoldingsResponse(body({ ...HOLDINGS, tokens }), 'INR')).toBeNull();
+  });
+
+  it.each([
+    ['null', null],
+    ['a word', 'SOL'],
+    ['a list', []],
+  ])('refuses a token that is %s', (_label, token) => {
+    expect(readHoldingsResponse(body({ ...HOLDINGS, tokens: [token] }), 'INR')).toBeNull();
   });
 });

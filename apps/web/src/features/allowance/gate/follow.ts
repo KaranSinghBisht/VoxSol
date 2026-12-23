@@ -1,3 +1,4 @@
+import { moneyMoved } from '@/features/portfolio/money-moved';
 import { chainVerdict, type ChainVerdict } from '@/features/send/send-follow-view';
 import { POLL_INTERVAL_MS, SUBMIT_TIMEOUT_MS } from '@/features/send/send-state';
 import type { Journal } from './journal';
@@ -35,6 +36,8 @@ export type FollowHold = (sent: SentAllowance) => Promise<'keep' | 'drop'>;
  * When a journal is passed, a settled verdict removes that signature, unless
  * a final pay or trade is still unproven: then `hold` returns `keep` and the
  * row stays for the next visit. A delete that throws does not hide the verdict.
+ * Setup, spending and the exits all look here, so this is where the balances
+ * card hears that the allowance's money has moved.
  */
 async function keepRow(
   sent: SentAllowance,
@@ -54,6 +57,7 @@ export async function followAllowance(
   hold?: FollowHold,
 ): Promise<FollowResult> {
   const verdict = await chainVerdict(chain, sent.signature, sent.lifeBound, true);
+  if (verdict === 'final') moneyMoved();
   const settled = SETTLED.has(verdict) && journal !== undefined;
   if (settled && !(await keepRow(sent, verdict, hold))) {
     await journalAnswer(() => journal.remove(sent.signature), delay);

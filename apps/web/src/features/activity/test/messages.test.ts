@@ -3,10 +3,9 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../../messages/en.json';
 import hi from '../../../../messages/hi.json';
 import { SECTIONS } from '@/features/auth/section-switch';
-import { isMoveBetweenOwnWallets, otherOwnWallets } from '../between-wallets';
 import { statusKey, type StatusKey } from '../activity-format';
 import { ENTRY_KINDS, ENTRY_STATUSES, FAILURE_KINDS, type ActivityEntry } from '../contract';
-import { addressOf, send } from './entries';
+import { send } from './entries';
 
 const CATALOGS = { en, hi } as const;
 const EM_DASH = String.fromCodePoint(0x2014);
@@ -64,23 +63,22 @@ describe('Activity’s words', () => {
   );
 });
 
-describe('moves between the user’s own wallets', () => {
-  it('are named so, and never as a sale, in both languages', () => {
-    expect(en.Activity.kind.between_wallets).toBe('Between your wallets (not a sale)');
-    expect(hi.Activity.kind.between_wallets).toBe('आपके अपने वॉलेट के बीच (बिक्री नहीं)');
-  });
-
-  it('are not detected for anyone until the allowance exists', () => {
-    expect(otherOwnWallets()).toEqual([]);
-    for (const counterparty of [addressOf(1), addressOf(2), null]) {
-      expect(isMoveBetweenOwnWallets(counterparty, otherOwnWallets())).toBe(false);
+describe('money that moved to or from the AI allowance, or that the AI spent', () => {
+  it('is never worded as a sale, nor as money that left the user, in both languages', () => {
+    for (const key of ['between_wallets', 'to_allowance', 'from_allowance'] as const) {
+      expect(en.Activity.kind[key]).toMatch(/your AI allowance \(not a sale\)$/u);
+      expect(hi.Activity.kind[key]).toMatch(/AI allowance.*\(बिक्री नहीं\)$/u);
     }
+    expect(en.Activity.kind.to_allowance).toMatch(/^To /u);
+    expect(en.Activity.kind.from_allowance).toMatch(/^Back from /u);
   });
 
-  it('match the allowance wallet once there is one', () => {
-    const allowance = addressOf(3);
-    expect(isMoveBetweenOwnWallets(allowance, [allowance])).toBe(true);
-    expect(isMoveBetweenOwnWallets(addressOf(4), [allowance])).toBe(false);
-    expect(isMoveBetweenOwnWallets(null, [allowance])).toBe(false);
+  it('says it was the AI that spent, and whose money it spent', () => {
+    for (const kind of ['allowance_send', 'allowance_swap'] as const) {
+      expect(en.Activity.kind[kind]).toMatch(/ by your AI$/u);
+      expect(hi.Activity.kind[kind]).toMatch(/^आपके AI ने /u);
+      expect(en.Activity.status.final[kind]).toContain('your AI allowance');
+      expect(hi.Activity.status.final[kind]).toContain('आपके AI allowance');
+    }
   });
 });

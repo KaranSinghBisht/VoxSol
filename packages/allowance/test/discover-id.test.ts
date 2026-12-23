@@ -32,6 +32,40 @@ describe('discoverAllowances', () => {
     expect(found.accounts.every((account) => account.kind === 'absent')).toBe(true);
   });
 
+  it('looks no further than `maxIds`, even with an allowance among them', async () => {
+    const asked: number[] = [];
+    const read: DiscoveryRead = (addresses) => {
+      asked.push(addresses.length);
+      const first = asked.length === 1 ? rawOf(SYSTEM_PROGRAM, new Uint8Array(8)) : null;
+      return Promise.resolve({
+        slot: 1n,
+        accounts: addresses.map((_, index) => (index === 0 ? first : null)),
+      });
+    };
+    const session = (await generateKeyPairSigner()).address;
+    const capped = await discoverAllowances(session, read, 20);
+    expect(asked).toEqual([20]);
+    expect(capped.ok && capped.accounts.length).toBe(20);
+
+    asked.length = 0;
+    const short = await discoverAllowances(session, read, 5);
+    expect(asked).toEqual([5]);
+    expect(short.ok && short.accounts.length).toBe(5);
+
+    // Without a limit, one account among the first twenty keeps the scan going.
+    asked.length = 0;
+    await discoverAllowances(session, read);
+    expect(asked).toEqual([20, 20]);
+  });
+
+  it.each([0, -1, 257, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
+    'refuses to look at %s ids',
+    async (maxIds) => {
+      const session = (await generateKeyPairSigner()).address;
+      await expect(discoverAllowances(session, readOf([]), maxIds)).rejects.toThrow(RangeError);
+    },
+  );
+
   it('is unavailable when a read is short', async () => {
     const session = (await generateKeyPairSigner()).address;
     const found = await discoverAllowances(session, () =>

@@ -29,6 +29,7 @@ function holdings(total: number): Holdings {
     partial: false,
     pricesUnavailable: false,
     tokens: [],
+    allowance: { state: 'none' },
   };
 }
 

@@ -19,6 +19,7 @@ export const HOLDINGS: ToolHoldings = {
     { symbol: 'SOL', amount: '1.5', price: 14_000, value: 21_000, change24hPct: 1.3 },
     { symbol: 'USDC', amount: '2.75', price: 85.3, value: 234.5678, change24hPct: 0 },
   ],
+  allowance: { state: 'none' },
 };
 
 /** The read tools' data, in memory: no database, no network. */

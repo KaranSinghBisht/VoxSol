@@ -21,9 +21,9 @@ overrides:
   # Checked on npm on 3 Dec 2026.
   'ws@>=8.0.0 <8.23.0': 8.23.1
   # GHSA-mc5p-3gj7-h877 (high, 22 Dec 2026): es-toolkit before 1.53.1. Only
-  # Privy's WalletConnect tree pulls it in, that wallet is off, and the build
-  # ships none of it, but the fixed version is a drop-in, so take it.
-  # Checked on npm on 24 Dec 2026.
+  # Privy's WalletConnect tree pulls it in and that wallet is off. The build
+  # sends none of it to a browser; two server chunks carry it, never run. The
+  # fixed version is a drop-in, so take it. Checked on npm on 24 Dec 2026.
   'es-toolkit@>=1.26.0 <1.53.1': 1.53.1
 
 # pglite-socket lists seven PGlite extensions as required peers, but only its

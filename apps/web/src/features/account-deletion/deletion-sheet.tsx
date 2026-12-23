@@ -75,9 +75,7 @@ export function DeletionSheet({ onClose }: { readonly onClose: () => void }) {
       <Fact title={t('willDeleteTitle')} body={t('willDeleteBody')} />
       <Fact title={t('willKeepTitle')} body={t('willKeepBody')} />
       <Fact title={t('waitTitle')} body={t('waitBody')} />
-      {lines !== null && (
-        <Holdings title={t('holdingsTitle')} advice={t('holdingsAdvice')} lines={lines} />
-      )}
+      {lines !== null && <Holdings lines={lines} />}
       {confirm.needsWord && (
         <WordField
           label={t('wordLabel', { word: confirm.word })}
@@ -106,26 +104,21 @@ function Fact({ title, body }: { readonly title: string; readonly body: string }
   );
 }
 
-function Holdings({
-  title,
-  advice,
-  lines,
-}: {
-  readonly title: string;
-  readonly advice: string;
-  readonly lines: readonly HeldLine[];
-}) {
+/** What is still held, the AI allowance's marked as such, and what to do about it first. */
+function Holdings({ lines }: { readonly lines: readonly HeldLine[] }) {
+  const t = useTranslations('Deletion');
   return (
     <div>
-      <h4 className="font-medium">{title}</h4>
+      <h4 className="font-medium">{t('holdingsTitle')}</h4>
       <ul>
-        {lines.map((line) => (
-          <li key={line.symbol}>
-            {line.symbol} {line.text}
+        {lines.map(({ symbol, text, inAllowance }) => (
+          <li key={`${symbol} ${String(inAllowance)}`}>
+            {inAllowance ? t('holdingsInAllowance', { symbol, amount: text }) : `${symbol} ${text}`}
           </li>
         ))}
       </ul>
-      <p>{advice}</p>
+      {lines.some((line) => line.inAllowance) && <p>{t('holdingsAllowanceAdvice')}</p>}
+      <p>{t('holdingsAdvice')}</p>
     </div>
   );
 }

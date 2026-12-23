@@ -33,10 +33,11 @@ export interface ActivityRows {
 /**
  * Whether the explorer may be linked: it shows every address in the
  * transaction in full, with a copy button. So only for the user's own
- * transactions (sends, swaps, moves between their wallets, and what left
- * the wallet outside VoxSol) and for receives from a contact the verified
- * book names. A receive from anyone else, shown or hidden, gets no link:
- * its page would hand over the very address poisoning wants copied.
+ * transactions (sends, swaps, moves to and from their AI allowance, what
+ * the AI spent, and what left the wallet outside VoxSol) and for receives
+ * from a contact the verified book names. A receive from anyone else, shown
+ * or hidden, gets no link: its page would hand over the very address
+ * poisoning wants copied.
  */
 export function mayLinkExplorer(entry: ActivityEntry, counterparty: CounterpartyLabel): boolean {
   if (entry.kind !== 'receive') return true;

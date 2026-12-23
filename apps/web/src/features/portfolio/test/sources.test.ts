@@ -1,6 +1,6 @@
 import { address } from '@solana/kit';
 import { describe, expect, it, vi } from 'vitest';
-import type { UsdPrices, WalletBalances } from '../holdings';
+import type { UsdPrices, UserBalances } from '../holdings';
 import {
   BALANCES_FRESH_MS,
   cachedSources,
@@ -15,7 +15,7 @@ const OTHER_WALLET = address('9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM');
 const KEY = 'placeholder-key-0000';
 const MINTS = [TOKENS.SOL.mint, TOKENS.USDC.mint, TOKENS.USDT.mint];
 
-const BALANCES: WalletBalances = { lamports: 5n, tokenAccounts: [] };
+const BALANCES: UserBalances = { wallet: { lamports: 5n, tokenAccounts: [] }, allowance: null };
 /** Jupiter has no USDT price in this answer. */
 const PRICES: UsdPrices = new Map([
   [TOKENS.SOL.mint, { usdPrice: 200, change24hPct: 1 }],
@@ -66,6 +66,16 @@ describe('cachedSources: balances', () => {
     expect((await sources.balances(WALLET, KEY)).fetchedAt).toBe(1_000);
     time.advance(1);
     expect((await sources.balances(WALLET, KEY)).fetchedAt).toBe(1_000 + BALANCES_FRESH_MS);
+  });
+
+  it('keeps no balances whose allowance could not be read: the next refresh looks again', async () => {
+    const raw = upstream();
+    raw.balances.mockResolvedValueOnce({ ...BALANCES, allowance: 'unavailable' });
+    const sources = cachedSources(raw, { now: clock().now });
+    expect((await sources.balances(WALLET, KEY)).allowance).toBe('unavailable');
+    expect((await sources.balances(WALLET, KEY)).allowance).toBeNull();
+    expect((await sources.balances(WALLET, KEY)).allowance).toBeNull();
+    expect(raw.balances).toHaveBeenCalledTimes(2);
   });
 
   it('keeps each address apart', async () => {

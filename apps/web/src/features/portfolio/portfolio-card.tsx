@@ -10,6 +10,7 @@ import { VoiceLine } from '@/ui/voice-line';
 import { CurrencySelect } from './currency-select';
 import { HoldingsView, TokenList } from './holdings-view';
 import { publishPortfolio, snapshotOf } from './loaded-holdings';
+import { askAfterMoves } from './money-moved';
 import type { PortfolioProblem, PortfolioView } from './portfolio-view';
 import { useCurrency } from './use-currency';
 import { usePortfolio } from './use-portfolio';
@@ -35,6 +36,7 @@ function Portfolio({ userId, address }: { readonly userId: string; readonly addr
   const titleId = useId();
   const [currency, setCurrency] = useCurrency();
   const { view, refresh } = usePortfolio(userId, address, currency);
+  useEffect(() => askAfterMoves(refresh), [refresh]);
   useEffect(() => {
     publishPortfolio(snapshotOf(view));
   }, [view]);

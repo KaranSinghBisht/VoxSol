@@ -3,13 +3,14 @@ import type { ActivityChain } from './chain-reads';
 
 /**
  * Every provider call Activity makes, on this server instance, one at a
- * time every 250 ms: about 4 a second, well under the free plan's 10 a
- * second for the whole app, so sends (which never pass through here) keep
- * the rest. A call that would wait past MAX_WAIT_MS is refused at once
- * rather than queued, so a burst of pages can't build a backlog; a call
- * whose page gives up while it waits is dropped.
+ * time every 200 ms: 5 a second, half of the free plan's 10 a second for
+ * the whole app, so sends (which never pass through here) keep the rest. A
+ * first page makes up to 17 calls, which then start within 3.2 seconds of
+ * its 5 (activity-route.ts). A call that would wait past MAX_WAIT_MS is
+ * refused at once rather than queued, so a burst of pages can't build a
+ * backlog; a call whose page gives up while it waits is dropped.
  */
-export const ACTIVITY_CALLS_PER_SECOND = 4;
+export const ACTIVITY_CALLS_PER_SECOND = 5;
 export const MAX_WAIT_MS = 5_000;
 
 /** The limiter has no slot soon enough: the call is treated like a failed read. */
@@ -77,6 +78,7 @@ export function limitedChain(
   signal: AbortSignal,
 ): ActivityChain {
   return {
+    accounts: (addresses) => limiter.run(() => chain.accounts(addresses), signal),
     signatures: (account, page) => limiter.run(() => chain.signatures(account, page), signal),
     transaction: (signature) => limiter.run(() => chain.transaction(signature), signal),
   };

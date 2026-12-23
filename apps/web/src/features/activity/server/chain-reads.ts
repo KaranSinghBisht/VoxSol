@@ -1,7 +1,7 @@
 import 'server-only';
-import type { Address } from '@solana/kit';
-import { TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
-import { associatedTokenAddress, mintOf } from '@voxsol/solana/observe';
+import { TOKENS } from '@voxsol/intents/tokens';
+import type { DiscoveryRead } from '@voxsol/allowance';
+import type { OwnAllowance } from '@/features/allowance/server/own-allowances';
 import {
   SIGNATURES_PER_CALL_MAX,
   type SignatureInfo,
@@ -9,28 +9,34 @@ import {
   type TransactionRead,
 } from '@/features/chain/server/server-history';
 import { createTtlCache, type TtlCache } from '@/features/portfolio/server/ttl-cache';
-import { isMoveBetweenOwnWallets } from '../between-wallets';
 import { CHAIN_SOURCES, type ChainPositions, type ChainSource } from './cursor';
 import type { ChainBuffers, SourceBuffer, Verdict } from './merge';
-import { classifyTransaction } from './receives';
+import type { OwnAccounts } from './own-accounts';
+import { classifyForUser } from './own-moves';
+import type { Mints } from './receives';
 
 /**
- * The chain's part of a page, bounded: one getSignaturesForAddress per
- * list (the wallet and its USDC and USDT token accounts), then at most
+ * The chain's part of a page, bounded: on the first page one
+ * getMultipleAccounts to find the user's AI allowances, then one
+ * getSignaturesForAddress per list (the wallet, its USDC and USDT token
+ * accounts, and up to three allowances), then at most
  * TRANSACTION_READS_PER_PAGE getTransaction calls, READ_CONCURRENCY at a
  * time, newest first. Helius's free plan allows 10 RPC requests a second
  * for the whole app and 1M credits a month (checked 8 Dec 2026,
  * https://www.helius.dev/docs/billing/rate-limits): a first page costs at
- * most 3 + 10 credits (one more per list whose first block fills a read,
- * read again whole), and the caches below make a reload cost far less.
- * Every call also waits its turn at the instance's limiter (rpc-limiter.ts).
+ * most 1 + 3 + 10 credits, one more for each allowance (and one more per
+ * list whose first block fills a read, read again whole), and the caches
+ * below make a reload cost far less. Every call also waits its turn at the
+ * instance's limiter (rpc-limiter.ts).
  */
 export const SIGNATURES_PER_SOURCE = 25;
 export const TRANSACTION_READS_PER_PAGE = 10;
 export const READ_CONCURRENCY = 2;
 
-/** The two reads, over the server's RPC (live-deps.ts) or a stand-in in tests. */
+/** The three reads, over the server's RPC (live-deps.ts) or a stand-in in tests. */
 export interface ActivityChain {
+  /** The accounts at these addresses, to find the user's allowances. */
+  readonly accounts: DiscoveryRead;
   signatures(account: string, page: SignaturePage): Promise<SignatureInfo[]>;
   transaction(signature: string): Promise<TransactionRead>;
 }
@@ -39,10 +45,12 @@ export interface ActivityChain {
 export const ABSENT_TRIES = 3;
 
 /**
- * Per server instance: signature lists for a few seconds, verdicts for
- * longer (finalized data), and how often each transaction came back absent.
+ * Per server instance: a wallet's allowances and the signature lists for a
+ * few seconds, verdicts for longer (finalized data), and how often each
+ * transaction came back absent.
  */
 export interface ChainCaches {
+  readonly allowances: TtlCache<readonly OwnAllowance[]>;
   readonly lists: TtlCache<SignatureInfo[]>;
   readonly verdicts: TtlCache<Verdict>;
   readonly absences: Map<string, number>;
@@ -50,27 +58,20 @@ export interface ChainCaches {
 
 export function createChainCaches(now?: () => number): ChainCaches {
   const clock = now === undefined ? {} : { now };
+  const brief = { freshForMs: 15_000, maxEntries: 500, ...clock };
   return {
-    lists: createTtlCache<SignatureInfo[]>({ freshForMs: 15_000, maxEntries: 500, ...clock }),
+    allowances: createTtlCache<readonly OwnAllowance[]>(brief),
+    lists: createTtlCache<SignatureInfo[]>(brief),
     verdicts: createTtlCache<Verdict>({ freshForMs: 10 * 60_000, maxEntries: 5_000, ...clock }),
     absences: new Map(),
   };
 }
 
-const MINTS: Readonly<Record<TokenSymbol, string>> = {
+const MINTS: Mints = {
   SOL: TOKENS.SOL.mint,
   USDC: TOKENS.USDC.mint,
   USDT: TOKENS.USDT.mint,
 };
-
-/** The account each chain list reads: the wallet, and its associated token accounts. */
-export async function sourceAccounts(wallet: Address): Promise<Record<ChainSource, string>> {
-  const [usdc, usdt] = await Promise.all([
-    associatedTokenAddress(wallet, mintOf('USDC')),
-    associatedTokenAddress(wallet, mintOf('USDT')),
-  ]);
-  return { wallet, USDC: usdc, USDT: usdt };
-}
 
 /** Whether one block fills a whole read: the merge could take nothing from it. */
 function oneBlock(items: readonly SignatureInfo[], limit: number): boolean {
@@ -90,26 +91,35 @@ async function readList(
 }
 
 /**
- * Each list from its position: nothing is asked of a finished one. A list
- * whose first block fills the read is read again with the largest limit
- * (one more credit), so one busy block doesn't end the listing.
+ * Each list from its position: nothing is asked of a finished one, or of an
+ * allowance the user doesn't have. A list whose first block fills the read
+ * is read again with the largest limit (one more credit), so one busy block
+ * doesn't end the listing.
  */
 export async function readBuffers(
   chain: ActivityChain,
   caches: ChainCaches,
-  accounts: Readonly<Record<ChainSource, string>>,
+  accounts: OwnAccounts['lists'],
   positions: ChainPositions,
 ): Promise<ChainBuffers> {
   const read = async (source: ChainSource): Promise<SourceBuffer<SignatureInfo>> => {
     const position = positions[source];
-    if (position === 'end') return { items: [], exhausted: true };
+    const account = accounts[source];
+    if (position === 'end' || account === null) return { items: [], exhausted: true };
     const before = position === 'start' ? null : position.after;
-    const first = await readList(chain, caches, accounts[source], before, SIGNATURES_PER_SOURCE);
+    const first = await readList(chain, caches, account, before, SIGNATURES_PER_SOURCE);
     if (!oneBlock(first.items, SIGNATURES_PER_SOURCE)) return first;
-    return readList(chain, caches, accounts[source], before, SIGNATURES_PER_CALL_MAX);
+    return readList(chain, caches, account, before, SIGNATURES_PER_CALL_MAX);
   };
-  const [wallet, usdc, usdt] = await Promise.all([read('wallet'), read('USDC'), read('USDT')]);
-  return { wallet, USDC: usdc, USDT: usdt };
+  const [wallet, USDC, USDT, allowance1, allowance2, allowance3] = await Promise.all([
+    read('wallet'),
+    read('USDC'),
+    read('USDT'),
+    read('allowance1'),
+    read('allowance2'),
+    read('allowance3'),
+  ]);
+  return { wallet, USDC, USDT, allowance1, allowance2, allowance3 };
 }
 
 /** Every signature in the buffers once, newest slot first: roughly the order the merge meets them. */
@@ -128,16 +138,14 @@ class Absent extends Error {
   override readonly name = 'Absent';
 }
 
-function verdictOf(read: TransactionRead, wallet: string, others: readonly string[]): Verdict {
+function verdictOf(read: TransactionRead, own: OwnAccounts): Verdict {
   if (read.kind === 'absent') throw new Absent();
   if (read.kind === 'unreadable') return { kind: 'skip', reason: 'unreadable' };
-  const classified = classifyTransaction(read.transaction, wallet, MINTS);
-  if (classified.kind === 'failed' || classified.kind === 'other_token') {
-    return { kind: 'skip', reason: classified.kind };
+  const move = classifyForUser(read.transaction, own, MINTS);
+  if (move.kind === 'failed' || move.kind === 'other_token' || move.kind === 'nothing') {
+    return { kind: 'skip', reason: move.kind };
   }
-  const between = isMoveBetweenOwnWallets(classified.counterparty, others);
-  const entryKind = between ? 'between_wallets' : classified.kind;
-  const { legs, counterparty, fee } = classified;
+  const { kind: entryKind, legs, counterparty, fee } = move;
   return { kind: 'list', entryKind, legs, counterparty, fee };
 }
 
@@ -157,17 +165,21 @@ function afterAbsence(caches: ChainCaches, key: string): Verdict | null {
   return null;
 }
 
-/** Raised by a read past the page's budget: never cached, and the merge stops there. */
+/** Raised by a read past the page's budget: never cached. The merge stops there, and the next page reads it. */
 class OverBudget extends Error {
   override readonly name = 'OverBudget';
 }
 
 export interface VerdictRequest {
-  readonly wallet: string;
-  /** The user's other wallets (between-wallets.ts). */
-  readonly others: readonly string[];
+  readonly own: OwnAccounts;
   /** Signatures the user's ledger has: listed from the ledger, never read here. */
   readonly inLedger: ReadonlySet<string>;
+}
+
+export interface VerdictsRead {
+  readonly verdicts: ReadonlyMap<string, Verdict>;
+  /** Whether a read that was made gave no verdict. One the budget left for the next page didn't fail. */
+  readonly failed: boolean;
 }
 
 /**
@@ -181,7 +193,7 @@ export async function readVerdicts(
   caches: ChainCaches,
   infos: readonly SignatureInfo[],
   request: VerdictRequest,
-): Promise<Map<string, Verdict>> {
+): Promise<VerdictsRead> {
   const verdicts = new Map<string, Verdict>();
   const toRead: string[] = [];
   for (const info of infos) {
@@ -194,17 +206,26 @@ export async function readVerdicts(
   const load = async (signature: string): Promise<Verdict> => {
     if (budget <= 0) throw new OverBudget();
     budget -= 1;
-    return verdictOf(await chain.transaction(signature), request.wallet, request.others);
+    return verdictOf(await chain.transaction(signature), request.own);
   };
+  // A verdict depends on which allowances are known to be the user's: a new one asks again.
+  const { wallet, allowances } = request.own;
+  const whose = `${wallet}|${allowances.map(({ n }) => n).join(',')}`;
+  let failed = false;
   const one = async (signature: string) => {
-    const key = `${request.wallet}|${signature}`;
+    const key = `${whose}|${signature}`;
     const verdict = await caches
       .verdicts(key, () => load(signature))
-      .catch((error: unknown) => (error instanceof Absent ? afterAbsence(caches, key) : null));
+      .catch((error: unknown) => {
+        if (error instanceof OverBudget) return null;
+        const counted = error instanceof Absent ? afterAbsence(caches, key) : null;
+        if (counted === null) failed = true;
+        return counted;
+      });
     if (verdict !== null) verdicts.set(signature, verdict);
   };
   await inTurns(toRead, READ_CONCURRENCY, one);
-  return verdicts;
+  return { verdicts, failed };
 }
 
 /** Runs `work` over `items` in order, at most `width` at a time. Never rejects. */

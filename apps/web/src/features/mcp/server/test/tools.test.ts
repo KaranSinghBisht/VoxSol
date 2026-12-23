@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { UpstreamError } from '@/features/portfolio/server/upstream';
 import { mcpEndpoint } from '../mcp-endpoint';
-import { testToolDeps, WALLET } from './tool-deps';
+import { HOLDINGS, testToolDeps, WALLET } from './tool-deps';
 import { connected, oauthParts } from './harness';
 import { modernRequest, rpcMessage } from './mcp-client';
 import { CLAUDE_CODE } from './support';
@@ -39,11 +39,59 @@ describe('get_portfolio', () => {
             { symbol: 'SOL', amount: '1.5', value: '21000.00' },
             { symbol: 'USDC', amount: '2.75', value: '234.57' },
           ],
+          aiAllowance: { state: 'none', value: null, tokens: [] },
         },
       },
     });
     expect(text).not.toMatch(FULL_ADDRESS);
     expect(toolDeps.holdings).toHaveBeenCalledWith(WALLET, 'INR');
+  });
+
+  it("tells what the AI allowance holds apart from the wallet's tokens, which are all it can send", async () => {
+    const usdc = {
+      symbol: 'USDC',
+      amount: '4',
+      price: 85.3,
+      value: 341.2,
+      change24hPct: 0,
+    } as const;
+    const { message } = await call(
+      'get_portfolio',
+      {},
+      {
+        holdings: () =>
+          Promise.resolve({
+            ...HOLDINGS,
+            allowance: { state: 'held' as const, value: 341.2, tokens: [usdc] },
+          }),
+      },
+    );
+    expect(message).toMatchObject({
+      result: {
+        structuredContent: {
+          tokens: [{ symbol: 'SOL' }, { symbol: 'USDC', amount: '2.75' }],
+          aiAllowance: {
+            state: 'held',
+            value: '341.20',
+            tokens: [{ symbol: 'USDC', amount: '4', value: '341.20' }],
+          },
+        },
+      },
+    });
+  });
+
+  it('says when the AI allowance could not be read, instead of calling it empty', async () => {
+    const { message } = await call(
+      'get_portfolio',
+      {},
+      {
+        holdings: () =>
+          Promise.resolve({ ...HOLDINGS, allowance: { state: 'unavailable' as const } }),
+      },
+    );
+    expect(message).toMatchObject({
+      result: { structuredContent: { aiAllowance: { state: 'unavailable', tokens: [] } } },
+    });
   });
 
   it('says so in a fixed sentence when the account has no wallet', async () => {

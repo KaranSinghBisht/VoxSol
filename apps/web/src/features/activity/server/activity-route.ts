@@ -19,8 +19,9 @@ export const CHAIN_DEADLINE_MS = 5_000;
 /**
  * Pages per user, on top of the kit's read budget (every page costs one
  * read there too): 3 back to back, then 20 a minute, and 200 a day. Each
- * page can cost up to 16 of the RPC plan's credits. Per server instance,
- * like the kit's budgets: a shared store is a follow-up (README.md).
+ * page can cost up to 23 of the RPC plan's credits (chain-reads.ts). Per
+ * server instance, like the kit's budgets: a shared store is a follow-up
+ * (README.md).
  */
 export const ACTIVITY_LIMITS = { burst: 3, perMinute: 20 } as const;
 export const DAILY_PAGES = 200;

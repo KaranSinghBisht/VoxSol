@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { TEXT_BUTTON } from '@/ui/styles';
 import { formatMoney, type CurrencyCode } from './currencies';
 import { describeChange, formatReadTime, formatTokenAmount, type ChangeDirection } from './display';
-import type { Holdings, TokenHolding } from './holdings';
+import type { AllowanceHoldings, Holdings, TokenHolding } from './holdings';
 import type { PortfolioProblem } from './portfolio-view';
 import { TOKENS } from './tokens';
 
@@ -21,6 +21,11 @@ interface HoldingsViewProps {
   readonly onRefresh: () => void;
 }
 
+/** Nothing in the wallet and no allowance. One that couldn't be read may hold something. */
+function holdsNothing({ tokens, allowance }: Holdings): boolean {
+  return allowance.state === 'none' && tokens.every((token) => token.amount === '0');
+}
+
 /** The total, the 24-hour change, and when it was last updated. */
 export function HoldingsView({
   holdings,
@@ -30,7 +35,7 @@ export function HoldingsView({
   onRefresh,
 }: HoldingsViewProps) {
   const t = useTranslations('Portfolio');
-  const empty = holdings.tokens.every((token) => token.amount === '0');
+  const empty = holdsNothing(holdings);
 
   return (
     <>
@@ -46,27 +51,29 @@ export function HoldingsView({
   );
 }
 
-/** A row per token, or nothing for an empty wallet. */
+/** A row per token, then the AI allowance's, so the rows add up to the total. Nothing when nothing is held. */
 export function TokenList({ holdings }: { readonly holdings: Holdings }) {
-  if (holdings.tokens.every((token) => token.amount === '0')) return null;
+  if (holdsNothing(holdings)) return null;
+  const { tokens, allowance, currency } = holdings;
   return (
     <ul className="flex flex-col divide-y divide-border">
-      {holdings.tokens.map((token) => (
-        <TokenRow key={token.symbol} token={token} currency={holdings.currency} />
+      {tokens.map((token) => (
+        <TokenRow key={token.symbol} token={token} currency={currency} />
       ))}
+      {allowance.state === 'held' && <AllowanceRow allowance={allowance} currency={currency} />}
     </ul>
   );
 }
 
 /**
  * The total, labelled with what it covers, since the server reads only
- * these tokens. For a wallet holding something, the 24-hour change or that
- * it is unknown, and why values are missing, when they are.
+ * these tokens. When something is held, the 24-hour change or that it is
+ * unknown, and why values are missing, when they are.
  */
 function TotalValue({ holdings, empty }: { readonly holdings: Holdings; readonly empty: boolean }) {
   const t = useTranslations('Portfolio');
   const locale = useLocale();
-  const { total, currency, change24hPct, partial, pricesUnavailable } = holdings;
+  const { total, currency, change24hPct, partial, pricesUnavailable, allowance } = holdings;
 
   return (
     <div className="flex flex-col gap-1">
@@ -78,11 +85,12 @@ function TotalValue({ holdings, empty }: { readonly holdings: Holdings; readonly
         </p>
       )}
       <p className="mt-1 text-sm text-muted-foreground">
-        {t('total')}, {t('scope')}
+        {t('total')}, {t(allowance.state === 'held' ? 'scopeWithAllowance' : 'scope')}
       </p>
       {!empty && <ChangeLine changePct={change24hPct} />}
       {!empty && pricesUnavailable && <p className="text-sm">{t('pricesUnavailable')}</p>}
       {partial && total !== null && <p className="text-sm">{t('partial')}</p>}
+      {allowance.state === 'unavailable' && <p className="text-sm">{t('allowanceUnavailable')}</p>}
     </div>
   );
 }
@@ -134,6 +142,39 @@ function TokenRow({
         <span className="text-sm break-all text-muted-foreground tabular-nums">
           {formatTokenAmount(token.amount, token.symbol, locale)} {token.symbol}
         </span>
+      </div>
+    </li>
+  );
+}
+
+/** What the AI allowance holds: its value in all, and the exact amount of each token. */
+function AllowanceRow({
+  allowance,
+  currency,
+}: {
+  readonly allowance: Extract<AllowanceHoldings, { readonly state: 'held' }>;
+  readonly currency: CurrencyCode;
+}) {
+  const t = useTranslations('Portfolio');
+  const locale = useLocale();
+
+  return (
+    <li className="flex items-start justify-between gap-3 py-3">
+      <div className="flex flex-col">
+        <span className="text-lg font-semibold">{t('allowance')}</span>
+        <span className="text-sm text-muted-foreground">{t('allowanceApart')}</span>
+      </div>
+      <div className="flex min-w-0 flex-col items-end text-right">
+        <span className="text-lg font-semibold tabular-nums">
+          {allowance.value === null
+            ? t('priceUnavailable')
+            : formatMoney(allowance.value, currency, locale)}
+        </span>
+        {allowance.tokens.map(({ symbol, amount }) => (
+          <span key={symbol} className="text-sm break-all text-muted-foreground tabular-nums">
+            {formatTokenAmount(amount, symbol, locale)} {symbol}
+          </span>
+        ))}
       </div>
     </li>
   );

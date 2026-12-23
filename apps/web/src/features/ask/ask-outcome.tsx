@@ -1,7 +1,5 @@
 'use client';
 
-import type { DecimalString } from '@/features/portfolio/holdings';
-import type { TokenSymbol } from '@voxsol/intents';
 import { useLocale, useTranslations } from 'next-intl';
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { formatMoney } from '@/features/portfolio/currencies';
@@ -16,7 +14,7 @@ import type { CommandHandoff } from '@/features/voice/command-handoff';
 import { AskAction } from './ask-action';
 import { DidYouMean } from './did-you-mean';
 import { handoffOf, type AskReading } from './read-ask';
-import { spotAnswer, type SpotAnswer } from './spot-answer';
+import { spotAnswer, type BalanceLine, type SpotAnswer } from './spot-answer';
 import type { Asking } from './use-ask';
 
 /** Whose words, and where a main-wallet payment or swap goes. Home and Voice both have these. */
@@ -157,18 +155,14 @@ function SpotLines({ spot }: { readonly spot: SpotAnswer }) {
   return <p>{formatMoney(spot.price, spot.currency, locale)}</p>;
 }
 
-function BalanceLines({
-  lines,
-}: {
-  readonly lines: readonly { readonly symbol: TokenSymbol; readonly amount: DecimalString }[];
-}) {
+function BalanceLines({ lines }: { readonly lines: readonly BalanceLine[] }) {
   const t = useTranslations('Ask');
   const locale = useLocale();
   return (
     <ul className="flex flex-col gap-1">
       {lines.map((line) => (
-        <li key={line.symbol}>
-          {t('balanceLine', {
+        <li key={`${line.symbol} ${String(line.inAllowance)}`}>
+          {t(line.inAllowance ? 'balanceInAllowance' : 'balanceLine', {
             amount: formatTokenAmount(line.amount, line.symbol, locale),
             symbol: line.symbol,
           })}

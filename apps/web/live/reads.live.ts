@@ -43,10 +43,16 @@ describe('the home page’s reads', () => {
         log: server.log,
       },
     );
-    const body = (await response.json()) as { total: unknown; pricesUnavailable?: boolean };
+    const body = (await response.json()) as {
+      total: unknown;
+      pricesUnavailable?: boolean;
+      allowance?: unknown;
+    };
     say(`  ${wallet}: ${JSON.stringify(body).slice(0, 220)} ${server.taken()}`);
     expect(response.status).toBe(200);
     expect(body.pricesUnavailable).toBeFalsy();
+    // Looked for and not there, rather than "unavailable": the server's scan works.
+    expect(body.allowance).toEqual({ state: 'none' });
   });
 
   it.each(WALLETS)('the activity of %s', async (wallet) => {

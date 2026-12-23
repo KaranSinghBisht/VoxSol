@@ -84,6 +84,23 @@ describe('classifyTransaction: receives', () => {
     });
     expect(classifyTransaction(zeroUsdc, WALLET, MINTS)).toEqual(received('USDC', 0n, null));
     expect(classifyTransaction(solTransfer(0n), WALLET, MINTS)).toEqual(received('SOL', 0n, null));
+    const zeroUsdt = transaction({
+      accounts: [SENDER, SENDER_USDC, WALLET_USDC, WALLET, TOKEN_PROGRAM],
+      preTokenBalances: [usdc(1, SENDER, 5n, MINTS.USDT), usdc(2, WALLET, 7n, MINTS.USDT)],
+      postTokenBalances: [usdc(1, SENDER, 5n, MINTS.USDT), usdc(2, WALLET, 7n, MINTS.USDT)],
+    });
+    expect(classifyTransaction(zeroUsdt, WALLET, MINTS)).toEqual(received('USDT', 0n, null));
+  });
+
+  it('reads a transaction that only names the wallet the same way, whatever others moved in it', () => {
+    for (const mint of [MINTS.USDC, SCAM_MINT]) {
+      const between = transaction({
+        accounts: [SENDER, SENDER_USDC, addressOf(13), WALLET, TOKEN_PROGRAM],
+        preTokenBalances: [usdc(1, SENDER, 5n, mint), usdc(2, OTHER, 0n, mint)],
+        postTokenBalances: [usdc(1, SENDER, 0n, mint), usdc(2, OTHER, 5n, mint)],
+      });
+      expect(classifyTransaction(between, WALLET, MINTS)).toEqual(received('SOL', 0n, null));
+    }
   });
 
   it('skips a transaction that moved only a token outside the beta', () => {
@@ -103,6 +120,32 @@ describe('classifyTransaction: receives', () => {
     });
     expect(classifyTransaction(wrapped, WALLET, MINTS)).toEqual(
       received('SOL', 3_000_000n, SENDER),
+    );
+  });
+
+  it('names the person who sent wrapped SOL, not the account it was in', () => {
+    // On chain the lamports in a wrapped SOL account move with its token amount,
+    // so the two would tie. One of these sorts before the sender and one after.
+    const accounts = [addressOf(15), addressOf(12)];
+    expect([...accounts, SENDER].sort()).toEqual([accounts[0], SENDER, accounts[1]]);
+    for (const account of accounts) {
+      const wrapped = transaction({
+        accounts: [OTHER, account, WALLET_USDC, TOKEN_PROGRAM],
+        preBalances: [10_000_000n, 5_039_280n, 2_039_280n, 1n],
+        postBalances: [9_995_000n, 2_039_280n, 5_039_280n, 1n],
+        preTokenBalances: [usdc(1, SENDER, 3_000_000n, MINTS.SOL), usdc(2, WALLET, 0n, MINTS.SOL)],
+        postTokenBalances: [usdc(1, SENDER, 0n, MINTS.SOL), usdc(2, WALLET, 3_000_000n, MINTS.SOL)],
+      });
+      expect(classifyTransaction(wrapped, WALLET, MINTS)).toEqual(
+        received('SOL', 3_000_000n, SENDER),
+      );
+    }
+  });
+
+  it('never names another account of the user’s as the other side', () => {
+    const mine = new Set([SENDER]);
+    expect(classifyTransaction(solTransfer(2_000_000n), WALLET, MINTS, mine)).toEqual(
+      received('SOL', 2_000_000n, null),
     );
   });
 

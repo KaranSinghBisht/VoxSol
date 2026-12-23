@@ -17,7 +17,10 @@ export type PortfolioSnapshot =
       readonly status: 'ready';
       readonly currency: CurrencyCode;
       readonly pricesUnavailable: boolean;
+      /** What the wallet itself holds. */
       readonly tokens: readonly LoadedToken[];
+      /** What the AI allowance is known to hold: empty when there is none, or it couldn't be read. */
+      readonly allowance: readonly LoadedToken[];
     };
 
 const PENDING: PortfolioSnapshot = { status: 'pending' };
@@ -50,11 +53,13 @@ export function portfolioServerSnapshot(): PortfolioSnapshot {
 /** Ready and refreshing both have holdings on screen. Anything else has not loaded. */
 export function snapshotOf(view: PortfolioView): PortfolioSnapshot {
   if (view.state !== 'ready' && view.state !== 'refreshing') return PENDING;
+  const { currency, pricesUnavailable, tokens, allowance } = view.holdings;
   return {
     status: 'ready',
-    currency: view.holdings.currency,
-    pricesUnavailable: view.holdings.pricesUnavailable,
-    tokens: view.holdings.tokens.map(loadedToken),
+    currency,
+    pricesUnavailable,
+    tokens: tokens.map(loadedToken),
+    allowance: allowance.state === 'held' ? allowance.tokens.map(loadedToken) : [],
   };
 }
 

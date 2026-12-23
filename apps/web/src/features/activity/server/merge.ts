@@ -1,8 +1,9 @@
 import 'server-only';
 import type { SignatureInfo } from '@/features/chain/server/server-history';
-import type { ActivityEntry } from '../contract';
+import type { ActivityEntry, EntryKind } from '../contract';
 import {
   CHAIN_SOURCES,
+  eachSource,
   isFinished,
   type ChainPosition,
   type ChainSource,
@@ -17,9 +18,9 @@ import type { ChainLeg } from './receives';
  *
  * Each source is consumed only in its own order, from where the cursor left
  * it, so nothing is skipped or listed twice across pages. The chain's
- * three lists (the wallet and its token accounts) are taken a whole slot at
- * a time: one transaction can appear in several lists, and a slot taken at
- * once is listed once. A slot is taken only when every list still being
+ * lists (the wallet, its token accounts, the user's allowances) are taken a
+ * whole slot at a time: one transaction can appear in several lists, and a
+ * slot taken at once is listed once. A slot is taken only when every list still being
  * read shows an older entry after it, so it is complete. The merge stops
  * when it needs an entry not read yet, or a transaction it has no verdict
  * for; the cursor then points just there.
@@ -43,12 +44,15 @@ export type ChainBuffers = Readonly<Record<ChainSource, SourceBuffer<SignatureIn
 export type Verdict =
   | {
       readonly kind: 'list';
-      readonly entryKind: 'receive' | 'outside' | 'between_wallets';
+      readonly entryKind: Exclude<EntryKind, 'send' | 'swap'>;
       readonly legs: readonly ChainLeg[];
       readonly counterparty: string | null;
       readonly fee: bigint | null;
     }
-  | { readonly kind: 'skip'; readonly reason: 'ledger' | 'failed' | 'other_token' | 'unreadable' };
+  | {
+      readonly kind: 'skip';
+      readonly reason: 'ledger' | 'failed' | 'other_token' | 'unreadable' | 'nothing';
+    };
 
 export interface MergeInput {
   readonly cursor: ListingCursor;
@@ -114,7 +118,7 @@ function nextGroup(chain: ChainBuffers, taken: Record<ChainSource, number>): Nex
   const slots = heads.flatMap((head) => (head === undefined ? [] : [head.slot]));
   if (slots.length === 0) return { kind: 'none' };
   const slot = slots.reduce((a, b) => (b > a ? b : a));
-  const runs = { wallet: 0, USDC: 0, USDT: 0 };
+  const runs = eachSource(() => 0);
   for (const source of CHAIN_SOURCES) {
     const { items, exhausted } = chain[source];
     const run = runIn(items, taken[source], slot);
@@ -228,24 +232,23 @@ function chainAfter(
 }
 
 function cursorAfter(input: MergeInput, state: State): ListingCursor {
+  const { allowances, chain: was } = input.cursor;
   const ledger = ledgerAfter(input, state.ledgerTaken);
-  const was = input.cursor.chain;
-  if (state.cut) return { ledger, chain: 'cut' };
-  if (typeof was === 'string') return { ledger, chain: was };
+  if (state.cut) return { ledger, chain: 'cut', allowances };
+  if (typeof was === 'string') return { ledger, chain: was, allowances };
   const chain = input.chain;
-  if (chain === null) return { ledger, chain: 'unavailable' };
-  const positions = { wallet: was.wallet, USDC: was.USDC, USDT: was.USDT };
-  for (const source of CHAIN_SOURCES) {
-    positions[source] = chainAfter(chain[source], state.chainTaken[source], was[source]);
-  }
-  return { ledger, chain: positions };
+  if (chain === null) return { ledger, chain: 'unavailable', allowances };
+  const positions = eachSource((source) =>
+    chainAfter(chain[source], state.chainTaken[source], was[source]),
+  );
+  return { ledger, chain: positions, allowances };
 }
 
 /** Merges one page: at most `limit` entries, plus the rest of a slot already begun. */
 export function mergeActivity(input: MergeInput): MergeResult {
   const state: State = {
     ledgerTaken: 0,
-    chainTaken: { wallet: 0, USDC: 0, USDT: 0 },
+    chainTaken: eachSource(() => 0),
     chainActive: input.chain !== null,
     entries: [],
     stoppedUnread: false,

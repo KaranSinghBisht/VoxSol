@@ -2,6 +2,7 @@ import { address } from '@solana/kit';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessTokenVerifier } from '@/features/auth/server/access-token';
 import { holdingsQuery } from '../fresh-balances';
+import type { UserBalances } from '../holdings';
 import { handlePortfolioRequest } from '../server/portfolio-handler';
 import { createRequestBudget } from '../server/request-budget';
 import { cachedSources, type PortfolioSources } from '../server/sources';
@@ -10,6 +11,7 @@ import type { WalletLookup } from '../server/verified-wallet';
 
 const WALLET = address('7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU');
 const KEY = 'placeholder-key-0000';
+const BALANCES: UserBalances = { wallet: { lamports: 1n, tokenAccounts: [] }, allowance: null };
 
 describe('the balance cache', () => {
   it('skips a kept answer when asked to refresh, and keeps the new one', async () => {
@@ -25,9 +27,7 @@ describe('the balance cache', () => {
   });
 
   it('asks Helius again for that address when the read is fresh', async () => {
-    const balances = vi
-      .fn<PortfolioSources['balances']>()
-      .mockResolvedValue({ lamports: 1n, tokenAccounts: [] });
+    const balances = vi.fn<PortfolioSources['balances']>().mockResolvedValue(BALANCES);
     const sources = cachedSources(
       { balances, usdPrices: vi.fn(), usdRates: vi.fn() },
       { now: () => 0 },
@@ -51,9 +51,7 @@ function request(query: string): Request {
 }
 
 function deps() {
-  const balances = vi
-    .fn<PortfolioSources['balances']>()
-    .mockResolvedValue({ lamports: 1n, tokenAccounts: [] });
+  const balances = vi.fn<PortfolioSources['balances']>().mockResolvedValue(BALANCES);
   const verify = vi
     .fn<AccessTokenVerifier>()
     .mockResolvedValue({ ok: true, userId: 'did:privy:x', sessionId: 's' });

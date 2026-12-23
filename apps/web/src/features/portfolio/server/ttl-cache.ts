@@ -1,12 +1,14 @@
 import 'server-only';
 
-export interface TtlCacheOptions {
+export interface TtlCacheOptions<V> {
   /** How long an answer is reused, counted from when it arrived. */
   readonly freshForMs: number;
   /** Keys kept at once; past it, the oldest are dropped. */
   readonly maxEntries: number;
   /** The clock, in milliseconds. Tests move it. */
   readonly now?: () => number;
+  /** Whether an answer is worth keeping. Everything is, unless said. */
+  readonly keep?: (answer: V) => boolean;
 }
 
 export interface TtlReadOptions {
@@ -32,8 +34,8 @@ interface Entry<V> {
 /**
  * Keeps each key's answer for `freshForMs`, and shares one call between
  * requests that ask for the same key while it runs, so a burst of identical
- * requests makes one upstream call. A failure is not kept: the next request
- * asks again.
+ * requests makes one upstream call. A failure is not kept, nor an answer
+ * `keep` refuses: the next request asks again.
  *
  * A request that stops waiting never cancels the call, because others may be
  * waiting on it too: it ends on its own timeout (UPSTREAM_TIMEOUT_MS), and
@@ -43,7 +45,7 @@ interface Entry<V> {
  * start empties it. For balances and prices that costs at most an extra
  * upstream call now and then.
  */
-export function createTtlCache<V>(options: TtlCacheOptions): TtlCache<V> {
+export function createTtlCache<V>(options: TtlCacheOptions<V>): TtlCache<V> {
   const now = options.now ?? Date.now;
   const entries = new Map<string, Entry<V>>();
 
@@ -64,8 +66,12 @@ export function createTtlCache<V>(options: TtlCacheOptions): TtlCache<V> {
     });
     dropOldest(entries, options.maxEntries);
     answer.then(
-      () => {
+      (value) => {
         if (entries.get(key)?.answer !== answer) return;
+        if (options.keep?.(value) === false) {
+          entries.delete(key);
+          return;
+        }
         const arrived = now();
         entries.set(key, { answer, since: arrived, expiresAt: arrived + options.freshForMs });
       },

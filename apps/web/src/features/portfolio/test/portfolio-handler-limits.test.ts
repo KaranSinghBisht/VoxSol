@@ -2,7 +2,7 @@ import { address } from '@solana/kit';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessTokenVerifier } from '@/features/auth/server/access-token';
 import type { ServerLog } from '@/observability/server-log';
-import type { UsdPrices, WalletBalances } from '../holdings';
+import type { UsdPrices, UserBalances } from '../holdings';
 import { fetchWalletBalances } from '../server/helius';
 import { fetchUsdPrices } from '../server/jupiter';
 import { handlePortfolioRequest, type PortfolioRequestDeps } from '../server/portfolio-handler';
@@ -20,7 +20,10 @@ const HELIUS_KEY = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const JUPITER_KEY = 'jup-test-key-0123456789';
 const VALID = '?currency=INR';
 
-const BALANCES: WalletBalances = { lamports: 1_000_000_000n, tokenAccounts: [] };
+const BALANCES: UserBalances = {
+  wallet: { lamports: 1_000_000_000n, tokenAccounts: [] },
+  allowance: null,
+};
 const PRICES: UsdPrices = new Map([[TOKENS.SOL.mint, { usdPrice: 200, change24hPct: 1 }]]);
 
 function get(query = VALID, signal?: AbortSignal, token: string | null = 'token-1'): Request {
@@ -120,7 +123,7 @@ describe('handlePortfolioRequest: a browser that leaves', () => {
   });
 
   it('stops waiting on abort, leaving the shared call to the request still waiting', async () => {
-    const balances = deferred<WalletBalances>();
+    const balances = deferred<UserBalances>();
     const upstream = stubSources();
     vi.mocked(upstream.balances).mockReturnValue(balances.promise);
     const { deps } = setup({ sources: cachedSources(upstream) });
@@ -141,7 +144,7 @@ describe('handlePortfolioRequest: a browser that leaves', () => {
   });
 
   it('logs a bug in abandoned work, which nobody is waiting for any more', async () => {
-    const balances = deferred<WalletBalances>();
+    const balances = deferred<UserBalances>();
     const upstream = stubSources();
     vi.mocked(upstream.balances).mockReturnValue(balances.promise);
     const { deps, log } = setup({ sources: upstream });
@@ -173,7 +176,10 @@ describe('handlePortfolioRequest: response bodies in logs', () => {
     const page = '<html><title>Gateway error</title>secret-ish 4111111111111111</html>';
     const html = vi.fn<Fetch>(() => Promise.resolve(new Response(page)));
     const sources: PortfolioSources = {
-      balances: (address, apiKey) => fetchWalletBalances(address, { apiKey, fetch: html }),
+      balances: async (address, apiKey) => ({
+        wallet: await fetchWalletBalances(address, { apiKey, fetch: html }),
+        allowance: null,
+      }),
       usdPrices: (mints, apiKey) => fetchUsdPrices(mints, { apiKey, fetch: html }),
       usdRates: () => Promise.resolve({ date: '2026-12-02', rates: { INR: 90 } }),
     };

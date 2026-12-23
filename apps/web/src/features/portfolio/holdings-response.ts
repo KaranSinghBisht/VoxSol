@@ -1,5 +1,5 @@
 import type { CurrencyCode } from './currencies';
-import type { DecimalString, Holdings, TokenHolding } from './holdings';
+import type { AllowanceHoldings, DecimalString, Holdings, TokenHolding } from './holdings';
 import { isKnownToken } from './tokens';
 
 const DECIMAL = /^\d+(\.\d+)?$/;
@@ -17,8 +17,19 @@ export function readHoldingsResponse(body: unknown, currency: CurrencyCode): Hol
   if (typeof partial !== 'boolean' || typeof pricesUnavailable !== 'boolean') return null;
   if (!isNumberOrNull(total) || !isNumberOrNull(change24hPct)) return null;
   const tokens = readTokens(body.tokens);
-  if (tokens === null) return null;
-  return { currency, fxDate, total, change24hPct, partial, pricesUnavailable, tokens };
+  const allowance = readAllowance(body.allowance);
+  if (tokens === null || allowance === null) return null;
+  return { currency, fxDate, total, change24hPct, partial, pricesUnavailable, tokens, allowance };
+}
+
+/** What the allowance holds. A body that doesn't say is refused, never read as "none". */
+function readAllowance(value: unknown): AllowanceHoldings | null {
+  if (!isRecord(value)) return null;
+  if (value.state === 'none' || value.state === 'unavailable') return { state: value.state };
+  if (value.state !== 'held' || !isNumberOrNull(value.value)) return null;
+  const tokens = readTokens(value.tokens);
+  if (tokens === null || tokens.length === 0) return null;
+  return { state: 'held', value: value.value, tokens };
 }
 
 /**

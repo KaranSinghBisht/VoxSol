@@ -52,6 +52,7 @@ function holdings(price: number): Holdings {
       { symbol: 'USDC', amount: '1', price, value: price, change24hPct: null },
       { symbol: 'USDT', amount: '1', price, value: price, change24hPct: null },
     ],
+    allowance: { state: 'none' },
   };
 }
 

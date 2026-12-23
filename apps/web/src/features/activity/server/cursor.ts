@@ -1,6 +1,7 @@
 import 'server-only';
 import { isSignature } from '@solana/kit';
 import { z } from 'zod';
+import { SERVER_SCAN_IDS } from '@/features/allowance/server/own-allowances';
 import { MAX_CURSOR_LENGTH } from '../contract';
 
 /**
@@ -11,9 +12,23 @@ import { MAX_CURSOR_LENGTH } from '../contract';
  * listing within the user's own.
  */
 
-/** The chain lists read for a wallet: the wallet itself and its USDC and USDT token accounts. */
-export const CHAIN_SOURCES = ['wallet', 'USDC', 'USDT'] as const;
+/** The user's newest AI allowances, whose own history is read: a list each. */
+export const ALLOWANCE_SOURCES = ['allowance1', 'allowance2', 'allowance3'] as const;
+/** The chain lists read for a user: the wallet, its USDC and USDT token accounts, and those allowances. */
+export const CHAIN_SOURCES = ['wallet', 'USDC', 'USDT', ...ALLOWANCE_SOURCES] as const;
 export type ChainSource = (typeof CHAIN_SOURCES)[number];
+
+/** A value for each list. */
+export function eachSource<T>(value: (source: ChainSource) => T): Record<ChainSource, T> {
+  return {
+    wallet: value('wallet'),
+    USDC: value('USDC'),
+    USDT: value('USDT'),
+    allowance1: value('allowance1'),
+    allowance2: value('allowance2'),
+    allowance3: value('allowance3'),
+  };
+}
 
 /** A position in one source: not begun, after this item, or finished. */
 export type ChainPosition = 'start' | 'end' | { readonly after: string };
@@ -29,15 +44,25 @@ export type ChainCursor = 'unavailable' | 'cut' | ChainPositions;
 export interface ListingCursor {
   readonly ledger: LedgerPosition;
   readonly chain: ChainCursor;
+  /**
+   * The user's AI allowances by number, newest first; the first of them are
+   * the `allowance` lists. Looked up once, on the first page, and kept, so a
+   * list is the same account on every page. Null until then, and for a
+   * listing whose lookup failed.
+   */
+  readonly allowances: readonly number[] | null;
 }
 
 export const FIRST_PAGE: ListingCursor = {
   ledger: 'start',
-  chain: { wallet: 'start', USDC: 'start', USDT: 'start' },
+  chain: eachSource(() => 'start'),
+  allowances: null,
 };
 
 const Signature = z.string().refine((value) => isSignature(value));
 const Chain = z.union([z.literal(['start', 'end']), z.strictObject({ after: Signature })]);
+/** A list this cursor's server didn't have yet: nothing to read from it. */
+const NewerChain = Chain.default('end');
 const Ledger = z.union([
   z.literal(['start', 'end']),
   z.strictObject({ createdAt: z.iso.datetime({ offset: false }), id: z.uuid() }),
@@ -47,8 +72,16 @@ const Wire = z.strictObject({
   ledger: Ledger,
   chain: z.union([
     z.literal(['unavailable', 'cut']),
-    z.strictObject({ wallet: Chain, USDC: Chain, USDT: Chain }),
+    z.strictObject({
+      wallet: Chain,
+      USDC: Chain,
+      USDT: Chain,
+      allowance1: NewerChain,
+      allowance2: NewerChain,
+      allowance3: NewerChain,
+    }),
   ]),
+  allowances: z.array(z.int().min(0).max(255)).max(SERVER_SCAN_IDS).nullable().default([]),
 });
 
 /** The cursor as text for the query string: base64url of its JSON. */
@@ -67,7 +100,8 @@ export function decodeCursor(text: string): ListingCursor | null {
   }
   const parsed = Wire.safeParse(json);
   if (!parsed.success) return null;
-  return { ledger: parsed.data.ledger, chain: parsed.data.chain };
+  const { ledger, chain, allowances } = parsed.data;
+  return { ledger, chain, allowances };
 }
 
 /** Whether the chain is still being read in this listing. */

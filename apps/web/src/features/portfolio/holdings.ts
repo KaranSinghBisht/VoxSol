@@ -14,6 +14,13 @@ export interface WalletBalances {
   readonly lamports: bigint;
   /** Every token account the wallet owns under the classic Token program. */
   readonly tokenAccounts: readonly TokenAccountBalance[];
+}
+
+/** What a user has, as the chain reports it: in their wallet, and in their AI allowance. */
+export interface UserBalances {
+  readonly wallet: WalletBalances;
+  /** Null when there is nothing in one, and `unavailable` when the chain didn't say. */
+  readonly allowance: WalletBalances | null | 'unavailable';
   /**
    * When the chain was read, in milliseconds since the epoch. The cache sets
    * it (sources.ts), so balances it reuses keep their real age.
@@ -59,24 +66,41 @@ export interface TokenHolding {
   readonly change24hPct: number | null;
 }
 
+/**
+ * What the user's AI allowance holds. It counts in the total, and is kept
+ * apart from `tokens`, which are what the wallet itself can send.
+ */
+export type AllowanceHoldings =
+  | { readonly state: 'none' }
+  /** The chain didn't say, so the total leaves it out, and the screen says so. */
+  | { readonly state: 'unavailable' }
+  | {
+      readonly state: 'held';
+      /** Its priced tokens in the chosen currency, or null when none has a price. */
+      readonly value: number | null;
+      readonly tokens: readonly TokenHolding[];
+    };
+
+/** What a user has, valued. The total and its change cover the wallet and the AI allowance together. */
 export interface Holdings {
   readonly currency: CurrencyCode;
   /** The exchange rate's reference date; null when no rate was used (USD, or no prices). */
   readonly fxDate: string | null;
-  /** Priced tokens only: 0 for an empty wallet, null if nothing held has a price. */
+  /** Priced tokens only: 0 when nothing is held, null if nothing held has a price. */
   readonly total: number | null;
   /**
    * The value change of what is held now over 24 hours, in percent. Null
-   * when unknown: for an empty wallet, and whenever a held, priced token has
-   * no 24-hour change of its own.
+   * when unknown: when nothing is held, and whenever a held, priced token
+   * has no 24-hour change of its own.
    */
   readonly change24hPct: number | null;
   /** True when the total leaves out a token that is held but has no price. */
   readonly partial: boolean;
   /** True when prices or exchange rates couldn't be fetched: amounts only, no values. */
   readonly pricesUnavailable: boolean;
-  /** SOL always; other tokens only when held. */
+  /** The wallet's own tokens: SOL always; others only when held. */
   readonly tokens: readonly TokenHolding[];
+  readonly allowance: AllowanceHoldings;
 }
 
 /** Mint to token. SOL's registry mint is wrapped SOL, so wrapped SOL counts as SOL. */
@@ -85,32 +109,52 @@ const SYMBOL_BY_MINT: ReadonlyMap<string, TokenSymbol> = new Map(
 );
 
 /**
- * A wallet's holdings, valued in one currency. Amounts are summed as bigint
+ * A user's holdings, valued in one currency. Amounts are summed as bigint
  * and reported as exact decimal strings; only values use floating point.
  * Tokens outside the registry are ignored.
  */
-export function buildHoldings(balances: WalletBalances, prices: UsdPrices, fx: FxQuote): Holdings {
+export function buildHoldings(balances: UserBalances, prices: UsdPrices, fx: FxQuote): Holdings {
   return assemble(balances, fx.currency, { prices, fx });
 }
 
 /**
- * A wallet's holdings when prices or exchange rates are unavailable: the
+ * A user's holdings when prices or exchange rates are unavailable: the
  * exact amounts, with every price and value null and `pricesUnavailable`
  * set, so the balances still show.
  */
-export function buildUnpricedHoldings(balances: WalletBalances, currency: CurrencyCode): Holdings {
+export function buildUnpricedHoldings(balances: UserBalances, currency: CurrencyCode): Holdings {
   return assemble(balances, currency, null);
 }
 
+/** Every supported token with its amount and value, in the registry's order. */
+function valued(balances: WalletBalances, valuation: Valuation | null): readonly TokenHolding[] {
+  const raw = rawAmounts(balances);
+  return TOKEN_SYMBOLS.map((symbol) => holding(symbol, raw.get(symbol) ?? 0n, valuation));
+}
+
+function isHeld(token: TokenHolding): boolean {
+  return token.amount !== '0';
+}
+
+function allowanceHoldings(
+  balances: UserBalances['allowance'],
+  valuation: Valuation | null,
+): AllowanceHoldings {
+  if (balances === 'unavailable') return { state: 'unavailable' };
+  const tokens = balances === null ? [] : valued(balances, valuation).filter(isHeld);
+  if (tokens.length === 0) return { state: 'none' };
+  return { state: 'held', value: totalValue(tokens), tokens };
+}
+
 function assemble(
-  balances: WalletBalances,
+  balances: UserBalances,
   currency: CurrencyCode,
   valuation: Valuation | null,
 ): Holdings {
-  const raw = rawAmounts(balances);
-  const listed = TOKEN_SYMBOLS.filter((symbol) => symbol === 'SOL' || raw.get(symbol) !== 0n);
-  const tokens = listed.map((symbol) => holding(symbol, raw.get(symbol) ?? 0n, valuation));
-  const held = tokens.filter((token) => token.amount !== '0');
+  const all = valued(balances.wallet, valuation);
+  const tokens = all.filter((token) => token.symbol === 'SOL' || isHeld(token));
+  const allowance = allowanceHoldings(balances.allowance, valuation);
+  const held = [...tokens.filter(isHeld), ...(allowance.state === 'held' ? allowance.tokens : [])];
   return {
     currency,
     fxDate: valuation?.fx.date ?? null,
@@ -119,6 +163,7 @@ function assemble(
     partial: held.some((token) => token.value === null),
     pricesUnavailable: valuation === null,
     tokens,
+    allowance,
   };
 }
 
@@ -167,11 +212,11 @@ function totalValue(held: readonly TokenHolding[]): number | null {
 }
 
 /**
- * How much what the wallet holds now changed in value over 24 hours. Each
+ * How much what the user holds now changed in value over 24 hours. Each
  * held, priced token's value a day ago is value / (1 + change / 100).
  * Prices are in USD, so currency moves don't count. Tokens without a price
  * are left out, as they are from the total. Null when nothing held has a
- * price, as for an empty wallet, and when any held, priced token has no
+ * price, as when nothing is held, and when any held, priced token has no
  * change: an unknown part makes the whole unknown, never flat.
  */
 function portfolioChange(held: readonly TokenHolding[]): number | null {

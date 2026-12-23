@@ -105,7 +105,7 @@ interface Holdings {
 }
 
 /** A plain wallet: System program, no data, not a program. */
-function plainWallet(raw: RawAccount): boolean {
+export function plainWallet(raw: RawAccount): boolean {
   return raw.programOwner === SYSTEM_PROGRAM && raw.data.length === 0 && !raw.executable;
 }
 
@@ -123,7 +123,7 @@ function walletOf(raw: RawAccount | null): {
 }
 
 /** Classic-program account, expected mint and owner, and native when it is wrapped SOL. */
-function counted(
+export function counted(
   raw: RawAccount,
   token: AllowanceToken,
   wallet: Address,

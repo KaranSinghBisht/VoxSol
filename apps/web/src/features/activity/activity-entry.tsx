@@ -1,7 +1,14 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { exactAmount, feeInSol, statusKey, storedValue, whenText } from './activity-format';
+import {
+  exactAmount,
+  feeInSol,
+  statusKey,
+  storedValue,
+  titleKey,
+  whenText,
+} from './activity-format';
 import type { ActivityRow } from './activity-view';
 import type { ActivityEntry } from './contract';
 import type { CounterpartyLabel } from './counterparty';
@@ -80,7 +87,7 @@ export function ActivityItem({ row }: { readonly row: ActivityRow }) {
   const fee = feeInSol(entry, locale);
   return (
     <li className="flex flex-col gap-1 border-t border-border pt-3 first:border-t-0 first:pt-0">
-      <p className="font-medium">{t(`kind.${entry.kind}`)}</p>
+      <p className="font-medium">{t(`kind.${titleKey(entry)}`)}</p>
       <Counterparty entry={entry} label={row.counterparty} />
       <Legs entry={entry} />
       {fee !== null && <p className="text-sm text-muted-foreground">{t('fee', { fee })}</p>}

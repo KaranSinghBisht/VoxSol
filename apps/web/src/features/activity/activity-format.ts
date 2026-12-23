@@ -3,7 +3,7 @@ import { TOKENS } from '@voxsol/intents/tokens';
 import type { Locale } from 'next-intl';
 import { formatTokenAmount } from '@/features/portfolio/display';
 import { toDecimalString } from '@/features/portfolio/holdings';
-import type { ActivityEntry, ActivityLeg } from './contract';
+import type { ActivityEntry, ActivityLeg, EntryKind } from './contract';
 
 /** A public explorer: anyone can check a transaction there without VoxSol. */
 export const EXPLORER_TX_URL = 'https://explorer.solana.com/tx/';
@@ -54,19 +54,25 @@ export function whenText(at: string, locale: Locale): string {
 }
 
 /**
+ * An entry's title, as a key under Activity.kind. A move between the user's
+ * wallet and their AI allowance says which way the money went, read from its
+ * own amounts; one that moved nothing, or went both ways, doesn't guess.
+ */
+export type TitleKey = EntryKind | 'to_allowance' | 'from_allowance';
+
+export function titleKey(entry: ActivityEntry): TitleKey {
+  if (entry.kind !== 'between_wallets') return entry.kind;
+  const ways = new Set(entry.legs.map((leg) => leg.direction));
+  if (ways.size !== 1) return 'between_wallets';
+  return ways.has('out') ? 'to_allowance' : 'from_allowance';
+}
+
+/**
  * The status sentence's key under Activity.status. The failure sentences
  * are the send flow's own (a test holds them equal).
  */
 export type StatusKey =
-  | 'final.send'
-  | 'final.swap'
-  | 'final.receive'
-  | 'final.outside'
-  | 'final.between_wallets'
-  | 'submitted'
-  | 'failedLanded'
-  | 'failedNeverLanded'
-  | 'failedUnknown';
+  `final.${EntryKind}` | 'submitted' | 'failedLanded' | 'failedNeverLanded' | 'failedUnknown';
 
 export function statusKey(entry: ActivityEntry): StatusKey {
   if (entry.status === 'submitted') return 'submitted';

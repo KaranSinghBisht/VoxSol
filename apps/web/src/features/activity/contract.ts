@@ -9,8 +9,8 @@ import { KIT_ERRORS } from '@/features/auth/api-errors';
  * import here.
  */
 
-/** The longest cursor the route takes: it names at most four positions. */
-export const MAX_CURSOR_LENGTH = 1024;
+/** The longest cursor the route takes: it names at most seven positions and twenty allowances. */
+export const MAX_CURSOR_LENGTH = 1536;
 
 /** The query string: only an optional cursor. Any other name (an address, say) is refused. */
 export const ActivityQuery = z.strictObject({
@@ -37,10 +37,20 @@ export type ActivityError = keyof typeof ACTIVITY_ERRORS;
  * - receive: read from the chain (or a receive the ledger holds);
  * - outside: something left the wallet in a transaction VoxSol didn't make
  *   (signed elsewhere, or moved by a delegate), read from the chain;
- * - between_wallets: a move between the user's main wallet and their
- *   allowance wallet, never counted as a sale (between-wallets.ts).
+ * - between_wallets: a move between the user's main wallet and their AI
+ *   allowance (set up, stopped, or brought home), never counted as a sale;
+ * - allowance_send, allowance_swap: what the AI spent from the allowance,
+ *   read from the chain (server/own-moves.ts).
  */
-export const ENTRY_KINDS = ['send', 'swap', 'receive', 'outside', 'between_wallets'] as const;
+export const ENTRY_KINDS = [
+  'send',
+  'swap',
+  'receive',
+  'outside',
+  'between_wallets',
+  'allowance_send',
+  'allowance_swap',
+] as const;
 export type EntryKind = (typeof ENTRY_KINDS)[number];
 
 export const ENTRY_STATUSES = ['submitted', 'finalized', 'failed'] as const;
@@ -83,11 +93,15 @@ export const ActivityEntry = z.strictObject({
     .string()
     .regex(/^[A-Z]{3}$/)
     .nullable(),
-  /** The network fee the user paid, in lamports; null where the user paid none (a receive). */
+  /**
+   * The network fee the user's wallet paid, in lamports; null where it paid
+   * none: a receive, or what the AI spent, whose fee came from its own.
+   */
   feeLamports: BaseUnitsText.nullable(),
   /**
    * The other side's address: the recipient of a send, the sender of a
-   * receive, or null (a swap, or a sender the transaction doesn't show).
+   * receive, or null (a swap, a move between the user's own wallets, or a
+   * sender the transaction doesn't show).
    * The browser names it only from the user's own verified address book.
    */
   counterparty: AddressText.nullable(),
@@ -99,7 +113,8 @@ export type ActivityEntry = z.infer<typeof ActivityEntry>;
  * - ok: receives are listed with the ledger's entries;
  * - unavailable: the chain didn't answer in time, so this listing shows
  *   VoxSol's own entries only, to its end;
- * - incomplete: a read failed partway; "More" tries again from there;
+ * - incomplete: a read failed partway; "More" tries again from there. A
+ *   page that only reached the most it may read is `ok`, with a cursor;
  * - cut: more transactions in one block than one page can read; older
  *   receives can't be listed here.
  */

@@ -1,5 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ledgerSignaturesAmong, sendRecipients } from '../src/ledger/activity-reads.ts';
+import {
+  ACTIVITY_LOOKUP_MAX,
+  ledgerSignaturesAmong,
+  sendRecipients,
+} from '../src/ledger/activity-reads.ts';
 import { recordLedgerEntry } from '../src/ledger/ledger.ts';
 import type { NewLedgerEntry } from '../src/ledger/ledger-input.ts';
 import { createProposal } from '../src/proposals/proposals.ts';
@@ -50,11 +54,23 @@ describe('ledgerSignaturesAmong', () => {
     expect(bobs.sort()).toEqual([signature('a-2'), signature('b-1')].sort());
   });
 
-  it('asks nothing for no signatures, and refuses too many or a malformed one', async () => {
+  it('takes as many as one RPC call returns, and refuses one more', async () => {
+    const user = await newUser(database.app);
+    const many = Array.from({ length: ACTIVITY_LOOKUP_MAX + 1 }, (_, index) =>
+      signature(`many-${String(index)}`),
+    );
+    const last = `many-${String(ACTIVITY_LOOKUP_MAX - 1)}`;
+    await recordLedgerEntry(database.app, user.id, receive(last));
+    expect(ACTIVITY_LOOKUP_MAX).toBe(1_000);
+    expect(await ledgerSignaturesAmong(database.app, user.id, many.slice(0, -1))).toEqual([
+      signature(last),
+    ]);
+    await expectDbError(ledgerSignaturesAmong(database.app, user.id, many), 'invalid_input');
+  });
+
+  it('asks nothing for no signatures, and refuses a malformed one', async () => {
     const user = await newUser(database.app);
     expect(await ledgerSignaturesAmong(database.app, user.id, [])).toEqual([]);
-    const many = Array.from({ length: 101 }, (_, index) => signature(`many-${String(index)}`));
-    await expectDbError(ledgerSignaturesAmong(database.app, user.id, many), 'invalid_input');
     await expectDbError(ledgerSignaturesAmong(database.app, user.id, ['0OIl']), 'invalid_input');
   });
 });

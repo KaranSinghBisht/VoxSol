@@ -2,56 +2,73 @@ import 'server-only';
 import type { TokenSymbol } from '@voxsol/intents/tokens';
 import type { HistoryTransaction, TokenBalance } from '@/features/chain/server/server-history';
 
-/** How one token's balances moved in a transaction: the wallet's, and everyone else's. */
+/** How one token's balances moved in a transaction: ours, and everyone else's. */
 export interface Deltas {
-  /** The wallet's change, in base units: negative when it fell. */
+  /** Our change, in base units: negative when it fell. */
   readonly wallet: bigint;
-  /** Whether the transaction holds a balance of the wallet's for this token at all. */
-  readonly touched: boolean;
   /** Other addresses whose balance fell, by how much. */
   readonly fell: ReadonlyMap<string, bigint>;
   /** Other addresses whose balance rose, by how much. */
   readonly rose: ReadonlyMap<string, bigint>;
 }
 
+/** Whose change is read, and who is never the other side of it. */
+export interface Sides {
+  /** The addresses counted together as ours: one wallet, or several of one user's. */
+  readonly ours: ReadonlySet<string>;
+  /** The user's other accounts: neither ours here nor anyone else. */
+  readonly alsoOwn: ReadonlySet<string>;
+}
+
 function addTo(map: Map<string, bigint>, key: string, amount: bigint): void {
   map.set(key, (map.get(key) ?? 0n) + amount);
 }
 
-function deltasOf(changes: Map<string, bigint>, wallet: string, touched: boolean): Deltas {
+function deltasOf(changes: Map<string, bigint>, sides: Sides): Deltas {
   const fell = new Map<string, bigint>();
   const rose = new Map<string, bigint>();
+  let wallet = 0n;
   for (const [owner, change] of changes) {
-    if (owner === wallet || change === 0n) continue;
-    if (change < 0n) fell.set(owner, -change);
+    if (sides.ours.has(owner)) wallet += change;
+    else if (change === 0n || sides.alsoOwn.has(owner)) continue;
+    else if (change < 0n) fell.set(owner, -change);
     else rose.set(owner, change);
   }
-  return { wallet: changes.get(wallet) ?? 0n, touched, fell, rose };
+  return { wallet, fell, rose };
 }
 
 /** Each owner's change in `mint` across the transaction's token accounts. */
-function tokenDeltas(tx: HistoryTransaction, mint: string, wallet: string): Deltas {
+function tokenDeltas(tx: HistoryTransaction, mint: string, sides: Sides): Deltas {
   const byOwner = new Map<string, bigint>();
-  let touched = false;
   const apply = (balances: readonly TokenBalance[], sign: bigint) => {
     for (const balance of balances) {
       if (balance.mint !== mint || balance.owner === null) continue;
-      if (balance.owner === wallet) touched = true;
       addTo(byOwner, balance.owner, sign * balance.amount);
     }
   };
   apply(tx.preTokenBalances, -1n);
   apply(tx.postTokenBalances, 1n);
-  return deltasOf(byOwner, wallet, touched);
+  return deltasOf(byOwner, sides);
 }
 
-/** Lamport changes, by account. */
-function lamportDeltas(tx: HistoryTransaction, wallet: string): Deltas {
+/**
+ * Lamport changes, by account. The accounts holding wrapped SOL are left
+ * out: what is in them is counted with the tokens, by owner. Counted here
+ * too, the token account would tie with the person who owns it, and could
+ * be named as the other side in their place.
+ */
+function lamportDeltas(tx: HistoryTransaction, sides: Sides, wrappedMint: string): Deltas {
+  const wrapped = new Set(
+    [...tx.preTokenBalances, ...tx.postTokenBalances].flatMap((balance) =>
+      balance.mint === wrappedMint && balance.owner !== null ? [balance.accountIndex] : [],
+    ),
+  );
   const byAccount = new Map<string, bigint>();
   tx.accounts.forEach((account, index) => {
+    if (wrapped.has(index)) return;
     addTo(byAccount, account, (tx.postBalances[index] ?? 0n) - (tx.preBalances[index] ?? 0n));
   });
-  return deltasOf(byAccount, wallet, tx.accounts.includes(wallet));
+  return deltasOf(byAccount, sides);
 }
 
 function merged(a: ReadonlyMap<string, bigint>, b: ReadonlyMap<string, bigint>) {
@@ -64,15 +81,14 @@ function merged(a: ReadonlyMap<string, bigint>, b: ReadonlyMap<string, bigint>) 
 export function deltasFor(
   tx: HistoryTransaction,
   token: TokenSymbol,
-  wallet: string,
+  sides: Sides,
   mint: string,
 ): Deltas {
-  if (token !== 'SOL') return tokenDeltas(tx, mint, wallet);
-  const native = lamportDeltas(tx, wallet);
-  const wrapped = tokenDeltas(tx, mint, wallet);
+  if (token !== 'SOL') return tokenDeltas(tx, mint, sides);
+  const native = lamportDeltas(tx, sides, mint);
+  const wrapped = tokenDeltas(tx, mint, sides);
   return {
     wallet: native.wallet + wrapped.wallet,
-    touched: native.touched || wrapped.touched,
     fell: merged(native.fell, wrapped.fell),
     rose: merged(native.rose, wrapped.rose),
   };

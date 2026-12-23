@@ -314,7 +314,7 @@ describe('scanOnPortfolio', () => {
     expect(scanOnPortfolio({ status: 'pending' }, null)).toBe(false);
     expect(
       scanOnPortfolio(
-        { status: 'ready', currency: 'INR', pricesUnavailable: false, tokens: [] },
+        { status: 'ready', currency: 'INR', pricesUnavailable: false, tokens: [], allowance: [] },
         null,
       ),
     ).toBe(true);

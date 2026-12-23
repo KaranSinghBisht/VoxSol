@@ -7,11 +7,11 @@ import { Base58Signature, parseInput, parseRow, RowId, UserId } from '../schemas
  * Two reads for the Activity list (apps/web/src/features/activity): which
  * transactions read from the chain the user's ledger already has, and to
  * whom the user's sends went. Both are scoped to the user and take at most
- * ACTIVITY_LOOKUP_MAX items, so one request makes one bounded query each.
+ * ACTIVITY_LOOKUP_MAX items a call, so each call makes one bounded query.
  */
 
-/** The most signatures or proposal IDs one lookup takes. */
-export const ACTIVITY_LOOKUP_MAX = 100;
+/** The most signatures or proposal IDs one lookup takes: as many as one RPC call returns. */
+export const ACTIVITY_LOOKUP_MAX = 1_000;
 
 const Signatures = z.array(Base58Signature).max(ACTIVITY_LOOKUP_MAX);
 const ProposalIds = z.array(RowId).max(ACTIVITY_LOOKUP_MAX);

@@ -28,18 +28,18 @@ function testLimiter() {
 const work = () => Promise.resolve('done');
 
 describe('the instance’s limiter on provider calls', () => {
-  it('spaces calls 250 ms apart: about 4 a second', async () => {
+  it('spaces calls 200 ms apart: 5 a second', async () => {
     const { limiter, waits } = testLimiter();
     const signal = new AbortController().signal;
     await Promise.all(Array.from({ length: 6 }, () => limiter.run(work, signal)));
-    expect(ACTIVITY_CALLS_PER_SECOND).toBe(4);
-    expect(waits).toEqual([250, 500, 750, 1000, 1250]);
+    expect(ACTIVITY_CALLS_PER_SECOND).toBe(5);
+    expect(waits).toEqual([200, 400, 600, 800, 1000]);
   });
 
   it('refuses at once a call that would wait past its limit, instead of queueing it', async () => {
     const { limiter, waits } = testLimiter();
     const signal = new AbortController().signal;
-    const allowed = Math.floor(MAX_WAIT_MS / 250) + 1;
+    const allowed = Math.floor(MAX_WAIT_MS / 200) + 1;
     await Promise.all(Array.from({ length: allowed }, () => limiter.run(work, signal)));
     await expect(limiter.run(work, signal)).rejects.toBeInstanceOf(LimiterBusy);
     expect(waits.at(-1)).toBe(MAX_WAIT_MS);
@@ -49,7 +49,7 @@ describe('the instance’s limiter on provider calls', () => {
     const { limiter, waits, advance } = testLimiter();
     const signal = new AbortController().signal;
     await limiter.run(work, signal);
-    advance(250);
+    advance(200);
     await limiter.run(work, signal);
     expect(waits).toEqual([]);
     const gone = new AbortController();
@@ -63,7 +63,7 @@ describe('the instance’s limiter on provider calls', () => {
     expect(ran).toBe(false);
   });
 
-  it('puts both of Activity’s reads through it', async () => {
+  it('puts all three of Activity’s reads through it', async () => {
     let runs = 0;
     const counting = {
       run: <T>(call: () => Promise<T>) => {
@@ -72,9 +72,10 @@ describe('the instance’s limiter on provider calls', () => {
       },
     };
     const chain = limitedChain(fakeChain({}), counting, new AbortController().signal);
+    await chain.accounts([]);
     await chain.signatures('x', { before: null, limit: 1 });
     await chain.transaction('y');
-    expect(runs).toBe(2);
+    expect(runs).toBe(3);
   });
 });
 

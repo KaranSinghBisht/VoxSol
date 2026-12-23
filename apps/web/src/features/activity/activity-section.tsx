@@ -52,7 +52,8 @@ interface BodyProps {
   readonly more: () => void;
 }
 
-function ActivityBody({ list, book, reload, more }: BodyProps) {
+/** The section under its heading, for whatever the list has come to. */
+export function ActivityBody({ list, book, reload, more }: BodyProps) {
   const t = useTranslations('Activity');
   switch (list.phase) {
     case 'loading':
@@ -108,7 +109,7 @@ function Ready({
   return (
     <>
       <Notices notices={list.notices} />
-      {list.entries.length === 0 && <p>{t('empty')}</p>}
+      {list.entries.length === 0 && <p>{t(list.cursor === null ? 'empty' : 'noneSoFar')}</p>}
       {shown.length > 0 && (
         <ul className="flex flex-col gap-3">
           {shown.map((row) => (

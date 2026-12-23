@@ -6,6 +6,7 @@ import {
   type FxQuote,
   type UsdPrice,
   type UsdPrices,
+  type UserBalances,
   type WalletBalances,
 } from '../holdings';
 import { TOKENS } from '../tokens';
@@ -18,8 +19,19 @@ const BONK_MINT = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
 const USD: FxQuote = { currency: 'USD', rate: 1, date: null };
 const INR: FxQuote = { currency: 'INR', rate: 90, date: '2026-12-02' };
 
-function wallet(lamports: bigint, accounts: [string, bigint][] = []): WalletBalances {
+type Accounts = readonly (readonly [string, bigint])[];
+
+function balancesOf(lamports: bigint, accounts: Accounts = []): WalletBalances {
   return { lamports, tokenAccounts: accounts.map(([mint, amount]) => ({ mint, amount })) };
+}
+
+/** A user with this in their wallet, and nothing in an AI allowance unless given. */
+function wallet(
+  lamports: bigint,
+  accounts: Accounts = [],
+  allowance: UserBalances['allowance'] = null,
+): UserBalances {
+  return { wallet: balancesOf(lamports, accounts), allowance };
 }
 
 function prices(entries: Record<string, Partial<UsdPrice> & { usdPrice: number }>): UsdPrices {
@@ -47,6 +59,7 @@ describe('buildHoldings: amounts', () => {
       partial: false,
       pricesUnavailable: false,
       tokens: [{ symbol: 'SOL', amount: '0', price: 18000, value: 0, change24hPct: null }],
+      allowance: { state: 'none' },
     });
   });
 
@@ -249,6 +262,110 @@ describe('buildHoldings: 24-hour change', () => {
   });
 });
 
+describe('buildHoldings: the AI allowance', () => {
+  /** SOL up 10% to 110, so 100 a day ago. USDC 1 both days. */
+  const QUOTES = prices({
+    [SOL_MINT]: { usdPrice: 110, change24hPct: 10 },
+    [USDC_MINT]: { usdPrice: 1, change24hPct: 0 },
+  });
+
+  it('counts in the total and its change, and stays apart from what the wallet can send', () => {
+    const allowance = balancesOf(500_000_000n, [
+      [SOL_MINT, 500_000_000n],
+      [USDC_MINT, 50_000_000n],
+    ]);
+    const holdings = buildHoldings(wallet(0n, [[USDC_MINT, 40_000_000n]], allowance), QUOTES, USD);
+    expect(holdings.tokens).toEqual([
+      { symbol: 'SOL', amount: '0', price: 110, value: 0, change24hPct: 10 },
+      { symbol: 'USDC', amount: '40', price: 1, value: 40, change24hPct: 0 },
+    ]);
+    expect(holdings.allowance).toEqual({
+      state: 'held',
+      value: 160,
+      tokens: [
+        { symbol: 'SOL', amount: '1', price: 110, value: 110, change24hPct: 10 },
+        { symbol: 'USDC', amount: '50', price: 1, value: 50, change24hPct: 0 },
+      ],
+    });
+    expect(holdings.total).toBe(200);
+    expect(holdings.change24hPct).toBeCloseTo((200 / 190 - 1) * 100, 10);
+    expect(holdings.partial).toBe(false);
+  });
+
+  it('is worth the same in all, however the money is split between the two', () => {
+    const all = buildHoldings(wallet(3_000_000_000n, [[USDC_MINT, 9_000_000n]]), QUOTES, INR);
+    const split = buildHoldings(
+      wallet(
+        1_000_000_000n,
+        [[USDC_MINT, 4_000_000n]],
+        balancesOf(0n, [
+          [SOL_MINT, 2_000_000_000n],
+          [USDC_MINT, 5_000_000n],
+        ]),
+      ),
+      QUOTES,
+      INR,
+    );
+    expect(split.total).toBeCloseTo(all.total ?? Number.NaN, 8);
+    expect(split.change24hPct).toBeCloseTo(all.change24hPct ?? Number.NaN, 8);
+  });
+
+  it('lists only what the allowance holds: no SOL at zero', () => {
+    const allowance = balancesOf(0n, [[USDC_MINT, 1_000_000n]]);
+    const holdings = buildHoldings(wallet(0n, [], allowance), QUOTES, USD);
+    expect(holdings.allowance).toMatchObject({ state: 'held', tokens: [{ symbol: 'USDC' }] });
+  });
+
+  it.each([
+    ['there is none', null],
+    ['one is empty', balancesOf(0n, [[USDC_MINT, 0n]])],
+    ['it holds only a token VoxSol does not support', balancesOf(0n, [[BONK_MINT, 5n]])],
+  ])('is none when %s', (_label, allowance) => {
+    const holdings = buildHoldings(wallet(1_000_000_000n, [], allowance), QUOTES, USD);
+    expect(holdings.allowance).toEqual({ state: 'none' });
+    expect(holdings.total).toBe(110);
+  });
+
+  it('says so when it could not be read, and values the wallet alone', () => {
+    const holdings = buildHoldings(wallet(1_000_000_000n, [], 'unavailable'), QUOTES, USD);
+    expect(holdings.allowance).toEqual({ state: 'unavailable' });
+    expect(holdings.total).toBe(110);
+  });
+
+  it('makes the total partial when a token in it has no price', () => {
+    const allowance = balancesOf(0n, [[USDT_MINT, 7_000_000n]]);
+    const holdings = buildHoldings(wallet(1_000_000_000n, [], allowance), QUOTES, USD);
+    expect(holdings.allowance).toEqual({
+      state: 'held',
+      value: null,
+      tokens: [{ symbol: 'USDT', amount: '7', price: null, value: null, change24hPct: null }],
+    });
+    expect(holdings.total).toBe(110);
+    expect(holdings.partial).toBe(true);
+  });
+
+  it('is what the total counts when the wallet itself is empty', () => {
+    const allowance = balancesOf(0n, [[USDC_MINT, 3_000_000n]]);
+    const holdings = buildHoldings(wallet(0n, [], allowance), QUOTES, USD);
+    expect(holdings.total).toBe(3);
+    expect(holdings.change24hPct).toBeCloseTo(0, 10);
+  });
+
+  it('keeps its exact amounts when prices are unavailable', () => {
+    const allowance = balancesOf(0n, [[USDC_MINT, 3_000_001n]]);
+    const holdings = buildUnpricedHoldings(wallet(0n, [], allowance), 'INR');
+    expect(holdings.allowance).toEqual({
+      state: 'held',
+      value: null,
+      tokens: [
+        { symbol: 'USDC', amount: '3.000001', price: null, value: null, change24hPct: null },
+      ],
+    });
+    // Something is held, so the total is unknown rather than 0.
+    expect(holdings).toMatchObject({ total: null, partial: true, pricesUnavailable: true });
+  });
+});
+
 describe('buildUnpricedHoldings', () => {
   it('keeps every balance, with no prices, values or changes, and says why', () => {
     const balances = wallet(2_000_000_000n, [[USDC_MINT, 10_000_000n]]);
@@ -263,6 +380,7 @@ describe('buildUnpricedHoldings', () => {
         { symbol: 'SOL', amount: '2', price: null, value: null, change24hPct: null },
         { symbol: 'USDC', amount: '10', price: null, value: null, change24hPct: null },
       ],
+      allowance: { state: 'none' },
     });
   });
 

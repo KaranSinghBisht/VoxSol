@@ -68,6 +68,7 @@ function holdings(pricesUnavailable = false): Holdings {
     partial: false,
     pricesUnavailable,
     tokens: [SOL],
+    allowance: { state: 'none' },
   };
 }
 
@@ -90,10 +91,29 @@ describe('spotAnswer', () => {
     });
   });
 
+  it("names the AI allowance's money too, marked, since the wallet can't send it", () => {
+    const usdc = { symbol: 'USDC', amount: '2', price: 90, value: 180, change24hPct: 0 } as const;
+    const loaded = snapshotOf({
+      state: 'ready',
+      updatedAt: 0,
+      problem: null,
+      holdings: { ...holdings(), allowance: { state: 'held', value: 180, tokens: [usdc] } },
+    });
+    expect(spotAnswer({ type: 'get_portfolio' }, loaded)).toEqual({
+      kind: 'balance',
+      lines: [
+        { symbol: 'SOL', amount: '1.5', inAllowance: false },
+        { symbol: 'USDC', amount: '2', inAllowance: true },
+      ],
+    });
+    // Its price is known too, though the wallet holds none of it.
+    expect(spotAnswer({ type: 'get_price', token: 'USDC' }, loaded)).toMatchObject({ price: 90 });
+  });
+
   it('returns the loaded amounts and the loaded price', () => {
     expect(spotAnswer({ type: 'get_portfolio' }, ready())).toEqual({
       kind: 'balance',
-      lines: [{ symbol: 'SOL', amount: '1.5' }],
+      lines: [{ symbol: 'SOL', amount: '1.5', inAllowance: false }],
     });
     expect(spotAnswer({ type: 'get_price', token: 'SOL' }, ready())).toEqual({
       kind: 'price',

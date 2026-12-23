@@ -4,6 +4,7 @@ import { sendStatus } from '@/features/send/server/status';
 import { submitSend } from '@/features/send/server/submit';
 import { plannedAndSigned } from '@/features/send/test/planned';
 import { makeWorld, type World } from '@/features/send/test/server-world';
+import type { UserBalances } from '../holdings';
 import { handlePortfolioRequest } from '../server/portfolio-handler';
 import { createRequestBudget } from '../server/request-budget';
 import { cachedSources, type PortfolioSources } from '../server/sources';
@@ -12,6 +13,11 @@ import { TOKENS } from '../tokens';
 const APP_ID = 'cmx5lad1k011p0gl5c9nqdy0i';
 const HELIUS_KEY = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const JUPITER_KEY = 'jup-test-key-0123456789';
+
+/** SOL in the wallet, and no AI allowance. */
+function onlyWallet(lamports: bigint): UserBalances {
+  return { wallet: { lamports, tokenAccounts: [] }, allowance: null };
+}
 
 async function submitted(world: World) {
   const { plan, signed } = await plannedAndSigned(world);
@@ -72,8 +78,8 @@ describe("balances after the user's own send", () => {
     let now = 1_000_000;
     const balances = vi
       .fn<PortfolioSources['balances']>()
-      .mockResolvedValueOnce({ lamports: 1_000_000_000n, tokenAccounts: [] })
-      .mockResolvedValue({ lamports: 2_000_000_000n, tokenAccounts: [] });
+      .mockResolvedValueOnce(onlyWallet(1_000_000_000n))
+      .mockResolvedValue(onlyWallet(2_000_000_000n));
     const { deps } = portfolio(world, balances, () => now);
 
     expect(await solAmount(await handlePortfolioRequest(read(), deps))).toBe('1');
@@ -101,7 +107,7 @@ describe("balances after the user's own send", () => {
     let now = 1_000_000;
     const balances = vi
       .fn<PortfolioSources['balances']>()
-      .mockResolvedValue({ lamports: 1_000_000_000n, tokenAccounts: [] });
+      .mockResolvedValue(onlyWallet(1_000_000_000n));
     const { deps } = portfolio(world, balances, () => now);
     await handlePortfolioRequest(read(), deps);
     now += 1_000;

@@ -101,7 +101,8 @@ describe('handlePortfolioRequest without Upstash configured', () => {
     // Only Date is faked: the clock stands still until the test moves it.
     vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-04T10:00:00.000Z') });
     const sources: PortfolioSources = {
-      balances: () => Promise.resolve({ lamports: 0n, tokenAccounts: [] }),
+      balances: () =>
+        Promise.resolve({ wallet: { lamports: 0n, tokenAccounts: [] }, allowance: null }),
       usdPrices: () => Promise.resolve(new Map()),
       usdRates: () => Promise.resolve({ date: '2026-12-02', rates: {} }),
     };

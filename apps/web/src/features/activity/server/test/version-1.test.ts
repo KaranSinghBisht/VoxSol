@@ -20,11 +20,11 @@ import {
   readBuffers,
   readVerdicts,
   signaturesByAge,
-  sourceAccounts,
   type ActivityChain,
 } from '../chain-reads';
 import { FIRST_PAGE, type ChainPositions } from '../cursor';
 import { mergeActivity } from '../merge';
+import { accountsOf } from '../own-accounts';
 import { fakeChain, info, sigOf } from './fixtures';
 
 /**
@@ -61,14 +61,16 @@ async function page(answers: readonly (readonly [string, AnswerParts])[]) {
   const list = answers.map(([label], i) => info(label, 1_000 - i, 1_796_743_352 - i));
   const lists = fakeChain({ [WALLET]: list });
   const chain: ActivityChain = {
+    accounts: (addresses) => lists.accounts(addresses),
     signatures: (account, at) => lists.signatures(account, at),
     transaction: (signature) => transactionForHistory({ apiKey: 'k', fetch }, signature),
   };
   const caches = createChainCaches();
   const positions = FIRST_PAGE.chain as ChainPositions;
-  const buffers = await readBuffers(chain, caches, await sourceAccounts(WALLET), positions);
-  const request = { wallet: WALLET, others: [], inLedger: new Set<string>() };
-  const verdicts = await readVerdicts(chain, caches, signaturesByAge(buffers), request);
+  const own = await accountsOf(WALLET, []);
+  const buffers = await readBuffers(chain, caches, own.lists, positions);
+  const request = { own, inLedger: new Set<string>() };
+  const { verdicts } = await readVerdicts(chain, caches, signaturesByAge(buffers), request);
   const ledger = { items: [], exhausted: true };
   const merged = mergeActivity({ cursor: FIRST_PAGE, ledger, chain: buffers, verdicts, limit: 20 });
   expect(merged.stoppedUnread).toBe(false);

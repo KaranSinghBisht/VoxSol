@@ -184,13 +184,25 @@ function readRows(
   return { absentRun: run, firstAbsent };
 }
 
-/** Finds allowance accounts from the main wallet. A bad read is `unavailable`, not an empty list. */
-export async function discoverAllowances(main: Address, read: DiscoveryRead): Promise<Discovery> {
+/**
+ * Finds allowance accounts from the main wallet. A bad read is `unavailable`,
+ * not an empty list. `maxIds` stops the scan early, for a reader that only
+ * lists what is there and must cost one call. Anything that sets up, stops or
+ * brings money home leaves it out, so it sees every id.
+ */
+export async function discoverAllowances(
+  main: Address,
+  read: DiscoveryRead,
+  maxIds = MAX_IDS,
+): Promise<Discovery> {
+  if (!Number.isInteger(maxIds) || maxIds < 1 || maxIds > MAX_IDS) {
+    throw new RangeError('A scan looks at 1 to 256 ids.');
+  }
   const accounts: ClassifiedAccount[] = [];
   let nextAbsent: DerivedId | null = null;
   let absentRun = 0;
-  for (let start = 0; start < MAX_IDS && absentRun < ABSENT_RUN_LIMIT; start += READ_AT_ONCE) {
-    const count = Math.min(READ_AT_ONCE, MAX_IDS - start);
+  for (let start = 0; start < maxIds && absentRun < ABSENT_RUN_LIMIT; start += READ_AT_ONCE) {
+    const count = Math.min(READ_AT_ONCE, maxIds - start);
     const batch = await deriveRange(main, start, count);
     const readResult = await readBatch(read, batch);
     if (readResult === null) return { ok: false, problem: 'unavailable' };
