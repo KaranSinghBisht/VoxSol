@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "pnpm --filter @voxsol/web dev",
     "typecheck": "pnpm -r --if-present run typecheck",
-    "lint": "pnpm --filter @voxsol/web run typegen && eslint . --max-warnings 0",
+    "lint": "pnpm --filter @voxsol/web run typegen && NODE_OPTIONS=--max-old-space-size=8192 eslint . --max-warnings 0",
     "test": "pnpm -r --if-present run test",
     "test:package": "pnpm --filter @voxsol/spoken-preview test:package",
     "build": "pnpm -r --if-present run build",

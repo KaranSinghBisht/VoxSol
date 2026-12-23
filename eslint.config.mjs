@@ -47,7 +47,7 @@ export default defineConfig([
   },
   {
     // A describe() block is a test file's outline, not a function to keep short.
-    files: ['**/test/**/*.ts'],
+    files: ['**/test/**/*.{ts,tsx}'],
     rules: { 'max-lines-per-function': 'off' },
   },
 
