@@ -1,10 +1,10 @@
 {
   "programId": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
   "programData": "Bb6gN8CtkMXf7cfXKnWysmdBg5B8EZfP5kus5TsyH5Es",
-  "executableHash": "cdf1882603adb2b1f29b28e100667bab5855f90dbe9ddade7ae00b5a04ff26f8",
-  "deploySlot": 481548632,
-  "checked": "2026-12-15",
-  "source": "https://github.com/anagrambuild/swig-wallet/commit/8ed975769c89b59170aff5242c0ad289e728d7f9, which Swig published in its pull request 272 as the source of this build (the December 14 upgrade)",
-  "pinnedBy": "the coordinator, 15 Dec 2026",
-  "evidence": "test:live read this hash and slot on 15 Dec 2026 and its 258 tests passed against the live program; pull request 272 states the same hash, slot and 485,768 executable bytes. The December 14 increment adds creation-rent checks per cross-program call and applies limits to token accounts created in the same SignV2 call; Swig states the interface and stored layouts are unchanged. The fork rehearsal (allowance-all.live.ts) ran setup, pay, swap, Stop, the sweep and Move home through the app gate on a copy of mainnet with this build. The source has not been rebuilt to compare, and Swig says independent review is pending."
+  "executableHash": "c326833aaa77d69bade07c8104759f3fafde5467eeb98f78ffd2c5974607d89b",
+  "deploySlot": 482286033,
+  "checked": "2026-12-24",
+  "source": "https://github.com/anagrambuild/swig-wallet/commit/42f1662cbbc1505737861de274fb793b2e8d89e4, which Swig names as the source of this build in its release upgrade-12-42f1662cbbc1 (16 Dec 2026)",
+  "pinnedBy": "Claude, on Karan's go, 24 Dec 2026",
+  "evidence": "Read on mainnet on 24 Dec 2026: deployed at slot 482286033 (16 Dec 2026, 17:22 UTC), 485,680 executable bytes, SHA-256 536ca747a38d2f50b82422c4b5eabd6eb75473bdb1c16797bdac5825e56a3405. Swig's release upgrade-12-42f1662cbbc1 says its binary matches the program on mainnet. Against the source pinned before (8ed975769), only program/src/isolation/{funding,mod,snapshot}.rs changed: creation rent is credited to the outer signer who paid it, across several calls in one SignV2, and at most 32 outer signers are tracked, not 64. No limit, permission, layout or instruction changed. The 258 tests passed against the live program, and the fork rehearsal (allowance-all.live.ts) ran setup, pay, swap, Stop, the sweep and Move home through the app gate with this build. Nobody here has rebuilt the source to compare, OtterSec shows is_verified: false, and Swig says independent review is pending."
 }
