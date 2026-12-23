@@ -54,6 +54,10 @@ grep -rlF 'in conjunction with custom error map' apps/web/.next
 
 viem 2.57.17, in Privy's Ethereum code, pins ws 8.21.0. An override in `pnpm-workspace.yaml` moves every ws 8 copy to 8.23.1. WalletConnect's ws 7.5.14 already has the backported fix. Remove the override once viem ships ws 8.23.0 or later.
 
+### GHSA-mc5p-3gj7-h877: es-toolkit, high (fixed)
+
+WalletConnect's own packages and Reown's AppKit, both in Privy's WalletConnect code, pin an es-toolkit before 1.53.1. Outside wallets are off. An override in `pnpm-workspace.yaml` moves every copy to 1.53.1. Remove the override once those packages ship that version or later.
+
 ## Content-Security-Policy: Privy's CAPTCHA
 
 Privy can ask Cloudflare Turnstile for an invisible CAPTCHA before it sends a login code, so a script can't make Privy mail VoxSol-branded codes to any address. It is switched on in Privy's dashboard (App settings, Advanced); the app works with it on or off. For it the policy gains exactly one source:
