@@ -216,6 +216,8 @@ The last allowance lane is in, with the switch still off: the AI's fee money com
 - **How it was built.** Grok 4.7 wrote it in three rounds; two independent Claude security reviews read every round, and both call the last one sound. They found a "try again" button that could have quietly deleted a working AI's key, and a sentence that called the person's own allowance something VoxSol did not make; both are fixed. Claude fixed four things on the way, including a change that had made every payment ask the chain twice.
 - **The reviews' last small findings, closed** (live, behind the switch). A tap that sweeps or deletes acts only on its own fresh scan; a refused guard that reads zero no longer says the fee money stayed; a leftover "permission is gone" sentence hides while a new AI uses the key; a setup mark that lands too late is taken back, but only if that call wrote it. Both reviews call it sound, and every rule broken on purpose was caught. Four narrower findings followed, each a race or a refresh the screen missed; they are closed too (live, behind the switch): after a sweep the key is deleted only when a fresh scan and a balance read pinned after the sweep allow it, the screen never says the fee money stayed after it came home, and the exit block rescans when a setup lands. Both reviews call it sound. The allowance's build is done: what stands between it and its switch is Karan's (the device key on an iPhone and on Firefox, the outside review, and the decision).
 
+## Week 3: 14 to 20 Dec 2026
+
 ### 14 Dec 2026
 
 Claude worked alone today, without other builders: a page that checks the AI key on any phone, iPhones able to sign again, the swaps' last fallback gone, and an AI review of the money paths in place of an outside one.
@@ -246,6 +248,29 @@ Claude worked alone today, without other builders: a page that checks the AI key
 - **A language model reads what the rules cannot** (`apps/web/src/features/ask/README.md`). Ask was a rule-based parser and nothing else. Sarvam 105B, on the same prepaid credit, now sees a typed request only when the rules understood nothing of it. Alone it was not safe (103 of the 160 commands exact, 17 unsafe), so it only suggests: our code writes its answer as a plain command, the rules must read that back to the same thing, the person must be saved and named in the user's words, and the app asks "Did you mean this?" first. On 26 free-form requests it was not tuned on: 24 right, 2 refused, none unsafe. The spend guard prices it in tokens (migration 0021). The privacy notice now says what Sarvam sees, and no longer says Claude runs on Bedrock, which was never connected.
 
 - **Voice goes through Ask** (15 Dec). Heard words used to be handed to Send or Swap to be read again there. Now they are taken as if typed in Ask: the rules, then the model with its question, then the checked sheet, all in the Voice tab. Voice still approves nothing. Also fixed: a model's amount written as "1.50" was dropped, because the rules read it back as "1.5".
+
+### 20 Dec 2026, the week in short
+
+Written on 24 Dec, four days late.
+
+- **Live this week:** the AI allowance, voice, Ask and the owner's Claude connection (14 and 15 Dec, above), with the first real swaps, sends and allowance payments behind them.
+- **Not live:** a redesign of every screen, built from 16 Dec on a branch that is not published yet. Nothing was deployed from 16 to 23 Dec.
+- **Missed:** Swig changed its program again on 16 Dec, so the allowance refused every setup, payment and swap from that evening. Nobody noticed until the audit of 24 Dec, below.
+
+## Week 4: 21 to 27 Dec 2026
+
+### 24 Dec 2026
+
+An audit of the whole project, and the fixes it asked for.
+
+- **The allowance works again.** Swig redeployed its program on 16 Dec at 17:22 UTC, and the app refused it by design until someone checked it. Only the crediting of account rent changed, read in Swig's source; no limit, permission or layout did. The 258 Swig tests pass on the new build, and the rehearsal on a copy of mainnet ran setup, a payment, a real Jupiter swap, Stop, the fee money and Move home through the app's own gate. OtterSec shows the build unverified, and Swig says its independent review is pending. Bringing money home worked all along.
+- **The rehearsal could not see that.** It runs on a copy of the chain that holds the checked program, so it kept passing while the app refused everything. It now also reads the real program the way the browser does, and fails when the two differ. Setup says the allowance is paused before it asks its four questions, not after.
+- **Voice on an iPhone worked once per page.** Safari refuses the microphone while a page is set to playback, which is where the app left it after each recording. The setting now goes back before the next one. Shown in WebKit 26: the old file fails on the second press, the new one opens the microphone.
+- **Deleting an account failed** once a Claude request had been opened or paid. The database rightly refuses to cancel such a request, and that one refusal undid the whole deletion. Those requests are now left to finish, and the account goes after its seven days.
+- **Setting up the allowance shows the whole address** of each person it may pay, on its own line, and says the amount is a day's limit. The address had been cut short, which is where a lookalike address hides.
+- **The Terms and the privacy notice say what is true.** They named services VoxSol does not use (Claude on Amazon Bedrock, Sentry, Upstash), said transcripts are kept for 30 days (they are never stored), and spoke of monthly caps and invite codes that do not exist; the banner said voice and the allowance were not live. Both languages are corrected, and everyone confirms the new version once. The version people sign had also fallen behind the text, so a test now ties it to the date printed on the document.
+- **CI was blocking every release** since 22 Dec, over a new advisory in `es-toolkit`, which only Privy's unused WalletConnect code pulls in. The fixed version is in.
+- **New kinds of test.** The first tests that draw a screen and read its words, and the first for the microphone. Neither existed, which is how two of these reached the live site.
 
 ### Follow-ups for the next pass
 
