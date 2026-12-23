@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import type { Dispatch, SetStateAction } from 'react';
 import type { BookEntry } from '@/features/contacts/verify-book';
-import { ON_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { CARD, ON_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import type { PermitSummary } from '../gate/summary';
 import { fitsFields, parsedAmounts, type AmountField, type AmountText } from './amounts';
 import type { SetupEvent, SetupState } from './model';
@@ -33,6 +33,7 @@ interface FrameProps {
   readonly onStop: () => void;
   readonly onMoveHome: () => void;
   readonly onConfirm: () => void;
+  readonly onScanAgain: () => void;
 }
 
 function changeLabel(key: string, t: Copy): string {
@@ -93,7 +94,7 @@ export function SetupFrame(props: FrameProps) {
   const t = useTranslations('Allowance.setup');
   if (props.left === 'stopped') return <p>{t('stopped')}</p>;
   if (props.left === 'home') return <p>{t('home')}</p>;
-  if (props.screen === 'quiet') return <p role="status">{t('quiet')}</p>;
+  if (props.screen === 'quiet') return <ScanFailed onAgain={props.onScanAgain} />;
   if (props.screen === 'card') {
     return (
       <CardStep
@@ -115,7 +116,7 @@ function SheetBody(props: FrameProps) {
   return (
     <section className={`${ON_FIELD} gap-4 pt-5 pb-6`}>
       {props.state.forgetKey && <p>{t('forget')}</p>}
-      {props.quiet && <p role="status">{t('quiet')}</p>}
+      {props.quiet && props.screen !== 'paused' && <p role="status">{t('quiet')}</p>}
       <SheetStep {...props} what={what} />
     </section>
   );
@@ -130,7 +131,34 @@ function SheetStep(props: FrameProps & { readonly what: string }) {
   if (props.screen === 'again') return <AgainPane {...props} />;
   if (props.screen === 'exits') return <ExitsPane {...props} />;
   if (props.screen === 'retry') return <RetryPane {...props} />;
+  if (props.screen === 'paused') return <PausedPane dispatch={props.dispatch} />;
   return null;
+}
+
+/** The scan of the person's allowance failed, so nothing about it can be said or offered. */
+function ScanFailed(props: { readonly onAgain: () => void }) {
+  const t = useTranslations('Allowance.setup');
+  return (
+    <section className={CARD}>
+      <p role="status">{t('scanFailed')}</p>
+      <button type="button" className={SECONDARY_BUTTON} onClick={props.onAgain}>
+        {t('tryAgain')}
+      </button>
+    </section>
+  );
+}
+
+/** Swig's program changed. There is no Try again: only VoxSol checking the new one ends this. */
+function PausedPane(props: { readonly dispatch: Dispatch<SetupEvent> }) {
+  const t = useTranslations('Allowance.setup');
+  return (
+    <>
+      <p role="status">{t('paused')}</p>
+      <button type="button" className={SECONDARY_BUTTON} onClick={closeOf(props.dispatch)}>
+        {t('close')}
+      </button>
+    </>
+  );
 }
 
 function IntroPane(props: { readonly dispatch: Dispatch<SetupEvent> }) {

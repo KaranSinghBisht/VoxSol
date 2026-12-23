@@ -198,14 +198,10 @@ export function CheckStep(props: {
       ))}
       {review?.nobody === true && <p>{t('check.nobody')}</p>}
       {review?.pays.map((pay) => (
-        <p key={`${pay.address}-${pay.symbol}`}>
-          {t('check.pays', {
-            name: pay.name,
-            address: pay.address,
-            amount: pay.amount,
-            symbol: pay.symbol,
-          })}
-        </p>
+        <div key={`${pay.address}-${pay.symbol}`}>
+          <p>{t('check.pays', { name: pay.name, amount: pay.amount, symbol: pay.symbol })}</p>
+          <p className="font-mono text-sm break-all">{pay.address}</p>
+        </div>
       ))}
       {review !== null && (
         <>

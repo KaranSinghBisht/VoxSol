@@ -5,12 +5,15 @@ import { address, isAddress } from '@solana/kit';
 import { useAddressBook } from '@/features/contacts/use-address-book';
 import { EMPTY_AMOUNTS } from './amounts';
 import { SetupFrame } from './frame';
+import { rescanLanding } from './landing-view';
 import { initialSetup, reduceSetup } from './model';
 import { chosenContacts, payableContacts } from './people';
 import { setupScreen } from './screen';
+import { pausedNow } from './swig-changed';
 import { useAmountFacts } from './use-amount';
 import { useAllowanceLanding } from './use-landing';
 import { useSetupRun } from './use-run';
+import { useSwigChanged } from './use-swig-changed';
 
 const BOOK_FALLBACK = address('11111111111111111111111111111111');
 
@@ -38,7 +41,8 @@ function SetupBody(props: { readonly userId: string; readonly wallet: string }) 
   const chosen = chosenContacts(contacts, state.selected);
   const contactKey = chosen.map((entry) => entry.address).join('\n');
   const facts = useAmountFacts(props.userId, props.wallet, contactKey);
-  const screen = setupScreen(landing, state.phase, state.permitFailed);
+  const paused = pausedNow(state, useSwigChanged(state));
+  const screen = setupScreen(landing, state.phase, state.permitFailed, paused);
   const run = useSetupRun({
     userId: props.userId,
     wallet: props.wallet,
@@ -71,6 +75,7 @@ function SetupBody(props: { readonly userId: string; readonly wallet: string }) 
       onStop={run.onStop}
       onMoveHome={run.onMoveHome}
       onConfirm={run.onConfirm}
+      onScanAgain={rescanLanding}
     />
   );
 }

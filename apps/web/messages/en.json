@@ -1024,7 +1024,7 @@
         "goesIn": "{symbol} going in: {amount}",
         "day": "{symbol} in a day: {amount}",
         "all": "{symbol} in all: {amount}",
-        "pays": "{name} {address} may be paid {amount} {symbol}",
+        "pays": "{name} may be paid up to {amount} {symbol} a day",
         "nobody": "Nobody. Only swaps.",
         "cost": "What it costs",
         "rent": "Rent for the allowance account stays with that account. Rent for the new token accounts comes back when you move the money home.",
@@ -1062,7 +1062,10 @@
       "stopped": "The AI is stopped.",
       "home": "The money is back in your wallet.",
       "uncertain": "This step may have landed. Checking the allowance again.",
-      "tryAgain": "Try again"
+      "tryAgain": "Try again",
+      "paused": "A new AI allowance can't be set up right now. Swig, the program on Solana that holds its limits, has been updated, and VoxSol uses only a version it has checked. Nothing was sent from your wallet.",
+      "close": "Close",
+      "scanFailed": "Your AI allowance could not be checked just now."
     },
     "spend": {
       "payButton": "Pay from the AI allowance",
