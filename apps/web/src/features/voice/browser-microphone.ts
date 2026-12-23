@@ -9,15 +9,23 @@ interface AudioSessionNavigator {
   readonly audioSession?: { type: string };
 }
 
+/** Browsers without an audio session (all but Safari and iOS) are left alone. */
+function setSession(type: 'auto' | 'playback'): void {
+  const session = (navigator as AudioSessionNavigator).audioSession;
+  if (session !== undefined) session.type = type;
+}
+
 /**
  * Ends the recording's hold on the microphone, and on iOS hands audio back
  * to playback: the microphone switches the page to play-and-record, which
  * lowers the volume and can stick (WebKit bugs 236219 and 282939).
+ *
+ * WebKit refuses the microphone while the page is set to playback, so the
+ * next `openBrowserMicrophone` sets it back to `auto` first.
  */
 function release(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop();
-  const session = (navigator as AudioSessionNavigator).audioSession;
-  if (session !== undefined) session.type = 'playback';
+  setSession('playback');
 }
 
 /**
@@ -66,6 +74,9 @@ export async function openBrowserMicrophone(): Promise<Microphone | 'denied' | '
   }
   let stream: MediaStream;
   try {
+    // `auto` is how the page was at the first press. Without this the second
+    // recording on an iPhone fails with InvalidStateError (found 24 Dec 2026).
+    setSession('auto');
     stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
     });
