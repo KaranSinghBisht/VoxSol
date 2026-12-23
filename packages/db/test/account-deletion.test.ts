@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { oauthStore } from '../src/oauth/oauth-store.ts';
+import { claimAllowanceSignature, markAllowancePaid } from '../src/agent-requests/claim.ts';
 import { createAgentRequest } from '../src/agent-requests/create.ts';
+import { beginAgentLink, linkAgentRequest } from '../src/agent-requests/review.ts';
 import { guard } from '../src/errors.ts';
 import { createProposal, getProposal } from '../src/proposals/proposals.ts';
 import { approveProposal } from '../src/proposals/proposal-status.ts';
@@ -16,9 +18,11 @@ import {
 } from '../src/users/deletion.ts';
 import { getUser, upsertUser } from '../src/users/users.ts';
 import { getAddressBook } from '../src/contacts/contacts.ts';
+import { inTransaction } from '../src/transaction.ts';
 import { ageDeletionRequest, dbNow, expectBetween } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import { expectDbError, newContact, newUser, signature, swapProposal } from './support/fixtures.ts';
+import { ASKED_SWAP, askedProposal, proposeGrant } from './support/grants.ts';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const CLIENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata';
@@ -173,6 +177,90 @@ describe('asking to delete an account', () => {
     const chosen = (await getUser(database.app, fresh.id))?.deletionRequestedAt ?? null;
     expect(chosen?.getUTCFullYear()).not.toBe(2000);
     expectBetween(chosen, before, after);
+  });
+});
+
+/**
+ * An ask from Claude is `pending` in the database until it is declined,
+ * cancelled or expires, also after it was opened or paid. The database lets
+ * only an untouched one be cancelled, and until 24 Dec 2026 the deletion tried
+ * to cancel them all, so each of these accounts could not be deleted.
+ */
+describe('asking to delete an account that has used an ask from Claude', () => {
+  async function askedBy(userId: string): Promise<string> {
+    const grant = await proposeGrant(database.app, userId);
+    const ask = { ...ASKED_SWAP, grantId: grant.id, clientName: 'Claude' };
+    return (await createAgentRequest(database.app, userId, ask)).id;
+  }
+
+  async function open(userId: string, askId: string): Promise<string> {
+    return inTransaction(database.app, async (tx) => {
+      expect(await beginAgentLink(tx, userId, askId, ASKED_SWAP)).toBe('ready');
+      const proposal = await createProposal(tx, userId, askedProposal());
+      expect(await linkAgentRequest(tx, userId, askId, proposal.id)).toBe('linked');
+      return proposal.id;
+    });
+  }
+
+  async function claim(userId: string, askId: string): Promise<string> {
+    const sent = signature(`ask:${askId}`);
+    expect(await claimAllowanceSignature(database.app, userId, askId, sent, '10000000')).toBe(
+      'claimed',
+    );
+    return sent;
+  }
+
+  async function askStatus(askId: string): Promise<string | undefined> {
+    const [row] = await database.app<{ status: string }[]>`
+      select status from voxsol.agent_requests where id = ${askId}::uuid
+    `;
+    return row?.status;
+  }
+
+  /** The person's own promise: seven days after the ask, nothing of theirs is left. */
+  async function expectErased(userId: string): Promise<void> {
+    await ageDeletionRequest(database, userId, 'due');
+    expect(await eraseDueUsers(database.app, 100)).toMatchObject({ erased: 1, failed: 0 });
+    expect(await getUser(database.app, userId)).toBeNull();
+    const [left] = await database.app<{ n: number }[]>`
+      select count(*)::int as n from voxsol.agent_requests where user_id = ${userId}::uuid
+    `;
+    expect(left?.n).toBe(0);
+  }
+
+  it('cancels one nobody has opened, and says who did', async () => {
+    const user = await newUser(database.app);
+    const ask = await askedBy(user.id);
+    expect(await requestAccountDeletion(database.app, user.id)).not.toBeNull();
+    expect(await askStatus(ask)).toBe('cancelled');
+    expect(await auditCount(user.id, 'agent_cancelled')).toBe(1);
+    await expectErased(user.id);
+  });
+
+  it('works after one was opened, and cancels the proposal it opened', async () => {
+    const user = await newUser(database.app);
+    const ask = await askedBy(user.id);
+    const proposal = await open(user.id, ask);
+    expect(await requestAccountDeletion(database.app, user.id)).not.toBeNull();
+    expect((await getProposal(database.app, user.id, proposal))?.status).toBe('cancelled');
+    expect(await auditCount(user.id, 'agent_cancelled')).toBe(0);
+    await expectErased(user.id);
+  });
+
+  it('works while the allowance is paying one, and lets that payment finish', async () => {
+    const user = await newUser(database.app);
+    const sent = await claim(user.id, await askedBy(user.id));
+    expect(await requestAccountDeletion(database.app, user.id)).not.toBeNull();
+    expect(await markAllowancePaid(database.app, user.id, sent)).toBe('marked');
+    await expectErased(user.id);
+  });
+
+  it('works after the allowance paid one', async () => {
+    const user = await newUser(database.app);
+    const sent = await claim(user.id, await askedBy(user.id));
+    expect(await markAllowancePaid(database.app, user.id, sent)).toBe('marked');
+    expect(await requestAccountDeletion(database.app, user.id)).not.toBeNull();
+    await expectErased(user.id);
   });
 });
 

@@ -58,11 +58,17 @@ async function cancelPendingProposals(tx: Tx, userId: string): Promise<void> {
   }
 }
 
-/** Pending asks, including one already linked. The proposal itself is handled above. */
+/**
+ * Asks nobody has acted on. An opened one follows its proposal, which is
+ * handled above, and one the allowance has claimed is a payment that may
+ * already be out, so it is left to finish. The database refuses to cancel
+ * either, and one refusal here would undo the whole request to delete.
+ */
 async function cancelPendingAgentRequests(tx: Tx, userId: string): Promise<void> {
   const rows = await tx`
     update voxsol.agent_requests set status = 'cancelled'
-    where user_id = ${userId}::uuid and status = 'pending'
+    where user_id = ${userId}::uuid and status = 'pending' and proposal_id is null
+      and allowance_signature is null and allowance_paid_at is null
     returning id, kind
   `;
   for (const row of rows) {
