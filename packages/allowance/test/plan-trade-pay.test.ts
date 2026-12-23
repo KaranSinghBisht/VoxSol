@@ -15,7 +15,7 @@ import { routeAddresses, setLookupTable } from './harness/lookup';
 import { expectPlanned, sendPlanned } from './harness/plan';
 import { defaultRoute, JUPITER_EVENT_AUTHORITY, route } from './harness/route';
 import { makePool, type Pool } from './harness/standin';
-import { ata, fundAta, tokenBalance, USDC, USDT } from './harness/tokens';
+import { ata, fundAta, tokenBalance, USDC, USDT, WSOL } from './harness/tokens';
 
 let beta: Beta;
 let pool: Pool;
@@ -73,40 +73,54 @@ describe('planTrade', () => {
     expect(ok.size).toMatchInlineSnapshot(`470`);
   });
 
-  it('drops /build’s idempotent opening of the allowance’s own account, and refuses any other setup', async () => {
-    const own = getCreateAssociatedTokenIdempotentInstruction({
-      payer: createNoopSigner(wallet),
-      ata: await ata(wallet, USDT),
-      owner: wallet,
-      mint: USDT,
-    });
+  /** /build's setup instruction: open `mint`'s account at `at`, owned by `owner`. */
+  function opening(mint: Address, at: Address, owner: Address) {
+    const payer = createNoopSigner(wallet);
+    return asBuildInstruction(
+      getCreateAssociatedTokenIdempotentInstruction({ payer, ata: at, owner, mint }),
+    );
+  }
+
+  // USDC to USDT: wrapped SOL is the third token a route may pass through.
+  it('drops /build’s idempotent opening of any of the allowance’s own accounts', async () => {
     const input = await tradeInput(DOLLAR);
-    const withOwn = { ...input.instructions, setup: [asBuildInstruction(own)] };
-    const planned = expectPlanned(await planTrade({ ...input, instructions: withOwn }));
+    const without = expectPlanned(await planTrade(input));
+    const setup = [
+      opening(USDT, await ata(wallet, USDT), wallet),
+      opening(WSOL, await ata(wallet, WSOL), wallet),
+    ];
+    const planned = expectPlanned(
+      await planTrade({ ...input, instructions: { ...input.instructions, setup } }),
+    );
+    expect(planned).toEqual(without);
     expectOk(await sendPlanned(beta.svm, planned, beta.device));
+  });
+
+  it('refuses any other setup', async () => {
+    const input = await tradeInput(DOLLAR);
     const stranger = (await generateKeyPairSigner()).address;
-    const theirs = getCreateAssociatedTokenIdempotentInstruction({
-      payer: createNoopSigner(wallet),
-      ata: await ata(stranger, USDT),
-      owner: stranger,
-      mint: USDT,
-    });
-    const withTheirs = { ...input.instructions, setup: [asBuildInstruction(theirs)] };
-    expect(await planTrade({ ...input, instructions: withTheirs })).toEqual({
-      ok: false,
-      refusal: { code: 'setup_not_supported' },
-    });
-    const mixed = getCreateAssociatedTokenIdempotentInstruction({
-      payer: createNoopSigner(wallet),
-      ata: await ata(wallet, USDT),
-      owner: stranger,
-      mint: USDT,
-    });
-    const withMixed = { ...input.instructions, setup: [asBuildInstruction(mixed)] };
-    expect(await planTrade({ ...input, instructions: withMixed })).toEqual({
-      ok: false,
-      refusal: { code: 'setup_not_supported' },
-    });
+    const own = opening(USDT, await ata(wallet, USDT), wallet);
+    const cases: [string, typeof own][] = [
+      ['a stranger’s account', opening(USDT, await ata(stranger, USDT), stranger)],
+      [
+        'the allowance’s address, a stranger’s owner',
+        opening(USDT, await ata(wallet, USDT), stranger),
+      ],
+      ['another token’s address', opening(USDT, await ata(wallet, WSOL), wallet)],
+      ['a create that fails when it is open already', { ...own, data: new Uint8Array([0]) }],
+      ['another program', { ...own, programAddress: TOKEN_PROGRAM_ADDRESS }],
+      ['an account too many', { ...own, accounts: [...own.accounts, ...own.accounts.slice(0, 1)] }],
+    ];
+    for (const [label, ix] of cases) {
+      // Also behind one that is fine: each is looked at.
+      for (const setup of [[ix], [own, ix]]) {
+        const planned = await planTrade({
+          ...input,
+          instructions: { ...input.instructions, setup },
+        });
+        expect(planned, label).toEqual({ ok: false, refusal: { code: 'setup_not_supported' } });
+      }
+    }
   });
 
   it('refuses a cleanup, other instructions, another program and another signer', async () => {

@@ -1,12 +1,15 @@
 // planTrade: a Jupiter /build swap run through the trade role. Only the swap
 // instruction goes inside SignV2; the compute budget is the caller's, outside
 // it. The conditions from README ("Can a Jupiter /build swap be wrapped?"):
-// /build with wrapAndUnwrapSol=false, so there is no cleanup; the
-// allowance's token accounts already exist, so the only setup Jupiter may
-// return is opening one of them again, which is dropped (an idempotent
-// create the wallet address would have to pay for, which its roles cannot);
-// and nothing else. The device key signs and pays the fee. Lookup tables
-// from /build keep the transaction small.
+// /build with wrapAndUnwrapSol=false, so there is no cleanup; the only
+// setup Jupiter may return is opening one of the allowance's own token
+// accounts again, which is dropped (an idempotent create the wallet address
+// would have to pay for, which its roles cannot). That may be the account of
+// a third token the route passes through, such as USDC between USDT and SOL.
+// The allowance already has its three tokens' accounts; through any other,
+// the swap finds no account and fails its simulation. And nothing else. The
+// device key signs and pays the fee. Lookup tables from /build keep the
+// transaction small.
 //
 // This builds; it does not judge. The browser's check
 // (checkAllowanceTransaction) decides whether the swap is the approved one.
@@ -94,17 +97,14 @@ export type TradeInput = z.input<typeof TradeInputSchema>;
 type Trade = z.output<typeof TradeInputSchema>;
 
 /** Is this setup instruction an idempotent create of one of the allowance's own token accounts? */
-async function opensOwnAccount(ix: BuildInstruction, trade: Trade, wallet: Address) {
+async function opensOwnAccount(ix: BuildInstruction, wallet: Address): Promise<boolean> {
   const [, account, owner, mint] = ix.accounts.map((a) => a.address);
   const isCreate =
     ix.programAddress === ASSOCIATED_TOKEN_PROGRAM &&
     ix.data.length === 1 &&
     ix.data[0] === 1 &&
     ix.accounts.length === 6;
-  const ownMint = mint === trade.quote.inputMint || mint === trade.quote.outputMint;
-  if (!isCreate || owner !== wallet || mint === undefined || !ownMint) {
-    return false;
-  }
+  if (!isCreate || owner !== wallet || mint === undefined) return false;
   return account === (await findAllowanceTokenAccount(wallet, mint));
 }
 
@@ -139,7 +139,7 @@ function tables(raw: Trade['addressLookupTables']): AddressesByLookupTableAddres
 async function checkBuild(trade: Trade, wallet: Address): Promise<PlanRefusalCode | null> {
   const { setup, swap, cleanup, other } = trade.instructions;
   for (const ix of setup) {
-    if (!(await opensOwnAccount(ix, trade, wallet))) {
+    if (!(await opensOwnAccount(ix, wallet))) {
       return 'setup_not_supported';
     }
   }
