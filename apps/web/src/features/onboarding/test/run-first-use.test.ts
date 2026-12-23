@@ -14,7 +14,13 @@ import {
 } from '@/features/auth/api-outcome';
 import type { MessageSignature, Signed } from '@/features/signing/sign-steps';
 import { signatureBytesOf } from '@/features/signing/wire-fields';
-import { ONBOARDING_ERRORS, firstUseStatementOf, type OnboardingRequest } from '../contract';
+import {
+  CURRENT_PRIVACY_VERSION,
+  CURRENT_TERMS_VERSION,
+  ONBOARDING_ERRORS,
+  firstUseStatementOf,
+  type OnboardingRequest,
+} from '../contract';
 import type { FirstUseEvent } from '../first-use-flow';
 import { runFirstUse, saveProblemOf, type SaveAnswer } from '../run-first-use';
 
@@ -57,8 +63,8 @@ describe('runFirstUse', () => {
         kind: 'first_use',
         wallet,
         userId: USER,
-        termsVersion: '2026-12-12',
-        privacyVersion: '2026-12-12',
+        termsVersion: CURRENT_TERMS_VERSION,
+        privacyVersion: CURRENT_PRIVACY_VERSION,
         signedAt: '2026-12-07T10:15:30.123Z',
       },
     ]);

@@ -15,9 +15,12 @@ import {
  * of the fixed codes below and its status; nothing is cached.
  */
 
-/** The versions a user accepts today: the beta drafts of 2 December 2026 (content/legal). */
-export const CURRENT_TERMS_VERSION = '2026-12-12';
-export const CURRENT_PRIVACY_VERSION = '2026-12-12';
+/**
+ * The versions a user accepts today: the "Last updated" day of each document
+ * in content/legal. A new version asks everyone to confirm again.
+ */
+export const CURRENT_TERMS_VERSION = '2026-12-24';
+export const CURRENT_PRIVACY_VERSION = '2026-12-24';
 
 /**
  * Whether the user still has to confirm first use. The server sends

@@ -1,8 +1,11 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { generateKeyPair, getAddressFromPublicKey, signBytes } from '@solana/kit';
 import { buildSignedMessage, verifySignedMessage } from '@voxsol/solana/message';
 import { describe, expect, it } from 'vitest';
 import { base58Of, signatureBytesOf } from '@/features/signing/wire-fields';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
+import { LEGAL_DIRECTORY } from '@/features/legal/document';
 import {
   CURRENT_PRIVACY_VERSION,
   CURRENT_TERMS_VERSION,
@@ -92,7 +95,16 @@ describe('POST /api/onboarding', () => {
     ]);
   });
 
-  it('pins the versions to the 12 December 2026 drafts (deletion, PublicNode, connected apps)', () => {
-    expect([CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION]).toEqual(['2026-12-12', '2026-12-12']);
+  /**
+   * The privacy notice changed on 14 and 15 December while people went on
+   * signing the version of the 12th. Now a new date without a new version fails.
+   */
+  it.each([
+    ['terms', CURRENT_TERMS_VERSION],
+    ['privacy', CURRENT_PRIVACY_VERSION],
+  ])('asks people to sign the %s as last updated', async (name, version) => {
+    const text = await readFile(join(LEGAL_DIRECTORY, `${name}.en.md`), 'utf8');
+    const day = /^Last updated: (\d{1,2}) December 2026$/m.exec(text)?.[1];
+    expect(version).toBe(`2026-12-${day?.padStart(2, '0') ?? 'no date'}`);
   });
 });

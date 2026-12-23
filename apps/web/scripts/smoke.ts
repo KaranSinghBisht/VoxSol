@@ -48,6 +48,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -472,17 +473,25 @@ function expectType(response: Response, type: string): string[] {
 }
 
 /**
- * A legal page: the document's own heading, and the beta draft notice with its
- * date, in the page's language. (The notice and the heading come from the
- * message files and content/legal.)
+ * A legal page: the document's own heading, the beta draft notice in the
+ * page's language, and the day this checkout's document was last updated, so
+ * a deployment still serving an older text fails. (The disclaimer has no day.)
  */
 function legalPage(path: string, heading: string, notice: string): Check {
-  return page(path, 200, [`<h1`, heading, notice]);
+  return page(path, 200, [`<h1`, heading, notice, ...lastUpdated(path)]);
 }
 
-const EN_NOTICE =
-  'beta draft dated 2 December 2026. It is still under legal review and may change. It describes VoxSol as planned for the beta';
-const HI_NOTICE = '2 दिसंबर 2026 का बीटा ड्राफ़्ट है';
+function lastUpdated(path: string): string[] {
+  const [, locale, name] = path.split('/');
+  if (name === 'disclaimer') return [];
+  const file = join(APP_DIR, 'content', 'legal', `${String(name)}.${String(locale)}.md`);
+  const line = /^(Last updated|अंतिम अपडेट): .*2026$/m.exec(readFileSync(file, 'utf8'));
+  if (line === null) throw new Error(`${file} does not say when it was last updated`);
+  return [line[0]];
+}
+
+const EN_NOTICE = 'This is a beta draft. It has not had its final legal review, and it may change.';
+const HI_NOTICE = 'यह बीटा का ड्राफ़्ट है। इसकी अंतिम कानूनी समीक्षा अभी नहीं हुई है';
 
 /** The legal documents the pages read at request time, which a serverless function needs traced. */
 const LEGAL_FILES = ['terms', 'privacy', 'disclaimer'].flatMap((name) =>

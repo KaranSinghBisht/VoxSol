@@ -1,6 +1,6 @@
 # VoxSol Terms of Service
 
-Last updated: 12 December 2026
+Last updated: 24 December 2026
 
 These Terms govern your use of VoxSol at voxsol.app (the "Service"). By signing in, you agree to them. If you do not agree, do not use VoxSol.
 
@@ -33,7 +33,7 @@ VoxSol gives no investment, tax, legal or financial advice. Prices, previews and
 ## 5. The AI assistant can be wrong
 
 - The assistant can mishear you or misunderstand you.
-- Speech goes to Sarvam AI for transcription and voice. The text goes to Claude (run on Amazon Bedrock), which turns it into a structured command.
+- Speech goes to Sarvam AI for transcription and voice. VoxSol's own rules turn the words into a command. When the rules cannot read them, the words go to an AI model run by Sarvam AI, which suggests what you meant, and VoxSol asks you before it goes further.
 - The AI can propose actions. It cannot decide what is signed. Every transaction is simulated, and the simulated preview decides what you approve.
 - Voice alone never approves anything. You approve with your passkey, or with a tap for the AI allowance (section 7).
 - Read the preview. If it does not match what you wanted, do not approve it.
@@ -50,14 +50,15 @@ During the beta:
 
 ## 7. The AI allowance
 
-The AI allowance is optional. It is a separate wallet (a Swig smart wallet on Solana) with daily and monthly spending caps enforced on-chain.
+The AI allowance is optional. It is a separate wallet (a Swig smart wallet on Solana) with a daily spending cap and a cap on the total, both enforced on-chain.
 
 - You choose how much to put in it.
 - Its key stays on your device. We do not hold it.
 - The AI can spend from it only after your tap, and only within the caps and the roles you set up (swaps through Jupiter, and payments to your saved contacts).
 - Anything outside the allowance needs your passkey from your main wallet.
-- To stop it, tap "Stop AI". This deletes the device key. Your passkey then removes the AI's on-chain roles. You can do this from any device you sign in on.
-- Until the roles are removed on-chain, the caps still apply. A lost or stolen device can spend up to the caps until you stop it. Stop AI as soon as you notice.
+- To stop it, use the Stop button on the allowance on Home. Your passkey removes the AI's on-chain roles, and its key is then deleted from that device. You can do this from any device you sign in on. A key left on another device can then no longer spend.
+- Until the roles are removed on-chain, the caps still apply. A lost or stolen device can spend up to the caps until you stop it. Stop the AI as soon as you notice.
+- When Swig updates its program on Solana, VoxSol refuses to set up or spend from an allowance until it has checked the new version. You can still stop the AI and bring your money home.
 - Keep only an amount you can afford to lose in the allowance.
 
 ## 8. Connected apps, including Claude
@@ -71,7 +72,7 @@ You can connect VoxSol to Claude as a custom connector (MCP, with OAuth).
 
 ## 9. Third-party services
 
-VoxSol depends on services we do not control, including Privy, Google, Sarvam AI, Amazon Web Services, Helius, PublicNode, Jupiter, Supabase, Vercel, Cloudflare, Upstash and Sentry, and the Solana network itself. They can fail, change, be attacked or stop. Their own terms apply when you use them. We are not responsible for them. See the Privacy Notice for how data flows to them.
+VoxSol depends on services we do not control, including Privy, Google, Sarvam AI, Helius, PublicNode, Jupiter, Swig, Supabase, Vercel and Cloudflare, and the Solana network itself. They can fail, change, be attacked or stop. Their own terms apply when you use them. We are not responsible for them. See the Privacy Notice for how data flows to them.
 
 ## 10. Who can use VoxSol
 
@@ -79,7 +80,7 @@ You must:
 
 - be 18 or older;
 - live in India;
-- have an invite code during the beta;
+- be invited, during the beta;
 - not be in, or sign up from, a comprehensively sanctioned region (currently Cuba, Iran, North Korea, Syria, and the Crimea, Donetsk and Luhansk regions of Ukraine); and
 - not be on a sanctions list.
 

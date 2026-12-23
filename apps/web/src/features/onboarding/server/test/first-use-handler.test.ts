@@ -15,7 +15,7 @@ import {
   type TestDatabase,
 } from '@/server/test/support/test-database';
 import { onboardedUser, throwawayWallet } from '@/server/test/support/test-wallet';
-import { ONBOARDING_ERRORS } from '../../contract';
+import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION, ONBOARDING_ERRORS } from '../../contract';
 import { firstUseSetup, statement, stored } from './first-use-helpers';
 
 let database: TestDatabase;
@@ -48,7 +48,10 @@ describe('POST /api/onboarding: a valid statement', () => {
     const { user, statements } = await stored(database.app, privyUserId);
     expect(user.walletAddress).toBe(wallet.address);
     expect(user.adultConfirmedAt).toBeInstanceOf(Date);
-    expect([user.termsVersion, user.privacyVersion]).toEqual(['2026-12-12', '2026-12-12']);
+    expect([user.termsVersion, user.privacyVersion]).toEqual([
+      CURRENT_TERMS_VERSION,
+      CURRENT_PRIVACY_VERSION,
+    ]);
     expect(statements).toEqual([{ wallet_address: wallet.address, signature: body.signature }]);
     expect(await auditOf(database.app, user.id)).toEqual([
       {
@@ -56,8 +59,8 @@ describe('POST /api/onboarding: a valid statement', () => {
         data: {
           decision: 'stored',
           wallet: wallet.address,
-          termsVersion: '2026-12-12',
-          privacyVersion: '2026-12-12',
+          termsVersion: CURRENT_TERMS_VERSION,
+          privacyVersion: CURRENT_PRIVACY_VERSION,
           signedAt: body.signedAt,
           signature: body.signature,
           screening: 'clear',
