@@ -27,7 +27,7 @@ function solText(lamports: bigint): string {
 
 function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
-    <div className="flex flex-col">
+    <div>
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd>{children}</dd>
     </div>
@@ -72,7 +72,7 @@ function SendDetails({ send }: { readonly send: PreparedSend }) {
   const deposit = preview.diff.accountDeposit;
   const mint = TOKENS[approval.token].mint;
   return (
-    <dl className="flex flex-col gap-2">
+    <dl className="facts">
       <Row label={t('sendsExactly')}>{formatTokenAmount({ mint, baseUnits: approval.amount })}</Row>
       <TypedRows send={send} />
       <Row label={t('recipient')}>{choice.contact.name}</Row>
@@ -88,7 +88,7 @@ function SendDetails({ send }: { readonly send: PreparedSend }) {
           {solText(deposit.lamports)}
         </Row>
       )}
-      <p className="text-sm text-muted-foreground">{t('estimateNote')}</p>
+      <p className="pt-3 text-sm text-muted-foreground">{t('estimateNote')}</p>
     </dl>
   );
 }

@@ -1,11 +1,13 @@
 'use client';
 
-import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
+import type { TokenSymbol } from '@voxsol/intents/tokens';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { OfferStatus } from '@/features/allowance/spend/offer-props';
 import type { CurrencyCode } from '@/features/portfolio/currencies';
-import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { Select } from '@/ui/select/select';
+import { AMOUNT_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { TOKEN_OPTIONS } from '@/ui/token-options';
 import type { SendChoice } from './approval';
 import type { PayableContact } from './command';
 import { formChoice, unitsOffered, type AmountUnit } from './form-choice';
@@ -141,69 +143,66 @@ interface ContactSelectProps {
 
 function ContactSelect({ form, contacts }: ContactSelectProps) {
   const t = useTranslations('Send');
-  const missing = form.contact < 0;
   return (
-    <>
-      <Select
-        id={useId()}
-        label={t('contactLabel')}
-        value={missing ? '' : String(form.contact)}
-        onChange={(next) => {
-          if (next !== '') form.setContact(Number(next));
-        }}
-      >
-        {missing && <option value="">{t('contactLabel')}</option>}
-        {contacts.map((each, index) => (
-          <option key={`${each.name} ${each.address}`} value={index}>
-            {each.name}
-          </option>
-        ))}
-      </Select>
-      {missing && form.problem === 'contact' && <p role="alert">{t('contactProblem')}</p>}
-    </>
+    <div className="flex flex-col gap-1">
+      <Labelled label={t('contactLabel')}>
+        {(id) => (
+          <Select
+            id={id}
+            label={t('contactLabel')}
+            placeholder={t('contactLabel')}
+            value={form.contact < 0 ? '' : String(form.contact)}
+            options={contacts.map((each, index) => ({ value: String(index), label: each.name }))}
+            onChange={(next) => {
+              form.setContact(Number(next));
+            }}
+          />
+        )}
+      </Labelled>
+      {form.contact < 0 && form.problem === 'contact' && (
+        <p role="alert">{t('contactProblem')}</p>
+      )}
+    </div>
   );
 }
 
 function TokenSelect({ form }: { readonly form: ReturnType<typeof bind> }) {
   const t = useTranslations('Send');
   return (
-    <Select
-      id={useId()}
-      label={t('tokenLabel')}
-      value={form.token}
-      onChange={(next) => {
-        form.setToken(TOKEN_SYMBOLS.find((symbol) => symbol === next) ?? 'USDC');
-      }}
-    >
-      {TOKEN_SYMBOLS.map((symbol) => (
-        <option key={symbol}>{symbol}</option>
-      ))}
-    </Select>
+    <Labelled label={t('tokenLabel')}>
+      {(id) => (
+        <Select
+          id={id}
+          label={t('tokenLabel')}
+          value={form.token}
+          options={TOKEN_OPTIONS}
+          onChange={form.setToken}
+        />
+      )}
+    </Labelled>
   );
 }
 
 /** The amount's unit, when the display currency offers one besides the token. */
 function UnitSelect({ form }: { readonly form: ReturnType<typeof bind> }) {
   const t = useTranslations('Send');
-  const id = useId();
   if (form.units.length < 2) return null;
   const label = (each: AmountUnit) =>
     each === 'token' ? form.token : each === 'inr' ? t('unitInr') : t('unitUsd');
   return (
-    <Select
-      id={id}
-      label={t('unitLabel')}
-      value={form.unit}
-      onChange={(next) => {
-        form.setUnit(form.units.find((each) => each === next) ?? 'token');
-      }}
-    >
-      {form.units.map((each) => (
-        <option key={each} value={each}>
-          {label(each)}
-        </option>
-      ))}
-    </Select>
+    <Labelled label={t('unitLabel')}>
+      {(id) => (
+        <Select
+          id={id}
+          label={t('unitLabel')}
+          look="tall"
+          align="end"
+          value={form.unit}
+          options={form.units.map((each) => ({ value: each, label: label(each) }))}
+          onChange={form.setUnit}
+        />
+      )}
+    </Labelled>
   );
 }
 
@@ -219,16 +218,22 @@ export function SendForm(props: SendFormProps) {
       onSubmit={form.submit}
       noValidate
     >
-      <ContactSelect form={form} contacts={props.contacts} />
-      <TokenSelect form={form} />
-      <AmountField
-        value={form.value}
-        problem={form.problem === 'amount'}
-        token={form.token}
-        currencyOffered={form.units.length > 1}
-        onChange={form.setValue}
-      />
-      <UnitSelect form={form} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <ContactSelect form={form} contacts={props.contacts} />
+        <TokenSelect form={form} />
+      </div>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <AmountField
+            value={form.value}
+            problem={form.problem === 'amount'}
+            token={form.token}
+            currencyOffered={form.units.length > 1}
+            onChange={form.setValue}
+          />
+        </div>
+        <UnitSelect form={form} />
+      </div>
       {props.allowance?.(formDraft(props, form))}
       <MainSubmit main={props.main ?? 'lead'} />
     </form>
@@ -283,9 +288,10 @@ function AmountField({ value, problem, token, currencyOffered, onChange }: Amoun
       <label htmlFor={id}>{t('amountLabel')}</label>
       <input
         id={id}
-        className={FIELD}
+        className={AMOUNT_FIELD}
         inputMode="decimal"
         autoComplete="off"
+        placeholder="0.00"
         value={value}
         aria-invalid={problem}
         aria-describedby={currencyOffered ? hint : undefined}
@@ -303,28 +309,13 @@ function AmountField({ value, problem, token, currencyOffered, onChange }: Amoun
   );
 }
 
-interface SelectProps {
-  readonly id: string;
-  readonly label: string;
-  readonly value: string;
-  readonly onChange: (value: string) => void;
-  readonly children: ReactNode;
-}
-
-function Select({ id, label, value, onChange, children }: SelectProps) {
+/** A drop-down list under its visible name. */
+function Labelled(props: { readonly label: string; readonly children: (id: string) => ReactNode }) {
+  const id = useId();
   return (
     <div className={LABELLED}>
-      <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        className={FIELD}
-        value={value}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-      >
-        {children}
-      </select>
+      <label htmlFor={id}>{props.label}</label>
+      {props.children(id)}
     </div>
   );
 }

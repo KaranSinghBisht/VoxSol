@@ -1,9 +1,18 @@
-import { Anek_Devanagari, Anek_Latin } from 'next/font/google';
+import { Anek_Devanagari, Inter, Michroma } from 'next/font/google';
 
-// One family drawn for both scripts (Ek Type, Mumbai), so Hindi and English
-// on the same line match. Self-hosted at build time, so the CSP's
-// font-src 'self' is enough.
-const latin = Anek_Latin({ subsets: ['latin'], variable: '--font-latin', display: 'swap' });
+// Self-hosted at build time, so the CSP's font-src 'self' is enough.
+// - Inter: everything you read.
+// - Michroma: wide, squared letters for headings and the balance only. It
+//   has no Devanagari, so Hindi headings fall through to Anek Devanagari.
+// - Anek Devanagari: all Hindi.
+const inter = Inter({ subsets: ['latin'], variable: '--font-latin', display: 'swap' });
+
+const wide = Michroma({
+  subsets: ['latin'],
+  weight: '400',
+  variable: '--font-wide',
+  display: 'swap',
+});
 
 const devanagari = Anek_Devanagari({
   subsets: ['devanagari'],
@@ -11,5 +20,5 @@ const devanagari = Anek_Devanagari({
   display: 'swap',
 });
 
-/** Put on <html>; globals.css stacks the two. */
-export const fontVariables = `${latin.variable} ${devanagari.variable}`;
+/** Put on <html>; globals.css stacks them. */
+export const fontVariables = `${inter.variable} ${wide.variable} ${devanagari.variable}`;

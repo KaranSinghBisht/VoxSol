@@ -189,7 +189,9 @@ function SignedIn({ onSignInAgain }: { readonly onSignInAgain: () => Promise<voi
 
   return (
     <>
-      <h2 className="text-xl font-bold">{tReceive('title')}</h2>
+      <h2 id="receive" tabIndex={-1} className="scroll-mt-6 wide text-xl leading-snug outline-none">
+        {tReceive('title')}
+      </h2>
       <WalletPanel user={user} />
       <SessionCheck session={session} onSignInAgain={onSignInAgain} />
       {signOutFailed && <p role="alert">{t('signOutFailed')}</p>}

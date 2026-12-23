@@ -1,11 +1,14 @@
 import type { Metadata, Viewport } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { headers } from 'next/headers';
 import { connection } from 'next/server';
 import { readPrivyPublicEnv } from '@/features/auth/public-env';
 import { SetupNotice } from '@/features/auth/setup-notice';
 import { ErrorReporting } from '@/observability/browser/error-reporting';
 import { readSentryConfig } from '@/observability/sentry-config';
+import { COUNTRY_HEADER } from '@/features/onboarding/served-region';
+import { countryOf, flagColours, flagVariables } from '@/theme/flag-colours';
 import { fontVariables } from '@/theme/fonts';
 import '../globals.css';
 
@@ -14,9 +17,9 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: 'cover',
   themeColor: [
-    // The header's peacock, as in globals.css.
-    { media: '(prefers-color-scheme: light)', color: '#0b5650' },
-    { media: '(prefers-color-scheme: dark)', color: '#0a433e' },
+    // The page's ground, as in globals.css.
+    { media: '(prefers-color-scheme: light)', color: '#eceeed' },
+    { media: '(prefers-color-scheme: dark)', color: '#0b0c0c' },
   ],
 };
 
@@ -43,11 +46,15 @@ export default async function LocaleLayout({ children }: LayoutProps<'/[locale]'
   // The same for Sentry. The browser learns only whether reporting is on
   // (the DSN stays here); without it, the browser never loads Sentry's SDK.
   const reporting = readSentryConfig(process.env) !== null;
+  // The wave, the glow and the logo wear the visitor's country's colours.
+  const country = countryOf((await headers()).get(COUNTRY_HEADER));
 
   return (
     <html
       lang={locale}
       className={fontVariables}
+      style={flagVariables(flagColours(country))}
+      data-country={country ?? undefined}
       data-error-reporting={reporting ? 'on' : undefined}
     >
       <body>

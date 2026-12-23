@@ -36,7 +36,14 @@ export interface HomeAccountProps {
 }
 
 /**
- * The account part of the home page. Privy is most of the page's
+ * The wallet's sign-in screen, a black panel: on a wide screen, the title
+ * and "Sign in" on the left, the picture on the right.
+ */
+const SIGN_IN_SCREEN =
+  'on-dark lit relative grid gap-10 overflow-hidden rounded-2xl px-5 pt-10 pb-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-x-12 lg:gap-y-8 lg:px-12 lg:pt-16 lg:pb-48 [&_section]:border-0 [&_section]:bg-transparent [&_section]:p-0';
+
+/**
+ * The account part of the wallet page. Privy is most of the page's
  * JavaScript, so a first visit gets "Sign in" without it: Privy loads, in
  * chunks of its own, when that is tapped, and its login opens as soon as it
  * is ready. A device that signed in before loads Privy at once, to show the
@@ -61,35 +68,72 @@ export function HomeAccount({
   const privy = usePrivyAccount(signedInBefore === true || requested);
   const signedOut = showsSignedOutContent({ signedInBefore, requested, privySignedIn });
 
+  const landing = signedOut || signedInBefore === null;
+
   return (
     <>
-      {(signedOut || signedInBefore === null) && hero}
-      {privy.status === 'ready' ? (
-        <privy.Account
-          appId={appId}
-          clientId={clientId}
-          rpcUrls={rpcUrls}
-          openLogin={requested}
-          inApp={inApp}
-          regionAllowed={regionAllowed}
-          onSignedInChange={setPrivySignedIn}
-        />
-      ) : (
-        <section className={CARD}>
-          <BeforePrivy
+      <div className={landing ? SIGN_IN_SCREEN : 'contents'}>
+        {landing && hero}
+        <div
+          className={`flex min-w-0 flex-col gap-8 ${landing ? 'relative z-10 max-w-md lg:col-start-1' : ''}`}
+        >
+          <AccountCard
+            appId={appId}
+            clientId={clientId}
+            rpcUrls={rpcUrls}
+            inApp={inApp}
+            regionAllowed={regionAllowed}
             signedInBefore={signedInBefore}
             requested={requested}
             privy={privy}
-            inApp={inApp}
-            regionAllowed={regionAllowed}
             onSignIn={() => {
               setRequested(true);
             }}
+            onSignedInChange={setPrivySignedIn}
           />
-        </section>
-      )}
-      {signedOut && signedOutContent}
+        </div>
+        {signedOut && (
+          <div className="lg:col-start-2 lg:row-span-2 lg:row-start-1">{signedOutContent}</div>
+        )}
+      </div>
     </>
+  );
+}
+
+interface AccountCardProps extends Omit<HomeAccountProps, 'hero' | 'signedOutContent'> {
+  readonly signedInBefore: boolean | null;
+  readonly requested: boolean;
+  readonly privy: PrivyAccountLoad;
+  readonly onSignIn: () => void;
+  readonly onSignedInChange: (signedIn: boolean) => void;
+}
+
+/** Privy's account once it has loaded, and until then "Sign in" or "Loading…". */
+function AccountCard({ privy, ...props }: AccountCardProps) {
+  if (privy.status === 'ready') {
+    return (
+      <privy.Account
+        appId={props.appId}
+        clientId={props.clientId}
+        rpcUrls={props.rpcUrls}
+        openLogin={props.requested}
+        inApp={props.inApp}
+        regionAllowed={props.regionAllowed}
+        onSignedInChange={props.onSignedInChange}
+      />
+    );
+  }
+  return (
+    <section className={CARD}>
+      <BeforePrivy
+        signedInBefore={props.signedInBefore}
+        requested={props.requested}
+        privy={privy}
+        inApp={props.inApp}
+        regionAllowed={props.regionAllowed}
+        onSignIn={props.onSignIn}
+      />
+    </section>
   );
 }
 

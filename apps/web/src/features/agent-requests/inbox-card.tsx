@@ -79,7 +79,7 @@ function InboxList({
   const pause = homePause(inbox.inbox.paused);
   return (
     <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="text-xl font-bold">
+      <h2 id={titleId} className="wide text-xl leading-snug">
         {t('label')}
       </h2>
       {pause !== null && (

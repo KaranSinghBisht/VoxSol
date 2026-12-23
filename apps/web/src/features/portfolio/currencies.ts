@@ -189,6 +189,28 @@ export function formatMoney(value: number, currency: CurrencyCode, uiLocale: Loc
   return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(value);
 }
 
+/** The same amount as formatMoney, split before the decimal sign so the paise or cents can be set smaller. */
+export function formatMoneyParts(
+  value: number,
+  currency: CurrencyCode,
+  uiLocale: Locale,
+): { readonly whole: string; readonly fraction: string } {
+  const locale = currency === 'INR' ? `${uiLocale}-IN` : uiLocale;
+  const parts = new Intl.NumberFormat(locale, { style: 'currency', currency }).formatToParts(value);
+  const decimal = parts.findIndex((part) => part.type === 'decimal');
+  if (decimal === -1) return { whole: parts.map((part) => part.value).join(''), fraction: '' };
+  return {
+    whole: parts
+      .slice(0, decimal)
+      .map((part) => part.value)
+      .join(''),
+    fraction: parts
+      .slice(decimal)
+      .map((part) => part.value)
+      .join(''),
+  };
+}
+
 export interface CurrencyOption {
   readonly code: CurrencyCode;
   /** The code and its name in the UI's language, such as "INR · Indian Rupee". */

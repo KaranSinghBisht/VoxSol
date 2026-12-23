@@ -23,6 +23,7 @@ import { OnboardingGate } from '@/features/onboarding/onboarding-gate';
 import { allowanceShown } from '@/features/allowance/enabled';
 import { scanOnPortfolio } from '@/features/allowance/exit/when-ready';
 import { PortfolioCard } from '@/features/portfolio/portfolio-card';
+import { QuickActions } from '@/features/portfolio/quick-actions';
 import { PortfolioElsewhere } from '@/features/portfolio/shared-portfolio';
 import { SetupCard } from '@/features/allowance/setup/entry';
 import {
@@ -243,6 +244,10 @@ interface AccountScreensProps {
   readonly onSection: (section: Section) => void;
 }
 
+/** Signed in: the sections in a sidebar on a wide screen, beside what the chosen one shows. */
+const SHELL =
+  'flex flex-col gap-8 lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start lg:gap-12';
+
 /** The section switch and the screen it currently shows. */
 function AccountScreens(props: AccountScreensProps) {
   return (
@@ -250,43 +255,61 @@ function AccountScreens(props: AccountScreensProps) {
       {props.signedIn && <DeletionBanner userId={props.userId} />}
       {props.signedIn && <SignatureSupportNotice />}
       <OnboardingGate active={props.signedIn}>
-        {props.canSwitch && (
-          <SectionSwitch
-            value={props.section}
-            voice={props.voice.status !== null}
-            onChange={props.onSection}
-          />
-        )}
-        {props.canSwitch && props.section === 'send' && (
-          <Suspense fallback={<SendLoading />}>
-            <SendSection slot={props.sendSlot} handoff={props.voice.handoff} />
-          </Suspense>
-        )}
-        {props.canSwitch && props.section === 'swap' && (
-          <Suspense fallback={<SendLoading />}>
-            <SwapSection slot={props.swapSlot} handoff={props.voice.handoff} />
-          </Suspense>
-        )}
-        {props.canSwitch && props.section === 'voice' && (
-          <VoiceSectionEntry voice={props.voice} userId={props.userId} wallet={props.wallet} />
-        )}
-        {props.canSwitch && props.section === 'activity' && <ActivitySection />}
-        {props.canSwitch && props.section === 'contacts' && <ContactsSection />}
-        {(!props.canSwitch || props.section === 'home') && (
-          <HomeCards
-            session={props.session}
-            signedIn={props.signedIn}
-            ask={homeAsk(props)}
-            wallet={props.wallet}
-            openSend={props.voice.openSend}
-            openSwap={props.voice.openSwap}
-          />
-        )}
-        {props.canSwitch && props.wallet !== null && (
-          <UnderEverySection section={props.section} userId={props.userId} wallet={props.wallet} />
-        )}
+        {/* The wrappers stay put across sign-in and sign-out, so nothing below remounts. */}
+        <div className={props.canSwitch ? SHELL : 'flex flex-col gap-8'}>
+          {props.canSwitch && (
+            <SectionSwitch
+              value={props.section}
+              voice={props.voice.status !== null}
+              onChange={props.onSection}
+            />
+          )}
+          <div className="flex min-w-0 flex-col gap-8">
+            <SectionScreen {...props} />
+            {props.canSwitch && props.wallet !== null && (
+              <UnderEverySection
+                section={props.section}
+                userId={props.userId}
+                wallet={props.wallet}
+              />
+            )}
+          </div>
+        </div>
       </OnboardingGate>
     </VoiceStatusProvider>
+  );
+}
+
+/** The section the switch has chosen, or the home cards. */
+function SectionScreen(props: AccountScreensProps) {
+  return (
+    <>
+      {props.canSwitch && props.section === 'send' && (
+        <Suspense fallback={<SendLoading />}>
+          <SendSection slot={props.sendSlot} handoff={props.voice.handoff} />
+        </Suspense>
+      )}
+      {props.canSwitch && props.section === 'swap' && (
+        <Suspense fallback={<SendLoading />}>
+          <SwapSection slot={props.swapSlot} handoff={props.voice.handoff} />
+        </Suspense>
+      )}
+      {props.canSwitch && props.section === 'voice' && (
+        <VoiceSectionEntry voice={props.voice} userId={props.userId} wallet={props.wallet} />
+      )}
+      {props.canSwitch && props.section === 'activity' && <ActivitySection />}
+      {props.canSwitch && props.section === 'contacts' && <ContactsSection />}
+      {(!props.canSwitch || props.section === 'home') && (
+        <HomeCards
+          session={props.session}
+          signedIn={props.signedIn}
+          ask={homeAsk(props)}
+          wallet={props.wallet}
+          openSend={props.voice.openSend}
+          openSwap={props.voice.openSwap}
+        />
+      )}
+    </>
   );
 }
 
@@ -301,6 +324,10 @@ function homeAsk(props: AccountScreensProps) {
     openSwap: props.voice.openSwap,
   };
 }
+
+/** Two columns on a wide screen, signed in only: signed out, "Sign in" keeps the full width. */
+const HOME_GRID =
+  'flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start';
 
 function HomeCards({
   session,
@@ -323,23 +350,30 @@ function HomeCards({
   readonly openSend: VoiceEntry['openSend'];
   readonly openSwap: VoiceEntry['openSwap'];
 }) {
+  // A phone shows these in one column, in this order. A wide screen puts
+  // the money and what to do with it on the left, the wallet's other
+  // business on the right; each column keeps the same order.
   return (
-    <>
-      <PortfolioCard />
-      <InboxCard wallet={wallet} openSend={openSend} openSwap={openSwap} />
-      {allowanceShown() && ask !== null && <SetupCard userId={ask.userId} wallet={ask.wallet} />}
-      {ask !== null && (
-        <AskCard
-          userId={ask.userId}
-          wallet={ask.wallet}
-          handoff={ask.handoff}
-          openSend={ask.openSend}
-          openSwap={ask.openSwap}
-        />
-      )}
-      <SessionPanel {...session} />
-      <SafetyChecklist />
-      {signedIn && <ConnectedAppsCard />}
-    </>
+    <div className={signedIn ? HOME_GRID : 'flex flex-col gap-8'}>
+      <div className="flex min-w-0 flex-col gap-8 empty:hidden">
+        <PortfolioCard actions={<QuickActions openSend={openSend} openSwap={openSwap} />} />
+        <InboxCard wallet={wallet} openSend={openSend} openSwap={openSwap} />
+        {ask !== null && (
+          <AskCard
+            userId={ask.userId}
+            wallet={ask.wallet}
+            handoff={ask.handoff}
+            openSend={ask.openSend}
+            openSwap={ask.openSwap}
+          />
+        )}
+      </div>
+      <div className="flex min-w-0 flex-col gap-8">
+        {allowanceShown() && ask !== null && <SetupCard userId={ask.userId} wallet={ask.wallet} />}
+        <SessionPanel {...session} />
+        <SafetyChecklist />
+        {signedIn && <ConnectedAppsCard />}
+      </div>
+    </div>
   );
 }

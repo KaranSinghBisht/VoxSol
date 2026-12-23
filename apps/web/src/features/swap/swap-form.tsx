@@ -1,11 +1,13 @@
 'use client';
 
 import { DecimalAmount } from '@voxsol/intents';
-import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
+import type { TokenSymbol } from '@voxsol/intents/tokens';
 import { useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode } from 'react';
 import type { MainButton } from '@/features/send/send-form';
-import { FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { Select } from '@/ui/select/select';
+import { AMOUNT_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { TOKEN_OPTIONS } from '@/ui/token-options';
 import type { SwapChoice } from './approval';
 import { swapUnitAccepted, swapUnits } from './swap-units';
 
@@ -34,21 +36,13 @@ function TokenSelect(props: {
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id}>{props.label}</label>
-      <select
+      <Select
         id={id}
-        className={FIELD}
+        label={props.label}
         value={props.value}
-        onChange={(event) => {
-          const token = TOKEN_SYMBOLS.find((each) => each === event.target.value);
-          if (token !== undefined) props.onChange(token);
-        }}
-      >
-        {TOKEN_SYMBOLS.map((token) => (
-          <option key={token} value={token}>
-            {token}
-          </option>
-        ))}
-      </select>
+        options={TOKEN_OPTIONS}
+        onChange={props.onChange}
+      />
     </div>
   );
 }
@@ -73,9 +67,10 @@ function AmountFields({ from, value, unit, units, onValue, onUnit }: AmountProps
         <label htmlFor={amountId}>{t('amountLabel')}</label>
         <input
           id={amountId}
-          className={FIELD}
+          className={AMOUNT_FIELD}
           inputMode="decimal"
           autoComplete="off"
+          placeholder="0.00"
           value={value}
           onChange={(event) => {
             onValue(event.target.value.trim());
@@ -84,20 +79,18 @@ function AmountFields({ from, value, unit, units, onValue, onUnit }: AmountProps
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={unitId}>{t('unitLabel')}</label>
-        <select
+        <Select
           id={unitId}
-          className={FIELD}
+          label={t('unitLabel')}
+          look="tall"
+          align="end"
           value={unit}
-          onChange={(event) => {
-            onUnit(units.find((each) => each === event.target.value) ?? 'token');
-          }}
-        >
-          {units.map((each) => (
-            <option key={each} value={each}>
-              {each === 'token' ? from : t(each === 'inr' ? 'unitInr' : 'unitUsd')}
-            </option>
-          ))}
-        </select>
+          options={units.map((each) => ({
+            value: each,
+            label: each === 'token' ? from : t(each === 'inr' ? 'unitInr' : 'unitUsd'),
+          }))}
+          onChange={onUnit}
+        />
       </div>
     </div>
   );
@@ -160,22 +153,24 @@ function SwapFields({
   const { from, to, value, unit, problem, units, shownUnit } = draft;
   return (
     <>
-      <TokenSelect
-        label={t('fromLabel')}
-        value={from}
-        onChange={(token) => {
-          draft.setFrom(token);
-          onEdit?.(edited(token, to, value, unit, pinnedUnit));
-        }}
-      />
-      <TokenSelect
-        label={t('toLabel')}
-        value={to}
-        onChange={(token) => {
-          draft.setTo(token);
-          onEdit?.(edited(from, token, value, unit, pinnedUnit));
-        }}
-      />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TokenSelect
+          label={t('fromLabel')}
+          value={from}
+          onChange={(token) => {
+            draft.setFrom(token);
+            onEdit?.(edited(token, to, value, unit, pinnedUnit));
+          }}
+        />
+        <TokenSelect
+          label={t('toLabel')}
+          value={to}
+          onChange={(token) => {
+            draft.setTo(token);
+            onEdit?.(edited(from, token, value, unit, pinnedUnit));
+          }}
+        />
+      </div>
       <AmountFields
         from={from}
         value={value}

@@ -65,7 +65,7 @@ function WhatItReads({ screen }: { readonly screen: ConsentScreen }) {
   const client = screen.client.name;
   return (
     <>
-      <h2 className="text-xl font-bold">{t('canRead', { client })}</h2>
+      <h2 className="wide text-xl leading-snug">{t('canRead', { client })}</h2>
       <ul className="list-disc pl-5">
         {READ_ITEMS.map((item) => (
           <li key={item}>{t(item)}</li>

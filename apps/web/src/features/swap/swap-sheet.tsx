@@ -14,7 +14,7 @@ export type SwapSheetState = Extract<SwapState, { phase: 'ready' | 'refreshing' 
 
 function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
   return (
-    <div className="flex flex-col">
+    <div>
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd>{children}</dd>
     </div>
@@ -64,7 +64,7 @@ function SwapDetails({ swap }: { readonly swap: PreparedSwap }) {
   const deposit = preview.diff.accountDeposit;
   const solInvolved = approval.input.token === 'SOL' || approval.output.token === 'SOL';
   return (
-    <dl className="flex flex-col gap-2">
+    <dl className="facts">
       <Row label={t('givesExactly')}>
         {formatTokenAmount({ mint: inMint, baseUnits: approval.input.maxAmount })}
       </Row>

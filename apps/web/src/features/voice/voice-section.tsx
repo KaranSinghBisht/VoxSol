@@ -1,7 +1,8 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { CARD } from '@/ui/styles';
+import { DotField } from '@/ui/dot-field';
+import { CARD, ON_FIELD } from '@/ui/styles';
 import type { AskPlace } from '@/features/ask/ask-outcome';
 import type { VoiceStatus } from './contract';
 import { ExamplePreview } from './example-preview';
@@ -24,10 +25,17 @@ function Talking({ place }: Pick<VoiceSectionProps, 'place'>) {
   const { state } = talk;
   return (
     <>
-      <p className={NOTE}>{t('micNote')}</p>
-      <TalkButton talk={talk} />
+      <div className={`${ON_FIELD} relative items-center gap-4 overflow-hidden pt-8 pb-28`}>
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-28">
+          <DotField reach={0.92} />
+        </div>
+        <div className="relative flex flex-col items-center gap-4">
+          <TalkButton talk={talk} />
+          {state.phase === 'failed' && <p role="status">{t(`failed.${state.reason}`)}</p>}
+          <p className={`${NOTE} max-w-[44ch] text-center`}>{t('micNote')}</p>
+        </div>
+      </div>
       {state.phase === 'heard' && <HeardCommand answer={state.answer} place={place} />}
-      {state.phase === 'failed' && <p role="status">{t(`failed.${state.reason}`)}</p>}
     </>
   );
 }
@@ -43,7 +51,7 @@ export function VoiceSection({ state, place }: VoiceSectionProps) {
   const t = useTranslations('Voice');
   return (
     <section className={CARD} aria-labelledby="voice-title">
-      <h2 id="voice-title" className="text-xl font-bold">
+      <h2 id="voice-title" className="wide text-xl leading-snug">
         {t('title')}
       </h2>
       <p>{t('intro')}</p>

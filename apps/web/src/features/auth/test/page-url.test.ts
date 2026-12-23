@@ -12,6 +12,12 @@ describe('pageUrlOf', () => {
     expect(pageUrlOf('localhost:3000', 'http', 'en')).toBe('http://localhost:3000/en');
   });
 
+  it('adds the wallet page after the locale', () => {
+    expect(pageUrlOf('voxsol.example', 'https', 'en', '/wallet')).toBe(
+      'https://voxsol.example/en/wallet',
+    );
+  });
+
   it('allows a missing proto by using https, and refuses a missing or odd host', () => {
     expect(pageUrlOf('voxsol.example', null, 'en')).toBe('https://voxsol.example/en');
     expect(pageUrlOf(null, 'https', 'en')).toBeNull();

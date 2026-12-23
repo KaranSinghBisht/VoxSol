@@ -44,7 +44,7 @@ function Checklist({ user }: { readonly user: User }) {
 
   return (
     <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="text-xl font-bold">
+      <h2 id={titleId} className="wide text-xl leading-snug">
         {t('title')}
       </h2>
       <p className="text-muted-foreground">{complete ? t('allDone') : t('intro')}</p>

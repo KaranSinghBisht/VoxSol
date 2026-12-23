@@ -2,7 +2,8 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useId, useMemo } from 'react';
-import { currencyOptions, isSupportedCurrency, type CurrencyCode } from './currencies';
+import { Select } from '@/ui/select/select';
+import { currencyOptions, type CurrencyCode } from './currencies';
 
 interface CurrencySelectProps {
   readonly value: CurrencyCode;
@@ -14,28 +15,25 @@ export function CurrencySelect({ value, onChange }: CurrencySelectProps) {
   const t = useTranslations('Portfolio');
   const locale = useLocale();
   const id = useId();
-  const options = useMemo(() => currencyOptions(locale), [locale]);
+  const options = useMemo(
+    () => currencyOptions(locale).map((each) => ({ value: each.code, label: each.label })),
+    [locale],
+  );
 
   return (
-    <div className="flex items-center gap-3">
-      <label htmlFor={id} className="text-sm text-muted-foreground">
+    <div className="flex min-w-0 items-center gap-3">
+      <label htmlFor={id} className="sr-only">
         {t('currency')}
       </label>
-      <select
+      <Select
         id={id}
+        label={t('currency')}
+        look="pill"
+        align="end"
         value={value}
-        onChange={(event) => {
-          const next = event.target.value;
-          if (isSupportedCurrency(next)) onChange(next);
-        }}
-        className="min-h-11 min-w-0 rounded-xl border border-border bg-background px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
-        {options.map((option) => (
-          <option key={option.code} value={option.code}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+        options={options}
+        onChange={onChange}
+      />
     </div>
   );
 }

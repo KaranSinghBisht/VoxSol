@@ -1,47 +1,64 @@
 @import 'tailwindcss';
 
 /*
- * VoxSol's look: two dyes from an Indian cloth market on paper and ink.
+ * VoxSol's look: neutral paper and ink, with colour only where VoxSol's
+ * voice is. The voice's colours are Solana's gradient with India's saffron
+ * orange in place of its purple: orange, then blue, then green.
  *
- * - Mor, peacock green, is the ground your money and VoxSol's own words
- *   stand on (the on-field class below).
- * - Rani, pink, is only ever the voice: the line, the microphone, "Hear it".
+ * - Orange: anything that speaks or listens, and the dot on a button.
+ * - Green: only money that is about to move for good, or has: Approve, Sent.
+ * - The dotted voice line runs through orange, blue and green, always.
+ * - The dot wave and the logo's mark, both drawn only on black, run through
+ *   three colours of their own, --wave-1 to --wave-3, and a glow takes
+ *   --wave-glow. They start as orange, blue and green; the layout sets them
+ *   from the visitor's country (theme/flag-colours.ts). They are
+ *   decoration: nothing a person presses or decides by uses them.
  *
  * Change the values here, never in components.
  */
 :root {
   color-scheme: light dark;
-  --radius: 0.875rem;
-  --mor: #0b5650;
-  --background: #ffffff;
-  --foreground: #0f1716;
-  --card: #f5f9f8;
-  --card-foreground: #0f1716;
-  --primary: #0b5650;
-  --primary-foreground: #ffffff;
-  --voice: #d4226c;
-  --voice-foreground: #ffffff;
-  --muted: #edf4f2;
-  --muted-foreground: #4b5f5b;
-  --border: #d3dfdc;
-  --ring: #0b5650;
+  --radius: 0.75rem;
+  --orange: #ff7a1a;
+  --blue: #2e8bff;
+  --green: #14f195;
+  --wave-1: var(--orange);
+  --wave-2: var(--blue);
+  --wave-3: var(--green);
+  --wave-glow: var(--orange);
+  /* The pale centre of a light in the glow's colour. */
+  --glow-soft: color-mix(in oklab, var(--wave-glow) 55%, #fff);
+  /* Fine grey film grain, laid over a glow with the overlay blend. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n' color-interpolation-filters='sRGB' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='.18 0 0 0 .41 .18 0 0 0 .41 .18 0 0 0 .41 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --background: #eceeed;
+  --foreground: #0d0e0e;
+  --card: #f8f8f6;
+  --card-foreground: #0d0e0e;
+  --primary: #0d0e0e;
+  --primary-foreground: #f8f8f6;
+  --voice: var(--orange);
+  --voice-foreground: #1a0a00;
+  --go: var(--green);
+  --go-foreground: #02180e;
+  --muted: #dfe3e1;
+  --muted-foreground: #596260;
+  --border: #c4cbc8;
+  --ring: #ff7a1a;
+  --danger: #c4243d;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --mor: #0a433e;
-    --background: #000000;
-    --foreground: #f3f8f7;
-    --card: #0c1816;
-    --card-foreground: #f3f8f7;
-    --primary: #74dfce;
-    --primary-foreground: #00211d;
-    --voice: #ff7eb3;
-    --voice-foreground: #3b0019;
-    --muted: #11221f;
-    --muted-foreground: #a4b9b4;
-    --border: #253b37;
-    --ring: #74dfce;
+    --background: #0b0c0c;
+    --foreground: #f1f2f1;
+    --card: #151716;
+    --card-foreground: #f1f2f1;
+    --primary: #f1f2f1;
+    --primary-foreground: #0b0c0c;
+    --muted: #1f2321;
+    --muted-foreground: #9ba39f;
+    --border: #2d3230;
+    --danger: #ff7a8a;
   }
 }
 
@@ -54,10 +71,16 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-voice: var(--voice);
   --color-voice-foreground: var(--voice-foreground);
+  --color-go: var(--go);
+  --color-go-foreground: var(--go-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
   --color-ring: var(--ring);
+  --color-danger: var(--danger);
+  --color-orange: var(--orange);
+  --color-blue: var(--blue);
+  --color-green: var(--green);
   --radius-lg: var(--radius);
   --font-sans: var(--font-latin), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
 }
@@ -74,39 +97,193 @@
 }
 
 @layer components {
-  /* Peacock ground: the same names mean the same things, read against green. */
-  .on-field {
-    --background: var(--mor);
-    --foreground: #ffffff;
-    --card: color-mix(in oklab, #ffffff 10%, var(--mor));
-    --card-foreground: #ffffff;
-    --primary: #ffffff;
-    --primary-foreground: #06302c;
-    --voice: #ff7eb3;
-    --voice-foreground: #3b0019;
-    --muted: color-mix(in oklab, #ffffff 14%, var(--mor));
-    --muted-foreground: #d0e4e0;
-    --border: color-mix(in oklab, #ffffff 30%, var(--mor));
-    --ring: #ffffff;
+  /* A black panel: the same names mean the same things on it. */
+  .on-dark {
+    --background: #0d0e0e;
+    --foreground: #f1f2f1;
+    --card: #181a19;
+    --card-foreground: #f1f2f1;
+    --primary: #f1f2f1;
+    --primary-foreground: #0d0e0e;
+    --muted: #222624;
+    --muted-foreground: #9ba39f;
+    --border: #2f3432;
+    --danger: #ff9aa6;
     background-color: var(--background);
     color: var(--foreground);
   }
 
+  /* On a dark page a black panel would vanish: lift it and give it an edge. */
+  @media (prefers-color-scheme: dark) {
+    .on-dark {
+      --background: #141615;
+      --card: #1c1f1d;
+      --muted: #262a28;
+      box-shadow: inset 0 0 0 1px #2a2e2c;
+    }
+  }
+
   /*
-   * The line VoxSol's words hang from, as Devanagari letters hang from
-   * theirs: straight when it is quiet, a wave while it speaks.
+   * A black panel lit from its top corner by the glow's colour. Each light
+   * fades in eased steps, because a gradient that runs straight from a
+   * colour to nothing shows its edge as a band; the grain on top breaks up
+   * the steps a dark gradient would otherwise show.
+   */
+  .lit {
+    background-image:
+      var(--grain),
+      radial-gradient(
+        18% 26% at 100% 0%,
+        color-mix(in oklab, var(--glow-soft) 30%, transparent) 0%,
+        color-mix(in oklab, var(--glow-soft) 24%, transparent) 15%,
+        color-mix(in oklab, var(--glow-soft) 17.7%, transparent) 30%,
+        color-mix(in oklab, var(--glow-soft) 12%, transparent) 45%,
+        color-mix(in oklab, var(--glow-soft) 7.8%, transparent) 58%,
+        color-mix(in oklab, var(--glow-soft) 4.5%, transparent) 70%,
+        color-mix(in oklab, var(--glow-soft) 2.2%, transparent) 80%,
+        color-mix(in oklab, var(--glow-soft) 0.8%, transparent) 90%,
+        transparent 100%
+      ),
+      radial-gradient(
+        62% 88% at 100% 0%,
+        color-mix(in oklab, var(--wave-glow) 40%, transparent) 0%,
+        color-mix(in oklab, var(--wave-glow) 32%, transparent) 15%,
+        color-mix(in oklab, var(--wave-glow) 23.6%, transparent) 30%,
+        color-mix(in oklab, var(--wave-glow) 16%, transparent) 45%,
+        color-mix(in oklab, var(--wave-glow) 10.4%, transparent) 58%,
+        color-mix(in oklab, var(--wave-glow) 6%, transparent) 70%,
+        color-mix(in oklab, var(--wave-glow) 3%, transparent) 80%,
+        color-mix(in oklab, var(--wave-glow) 1%, transparent) 90%,
+        transparent 100%
+      );
+    background-blend-mode: overlay, normal, normal;
+  }
+
+  /* The drop-down list opening (ui/select). */
+  @keyframes select-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+  }
+
+  /* The landing page's foot: its top edge steps down a third of the way across. */
+  .notch {
+    clip-path: polygon(0 0, 32% 0, calc(32% + 3.5rem) 3.5rem, 100% 3.5rem, 100% 100%, 0 100%);
+  }
+
+  /*
+   * The wallet's card: lit from its top corner by the glow's colour, with a
+   * paler centre, and from its bottom corner by the wave's second colour.
+   * The two lights sit apart, so their colours never mix into mud.
+   */
+  .glow-card {
+    background: var(--muted);
+    background:
+      var(--grain),
+      radial-gradient(
+        26% 38% at 100% 0%,
+        color-mix(in oklab, var(--glow-soft) 55%, transparent) 0%,
+        color-mix(in oklab, var(--glow-soft) 44%, transparent) 15%,
+        color-mix(in oklab, var(--glow-soft) 32.5%, transparent) 30%,
+        color-mix(in oklab, var(--glow-soft) 22%, transparent) 45%,
+        color-mix(in oklab, var(--glow-soft) 14.3%, transparent) 58%,
+        color-mix(in oklab, var(--glow-soft) 8.2%, transparent) 70%,
+        color-mix(in oklab, var(--glow-soft) 4.1%, transparent) 80%,
+        color-mix(in oklab, var(--glow-soft) 1.4%, transparent) 90%,
+        transparent 100%
+      ),
+      radial-gradient(
+        74% 104% at 100% 0%,
+        color-mix(in oklab, var(--wave-glow) 90%, transparent) 0%,
+        color-mix(in oklab, var(--wave-glow) 72%, transparent) 15%,
+        color-mix(in oklab, var(--wave-glow) 53.1%, transparent) 30%,
+        color-mix(in oklab, var(--wave-glow) 36%, transparent) 45%,
+        color-mix(in oklab, var(--wave-glow) 23.4%, transparent) 58%,
+        color-mix(in oklab, var(--wave-glow) 13.5%, transparent) 70%,
+        color-mix(in oklab, var(--wave-glow) 6.8%, transparent) 80%,
+        color-mix(in oklab, var(--wave-glow) 2.3%, transparent) 90%,
+        transparent 100%
+      ),
+      radial-gradient(
+        62% 84% at 112% 100%,
+        color-mix(in oklab, var(--wave-2) 45%, transparent) 0%,
+        color-mix(in oklab, var(--wave-2) 36%, transparent) 15%,
+        color-mix(in oklab, var(--wave-2) 26.6%, transparent) 30%,
+        color-mix(in oklab, var(--wave-2) 18%, transparent) 45%,
+        color-mix(in oklab, var(--wave-2) 11.7%, transparent) 58%,
+        color-mix(in oklab, var(--wave-2) 6.8%, transparent) 70%,
+        color-mix(in oklab, var(--wave-2) 3.4%, transparent) 80%,
+        color-mix(in oklab, var(--wave-2) 1.1%, transparent) 90%,
+        transparent 100%
+      ),
+      var(--muted);
+    background-blend-mode: overlay, normal, normal, normal, normal;
+  }
+
+  /* Headings and big numbers: wide and squared. Hindi keeps Anek's own shapes. */
+  .wide {
+    font-family: var(--font-wide), var(--font-latin), var(--font-devanagari), sans-serif;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+
+  :lang(hi) .wide,
+  .wide:lang(hi) {
+    font-family: var(--font-devanagari), var(--font-latin), sans-serif;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  /* Label and value rows, such as the details under an approval. */
+  .facts {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .facts > div {
+    display: grid;
+    gap: 0.125rem 1rem;
+    padding-block: 0.75rem;
+    border-top: 1px dashed var(--border);
+  }
+
+  .facts > div:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  @media (min-width: 40rem) {
+    .facts > div {
+      grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
+    }
+  }
+
+  .facts dt {
+    color: var(--muted-foreground);
+    font-size: 0.9375rem;
+  }
+
+  .facts dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /*
+   * The dotted line VoxSol's words hang from: straight when it is quiet, a
+   * wave while it speaks.
    */
   .voice-line {
     display: block;
     width: 100%;
     height: 1rem;
-    color: var(--voice);
   }
 
   .voice-line path {
     fill: none;
-    stroke: currentColor;
-    stroke-width: 5px;
+    stroke-width: 3.5px;
+    stroke-linecap: round;
+    stroke-dasharray: 0 7;
     transform: scaleY(0.001);
     transform-origin: 0 8px;
     transition: transform 240ms ease-out;

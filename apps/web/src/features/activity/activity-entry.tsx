@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 import {
   exactAmount,
   feeInSol,
@@ -10,8 +11,20 @@ import {
   whenText,
 } from './activity-format';
 import type { ActivityRow } from './activity-view';
-import type { ActivityEntry } from './contract';
+import { AllowanceIcon, ReceiveIcon, SendIcon, SwapIcon } from '@/ui/icons';
+import type { ActivityEntry, EntryKind } from './contract';
 import type { CounterpartyLabel } from './counterparty';
+
+/** A picture of which way the money went. Decoration: the words beside it say so. */
+const KIND_ICONS: Readonly<Record<EntryKind, ReactNode>> = {
+  send: <SendIcon />,
+  outside: <SendIcon />,
+  receive: <ReceiveIcon />,
+  swap: <SwapIcon />,
+  between_wallets: <AllowanceIcon />,
+  allowance_send: <SendIcon />,
+  allowance_swap: <SwapIcon />,
+};
 
 /**
  * Who is on the other side: a contact by the name in the verified book,
@@ -86,20 +99,28 @@ export function ActivityItem({ row }: { readonly row: ActivityRow }) {
   const { entry } = row;
   const fee = feeInSol(entry, locale);
   return (
-    <li className="flex flex-col gap-1 border-t border-border pt-3 first:border-t-0 first:pt-0">
-      <p className="font-medium">{t(`kind.${titleKey(entry)}`)}</p>
-      <Counterparty entry={entry} label={row.counterparty} />
-      <Legs entry={entry} />
-      {fee !== null && <p className="text-sm text-muted-foreground">{t('fee', { fee })}</p>}
-      <p>{t(`status.${statusKey(entry)}`)}</p>
-      <p className="text-sm text-muted-foreground">
-        {entry.at === null ? (
-          t('timeUnknown')
-        ) : (
-          <time dateTime={entry.at}>{whenText(entry.at, locale)}</time>
-        )}
-      </p>
-      <Explorer link={row.link} />
+    <li className="flex gap-4 border-t border-dashed border-border pt-4 first:border-t-0 first:pt-0">
+      <span
+        aria-hidden="true"
+        className="flex size-11 shrink-0 items-center justify-center rounded-md bg-muted [&_svg]:size-5"
+      >
+        {KIND_ICONS[entry.kind]}
+      </span>
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="font-semibold">{t(`kind.${titleKey(entry)}`)}</p>
+        <Counterparty entry={entry} label={row.counterparty} />
+        <Legs entry={entry} />
+        {fee !== null && <p className="text-sm text-muted-foreground">{t('fee', { fee })}</p>}
+        <p>{t(`status.${statusKey(entry)}`)}</p>
+        <p className="text-sm text-muted-foreground">
+          {entry.at === null ? (
+            t('timeUnknown')
+          ) : (
+            <time dateTime={entry.at}>{whenText(entry.at, locale)}</time>
+          )}
+        </p>
+        <Explorer link={row.link} />
+      </div>
     </li>
   );
 }

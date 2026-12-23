@@ -69,3 +69,24 @@ export const StopIcon = () => (
     <rect x="6.5" y="6.5" width="11" height="11" rx="1.5" fill="currentColor" />
   </Icon>
 );
+
+export const CheckedIcon = () => (
+  <Icon>
+    <path d="M12 3 4.5 6v5.5c0 4.4 3.1 8.2 7.5 9.5 4.4-1.3 7.5-5.1 7.5-9.5V6z" />
+    <path d="m8.5 12 2.5 2.5 4.5-5" />
+  </Icon>
+);
+
+export const ReceiveIcon = () => (
+  <Icon>
+    <path d="M17 7 7 17M15 17H7V9" />
+  </Icon>
+);
+
+/** The AI allowance: a dial with a limit, as on the landing page's card. */
+export const AllowanceIcon = () => (
+  <Icon>
+    <path d="M4.5 17a7.5 7.5 0 0 1 15 0" />
+    <path d="m12 17 4-5.5" />
+  </Icon>
+);

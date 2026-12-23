@@ -50,26 +50,35 @@ function ContactRow({ entry, removal, signerStatus }: ContactRowProps) {
   const t = useTranslations('Contacts');
   const mine = isThisEntry(removal.state, entry);
   return (
-    <li className="flex flex-col gap-2 border-t border-border pt-3">
-      <p className="font-semibold">
-        {entry.name} <span className="font-mono font-normal">({shortAddress(entry.address)})</span>
-      </p>
-      <p className="font-mono text-sm break-all select-all">{entry.address}</p>
-      {entry.setAside !== null && <p role="note">{t(`setAside.${entry.setAside}`)}</p>}
-      {mine ? (
-        <RemoveConfirmation entry={entry} removal={removal} signerStatus={signerStatus} />
-      ) : (
-        <button
-          type="button"
-          className={`${SECONDARY_BUTTON} self-start`}
-          aria-label={t('removeLabel', { name: entry.name })}
-          onClick={() => {
-            removal.dispatch({ type: 'ask', entry });
-          }}
-        >
-          {t('remove')}
-        </button>
-      )}
+    <li className="flex gap-4 border-t border-dashed border-border pt-4">
+      <span
+        aria-hidden="true"
+        className="wide flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
+      >
+        {Array.from(entry.name)[0]?.toUpperCase()}
+      </span>
+      <div className="flex min-w-0 flex-col gap-2">
+        <p className="font-semibold">
+          {entry.name}{' '}
+          <span className="font-mono font-normal">({shortAddress(entry.address)})</span>
+        </p>
+        <p className="font-mono text-sm break-all select-all">{entry.address}</p>
+        {entry.setAside !== null && <p role="note">{t(`setAside.${entry.setAside}`)}</p>}
+        {mine ? (
+          <RemoveConfirmation entry={entry} removal={removal} signerStatus={signerStatus} />
+        ) : (
+          <button
+            type="button"
+            className={`${SECONDARY_BUTTON} self-start`}
+            aria-label={t('removeLabel', { name: entry.name })}
+            onClick={() => {
+              removal.dispatch({ type: 'ask', entry });
+            }}
+          >
+            {t('remove')}
+          </button>
+        )}
+      </div>
     </li>
   );
 }

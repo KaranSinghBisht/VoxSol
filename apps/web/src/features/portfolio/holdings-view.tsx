@@ -2,8 +2,11 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
+import { AllowanceIcon } from '@/ui/icons';
 import { TEXT_BUTTON } from '@/ui/styles';
-import { formatMoney, type CurrencyCode } from './currencies';
+import { TokenLogo } from '@/ui/token-logo';
+import { VoiceLine } from '@/ui/voice-line';
+import { formatMoney, formatMoneyParts, type CurrencyCode } from './currencies';
 import { describeChange, formatReadTime, formatTokenAmount, type ChangeDirection } from './display';
 import type { AllowanceHoldings, Holdings, TokenHolding } from './holdings';
 import type { PortfolioProblem } from './portfolio-view';
@@ -41,6 +44,7 @@ export function HoldingsView({
     <>
       <TotalValue holdings={holdings} empty={empty} />
       {empty && <p className="text-lg">{t('empty')}</p>}
+      <VoiceLine />
       <RefreshRow
         updatedAt={updatedAt}
         refreshing={refreshing}
@@ -72,26 +76,44 @@ export function TokenList({ holdings }: { readonly holdings: Holdings }) {
  */
 function TotalValue({ holdings, empty }: { readonly holdings: Holdings; readonly empty: boolean }) {
   const t = useTranslations('Portfolio');
-  const locale = useLocale();
   const { total, currency, change24hPct, partial, pricesUnavailable, allowance } = holdings;
 
   return (
     <div className="flex flex-col gap-1">
+      <p className="text-sm text-muted-foreground">
+        {t('total')}, {t(allowance.state === 'held' ? 'scopeWithAllowance' : 'scope')}
+      </p>
       {total === null ? (
         <p className="text-3xl font-bold">{t('priceUnavailable')}</p>
       ) : (
-        <p className="text-6xl leading-none font-bold tracking-tight break-all tabular-nums">
-          {formatMoney(total, currency, locale)}
-        </p>
+        <BigMoney value={total} currency={currency} />
       )}
-      <p className="mt-1 text-sm text-muted-foreground">
-        {t('total')}, {t(allowance.state === 'held' ? 'scopeWithAllowance' : 'scope')}
-      </p>
       {!empty && <ChangeLine changePct={change24hPct} />}
       {!empty && pricesUnavailable && <p className="text-sm">{t('pricesUnavailable')}</p>}
       {partial && total !== null && <p className="text-sm">{t('partial')}</p>}
       {allowance.state === 'unavailable' && <p className="text-sm">{t('allowanceUnavailable')}</p>}
     </div>
+  );
+}
+
+/** The total, large, with the paise or cents set smaller; read out whole. */
+function BigMoney({
+  value,
+  currency,
+}: {
+  readonly value: number;
+  readonly currency: CurrencyCode;
+}) {
+  const locale = useLocale();
+  const { whole, fraction } = formatMoneyParts(value, currency, locale);
+  return (
+    <p className="wide text-[clamp(2.4rem,6vw,3.75rem)] leading-[1.1] break-all">
+      <span className="sr-only">{formatMoney(value, currency, locale)}</span>
+      <span aria-hidden="true">
+        {whole}
+        <span className="text-[0.45em]">{fraction}</span>
+      </span>
+    </p>
   );
 }
 
@@ -110,7 +132,7 @@ function ChangeLine({ changePct }: { readonly changePct: number | null }) {
       : t(direction === 'up' ? 'changeUp' : 'changeDown', { percent });
 
   return (
-    <p className="text-lg font-medium">
+    <p className="font-medium">
       {direction !== 'flat' && <span aria-hidden="true">{CHANGE_SIGNS[direction]} </span>}
       {words}
     </p>
@@ -128,10 +150,13 @@ function TokenRow({
   const locale = useLocale();
 
   return (
-    <li className="flex items-center justify-between gap-3 py-3">
-      <div className="flex flex-col">
-        <span className="text-lg font-semibold">{token.symbol}</span>
-        <span className="text-sm text-muted-foreground">{TOKENS[token.symbol].name}</span>
+    <li className="flex items-center justify-between gap-3 py-4">
+      <div className="flex min-w-0 items-center gap-3">
+        <TokenLogo symbol={token.symbol} />
+        <div className="flex flex-col">
+          <span className="wide text-base">{token.symbol}</span>
+          <span className="text-sm text-muted-foreground">{TOKENS[token.symbol].name}</span>
+        </div>
       </div>
       <div className="flex min-w-0 flex-col items-end text-right">
         <span className="text-lg font-semibold tabular-nums">
@@ -159,10 +184,18 @@ function AllowanceRow({
   const locale = useLocale();
 
   return (
-    <li className="flex items-start justify-between gap-3 py-3">
-      <div className="flex flex-col">
-        <span className="text-lg font-semibold">{t('allowance')}</span>
-        <span className="text-sm text-muted-foreground">{t('allowanceApart')}</span>
+    <li className="flex items-start justify-between gap-3 py-4">
+      <div className="flex min-w-0 items-center gap-3">
+        <span
+          aria-hidden="true"
+          className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
+        >
+          <AllowanceIcon />
+        </span>
+        <div className="flex flex-col">
+          <span className="wide text-base">{t('allowance')}</span>
+          <span className="text-sm text-muted-foreground">{t('allowanceApart')}</span>
+        </div>
       </div>
       <div className="flex min-w-0 flex-col items-end text-right">
         <span className="text-lg font-semibold tabular-nums">
@@ -225,7 +258,7 @@ function RefreshRow({ updatedAt, refreshing, problem, onRefresh }: RefreshRowPro
   else if (problem === 'error') status = t('refreshFailed', { time });
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3">
+    <div className="flex flex-wrap items-center gap-x-3 [&_button]:text-sm">
       <p role="status" className={`text-sm ${problem === null ? 'text-muted-foreground' : ''}`}>
         {status}
       </p>

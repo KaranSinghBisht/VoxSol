@@ -27,7 +27,7 @@ export default async function ConnectRoute({ searchParams }: PageProps<'/[locale
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <header className="flex items-center justify-between">
-        <p className="text-xl font-bold tracking-tight">VoxSol</p>
+        <p className="wide text-xl leading-snug tracking-tight">VoxSol</p>
         <LanguageSwitch />
       </header>
       <main className="flex flex-1 flex-col justify-center gap-4 py-12">

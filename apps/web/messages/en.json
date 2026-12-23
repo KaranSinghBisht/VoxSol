@@ -16,7 +16,7 @@
     "play": "Hear it",
     "stop": "Stop",
     "noVoice": "This browser has no English voice to read this out, but the words are shown above.",
-    "browserVoice": "Spoken by your browser's voice. VoxSol's own voice comes with the voice feature."
+    "browserVoice": "Spoken by your browser's voice."
   },
   "Auth": {
     "betaLabel": "Invite-only beta",
@@ -1153,5 +1153,38 @@
     "notPersisted": "This browser has not promised to keep VoxSol's storage, so it may clear a key if VoxSol is not opened for a while.",
     "copy": "Copy the results",
     "copied": "Copied"
+  },
+  "Landing": {
+    "howTitle": "How a payment works",
+    "step1Title": "Say it or type it",
+    "step1": "In English, Hindi or Hinglish, the way you would tell a friend.",
+    "step2Title": "VoxSol checks it on Solana",
+    "step2": "Your phone tries the payment on the Solana network first and reads back exactly what would change, in rupees too.",
+    "step3Title": "Hear it, then approve",
+    "step3": "The check is read out in your language. Nothing moves until you approve it.",
+    "safeTitle": "Your money stays yours",
+    "safe1Title": "Only you can move it",
+    "safe1": "Your wallet's key stays with you. VoxSol's servers hold nothing that can move your money.",
+    "safe2Title": "Limits the AI cannot break",
+    "safe2": "Set aside a small allowance for the AI. Solana itself enforces its limits, and you can stop it at any time.",
+    "safe3Title": "No fees from VoxSol",
+    "safe3": "VoxSol adds nothing to a send or a swap. The network fee is shown before you approve.",
+    "openWallet": "Open wallet",
+    "beta": "Invite-only beta. Sign in with Google, email or a passkey.",
+    "navLabel": "On this page",
+    "navHow": "How it works",
+    "navExample": "Example",
+    "navSafe": "Safety",
+    "closeTitle": "Start with a small amount.",
+    "closeText": "Open your wallet, add a little money, and hear your first payment before you send it.",
+    "walletTitle": "Your wallet",
+    "walletText": "Sign in to see your money, send, swap and talk to VoxSol.",
+    "sent": "Sent",
+    "sentNote": "Only after you approved it.",
+    "listening": "Listening",
+    "reading": "Reading it out",
+    "stepsLabel": "A payment, step by step",
+    "flagText": "The wave wears your country's colours. Try another:",
+    "flagHouse": "VoxSol's own"
   }
 }

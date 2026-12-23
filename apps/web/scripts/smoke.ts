@@ -528,6 +528,8 @@ function legalTraces(): Check {
 const BASE_CHECKS: readonly Check[] = [
   page('/en', 200, ['href="/en/terms"', 'href="/en/privacy"', 'href="/en/disclaimer"']),
   page('/hi', 200, ['href="/hi/terms"', 'href="/hi/privacy"', 'href="/hi/disclaimer"']),
+  page('/en/wallet', 200, ['href="/en/terms"', 'href="/en/privacy"', 'href="/en/disclaimer"']),
+  page('/hi/wallet', 200, ['href="/hi/terms"', 'href="/hi/privacy"', 'href="/hi/disclaimer"']),
   legalPage('/en/terms', 'VoxSol Terms of Service', EN_NOTICE),
   legalPage('/hi/terms', 'VoxSol सेवा की शर्तें', HI_NOTICE),
   legalPage('/en/privacy', 'VoxSol Privacy Notice', EN_NOTICE),

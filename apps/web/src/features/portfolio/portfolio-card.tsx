@@ -2,11 +2,11 @@
 
 import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
 import { useSessionReports } from '@/features/auth/session-reports';
-import { ON_FIELD, SECONDARY_BUTTON } from '@/ui/styles';
-import { VoiceLine } from '@/ui/voice-line';
+import { SECONDARY_BUTTON } from '@/ui/styles';
+import type { CurrencyCode } from './currencies';
 import { CurrencySelect } from './currency-select';
 import { HoldingsView, TokenList } from './holdings-view';
 import type { PortfolioProblem, PortfolioView } from './portfolio-view';
@@ -19,35 +19,77 @@ import { useSharedPortfolio } from './shared-portfolio';
  * then, and after a refusal, the session panel says what is happening and
  * offers "Sign in again".
  */
-export function PortfolioCard() {
+export function PortfolioCard({ actions }: { readonly actions?: ReactNode }) {
   const { ready, authenticated, user } = usePrivy();
   const { refusedUserId } = useSessionReports();
   const wallet = findEmbeddedSolanaWallet(user);
   if (!ready || !authenticated || user === null || wallet === null) return null;
   if (refusedUserId === user.id) return null;
-  return <Portfolio userId={user.id} address={wallet.address} />;
+  return <Portfolio userId={user.id} address={wallet.address} actions={actions} />;
 }
 
-function Portfolio({ userId, address }: { readonly userId: string; readonly address: string }) {
-  const t = useTranslations('Portfolio');
-  const titleId = useId();
+interface PortfolioProps {
+  readonly userId: string;
+  readonly address: string;
+  readonly actions?: ReactNode;
+}
+
+function Portfolio({ userId, address, actions }: PortfolioProps) {
   const { view, refresh, currency, setCurrency } = useSharedPortfolio(userId, address);
 
   return (
-    <section aria-labelledby={titleId} className="flex flex-col gap-3">
-      <h2 id={titleId} className="sr-only">
-        {t('title')}
-      </h2>
-      <div className={`${ON_FIELD} pt-4 pb-6`}>
-        <VoiceLine />
-        <div className="flex flex-col gap-3">
-          <PortfolioBody view={view} onRefresh={refresh} />
-          <CurrencySelect value={currency} onChange={setCurrency} />
+    <PortfolioFrame
+      currency={currency}
+      onCurrency={setCurrency}
+      actions={actions}
+      list={
+        (view.state === 'ready' || view.state === 'refreshing') && (
+          <TokenList holdings={view.holdings} />
+        )
+      }
+    >
+      <PortfolioBody view={view} onRefresh={refresh} />
+    </PortfolioFrame>
+  );
+}
+
+interface PortfolioFrameProps {
+  readonly currency: CurrencyCode;
+  readonly onCurrency: (currency: CurrencyCode) => void;
+  /** What the card holds: the total, or why it is missing. */
+  readonly children: ReactNode;
+  /** Under the total: Send, Swap, Add money. */
+  readonly actions?: ReactNode;
+  /** On the black panel below: a row per token. */
+  readonly list: ReactNode;
+}
+
+/**
+ * The wallet's card: the total on paper lit from one corner, the quick
+ * actions under it, and the tokens on a black panel below.
+ */
+export function PortfolioFrame({
+  currency,
+  onCurrency,
+  children,
+  actions,
+  list,
+}: PortfolioFrameProps) {
+  const t = useTranslations('Portfolio');
+  const titleId = useId();
+  return (
+    <section aria-labelledby={titleId} className="flex flex-col overflow-hidden rounded-xl">
+      <div className="glow-card flex flex-col gap-6 p-5 lg:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id={titleId} className="font-medium">
+            {t('title')}
+          </h2>
+          <CurrencySelect value={currency} onChange={onCurrency} />
         </div>
+        <div className="flex flex-col gap-4">{children}</div>
+        {actions}
       </div>
-      {(view.state === 'ready' || view.state === 'refreshing') && (
-        <TokenList holdings={view.holdings} />
-      )}
+      <div className="on-dark px-5 py-1 empty:hidden lg:px-7">{list}</div>
     </section>
   );
 }

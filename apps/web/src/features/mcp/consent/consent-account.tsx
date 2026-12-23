@@ -98,7 +98,7 @@ export function Notice({ text, home = false }: { readonly text: string; readonly
     <section className={CARD}>
       <p role="alert">{text}</p>
       {home && (
-        <Link href="/" className={`${SECONDARY_BUTTON} self-start`}>
+        <Link href="/wallet" className={`${SECONDARY_BUTTON} self-start`}>
           {t('home')}
         </Link>
       )}
