@@ -2,6 +2,7 @@
 // back, and what comes of them. The real app, site and chain, with the phone's
 // microphone and the speech service stood in for.
 
+import { address } from '@solana/kit';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APPROVE, sheet } from '@/features/send/test/send-page';
 import type { Page } from '@/testing/open-page';
@@ -60,23 +61,36 @@ const TALK = 'Hold to talk, or tap';
 const PAY = 'Pay from my main wallet';
 const plans = () => person.wire.asked.filter((each) => each === 'POST /api/sends');
 
+/** What the way to the mic says in each language. */
+const ENGLISH = { total: 'Total value', tab: 'Talk to VoxSol', talk: TALK, send: 'Tap to send' };
+const HINDI = {
+  total: 'कुल मूल्य',
+  tab: 'VoxSol से बोलें',
+  talk: 'दबाकर बोलें, या एक बार टैप करें',
+  send: 'भेजने के लिए टैप करें',
+};
+
 /** Opens the voice card on a phone where the person speaks for two seconds. */
-async function talking(options: PhoneOptions = { hasSession: true, speaksFor: 2 }) {
+async function talking(
+  options: PhoneOptions = { hasSession: true, speaksFor: 2 },
+  locale: 'en' | 'hi' = 'en',
+) {
+  const { total, tab, talk } = locale === 'hi' ? HINDI : ENGLISH;
   const it = phone(options);
-  const page = await openApp();
-  await page.reads('Total value');
-  await page.until(() => page.buttons().includes('Talk to VoxSol'));
-  await page.press('Talk to VoxSol');
-  await page.until(() => page.buttons().includes(TALK));
+  const page = await openApp({ locale });
+  await page.reads(total);
+  await page.until(() => page.buttons().includes(tab));
+  await page.press(tab);
+  await page.until(() => page.buttons().includes(talk));
   return { page, it };
 }
 
 /** Taps, talks, and taps again. */
-async function say(page: Page, words: string): Promise<void> {
+async function say(page: Page, words: string, { talk, send } = ENGLISH): Promise<void> {
   says[asked] = words;
-  await page.press(TALK);
-  await page.until(() => page.buttons().includes('Tap to send'));
-  await page.press('Tap to send');
+  await page.press(talk);
+  await page.until(() => page.buttons().includes(send));
+  await page.press(send);
 }
 
 describe('talking', () => {
@@ -162,6 +176,88 @@ describe('talking', () => {
     await say(page, 'price of sol');
     await page.reads("That couldn't be turned into text. Please try again, or type it in Send.");
     expect(page.buttons()).toContain(TALK);
+  });
+});
+
+// The words are as Saaras writes them for the Hindi page: Hindi in Latin letters,
+// numbers as they were said (packages/commands/test/heard.ts).
+describe('talking in Hindi', () => {
+  const PAY_HINDI = 'मेरे मुख्य वॉलेट से भुगतान करें';
+  const APPROVE_HINDI = 'अपनी पासकी से मंज़ूरी दें';
+  const NOBODY = 'यह नाम आपके कॉन्टैक्ट्स में नहीं है।';
+  const PRIYA = address('7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU');
+  const hindi = async () => (await talking(undefined, 'hi')).page;
+
+  /** From the button to pay with, through the check and the passkey, to the end. */
+  async function paid(page: Page): Promise<void> {
+    await page.until(() => page.buttons().includes(PAY_HINDI));
+    expect(plans()).toEqual([]);
+    await page.press(PAY_HINDI);
+    await page.until(
+      () => page.buttons().includes(APPROVE_HINDI) && !page.button(APPROVE_HINDI).off,
+    );
+    expect(person.session.asked).toBe(0);
+    await page.press(APPROVE_HINDI);
+    await page.reads('भेज दिया गया, और यह पक्का है।');
+  }
+
+  it('pays five hundred rupees, not five hundred dollars', async () => {
+    const page = await hindi();
+    await say(page, 'Mummy ko paanch sau rupaye bhej dijiye.', HINDI);
+    await page.reads('मैंने सुना Mummy ko paanch sau rupaye bhej dijiye.');
+    await page.reads('Mummy को ₹500 USDC में भेजें।');
+    await paid(page);
+    expect(await moneyOf(person, person.mummy, 'USDC')).toBe(5_555_555n);
+  });
+
+  it('asks about a name saved in Hindi letters, and pays only after the yes', async () => {
+    await person.contacts('add', 'प्रिया', PRIYA);
+    const page = await hindi();
+    await say(page, 'Priya ko do USDC bhejo.', HINDI);
+    await page.reads('क्या आपका मतलब यह था?');
+    expect(page.words()).toContain(
+      'प्रिया को 2 USDC भेजें। “Priya” आपके कॉन्टैक्ट प्रिया जैसा सुनाई देता है। अभी कुछ नहीं भेजा गया।',
+    );
+    expect(page.buttons()).not.toContain(PAY_HINDI);
+    expect(plans()).toEqual([]);
+    await page.press('हाँ, यही');
+    await paid(page);
+    expect(await moneyOf(person, PRIYA, 'USDC')).toBe(2_000_000n);
+  });
+
+  it('drops that name after a no', async () => {
+    await person.contacts('add', 'प्रिया', PRIYA);
+    const page = await hindi();
+    await say(page, 'Priya ko das rupaye bhejiye.', HINDI);
+    await page.reads('“Priya” आपके कॉन्टैक्ट प्रिया जैसा सुनाई देता है।');
+    await page.press('नहीं');
+    expect(page.words()).not.toContain('क्या आपका मतलब यह था?');
+    expect(page.buttons()).not.toContain(PAY_HINDI);
+    expect(plans()).toEqual([]);
+  });
+
+  it('says the amount is missing, not that nobody is saved', async () => {
+    await person.contacts('add', 'प्रिया', PRIYA);
+    const page = await hindi();
+    await say(page, 'Priya ko SOL bhejo.', HINDI);
+    await page.reads('कितना? कृपया रकम बताइए।');
+    expect(page.words()).not.toContain(NOBODY);
+    expect(plans()).toEqual([]);
+  });
+
+  it.each([
+    ['nobody saved', []],
+    ['two people saved', ['प्रिया', 'Pria']],
+  ])('guesses nothing about a name that sounds like %s', async (_who, saved) => {
+    const addresses = [PRIYA, person.main.address];
+    for (const [at, name] of saved.entries()) {
+      await person.contacts('add', name, addresses[at] ?? PRIYA);
+    }
+    const page = await hindi();
+    await say(page, 'Priya ko do USDC bhejo.', HINDI);
+    await page.reads(NOBODY);
+    expect(page.words()).not.toContain('क्या आपका मतलब यह था?');
+    expect(plans()).toEqual([]);
   });
 });
 

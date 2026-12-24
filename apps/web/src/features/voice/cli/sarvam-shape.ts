@@ -134,11 +134,11 @@ async function transcription(key: string, wav: Uint8Array): Promise<void> {
   const form = new FormData();
   form.append('file', new Blob([wav.slice()], { type: 'audio/wav' }), 'command.wav');
   form.append('model', 'saaras:v4');
-  form.append('mode', 'codemix');
+  form.append('mode', 'translit');
   form.append('language_code', 'hi-IN');
-  form.append('keyterms', JSON.stringify(['SOL', 'Solana', 'USDC', 'USDT', 'VoxSol']));
+  form.append('keyterms', JSON.stringify(['SOL', 'Solana', 'USDC', 'USDT']));
   const heard = await post(STT_URL, key, form, false);
-  say(`\nSpeech to text, codemix: HTTP ${String(heard.status)}`);
+  say(`\nSpeech to text, translit: HTTP ${String(heard.status)}`);
   for (const line of shapeOf(heard.parsed)) say(`  ${line}`);
   const parsed = heard.parsed as { transcript?: unknown } | null;
   if (typeof parsed?.transcript === 'string') {

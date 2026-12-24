@@ -4,7 +4,7 @@ import { getAccessToken } from '@privy-io/react-auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { askModel } from './ask-api';
 import { readAsk, type AskReading } from './read-ask';
-import { needsModel, suggestedBy, type Suggested } from './suggest';
+import { needsModel, suggestedBy, suggestedByEar, type Suggested } from './suggest';
 
 const API = { getToken: getAccessToken };
 
@@ -20,8 +20,9 @@ const IDLE: AskState = { phase: 'idle' };
 /**
  * The words and what came of them. The rules answer at once, in this
  * browser. Only when they understand nothing are the words sent to the
- * model, and a payment or swap it suggests waits for a yes; the yes puts
- * the plain command in the box and reads it by the rules, as if typed.
+ * model. A payment or swap it suggests waits for a yes, and so does a name
+ * that only sounds like a contact's; the yes puts the plain command in the
+ * box and reads it by the rules, as if typed.
  */
 export function useAsk(names: readonly string[], namesReady: boolean) {
   const [text, setTextState] = useState('');
@@ -40,21 +41,23 @@ export function useAsk(names: readonly string[], namesReady: boolean) {
     setState({ phase: 'answered', reading });
     setAsks((n) => n + 1);
   };
+  const show = (next: Suggested) => {
+    if (next.kind === 'confirm') setState({ phase: 'confirm', suggestion: next });
+    else answer(next.reading);
+  };
   const toModel = async (said: string, rules: AskReading) => {
     const controller = new AbortController();
     call.current = controller;
     setState({ phase: 'thinking' });
     const intent = await askModel(said, controller.signal, API);
     if (controller.signal.aborted) return;
-    const next = suggestedBy(intent, said, names, rules);
-    if (next.kind === 'confirm') setState({ phase: 'confirm', suggestion: next });
-    else answer(next.reading);
+    show(suggestedBy(intent, said, names, rules));
   };
   const read = (said: string) => {
     call.current?.abort();
     const rules = readAsk(said, { contacts: [...names] }, namesReady);
     if (needsModel(rules, namesReady) && said.trim() !== '') void toModel(said, rules);
-    else answer(rules);
+    else show(suggestedByEar(said, names, rules, namesReady));
   };
   const ask = () => {
     read(text);

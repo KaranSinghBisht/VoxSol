@@ -130,6 +130,40 @@ describe('a payment', () => {
   });
 });
 
+describe('a name that only sounds like a contact', () => {
+  it.each([
+    ['in Hindi letters', 'मम्मी को 2 USDC भेजो', 'मम्मी'],
+    ['with another spelling', 'send 2 usdc to Mummie', 'Mummie'],
+  ])(
+    '%s is asked about, and the yes puts the saved name in the box',
+    async (_what, words, said) => {
+      const page = await ask(words);
+      await page.reads('Did you mean this?');
+      expect(page.words()).toContain(
+        `Send 2 USDC to Mummy. “${said}” sounds like your contact Mummy. Nothing has moved.`,
+      );
+      expect(page.words()).not.toContain('An AI model read this.');
+      expect(page.buttons()).not.toContain(PAY);
+      expect(plans()).toEqual([]);
+      await page.press("Yes, that's it");
+      expect(page.holds('Ask VoxSol')).toBe('send 2 USDC to Mummy');
+      await pressWhenThere(page, PAY);
+      await sheet(page);
+      expect(sheetWords(page)).toContain(person.mummy);
+      expect(person.wire.asked).not.toContain('POST /api/ask/read');
+    },
+  );
+
+  it('prepares nothing after a no', async () => {
+    const page = await ask('मम्मी को 2 USDC भेजो');
+    await page.reads('Did you mean this?');
+    await page.press('No');
+    expect(page.words()).not.toContain('Did you mean this?');
+    expect(page.buttons()).not.toContain(PAY);
+    expect(plans()).toEqual([]);
+  });
+});
+
 describe('a swap', () => {
   it('goes to Swap with its check started, and moves on the passkey alone', async () => {
     const page = await ask('swap 15 usdc to usdt');

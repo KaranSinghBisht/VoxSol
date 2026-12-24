@@ -1,17 +1,35 @@
 # Voice: push-to-talk and VoxSol's AI voice
 
-Switched off by default. Built 8 Dec 2026 from `PLAN.md` section 3 ("Voice and chat", "Spend guard") and `research_2026-12.md` section E.
+On in production since 15 Dec 2026; off wherever `VOICE_ENABLED` is not exactly `1`. Built 8 Dec 2026 from `PLAN.md` section 3 ("Voice and chat", "Spend guard") and `research_2026-12.md` section E.
 
 ## The decision for the beta
 
 A voice turn is:
 
-1. **Speech to text** with Sarvam Saaras v4 in codemix mode, on our server.
-2. **The rule-based parser** in `@voxsol/commands`, with the names in the user's address book. No language model: the Claude credits have not arrived, and the parser has zero wrong actions on its hostile set. The step is one function type, `TranscriptResolver` (`server/transcript-resolver.ts`); a model can take its place later, and whatever it answers still goes through `resolveTranscript`, which holds it to the parser's rules (an `Intent`, a saved contact, no address).
-3. **Ask, as if typed.** The voice section shows what was heard, and the words go through Ask (`features/ask/ask-heard.tsx`): its rules against the address book this browser verified, its model only when the rules understand nothing, then the same checked sheet, approved with a tap (the allowance) or the passkey (the main wallet). Voice itself approves nothing.
+1. **Speech to text** with Sarvam Saaras v4, on our server, in the mode that reads best on the page's language ("Which mode", below).
+2. **The rule-based parser** in `@voxsol/commands`, with the names in the user's address book. This route asks no language model. The step is one function type, `TranscriptResolver` (`server/transcript-resolver.ts`), and whatever stands there still goes through `resolveTranscript`, which holds it to the parser's rules (an `Intent`, a saved contact, no address).
+3. **Ask, as if typed.** The voice section shows what was heard, and the words go through Ask (`features/ask/ask-heard.tsx`): its rules against the address book this browser verified, a question when a name only sounds like a contact's, its model only when the rules understand nothing, then the same checked sheet, approved with a tap (the allowance) or the passkey (the main wallet). Voice itself approves nothing.
 4. **Speech out** with Sarvam Bulbul v4 Flash, of a sentence `@voxsol/spoken-preview` writes on our server from the preview's structured fields. The browser never sends a sentence.
 
 Nothing a transcript says becomes an address, an amount on screen or a sentence about money: the transcript goes through the parser, its refusals stand, and the preview and its spoken form come from the simulation, as they do for typing.
+
+## Which mode
+
+Saaras writes what it hears in one of several modes, and the mode decides whether a payment is read right. On 24 Dec 2026 Sarvam's own voices spoke commands, every recording was heard in each mode, and the app's rules read the text. 24 sentences about money, four Hindi voices, 96 recordings:
+
+| Mode and language                       | Read as meant | Refused | Read as something else                                                     |
+| --------------------------------------- | ------------- | ------- | -------------------------------------------------------------------------- |
+| `codemix`, `hi-IN` (used until then)    | 78            | 2       | 16. In 13 of 64 rupee amounts it wrote dollars: "पांच सौ रुपये" became "$500" |
+| `transcribe`, `hi-IN`                   | 81            | 15      | 0                                                                          |
+| `verbatim`, `hi-IN`                     | 89            | 7       | 0                                                                          |
+| **`translit`, `hi-IN`: Hindi page**     | 93            | 2       | 1, "USD" for USDC                                                          |
+| **`transcribe`, `en-IN`: English page** | 94            | 1       | 1, the same                                                                |
+
+`translit` writes Hindi in Latin letters ("Mummy ko paanch sau rupaye bhejo"), which is how most people save their contacts, and leaves numbers and currencies as the words that were said. On the English page `codemix` also ran words together ("Send 5USDC2 Papa"), which `transcribe` does not.
+
+In all, with these two settings, 523 recordings (both languages on both pages, 47 ways to say a command in Hindi and 41 in English, and every number from 1 to 99): 495 read as meant, 24 refused, and 4 read as dollars or USDT where USDC was said, which is worth the same. None went to another person or carried another amount. The transcripts are in `packages/commands/test/heard.ts`, and its test holds the reading of each. These were clean synthetic voices: people, phones and streets will be heard less well.
+
+`VoxSol` is not a key term: with it in the list, "सोल" came back as "VoxSol".
 
 ## Routes
 
@@ -29,14 +47,14 @@ The speak route rebuilds the sentence with `describeBalanceDiff(diff, language, 
 
 ## What leaves the device, and where it goes
 
-| From            | To                               | What                                                                                                                                                                                                                                    |
-| --------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The browser     | VoxSol's server (Vercel, Mumbai) | The recording as a WAV (at most 15 seconds, about 480 KB), the page's language, the Privy access token. For speech: the preview's fields (token mints, base units, rupee values, the contact's saved name and address, the network fee) |
-| VoxSol's server | Sarvam, speech to text           | The WAV as a file, `saaras:v4`, `codemix`, `hi-IN` or `en-IN`, and fixed key terms (`SOL`, `Solana`, `USDC`, `USDT`, `VoxSol`). Not the user's ID, contact names or anything else. The key goes in the `api-subscription-key` header    |
-| VoxSol's server | Sarvam, text to speech           | The sentence spoken-preview wrote (amounts in words, token names, the contact's saved name, rupee values; never an address), `bulbul:v4-flash`, the voice (`ishita_hi_banking` or `ishita_en_customer`), `mp3`                          |
-| VoxSol's server | The browser                      | The cleaned transcript (control and format characters removed, at most 500 characters) and the parser's reading; or the MP3 in base64                                                                                                   |
+| From            | To                               | What                                                                                                                                                                                                                                              |
+| --------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The browser     | VoxSol's server (Vercel, Mumbai) | The recording as a WAV (at most 15 seconds, about 480 KB), the page's language, the Privy access token. For speech: the preview's fields (token mints, base units, rupee values, the contact's saved name and address, the network fee)           |
+| VoxSol's server | Sarvam, speech to text           | The WAV as a file, `saaras:v4`, `translit` with `hi-IN` or `transcribe` with `en-IN`, and fixed key terms (`SOL`, `Solana`, `USDC`, `USDT`). Not the user's ID, contact names or anything else. The key goes in the `api-subscription-key` header |
+| VoxSol's server | Sarvam, text to speech           | The sentence spoken-preview wrote (amounts in words, token names, the contact's saved name, rupee values; never an address), `bulbul:v4-flash`, the voice (`ishita_hi_banking` or `ishita_en_customer`), `mp3`                                    |
+| VoxSol's server | The browser                      | The cleaned transcript (control and format characters removed, at most 500 characters) and the parser's reading; or the MP3 in base64                                                                                                             |
 
-Sarvam sees our server's address, not the user's. What Sarvam keeps is set by its own terms: the privacy notice should name it as a processor in India (a follow-up for Karan).
+Sarvam sees our server's address, not the user's. What Sarvam keeps is set by its own terms: the privacy notice names it as a processor in India.
 
 ## What is stored
 
@@ -87,15 +105,15 @@ The shared `ApprovalSheet` reads the preview out through one switch. It offers t
 
 ## What the owner sets up
 
-### Before switching on
+### Before switching it on in a new deployment
 
-These hold before `VOICE_ENABLED` is set, from the security review (8 Dec 2026):
+From the security review (8 Dec 2026):
 
 1. The race tests pass in CI on the merged branch.
 2. With the real key, run `voice:shape` (step 2 below), then check Sarvam's usage dashboard against the guard's prices for those calls: the seconds and the characters billed, that there is no minimum per request, and that the refused call cost nothing.
 3. The Sarvam account has no card on file and no auto top-up, so running out of credit means a 402 and nothing more.
 4. `VOICE_ENABLED` is set with `printf '1'`: a trailing newline leaves voice off, which is safe but confusing.
-5. The privacy notice names Sarvam as a processor of the recording and the spoken sentence before any user but the owner has voice (the legal pages are not this lane's to edit: this is a condition, not a change made here).
+5. The privacy notice names Sarvam as a processor of the recording and the spoken sentence (it does since 24 Dec 2026).
 6. Ask Sarvam, or test with the real key, whether a failed request is billed: a 400 or 422 on audio it couldn't use, and a 401, 402, 403 or 429. Today the guard counts every 4xx but those four as billed (above); if Sarvam confirms the others are free, settling them to nothing is a one-line change in `server/sarvam-client.ts` (`NOT_BILLED`).
 
 ### Steps
@@ -114,17 +132,17 @@ On a midrange Android phone (Chrome) and an iPhone (Safari), on 4G, signed in wi
 1. Open Voice. The first press asks for the microphone; allow it.
 2. Hold, say "Mom ko paanch sau rupaye bhejo", let go: the transcript shows, then "Send ₹500 in USDC to Mom". Time it 10 times.
 3. Tap once, say "send five USDC to Mom", tap again: the same in English.
-4. Say a name not saved ("Ravi ko 500 bhejo"): "That name isn't in your contacts." Say "Mom ko bhejo": "How much?".
+4. Say a name not saved ("Ravi ko 500 rupaye bhejo"): "That name isn't in your contacts." Say "Mom ko bhejo": "How much?".
 5. Read an address out loud: the transcript is withheld and nothing is understood.
 6. Hold the button past 15 seconds: it sends by itself. Tap Cancel while listening: nothing is sent.
 7. A payment or a swap opens its checked sheet right there when the AI allowance can pay, with Approve and Cancel; otherwise "Pay from my main wallet" or "Swap from my main wallet" opens Send or Swap with the check started. Something the rules can't read gets "Did you mean this?" first, or a plain answer.
 8. The example preview plays in the browser's voice and costs nothing. VoxSol's AI voice is heard on a real preview from the approval sheet (a send or a swap), while the status says ready: time to first sound, then Stop at once, 5 times. On iPhone, play once after a recording and check the volume is normal (play-and-record released).
 9. Lock the phone while listening: the turn is cancelled. Deny the microphone in site settings: the section says so and typing still works.
-10. Note on each step whether codemix wrote Hindi names in Devanagari ("मॉम"): a Latin-saved name then does not match (below).
+10. Save a contact in Hindi letters ("प्रिया") and say "Priya ko das rupaye bhejo": "Did you mean this?", with the contact's name. Nothing is prepared before the yes.
 
 ## Known limits and what is left
 
-- **Codemix and saved names.** Saaras's codemix mode writes Hindi words in Devanagari, so a name it hears as Hindi ("मम्मी") does not match one saved in Latin ("Mummy"); the parser refuses with `unknown_contact` rather than transliterate (record s-51). The phone test decides between codemix, `translit` (Latin output) or the user's contact names as key terms (which would send names to Sarvam, so only with the privacy notice saying so).
+- **Names.** Saaras spells a name its own way. The parser matches names exactly, so one spelled another way, or saved in Hindi letters, is asked about (`nearName` in `@voxsol/commands`, `features/ask/README.md`). One it mishears ("Kriya" for Priya, "DD" for Didi) is refused. Sending the user's contact names as key terms would help, and would send names to Sarvam: not done.
 - **The parser's misses on transcripts** (`packages/commands`, 62 of 68 exact, 0 unsafe): fillers in Devanagari before a name ("उम्म", "हम्म"), "so" between words, and a correction that repeats its unit, which cancels.
 - **A model** in the transcript-to-intent step, behind the same `TranscriptResolver` and a new spend kind; its prices and limits in a new migration.
 - **Streaming** speech to text and speech out (Sarvam's WebSocket and HTTP stream), and a pre-rendered "एक second..." clip for the first audio target.

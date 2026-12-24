@@ -21,15 +21,24 @@ import type { VoiceConfig } from './voice-config';
 export const SARVAM_STT_URL = 'https://api.sarvam.ai/speech-to-text';
 export const SARVAM_TTS_URL = 'https://api.sarvam.ai/text-to-speech';
 
-/** Saaras v4 in codemix mode: English words in English, Hindi words in Devanagari. */
 export const STT_MODEL = 'saaras:v4';
-export const STT_MODE = 'codemix';
+/**
+ * How Saaras writes what it hears, by the page's language, chosen by what it
+ * made of spoken commands on 24 Dec 2026 (README.md, "Which mode"). Never
+ * `codemix`: it wrote "$500" for one in five spoken "पांच सौ रुपये", 90
+ * times the money. `translit` writes Hindi in Latin letters and leaves
+ * numbers and currencies as the words that were said.
+ */
+export const STT_MODES: Readonly<Record<VoiceLanguage, 'translit' | 'transcribe'>> = {
+  hi: 'translit',
+  en: 'transcribe',
+};
 /**
  * Words to bias recognition towards: the beta's tokens only (at most 50 are
- * taken, each up to 64 characters). Never the user's contact names: they
- * stay with us.
+ * taken, each up to 64 characters). Not our own name, which it then heard in
+ * place of "सोल". Never the user's contact names: they stay with us.
  */
-export const KEYTERMS = ['SOL', 'Solana', 'USDC', 'USDT', 'VoxSol'] as const;
+export const KEYTERMS = ['SOL', 'Solana', 'USDC', 'USDT'] as const;
 /** Bulbul v4 Flash, and one voice (Ishita) in both languages. */
 export const TTS_MODEL = 'bulbul:v4-flash';
 export const SPEAKERS: Readonly<Record<VoiceLanguage, string>> = {
@@ -136,7 +145,7 @@ function transcribeForm(wav: Uint8Array, language: VoiceLanguage): FormData {
   const form = new FormData();
   form.append('file', new Blob([wav.slice()], { type: 'audio/wav' }), 'command.wav');
   form.append('model', STT_MODEL);
-  form.append('mode', STT_MODE);
+  form.append('mode', STT_MODES[language]);
   form.append('language_code', LANGUAGE_CODES[language]);
   form.append('keyterms', JSON.stringify(KEYTERMS));
   return form;

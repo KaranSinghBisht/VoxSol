@@ -281,6 +281,7 @@
     "thinking": "Reading that…",
     "didYouMean": "Did you mean this?",
     "byModel": "An AI model read this. Nothing has moved.",
+    "byEar": "“{said}” sounds like your contact {name}. Nothing has moved.",
     "yes": "Yes, that's it",
     "no": "No"
   },
