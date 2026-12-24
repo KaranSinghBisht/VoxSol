@@ -197,6 +197,8 @@ export const FILLERS: ReadonlySet<string> = new Set(
           'yaar',
           'yar',
           'please',
+          'kripya',
+          'kripaya',
           'pls',
           'plz',
           'kripya',

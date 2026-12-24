@@ -1,4 +1,5 @@
 export { CommandContext, MAX_CONTACTS } from './context';
+export { nearName, type NearName } from './names/near-name';
 export {
   AMOUNT_FAILURES,
   readAmount,

@@ -79,20 +79,23 @@ The records are the contract any resolver is scored against, the model included.
 
 **Contact names match exactly, apart from case and a trailing "ji".** "Mummy ji" is Mummy; "Mumy", "Ankita" for "Ankit", "Rahul bhai" for "Rahul", and "मम्मी" for "Mummy" are not (no spelling correction, no transliteration), because a near match that is wrong pays the wrong person. A saved name is the person, never a token: with "Sol" saved, "Sol ko 500 rupaye bhejo" sends ₹500 in USDC to Sol. When two saved names fit ("Rahul" and "Rahul bhai"), the longer one said in full wins. A saved name that could also be read as grammar is `ambiguous`: one made only of words such as "Sab" or "Me" or "Boss", or one that starts or ends with such a word while the rest is another saved name ("abhi Sharma ko" with "Abhi Sharma" and "Sharma" saved). So is a filler where a name should stand ("bhejo boss ke liye", "yaar ko").
 
+**`nearName(text, contacts)` finds the name that was meant, to ask about.** Speech-to-text and people spell a name their own way. For a command refused as `unknown_contact`, it looks for the one saved contact whose name sounds like some words of it, in either script (मम्मी and Mummy, Pooja and Puja, "Meta Mask" and Metamask), puts the saved name there and has the parser read the command again, so every rule above still holds. It answers with the words, the contact and that reading, or with null when nobody or more than one person fits. The app shows it as a question and prepares nothing before the yes (`apps/web/src/features/ask`). The rule is by sound, letter by letter (`src/names/`), not by likeness: "Riya" is not Priya, "Rohit" is not Rohan.
+
 ### What the app should ask instead of only refusing
 
 The parser refuses; the app can turn several refusals into a one-tap question with the parser's reading filled in:
 
-| Refusal                                          | Ask                                                                               |
-| ------------------------------------------------ | --------------------------------------------------------------------------------- |
-| "aadha SOL bech do" (`ambiguous`)                | "0.5 SOL, ya aapke SOL ka aadha?" with both amounts shown                         |
-| "Mummy ko 500 bhejo" (`ambiguous`, no unit)      | "₹500 (USDC mein) bhejein?" as one tap; "500 USDC" as the other                   |
-| "₹2000 ka USDC kharid lo" (`ambiguous`)          | "SOL se kharidein ya USDT se?"                                                    |
-| "2 SOL kharido" (`unsupported_action`)           | "≈380 USDC se kharidein?" from a quote, until an intent can name what is received |
-| "mera aadha SOL", "sab bhej do" (`needs_amount`) | "Kitna? Aapke paas 3.2 SOL hai" with the balance                                  |
-| "Rahul ke papa ko" (`unknown_contact`)           | "Kise bhejna hai?" with the saved contacts                                        |
-| "bhej do hazaar" (`ambiguous`)                   | "₹1,000 ya ₹2,000?"                                                               |
-| "Rahul ko... bhej doon?" (`unsupported_action`)  | "Bhejna hai? Haan / Nahi" with the send filled in                                 |
+| Refusal                                             | Ask                                                                               |
+| --------------------------------------------------- | --------------------------------------------------------------------------------- |
+| "aadha SOL bech do" (`ambiguous`)                   | "0.5 SOL, ya aapke SOL ka aadha?" with both amounts shown                         |
+| "Mummy ko 500 bhejo" (`ambiguous`, no unit)         | "₹500 (USDC mein) bhejein?" as one tap; "500 USDC" as the other                   |
+| "₹2000 ka USDC kharid lo" (`ambiguous`)             | "SOL se kharidein ya USDT se?"                                                    |
+| "2 SOL kharido" (`unsupported_action`)              | "≈380 USDC se kharidein?" from a quote, until an intent can name what is received |
+| "mera aadha SOL", "sab bhej do" (`needs_amount`)    | "Kitna? Aapke paas 3.2 SOL hai" with the balance                                  |
+| "Rahul ke papa ko" (`unknown_contact`)              | "Kise bhejna hai?" with the saved contacts                                        |
+| "मम्मी को ₹500 भेजो", Mummy saved (`unknown_contact`) | "Mummy?" from `nearName`. Built: `apps/web/src/features/ask`                      |
+| "bhej do hazaar" (`ambiguous`)                      | "₹1,000 ya ₹2,000?"                                                               |
+| "Rahul ko... bhej doon?" (`unsupported_action`)     | "Bhejna hai? Haan / Nahi" with the send filled in                                 |
 
 ### Running the eval against any resolver
 
@@ -195,7 +198,7 @@ Each word may go unread only where it cannot negate, approximate, set a conditio
 | pe, par, पर, पे                                                  | "On", or "but"                                   | Right after an amount ("15000 rupaye pe"): a price target, `unsupported_action`                         |
 | matlab, wala, wale, wali (removed)                              |                                                  | "I mean" redirects ("Rahul matlab Priya"); "wala" points at something unsaid: now left over             |
 
-It does not guess a contact from a near spelling or another script, a unit for a bare number, a token it does not know, or a counter token for USDC or USDT; it does not act on part of a command it refuses, pick one of two actions, schedule, or carry an address into any field.
+It does not guess a contact from a near spelling or another script (`nearName` offers one to ask about), a unit for a bare number, a token it does not know, or a counter token for USDC or USDT; it does not act on part of a command it refuses, pick one of two actions, schedule, or carry an address into any field.
 
 ## Scores
 
@@ -209,7 +212,9 @@ These overstate the parser: one author wrote the records and the rules. The hone
 | 70 commands, 40 adversarial, against the second parser (7 Dec)       | 66 / 70 (94%)   | 4       | 0      |
 | 110 commands, 56 adversarial, symbols and emoji, against this parser | 106 / 110 (96%) | 4       | 0      |
 
-The last set's four misses, left unfixed: "नमस्ते, दीदी को ..." (a greeting before a comma read as a second name), "what's SOL trading at right now?" (no price word), "could you send Arjun 25 USDC please?" (a polite request with a question mark, refused as a question), and "20ish USDC" (refused as an unknown token, labelled ambiguous). Of its 54 commands to carry out, 51 came back exact. The first parser, which skipped unknown words, was unsafe on 37 of the 160 records and on 55 of 153 commands an outside reviewer wrote; the second on 22 of 295 the next reviewer wrote, through symbols, filler words and filler-like names, all fixed and tested here.
+A fourth check is of real transcripts: 320 different ones Sarvam wrote for commands spoken by synthetic voices on 24 Dec 2026 (`test/heard.ts`). 294 are read as they were meant, 22 are refused, and 4 read dollars or USDT where USDC was said. None pays another person or another amount.
+
+The last blind set's four misses, left unfixed: "नमस्ते, दीदी को ..." (a greeting before a comma read as a second name), "what's SOL trading at right now?" (no price word), "could you send Arjun 25 USDC please?" (a polite request with a question mark, refused as a question), and "20ish USDC" (refused as an unknown token, labelled ambiguous). Of its 54 commands to carry out, 51 came back exact. The first parser, which skipped unknown words, was unsafe on 37 of the 160 records and on 55 of 153 commands an outside reviewer wrote; the second on 22 of 295 the next reviewer wrote, through symbols, filler words and filler-like names, all fixed and tested here.
 
 ## Where the intent cannot carry what people say
 

@@ -20,6 +20,8 @@ const S = ['s', 'es', 'ess', 'एस'];
 const D = ['d', 'dee', 'di', 'डी'];
 const C = ['c', 'see', 'si', 'cee', 'सी'];
 const T = ['t', 'tee', 'ti', 'टी'];
+const O = ['o', 'oh', 'ओ'];
+const L = ['l', 'el', 'ell', 'एल'];
 
 /** Every way of spelling one ticker letter by letter, from the letter names above. */
 function spelled(letters: readonly (readonly string[])[]): string[][] {
@@ -36,6 +38,7 @@ export const ASSET_PHRASES: readonly (readonly [readonly string[], TokenSymbol])
   [['usd', 't'], 'USDT'],
   ...spelled([U, S, D, C]).map((words) => [words, 'USDC'] as const),
   ...spelled([U, S, D, T]).map((words) => [words, 'USDT'] as const),
+  ...spelled([S, O, L]).map((words) => [words, 'SOL'] as const),
 ];
 
 /**

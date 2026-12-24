@@ -4,7 +4,6 @@ import { MAX_SPEECH_LENGTH, MAX_SPOKEN_AUDIO_BYTES, MAX_TRANSCRIPT_LENGTH } from
 import { encodeWav } from '../../wav';
 import {
   createSarvamProvider,
-  KEYTERMS,
   SARVAM_STT_URL,
   SARVAM_TTS_URL,
   SPEAKERS,
@@ -56,20 +55,21 @@ describe('speech to text', () => {
     const form = init.body as FormData;
     expect([form.get('model'), form.get('mode'), form.get('language_code')]).toEqual([
       'saaras:v4',
-      'codemix',
+      'translit',
       'hi-IN',
     ]);
-    expect(JSON.parse(form.get('keyterms') as string)).toEqual([...KEYTERMS]);
+    expect(JSON.parse(form.get('keyterms') as string)).toEqual(['SOL', 'Solana', 'USDC', 'USDT']);
     const file = form.get('file') as File;
     expect(new Uint8Array(await file.arrayBuffer())).toEqual(WAV);
     expect(file.type).toBe('audio/wav');
   });
 
-  it('asks for English with an English page', async () => {
+  it('asks for English with an English page, in the mode that keeps its words apart', async () => {
     const fetchImpl = fakeFetch(() => jsonAnswer({ transcript: 'send 5 USDC to Mom' }));
     await provider(fetchImpl).transcribe(WAV, 'en', NO_STOP);
     const [, init] = fetchImpl.mock.calls[0] as FetchCall;
-    expect((init.body as FormData).get('language_code')).toBe('en-IN');
+    const form = init.body as FormData;
+    expect([form.get('mode'), form.get('language_code')]).toEqual(['transcribe', 'en-IN']);
   });
 
   it.each([

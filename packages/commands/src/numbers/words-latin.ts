@@ -42,7 +42,7 @@ export const LATIN_HINDI_NUMBERS: readonly (readonly [number, readonly string[]]
   [33, ['taintis', 'tetis', 'tentees', 'taintees', 'tetees']],
   [34, ['chauntis', 'chontis', 'chautees', 'chauntees', 'chotis']],
   [35, ['paintis', 'pentis', 'paintees', 'pentees']],
-  [36, ['chhattis', 'chattis', 'chhattees', 'chattees']],
+  [36, ['chhattis', 'chattis', 'chhattees', 'chattees', 'chhatis', 'chhatees']],
   [37, ['saintis', 'saintees', 'sentees', 'sentis']],
   [38, ['adtis', 'adtees', 'artees', 'ardtis', 'artis']],
   [39, ['untalis', 'untaalis', 'untalees', 'untaalees']],

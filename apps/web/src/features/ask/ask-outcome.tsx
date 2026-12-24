@@ -42,7 +42,7 @@ export function AskOutcome({ asking, ...props }: AskOutcomeProps & { readonly as
   if (state.phase === 'confirm') {
     return (
       <DidYouMean
-        reading={state.suggestion.reading}
+        suggestion={state.suggestion}
         onYes={() => {
           asking.accept(state.suggestion.command);
         }}

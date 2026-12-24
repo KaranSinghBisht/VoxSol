@@ -5,7 +5,7 @@ One box on Home: type a payment, a swap, or a question about a price or a balanc
 ## Who reads the words
 
 1. **The rules** (`@voxsol/commands`), in this browser, at once and free. On the 160 test commands they are right every time and never unsafe.
-2. **A language model**, only when the rules answer `not_understood`: Sarvam 105B, through `POST /api/ask/read`. If the rules refuse for a reason (a missing amount, two people, an address, an unsaved name), that stands, and the model is not asked.
+2. **A language model**, only when the rules answer `not_understood`: Sarvam 105B, through `POST /api/ask/read`. If the rules refuse for a reason (a missing amount, two people, an address, an unsaved name), that stands, and the model is not asked. An unsaved name that sounds like exactly one contact is the exception, and needs no model: "मम्मी" for a contact saved as Mummy is asked about first (`suggestedByEar` in `suggest.ts`, `nearName` in `@voxsol/commands`), then goes the way of a suggestion below.
 
 The model cannot be first. On 15 Dec 2026 it read 103 of the same 160 commands exactly and got 17 unsafely wrong, such as "Mummy ko 500 bhejo" as 500 dollars. With reasoning on it was worse (65 exact). On free-form requests written after the prompt and never used to tune it, taking the route below, it got 24 of 26 right, refused 2, and offered no payment or swap that was not asked for.
 
