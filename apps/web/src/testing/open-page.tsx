@@ -9,6 +9,8 @@ export interface PageOptions {
   readonly locale?: TestLocale;
   /** The app's own providers, around the screen. */
   readonly around?: (screen: ReactNode) => ReactNode;
+  /** The whole page is in the window, for what waits until it is seen. */
+  readonly inView?: boolean;
 }
 
 /** A button or link, as a person or a screen reader finds it. */
@@ -25,16 +27,20 @@ export interface Pressable {
 export interface Page {
   /** Everything written on the screen, one space between pieces. */
   readonly words: () => string;
-  /** The names of its buttons and links, in order. */
+  /** The names of its buttons and links, in order, and of the lines that open a fold. */
   readonly buttons: () => string[];
   readonly button: (name: string) => Pressable;
+  /** Where its links lead, in order. */
+  readonly links: () => string[];
+  /** Whether a link to a part of this page, such as "#how", finds that part. */
+  readonly holdsPart: (link: string) => boolean;
   /** Presses the one button or link of that name, as a tap does. It may do nothing, if it says so. */
   readonly press: (name: string) => Promise<void>;
   /** Opens a section from the page's bar, whatever else on the screen has the same name. */
   readonly go: (section: string) => Promise<void>;
-  /** Moves the keyboard to the field labelled so, as tabbing to it does. */
-  readonly focus: (label: string) => Promise<void>;
-  /** Presses a key on whatever has the keyboard. */
+  /** Moves the keyboard to a button by its name, or to the field labelled so, as tabbing to it does. */
+  readonly focus: (name: string) => Promise<void>;
+  /** Presses a key on whatever has the keyboard, and lets it go. */
   readonly key: (key: string) => Promise<void>;
   /** Types into the field labelled so (or whose label holds the words), in place of what was there. */
   readonly type: (label: string, text: string) => Promise<void>;
@@ -54,6 +60,8 @@ export interface Page {
   readonly act: (work: () => unknown) => Promise<void>;
   /** What the keyboard would act on, by name. */
   readonly focused: () => string;
+  /** Turns to another tab or app: the page is still open, but hidden. */
+  readonly hide: () => Promise<void>;
   /** Shows it with other props, or another screen in its place. */
   readonly show: (screen: ReactNode) => Promise<void>;
   /** Takes the screen away: its cleanups run. */
@@ -63,8 +71,17 @@ export interface Page {
 /** VoxSol's own drop-down list, which is a button that opens one (ui/select). It is a field here. */
 const isList = (element: PageElement) => element.getAttribute('role') === 'combobox';
 
+const isFold = (node: PageNode | null): node is PageElement =>
+  node instanceof PageElement && node.tagName === 'DETAILS';
+
+/** What is in a fold (`details`) that is closed: all but the line that opens it. */
+const folded = ({ parentNode, tagName }: PageElement) =>
+  isFold(parentNode) && !parentNode.hasAttribute('open') && tagName !== 'SUMMARY';
+
 const unread = (element: PageElement) =>
-  element.getAttribute('aria-hidden') === 'true' || element.hasAttribute('hidden');
+  element.getAttribute('aria-hidden') === 'true' ||
+  element.hasAttribute('hidden') ||
+  folded(element);
 
 /** As a screen reader names it: by the pieces it points at, else its own label, else its words. */
 function nameOf(element: PageElement): string {
@@ -78,7 +95,7 @@ function nameOf(element: PageElement): string {
 function pressables(body: PageElement): PageElement[] {
   return body.all(
     (at) =>
-      (at.tagName === 'BUTTON' || at.tagName === 'A') && !isList(at) && at.around(unread) === null,
+      ['BUTTON', 'A', 'SUMMARY'].includes(at.tagName) && !isList(at) && at.around(unread) === null,
   );
 }
 
@@ -102,7 +119,7 @@ const isField = (element: PageElement) =>
 
 /** The labels that say exactly these words, or else those that hold them. */
 function labelled(body: PageElement, words: string): PageElement[] {
-  const labels = body.all((at) => at.tagName === 'LABEL');
+  const labels = body.all((at) => at.tagName === 'LABEL' && at.around(unread) === null);
   const exact = labels.filter((at) => at.words(unread) === words);
   return exact.length > 0 ? exact : labels.filter((at) => at.words(unread).includes(words));
 }
@@ -119,6 +136,13 @@ function fieldOf(body: PageElement, label: string): PageElement {
   throw new Error(`${String(fields.length)} fields are labelled "${label}" on: ${body.words()}`);
 }
 
+/** Opens a fold, or closes it. */
+function turn(fold: PageNode | null): void {
+  if (!isFold(fold)) return;
+  if (fold.hasAttribute('open')) fold.removeAttribute('open');
+  else fold.setAttribute('open', '');
+}
+
 /**
  * What a browser does when a control is tapped: the finger down and up, the
  * click, then a form's submit if it asks for one.
@@ -128,7 +152,9 @@ function tap(element: PageElement): void {
   dispatch(element, 'pointerdown');
   dispatch(element, 'pointerup');
   element.focus();
-  if (!dispatch(element, 'click') || element.tagName !== 'BUTTON') return;
+  if (!dispatch(element, 'click')) return;
+  if (element.tagName === 'SUMMARY') turn(element.parentNode);
+  if (element.tagName !== 'BUTTON') return;
   if ((element.getAttribute('type') ?? 'submit') !== 'submit') return;
   const form = element.around((at) => at.tagName === 'FORM');
   if (form !== null) dispatch(form, 'submit');
@@ -140,10 +166,18 @@ function enter(field: PageElement): void {
   dispatch(field, 'focusin');
 }
 
-/** A key, and what Enter and Space do to a button that does not take them for itself. */
+/** A key pressed and let go, and what Enter and Space do to a button that does not take them for itself. */
 function strike(held: PageElement, key: string): void {
-  if (!dispatch(held, 'keydown', key) || held.tagName !== 'BUTTON') return;
-  if (key === 'Enter' || key === ' ') dispatch(held, 'click');
+  const taken = !dispatch(held, 'keydown', key);
+  if (!taken && held.tagName === 'BUTTON' && (key === 'Enter' || key === ' ')) {
+    dispatch(held, 'click');
+  }
+  dispatch(held, 'keyup', key);
+}
+
+/** Where the keyboard can go: a button by its name, or else a field by its label. */
+function reachable(body: PageElement, name: string): PageElement {
+  return pressables(body).find((element) => nameOf(element) === name) ?? fieldOf(body, name);
 }
 
 function fill(field: PageElement, text: string): void {
@@ -194,7 +228,10 @@ function flip(field: PageElement): void {
   dispatch(field, 'click');
 }
 
-type Reading = Pick<Page, 'words' | 'buttons' | 'button' | 'ticked' | 'holds' | 'focused'>;
+type Reading = Pick<
+  Page,
+  'words' | 'buttons' | 'button' | 'links' | 'holdsPart' | 'ticked' | 'holds' | 'focused'
+>;
 
 function heldIn(field: PageElement): string {
   if (isList(field)) return field.words(unread);
@@ -208,6 +245,8 @@ function readerOf(body: PageElement): Reading {
     holds: (label) => heldIn(fieldOf(body, label)),
     words: () => body.words(unread),
     buttons: () => pressables(body).map(nameOf),
+    links: () => pressables(body).flatMap((at) => at.getAttribute('href') ?? []),
+    holdsPart: (link) => body.all((at) => `#${at.getAttribute('id') ?? ''}` === link).length === 1,
     button: (name) => {
       const it = found(body, name);
       const off = it.hasAttribute('disabled') || it.getAttribute('aria-disabled') === 'true';
@@ -232,7 +271,7 @@ function handsOn(body: PageElement): Using {
   return {
     press: (name) => doing(found(body, name), tap),
     go: (section) => doing(found(bar(body), section), tap),
-    focus: (label) => doing(fieldOf(body, label), enter),
+    focus: (name) => doing(reachable(body, name), enter),
     key: (key) =>
       doing(body.ownerDocument?.activeElement ?? body, (held) => {
         strike(held, key);
@@ -258,6 +297,17 @@ class NothingMoves {
   disconnect(): void {}
 }
 
+/** The whole page fits the window, so a browser says of each part that it is in view. */
+class AllInView extends NothingMoves {
+  constructor(private readonly tell: (entries: readonly object[]) => void) {
+    super();
+  }
+
+  override observe(target?: object): void {
+    this.tell([{ target, isIntersecting: true }]);
+  }
+}
+
 /** Next's links fetch the page they lead to when the browser has nothing to do. Here it never has. */
 const NEVER_IDLE = { setTimeout: () => 0 };
 
@@ -269,12 +319,12 @@ const NEVER_IDLE = { setTimeout: () => 0 };
  */
 export async function openPage(first: ReactNode, options: PageOptions = {}): Promise<Page> {
   allowAct();
-  const { locale = 'en', around = (screen: ReactNode) => screen } = options;
+  const { locale = 'en', around = (screen: ReactNode) => screen, inView = false } = options;
   const document = new PageDocument();
   vi.stubGlobal('document', document);
   vi.stubGlobal('Node', PageNode);
   vi.stubGlobal('ResizeObserver', NothingMoves);
-  vi.stubGlobal('IntersectionObserver', NothingMoves);
+  vi.stubGlobal('IntersectionObserver', inView ? AllInView : NothingMoves);
   vi.stubGlobal('HTMLElement', PageElement);
   vi.stubGlobal('self', NEVER_IDLE);
   const { body } = document;
@@ -298,6 +348,11 @@ export async function openPage(first: ReactNode, options: PageOptions = {}): Pro
     show,
     leave,
     act: settle,
+    hide: () =>
+      settle(() => {
+        Object.assign(document, { hidden: true, visibilityState: 'hidden' });
+        dispatch(document, 'visibilitychange');
+      }),
     reads: (words) =>
       settledUntil(
         () => says(words),

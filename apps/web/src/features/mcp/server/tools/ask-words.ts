@@ -1,6 +1,8 @@
 import 'server-only';
 import type { CallToolResult } from '@modelcontextprotocol/server';
+import type { TokenSymbol } from '@voxsol/intents/tokens';
 import { z } from 'zod';
+import { takesCurrencyAmount } from '@/features/send/rate-bands';
 import { notAnswered, type AgentStatusRow, type AskRefusal, type ToolContext } from './tool-kit';
 
 /**
@@ -25,6 +27,8 @@ export const QUOTE_NONE =
   "An estimate isn't available right now. The app shows the exact minimum before anything is approved.";
 export const NONE_YET = 'No requests yet.';
 export const NOT_ASKED = 'Nothing was asked for.';
+export const SOL_IN_SOL =
+  'Nothing was asked for. VoxSol takes an amount of SOL in SOL only: work it out from the price and ask again. Rupees and dollars work for USDC and USDT.';
 export const UNSURE =
   'It is not certain whether that was asked for. Check get_approval_status before asking again.';
 export const NOT_CANCELLED =
@@ -89,6 +93,14 @@ const REFUSALS: Readonly<Record<AskRefusal, string>> = {
   unknown_contact: UNKNOWN_CONTACT,
   deleting: DELETING,
 };
+
+/**
+ * Every form takes an amount of SOL in SOL (send/rate-bands.ts), so an ask for
+ * rupees of it could never be approved: the user would only see "No thanks".
+ */
+export function solInMoney(token: TokenSymbol, unit: AskFields['unit']): boolean {
+  return unit !== 'token' && !takesCurrencyAmount(token);
+}
 
 /** Why the ask was not stored, as the model reads it. */
 export function refusedAsk(reason: AskRefusal): CallToolResult {

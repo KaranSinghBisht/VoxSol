@@ -7,11 +7,13 @@ import { DOLLAR, SOL } from '@voxsol/allowance/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Signer } from '@/features/signing/use-signer';
 import type { Page } from '@/testing/open-page';
+import { JOURNAL_STORE } from '../database';
+import { ASHA } from './browser-world';
 import { journalNow } from './offer-page';
 import { leaveOpen } from './passkey-world';
 import { holdingOf, newcomer, openExits, setUp, type Newcomer } from './setup-page';
 import { accountAt } from './spend-chain';
-import { fakeWaits, inBlocks, inTime, outlive, pressHeld, says } from './waits';
+import { closes, fakeWaits, inBlocks, inTime, outlive, pressHeld, says } from './waits';
 
 const held = vi.hoisted(() => ({ signer: null as Signer | null }));
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
@@ -63,7 +65,7 @@ function refuse(type: string, message = 'no'): void {
 async function leaveMidway(button = BOTH): Promise<void> {
   const page = await toSheet(button);
   await pressHeld(person.node, page, CONFIRM, SENT);
-  await page.leave();
+  await closes(page);
 }
 
 describe('stopping the AI and bringing the money home', () => {
@@ -282,6 +284,14 @@ describe('a page closed in the middle', () => {
     await says(later, 'We cannot tell yet whether the AI was stopped, so treat it as still on.');
     expect(later.words()).toContain(AI_ON);
     expect(later.buttons()).toEqual([BOTH, STOP]);
+  });
+
+  it('is never held back by a saved step that was damaged', async () => {
+    person.database.seed(JOURNAL_STORE, { userId: ASHA, operation: 'pay', signature: 'damaged' });
+    const page = await toSheet();
+    expect(page.words()).toContain('A step saved on this phone is damaged, so the AI can');
+    await page.press(CONFIRM);
+    await says(page, HOME);
   });
 
   it('sends the very same step again, with no passkey', async () => {

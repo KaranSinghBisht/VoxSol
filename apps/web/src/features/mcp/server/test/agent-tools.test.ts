@@ -104,6 +104,20 @@ describe('propose tools', () => {
     expect(createSend).not.toHaveBeenCalled();
   });
 
+  it('asks for nothing the user could not approve: an amount of SOL in rupees or dollars', async () => {
+    for (const unit of ['inr', 'usd']) {
+      const amount = { value: '270', unit };
+      const swap = await call('propose_swap', { from: 'SOL', to: 'USDC', amount });
+      expect(swap.text).toContain('VoxSol takes an amount of SOL in SOL only');
+      expect(swap.toolDeps.agent.createSwap).not.toHaveBeenCalled();
+      const send = await call('propose_send', { token: 'SOL', contact: CONTACT, amount });
+      expect(send.text).toContain('VoxSol takes an amount of SOL in SOL only');
+      expect(send.toolDeps.agent.createSend).not.toHaveBeenCalled();
+      const bought = await call('propose_swap', { from: 'USDC', to: 'SOL', amount });
+      expect(bought.toolDeps.agent.createSwap).toHaveBeenCalledOnce();
+    }
+  });
+
   it('does not repeat a contact name the model could have chosen', async () => {
     const base = testToolDeps();
     const { text } = await call(
@@ -181,6 +195,29 @@ describe('quote and activity', () => {
     expect(text).toContain('The app shows the exact minimum');
     expect(toolDeps.holdings).toHaveBeenCalled();
     expect(text).not.toMatch(FULL_ADDRESS);
+  });
+
+  it('takes an amount in rupees or dollars, and guesses no rate it does not have', async () => {
+    const inDollars = {
+      ...HOLDINGS,
+      currency: 'USD' as const,
+      perUsd: 1,
+      tokens: HOLDINGS.tokens.map((token) => ({ ...token, price: Number(token.price) / 85.3 })),
+    };
+    const asked = async (unit: string, value: string, holdings = HOLDINGS) => {
+      const { message } = await call(
+        'get_quote',
+        { ...SWAP, amount: { value, unit } },
+        { holdings: () => Promise.resolve(holdings) },
+      );
+      const { result } = message as { result: { structuredContent: { estimate: string | null } } };
+      return result.structuredContent.estimate;
+    };
+    expect(await asked('inr', '853')).toBe('0.06092857 SOL');
+    expect(await asked('usd', '10')).toBe('0.06092857 SOL');
+    expect(await asked('token', '10', inDollars)).toBe('0.06092857 SOL');
+    expect(await asked('usd', '10', inDollars)).toBe('0.06092857 SOL');
+    expect(await asked('inr', '853', inDollars)).toBeNull();
   });
 
   it('gives no number when a price is missing', async () => {

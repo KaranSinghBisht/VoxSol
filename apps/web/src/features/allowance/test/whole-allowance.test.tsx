@@ -18,7 +18,7 @@ import {
   type Member,
 } from '@/testing/whole-app';
 import { SECOND, toFirstApproval } from './setup-page';
-import { fakeWaits } from './waits';
+import { closes, fakeWaits } from './waits';
 
 const held = vi.hoisted((): HeldApp => ({ privy: null, db: null }));
 vi.mock('@privy-io/react-auth', async () =>
@@ -187,7 +187,7 @@ describe('an allowance', () => {
     person.node.hold = true;
     await tap(page, 'Approve');
     await page.reads('Sent. Waiting for Solana to confirm');
-    await page.leave();
+    await closes(page);
     const again = await openApp();
     await again.reads('3.137254 USDC left today. It does not refill.');
     fakeWaits();

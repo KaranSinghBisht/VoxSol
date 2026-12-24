@@ -2,7 +2,7 @@
 // back, and what comes of them. The real app, site and chain, with the phone's
 // microphone and the speech service stood in for.
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { APPROVE, sheet } from '@/features/send/test/send-page';
 import type { Page } from '@/testing/open-page';
 import {
@@ -14,6 +14,7 @@ import {
   type HeldApp,
   type Member,
 } from '@/testing/whole-app';
+import { MAX_RECORDING_SECONDS } from '../limits';
 import { SARVAM_STT_URL } from '../server/sarvam-client';
 import { phone, type PhoneOptions } from './fake-phone';
 
@@ -134,6 +135,35 @@ describe('talking', () => {
     expect(it.tracks.every((track) => track.stop.mock.calls.length === 1)).toBe(true);
     expect(asked).toBe(3);
     expect(person.session.asked).toBe(0);
+  });
+
+  it('starts and sends with a key too, for someone who has no use of a pointer', async () => {
+    const { page } = await talking();
+    says[0] = 'price of sol';
+    await page.focus(TALK);
+    await page.key('a');
+    expect(page.buttons()).toContain(TALK);
+    await page.key('Enter');
+    await page.until(() => page.buttons().includes('Tap to send'));
+    await page.key(' ');
+    await page.reads('I heard price of sol');
+    expect(asked).toBe(1);
+  });
+
+  it('counts the seconds, and sends by itself at the longest a recording may be', async () => {
+    const { page } = await talking();
+    says[0] = 'price of sol';
+    const toFake = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] as const;
+    vi.useFakeTimers({ toFake: [...toFake] });
+    onTestFinished(() => void vi.useRealTimers());
+    await page.press(TALK);
+    await page.reads('Listening… 0 s of 15 s');
+    await page.act(() => vi.advanceTimersByTime(3_000));
+    expect(page.words()).toContain('Listening… 3 s of 15 s');
+    expect(asked).toBe(0);
+    await page.act(() => vi.advanceTimersByTime(MAX_RECORDING_SECONDS * 1_000));
+    await page.reads('I heard price of sol');
+    expect(asked).toBe(1);
   });
 
   it('never shows or uses an address that was said', async () => {

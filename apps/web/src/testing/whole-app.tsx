@@ -105,7 +105,7 @@ export interface Wire {
    */
   loses: ((asked: string) => 'question' | 'answer' | null) | null;
   /** Another service VoxSol's server asks, such as the language model: the test answers for it. */
-  service: ((url: string, init?: RequestInit) => Response | null) | null;
+  service: ((url: string, init?: RequestInit) => Response | Promise<Response> | null) | null;
 }
 
 /** Someone who has just signed in to VoxSol for the first time. Their wallet has money in it. */
@@ -169,6 +169,7 @@ async function signIn(person: Newcomer, { privy }: Deployment): Promise<PrivySes
     asked: 0,
     passkey: () => Promise.resolve(),
     beforeSigning: null,
+    before: {},
   };
 }
 
@@ -244,6 +245,8 @@ export async function arrival(
   const person = await newcomer(true, key);
   const session = await signIn(person, deployment);
   held.privy = session;
+  held.starting = undefined;
+  held.screens = undefined;
   const jupiter = await openJupiter(person.node);
   return { ...person, session, jupiter, wire: connect(person, deployment, jupiter) };
 }

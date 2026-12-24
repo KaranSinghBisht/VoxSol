@@ -7,11 +7,13 @@ import {
   NOT_ASKED,
   NOTE,
   PAUSED,
+  SOL_IN_SOL,
   UNSURE,
   Waiting,
   askSummary,
   grantReady,
   refusedAsk,
+  solInMoney,
 } from './ask-words';
 import {
   answered,
@@ -28,6 +30,7 @@ async function askSwap(
   if (context.deps.agent.appPaused()) return notAnswered(PAUSED);
   if (!grantReady(context)) return notAnswered(NOT_ASKED);
   if (input.from === input.to) return notAnswered(NOT_ASKED);
+  if (solInMoney(input.from, input.amount.unit)) return notAnswered(SOL_IN_SOL);
   const summary = askSummary({
     kind: 'swap',
     from: input.from,
@@ -66,7 +69,7 @@ export const PROPOSE_SWAP: ToolDefinition = {
       {
         title: 'Ask for a swap',
         description:
-          'Asks the user to approve a swap in the VoxSol app. Nothing moves. The user has ten minutes to approve it there, and only they can.',
+          'Asks the user to approve a swap in the VoxSol app. Give an amount of SOL in SOL; rupees and dollars work for USDC and USDT. Nothing moves. The user has ten minutes to approve it there, and only they can.',
         inputSchema: SwapTrade,
         outputSchema: Waiting,
         annotations: ASKS,

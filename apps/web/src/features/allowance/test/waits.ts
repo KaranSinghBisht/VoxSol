@@ -13,13 +13,34 @@ export function fakeWaits(): void {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 }
 
-/** As many looks as the page's own waits get in settle.ts: on a busy machine a hash takes a while. */
+/** Hashes and signatures under way. Another thread makes them, so on a busy machine they take a while. */
+let computing = 0;
+
+type Work = (...input: readonly unknown[]) => Promise<unknown>;
+
+for (const name of ['digest', 'sign', 'verify', 'importKey', 'exportKey', 'generateKey'] as const) {
+  const real = Reflect.get(SubtleCrypto.prototype, name) as Work;
+  const counted = async function (this: SubtleCrypto, ...input: readonly unknown[]) {
+    computing += 1;
+    try {
+      return await real.apply(this, input as unknown[]);
+    } finally {
+      computing -= 1;
+    }
+  };
+  Reflect.set(SubtleCrypto.prototype, name, counted);
+}
+
+const busy = (): boolean => nodesBusy() || computing > 0;
+
+/** As many looks as the page's own waits get in settle.ts. */
 const LOOKS = 2_000;
 /**
  * How much of the page's time goes by at each look: none while a node is
- * answering, or a busy machine would seem to the page like a network gone quiet.
+ * answering or the browser is computing, or a busy machine would seem to the
+ * page like a network gone quiet, or storage that does not answer.
  */
-const step = (): number => (nodesBusy() ? 0 : 500);
+const step = (): number => (busy() ? 0 : 500);
 
 /**
  * After `fakeWaits`: lets the page's own waits go by until `ready` says so.
@@ -49,7 +70,7 @@ export async function says(page: Page, words: string, pace?: () => number): Prom
 /** Time with blocks in it, as on the real chain: for a page that counts them from a start of its own. */
 export function inBlocks(node: LiteNode): () => number {
   return () => {
-    if (!nodesBusy()) node.pass(25n);
+    if (!busy()) node.pass(25n);
     return step();
   };
 }
@@ -83,4 +104,14 @@ export async function pressHeld(
   node.hold = true;
   await page.press(button);
   await (vi.isFakeTimers() ? inTime(page, ready) : page.until(ready));
+}
+
+/**
+ * Closes a page in the middle of something. A browser stops a closed page at
+ * once. Here a question it had already asked is still answered, so this waits
+ * for that, or it would hear of what the test does to the chain next.
+ */
+export async function closes(page: Page): Promise<void> {
+  await page.leave();
+  for (let quiet = 0; quiet < 3; quiet = busy() ? 0 : quiet + 1) await moment();
 }

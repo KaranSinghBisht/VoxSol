@@ -101,3 +101,48 @@ export function phone(options: PhoneOptions): FakePhone {
   }
   return { session, askedWith, tracks };
 }
+
+/** For tests: what comes out of a phone's loudspeaker. */
+export interface Loudspeaker {
+  /** The sounds that have begun, by their bytes. */
+  readonly begun: ArrayBuffer[];
+  playing: boolean;
+  /** The sound comes to its end by itself. */
+  readonly finish: () => void;
+}
+
+/** Web Audio as the app uses it. It plays any sound for as long as the test lets it. */
+export function loudspeaker(): Loudspeaker {
+  let ended: (() => void) | null = null;
+  const out: Loudspeaker = {
+    begun: [],
+    playing: false,
+    finish: () => {
+      out.playing = false;
+      ended?.();
+    },
+  };
+  class Sound {
+    buffer: ArrayBuffer | null = null;
+    onended: (() => void) | null = null;
+    connect = () => undefined;
+    start = () => {
+      if (this.buffer === null) throw new Error('There is nothing to play.');
+      out.begun.push(this.buffer);
+      out.playing = true;
+      ended = () => this.onended?.();
+    };
+    // As the standard has it: a sound that is stopped has ended too.
+    stop = () => {
+      out.finish();
+    };
+  }
+  class Speaker {
+    readonly destination = {};
+    resume = () => Promise.resolve();
+    decodeAudioData = (bytes: ArrayBuffer) => Promise.resolve(bytes);
+    createBufferSource = () => new Sound();
+  }
+  vi.stubGlobal('AudioContext', Speaker);
+  return out;
+}

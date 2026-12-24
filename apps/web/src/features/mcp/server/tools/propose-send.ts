@@ -7,12 +7,14 @@ import {
   NOT_ASKED,
   NOTE,
   PAUSED,
+  SOL_IN_SOL,
   UNSURE,
   UNKNOWN_CONTACT,
   Waiting,
   askSummary,
   grantReady,
   refusedAsk,
+  solInMoney,
 } from './ask-words';
 import {
   answered,
@@ -32,6 +34,7 @@ type SendAsk = z.output<typeof SendAsk>;
 async function askSend(context: ToolContext, input: SendAsk): Promise<CallToolResult> {
   if (context.deps.agent.appPaused()) return notAnswered(PAUSED);
   if (!grantReady(context)) return notAnswered(NOT_ASKED);
+  if (solInMoney(input.token, input.amount.unit)) return notAnswered(SOL_IN_SOL);
   const contacts = await context.deps.contacts(context.userId);
   const saved = contacts.find((contact) => contact.id === input.contact);
   if (saved === undefined) return notAnswered(UNKNOWN_CONTACT);
@@ -89,7 +92,7 @@ export const PROPOSE_SEND: ToolDefinition = {
       {
         title: 'Ask for a payment',
         description:
-          "Asks the user to approve a payment to a saved contact in the VoxSol app. Pass the contact's ref from list_contacts, never a name. Nothing moves until the user approves it in the app.",
+          "Asks the user to approve a payment to a saved contact in the VoxSol app. Pass the contact's ref from list_contacts, never a name. Give an amount of SOL in SOL; rupees and dollars work for USDC and USDT. Nothing moves until the user approves it in the app.",
         inputSchema: SendAsk,
         outputSchema: Waiting,
         annotations: ASKS,

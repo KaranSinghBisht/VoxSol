@@ -20,7 +20,7 @@ import {
   type Newcomer,
 } from './setup-page';
 import { accountAt } from './spend-chain';
-import { fakeWaits, outlive, pressHeld, says } from './waits';
+import { closes, fakeWaits, outlive, pressHeld, says } from './waits';
 
 const held = vi.hoisted(() => ({ signer: null as Signer | null }));
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
@@ -194,7 +194,7 @@ describe('a halfway setup after a reload', () => {
     const page = await openSetup(person);
     await toFirstApproval(person, page);
     await pressHeld(person.node, page, 'Approve', SENT);
-    await page.leave();
+    await closes(page);
     expect((await journalNow()).status).toBe('ok');
     fakeWaits();
     const later = await openSetup(person);

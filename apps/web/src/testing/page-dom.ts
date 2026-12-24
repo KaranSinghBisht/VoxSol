@@ -135,6 +135,7 @@ export class PageElement extends PageNode {
   readonly namespaceURI = HTML;
   readonly style = styleSheet();
   readonly attributes = new Map<string, string>();
+  readonly dataset: Record<string, string> = {};
   /** Nothing has a size or a place here, so nothing ever scrolls. */
   readonly offsetTop = 0;
   readonly offsetHeight = 0;
@@ -211,6 +212,9 @@ export class PageElement extends PageNode {
     if (this.ownerDocument !== null) this.ownerDocument.activeElement = this;
   }
 
+  /** Everything is always in reach here. A test may watch what is asked for. */
+  scrollIntoView(): void {}
+
   /** Nothing to paint on, as in a browser that has turned canvases off. */
   getContext(): null {
     return null;
@@ -249,6 +253,10 @@ export class PageElement extends PageNode {
 }
 
 export class PageDocument extends PageNode {
+  /** Only for what the app hangs on `<html>`: its colours, and whether errors are reported. */
+  readonly documentElement: PageElement;
+  /** Where React puts a screen's own `<title>`. */
+  readonly head: PageElement;
   readonly body: PageElement;
   readonly defaultView: unknown;
   activeElement: PageElement;
@@ -259,6 +267,8 @@ export class PageDocument extends PageNode {
 
   constructor() {
     super(null, DOCUMENT, '#document');
+    this.documentElement = new PageElement(this, 'html');
+    this.head = new PageElement(this, 'head');
     this.body = new PageElement(this, 'body');
     this.activeElement = this.body;
     this.defaultView = { HTMLIFrameElement: function Frame() {}, document: this };
@@ -280,6 +290,10 @@ export class PageDocument extends PageNode {
   /** The page has none of what the app looks for this way: Next.js's own scripts. */
   querySelectorAll(): PageElement[] {
     return [];
+  }
+
+  querySelector(): null {
+    return null;
   }
 
   /** Focus falls back to the page when what held it goes. */

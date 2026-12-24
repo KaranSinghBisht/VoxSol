@@ -950,7 +950,7 @@
       "floatStayedPlain": "The fee money stayed on this phone.",
       "bringFloatHome": "Bring it home",
       "keyMayRemain": "The AI's key may still be on this phone.",
-      "corrupt": "This saved step does not match what was signed.",
+      "corrupt": "A step saved on this phone is damaged, so the AI can't pay or be set up again from here. Stopping it and bringing your money home still work.",
       "unread": "We could not read what this allowance holds.",
       "holdingsUnknown": "What this allowance holds could not be read.",
       "wrappedHolding": "{amount}, wrapped for swaps",

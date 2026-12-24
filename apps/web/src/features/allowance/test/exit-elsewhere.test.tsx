@@ -142,9 +142,8 @@ describe('in Hindi', () => {
     await page.reads('AI इस allowance से खर्च कर सकता है');
     fakeWaits();
     await page.press('AI को रोकें और मेरा पैसा वापस लाएँ');
-    await inTime(page, () => page.buttons().length === 4);
-    const [confirm] = page.buttons();
-    await page.press(confirm ?? '');
+    await says(page, 'पासकी से पुष्टि कीजिए');
+    await page.press('पासकी से पुष्टि कीजिए');
     await says(page, 'आपका पैसा आपके मुख्य वॉलेट में वापस आ गया है।');
     const latin = page.words().match(/[A-Za-z]{2,}/g) ?? [];
     expect(latin.filter((word) => !['AI', 'SOL', 'allowance'].includes(word))).toEqual([]);

@@ -61,6 +61,27 @@ describe('a connected app', () => {
     expect(used.words()).toContain('Claude connected.');
   });
 
+  it('is connected with what the page gives to paste, each with its own button', async () => {
+    const page = await openApp();
+    await page.reads('Connect to Claude');
+    await page.press('Copy Connector address');
+    await page.reads("Couldn't copy. Select the text above and copy it yourself.");
+    const copied: string[] = [];
+    Object.assign(navigator, {
+      clipboard: { writeText: (text: string) => Promise.resolve(copied.push(text)) },
+    });
+    await page.press('Copy Connector address');
+    await page.until(() => page.buttons().includes('Copied Connector address'));
+    expect(page.words()).not.toContain("Couldn't copy.");
+    await page.press('Copy Claude Code command');
+    await page.until(() => page.buttons().includes('Copied Claude Code command'));
+    expect(copied).toEqual([
+      'https://voxsol.app/mcp',
+      'claude mcp add --transport http voxsol https://voxsol.app/mcp',
+    ]);
+    await page.until(() => page.buttons().includes('Copy Connector address'));
+  });
+
   it('never learns a whole address, whatever it reads', async () => {
     const claude = await connectedClaude();
     await asksToPay(claude, 'Mummy', FIVE);
@@ -139,5 +160,36 @@ describe('a connected app', () => {
     expect((await claude.uses('get_limits')).status).toBe(200);
     await requestAccountDeletion(deployment.database.app, person.user.id);
     expect((await claude.uses('get_limits')).status).toBe(401);
+  });
+});
+
+describe('a swap Claude has in mind', () => {
+  const swap = (value: string, unit: string) => ({
+    from: 'SOL',
+    to: 'USDC',
+    amount: { value, unit },
+  });
+
+  it('is estimated the same, whether it asks in tokens, dollars or rupees', async () => {
+    const claude = await connectedClaude();
+    for (const [value, unit] of [
+      ['0.02', 'token'],
+      ['3', 'usd'],
+      ['270', 'inr'],
+    ] as const) {
+      const { fields } = await claude.uses('get_quote', swap(value, unit));
+      expect(fields.estimate).toBe('3 USDC');
+    }
+  });
+
+  it('cannot be asked for in rupees of SOL, which no form here takes', async () => {
+    const claude = await connectedClaude();
+    const { words } = await claude.uses('propose_swap', swap('270', 'inr'));
+    expect(words).toContain('VoxSol takes an amount of SOL in SOL only');
+    expect(await standing(claude)).toBeUndefined();
+    await claude.uses('propose_swap', swap('0.02', 'token'));
+    const page = await openApp();
+    await page.reads('Claude asks: swap 0.02 SOL to USDC');
+    expect(page.words()).not.toContain('Give the amount of SOL in SOL');
   });
 });

@@ -33,19 +33,13 @@ function converted(
   toPrice: number,
 ): number | null {
   const { unit } = swap.amount;
-  const currency = holdings.currency;
   if (unit === 'token') {
     const fromPrice = priceOf(holdings, swap.from);
     return fromPrice === null ? null : (amount * fromPrice) / toPrice;
   }
-  if ((unit === 'inr' && currency === 'INR') || (unit === 'usd' && currency === 'USD')) {
-    return amount / toPrice;
-  }
-  const perUsd = holdings.perUsd;
-  if (perUsd === null || perUsd <= 0) return null;
-  if (unit === 'usd' && currency === 'INR') return (amount * perUsd) / toPrice;
-  if (unit === 'inr' && currency === 'USD') return amount / perUsd / toPrice;
-  return null;
+  // The only rate at hand is from dollars to what the prices are in.
+  if (unit === 'inr') return holdings.currency === 'INR' ? amount / toPrice : null;
+  return holdings.perUsd === null ? null : (amount * holdings.perUsd) / toPrice;
 }
 
 function figure(value: number): string | null {

@@ -17,7 +17,7 @@ import {
   type Newcomer,
 } from './setup-page';
 import { accountAt } from './spend-chain';
-import { fakeWaits, says } from './waits';
+import { fakeWaits, inTime, says } from './waits';
 
 const held = vi.hoisted(() => ({ signer: null as Signer | null }));
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
@@ -78,8 +78,11 @@ describe('stopping only the AI', () => {
     const home = await openHome(person);
     await home.reads(AI_ON);
     fakeWaits();
+    const before = person.node.sent.length;
     await confirm(home, 'Only stop the AI');
     await says(home, AI_OFF);
+    // The stop, and the phone's own fee money after it. This chain forgets a blockhash at the next step.
+    await inTime(home, () => person.node.sent.length === before + 2);
     await confirm(home, 'Bring my money home');
     await says(home, HOME);
     await home.reads(CARD);

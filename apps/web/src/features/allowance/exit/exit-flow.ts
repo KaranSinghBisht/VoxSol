@@ -673,22 +673,20 @@ export function resend(box: ExitBox): void {
   track(box, 'resend', () => resendSent(box, sent, epoch));
 }
 
+/** A step that has settled in the meantime is not sent again: the next look says how it ended. */
 async function resendSent(box: ExitBox, sent: SentAllowance, epoch: number): Promise<void> {
   const result = await box.deps.resend(sent);
   if (!live(box, epoch)) return;
-  if (!result.ok) {
+  if (!result.ok && result.code === 'chain_unavailable') {
     box.memory.phase = 'paused';
-    box.memory.notices =
-      result.code === 'chain_unavailable'
-        ? [{ key: 'chain', code: 'chain_unavailable' }]
-        : [openQuestion(sent.operation)];
+    box.memory.notices = [{ key: 'chain', code: 'chain_unavailable' }];
     notify(box);
     return;
   }
-  box.memory.sent = result.sent;
+  box.memory.sent = sent;
   box.memory.phase = 'following';
   notify(box);
-  watch(box, result.sent, epoch, false);
+  watch(box, sent, epoch, false);
 }
 
 /** Close the sheet before a signature. While the passkey prompt is open there is nothing to cancel here. */

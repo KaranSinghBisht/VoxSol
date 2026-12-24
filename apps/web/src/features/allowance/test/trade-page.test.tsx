@@ -348,6 +348,29 @@ describe('when a swap cannot be had', () => {
   });
 });
 
+describe('what it is worth, on the sheet', () => {
+  const IN_RUPEES = 'You swap 1 USDC (about ₹90) on Jupiter';
+
+  it('is put in once the prices come, and stands still from then on', async () => {
+    let answer: () => void = () => undefined;
+    const late = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    person.wire.lie = async (asked, said) => {
+      if (asked.startsWith('GET /api/portfolio')) await late;
+      return said;
+    };
+    await home();
+    await toSheet('USDC', 'USDT', '1');
+    expect(page.words()).toContain('You swap 1 USDC (price unavailable) on Jupiter');
+    await page.act(answer);
+    await says(IN_RUPEES);
+    expect(page.words()).not.toContain('price unavailable');
+    await page.press('Approve');
+    await says(DONE);
+  });
+});
+
 describe('a swap Claude asked for', () => {
   it('takes one tap, and Claude hears that it is paid', async () => {
     const claude = await connectedClaude();

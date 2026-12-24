@@ -3,6 +3,7 @@
 // VoxSol is stood in for: Privy, the prices, and the network itself.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeWaits, inTime } from '@/features/allowance/test/waits';
 import { deploy, member, openApp, type Deployment, type HeldApp, type Member } from '../whole-app';
 
 const held = vi.hoisted((): HeldApp => ({ privy: null, db: null }));
@@ -45,6 +46,22 @@ describe('home', () => {
     expect(words).toContain(`${person.main.address} Copy address`);
     expect(words).not.toContain("Couldn't");
     expect(person.session.asked).toBe(0);
+  });
+
+  it('copies the whole address, and says so when it could not', async () => {
+    const page = await openApp();
+    await page.press('Copy address');
+    await page.reads("Couldn't copy. Select the address above and copy it yourself.");
+    const copied: string[] = [];
+    Object.assign(navigator, {
+      clipboard: { writeText: (text: string) => Promise.resolve(copied.push(text)) },
+    });
+    fakeWaits();
+    await page.press('Copy address');
+    expect(copied).toEqual([person.main.address]);
+    expect(page.buttons()).toContain('Copied');
+    expect(page.words()).not.toContain("Couldn't copy.");
+    await inTime(page, () => page.buttons().includes('Copy address'));
   });
 
   it('shows it in dollars when asked', async () => {

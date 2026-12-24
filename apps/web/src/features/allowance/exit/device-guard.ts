@@ -8,14 +8,6 @@ export function scanReady(box: ExitBox): boolean {
   return box.memory.scan === 'ready';
 }
 
-/** True when this device key still holds a role on an account of this user. */
-export function roleHeldByDevice(box: ExitBox, device: Address): boolean {
-  return box.memory.accounts.some((account) => {
-    if (account.kind !== 'ours') return false;
-    return account.roles.some((role) => role.authority === device);
-  });
-}
-
 /**
  * An account this version cannot read may still hold the key. So may any
  * role on an account we can read. A foreign account is someone else's.

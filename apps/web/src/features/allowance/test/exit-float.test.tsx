@@ -11,7 +11,7 @@ import { ASHA } from './browser-world';
 import { journalNow } from './offer-page';
 import { newcomer, openExits, setUp, type Newcomer } from './setup-page';
 import { accountAt } from './spend-chain';
-import { fakeWaits, inTime, says } from './waits';
+import { closes, fakeWaits, inTime, says } from './waits';
 
 const held = vi.hoisted(() => ({ signer: null as Signer | null }));
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
@@ -109,7 +109,7 @@ describe('after a stop', () => {
     const page = await stopThen(hold);
     person.node.pass(400n);
     await says(page, STAYED);
-    await page.leave();
+    await closes(page);
     person.node.hold = false;
     const later = await openExits(person);
     await says(later, STAYED);
@@ -121,7 +121,7 @@ describe('after a stop', () => {
 
   it('that lands while the page is closed is noticed later, and the key goes then', async () => {
     const page = await stopThen(hold);
-    await page.leave();
+    await closes(page);
     const later = await openExits(person);
     await says(later, SWEEP_OPEN);
     expect(await phoneKey()).not.toBeNull();

@@ -113,9 +113,10 @@ describe('the figures', () => {
   });
 });
 
-describe('the switches', () => {
+describe('the switches, under More', () => {
   it('leave the empty accounts open, and say so', async () => {
     const page = await toSheet();
+    await page.press('More');
     expect(page.ticked(CLOSE)).toBe(true);
     expect(page.words()).not.toContain('The empty USDC account stays open.');
     await page.tick(CLOSE);
@@ -130,6 +131,7 @@ describe('the switches', () => {
 
   it('leave wrapped SOL where it is, and say so', async () => {
     const page = await toSheet();
+    await page.press('More');
     await page.tick(UNWRAP);
     await says(page, 'Wrapped SOL stays where it is.');
     expect(page.ticked(UNWRAP)).toBe(false);

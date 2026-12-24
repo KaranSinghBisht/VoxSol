@@ -8,10 +8,15 @@ const COPIED_FOR_MS = 2000;
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
-/** A labelled line of text, selectable whole, with a copy button that says when copying failed. */
+/**
+ * A labelled line of text, selectable whole, with a copy button that says when
+ * copying failed. The button is named with its label, "Copy Connector address":
+ * a screen reader meets two of them.
+ */
 export function CopyLine({ label, text }: { readonly label: string; readonly text: string }) {
   const t = useTranslations('ConnectedApps');
   const id = useId();
+  const buttonId = useId();
   const [state, setState] = useState<CopyState>('idle');
 
   useEffect(() => {
@@ -46,7 +51,13 @@ export function CopyLine({ label, text }: { readonly label: string; readonly tex
       <code aria-labelledby={id} className="font-mono text-sm break-all select-all">
         {text}
       </code>
-      <button type="button" className={`${SECONDARY_BUTTON} self-start`} onClick={copy}>
+      <button
+        id={buttonId}
+        type="button"
+        aria-labelledby={`${buttonId} ${id}`}
+        className={`${SECONDARY_BUTTON} self-start`}
+        onClick={copy}
+      >
         {state === 'copied' ? t('copied') : t('copy')}
       </button>
       {state === 'failed' && <p role="alert">{t('copyFailed')}</p>}

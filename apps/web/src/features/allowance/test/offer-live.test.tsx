@@ -16,7 +16,7 @@ import { swigOnMainnet } from './lite-node';
 import { ANSWERED, journalNow, offerProps, payOf, ROUTE, SCREEN } from './offer-page';
 import { moved } from './spend-craft';
 import { routeInstruction } from './spend-route';
-import { pressHeld } from './waits';
+import { closes, pressHeld } from './waits';
 
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
 
@@ -183,7 +183,7 @@ describe('paying from the allowance on the page', () => {
     const page = await open();
     await checked(page);
     await pressHeld(browser.node, page, 'Approve', 'Sent. Waiting for Solana to confirm…');
-    await page.leave();
+    await closes(page);
     const back = await open();
     await back.reads('A payment from this allowance was signed.');
     expect(back.buttons()).toEqual([]);

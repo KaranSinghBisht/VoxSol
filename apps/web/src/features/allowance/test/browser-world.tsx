@@ -87,7 +87,15 @@ const timers = {
 };
 
 /** A phone's window, for someone who asked for less motion. */
-const SCREEN = { innerWidth: 390, innerHeight: 844, matchMedia: () => ({ matches: true }) };
+const SCREEN = {
+  innerWidth: 390,
+  innerHeight: 844,
+  matchMedia: () => ({
+    matches: true,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }),
+};
 
 /** A window that remembers what the page stores, and hears what the browser tells it. */
 function pageWindow(): EventTarget & { readonly localStorage: Storage } {
