@@ -882,6 +882,7 @@
       "sheetHome": "This comes back to your main wallet:",
       "fee": "Network fee",
       "passkey": "Confirm with passkey",
+      "signing": "Waiting for your passkey...",
       "sending": "Sending...",
       "following": "Waiting for Solana to confirm...",
       "recheck": "Done. Checking once more that nothing else turned it back on...",
@@ -941,7 +942,7 @@
       "holdingsLabel": "In it now",
       "feeShort": "Your wallet needs a little SOL for the network fee.",
       "keyNotRemoved": "The AI's permission is gone from Solana, but its key could not be removed from this phone.",
-      "closeFailed": "Closing the empty accounts did not go through, so this try leaves them open.",
+      "closeFailed": "Closing the empty accounts did not go through, so they stay open this time.",
       "headingNotMade": "This phone did not set up this account.",
       "headingPermission": "A permission on your wallet",
       "buttonBothPermission": "Remove this permission and bring my money home",
@@ -1053,6 +1054,7 @@
         "deposits": "{amount} SOL set aside for rent",
         "float": "{amount} SOL stays with the AI for fees.",
         "approve": "Approve",
+        "signing": "Waiting for your passkey...",
         "sending": "Sent. Waiting for Solana to confirm...",
         "loading": "Getting the next step ready..."
       },
@@ -1067,9 +1069,15 @@
       },
       "stop": "Stop",
       "moveHome": "Move home",
-      "halfway": "This setup stopped halfway. Stop it, or move the money home. It is not finished from here.",
+      "halfway": "This setup stopped halfway, and it is not finished from here.",
+      "halfwayOff": "The AI cannot spend from it. Your money stays in it until you move it home.",
+      "halfwayOn": "The AI can already spend from it. Stop it, or move the money home.",
       "forget": "This browser may forget the AI's key. Stop still works from anywhere.",
-      "quiet": "That could not be done.",
+      "note": {
+        "nothing": "That did not go through, and nothing moved.",
+        "fee": "That did not go through. Only the network fee was paid.",
+        "unknown": "We could not tell whether that went through, so we looked again."
+      },
       "ready": "The allowance is set up.",
       "continue": "Continue",
       "checking": "Checking this step.",
@@ -1079,7 +1087,8 @@
       "tryAgain": "Try again",
       "paused": "A new AI allowance can't be set up right now. Swig, the program on Solana that holds its limits, has been updated, and VoxSol uses only a version it has checked. Nothing was sent from your wallet.",
       "close": "Close",
-      "scanFailed": "Your AI allowance could not be checked just now."
+      "scanFailed": "Your AI allowance could not be checked just now.",
+      "looking": "Checking your AI allowance..."
     },
     "spend": {
       "payButton": "Pay from the AI allowance",

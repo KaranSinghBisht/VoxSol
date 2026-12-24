@@ -17,6 +17,7 @@ import {
   showChanged,
   unexpected,
 } from './exit-flow';
+import { idleFloat } from './device-guard';
 import { bringFloatHome, replaceDeviceNotices } from './float-home';
 import { feeShort } from './sheet-lines';
 import type { ExitAsk, ExitStatus } from './exit-view';
@@ -285,11 +286,18 @@ export function removeKey(box: ExitBox): void {
   track(box, 'delete', () => retryDevice(box, epoch));
 }
 
-/** One button brings fee money home after a sweep that did not land. */
+/** One button brings fee money home: after a sweep that did not land, or a setup that stopped before the AI could use it. */
 export function bringFloat(box: ExitBox): void {
-  if (box.memory.floatNotice === null || deviceBusy(box)) return;
+  if (box.memory.floatNotice === null && idleFloat(box) === null) return;
+  if (deviceBusy(box)) return;
   const epoch = box.memory.epoch;
-  track(box, 'delete', () => retryDevice(box, epoch));
+  track(box, 'delete', async () => {
+    await retryDevice(box, epoch);
+    // The key goes only once its money is home.
+    if (!live(box, epoch) || box.memory.deviceAddress !== null) return;
+    box.memory.notices = [...box.memory.notices, { key: 'doneHome' }];
+    notify(box);
+  });
 }
 
 async function retryDevice(box: ExitBox, epoch: number): Promise<void> {

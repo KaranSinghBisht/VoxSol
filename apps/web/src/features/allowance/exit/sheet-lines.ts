@@ -162,10 +162,10 @@ function describedOf(input: SheetInput): string | null {
   // read "price unavailable", which is untrue when the portfolio has a price.
   // The amount beside the figure carries that currency instead.
   if (input.prices !== null && input.prices.currency !== 'INR') return null;
-  const diff: BalanceDiff = {
-    movements,
-    networkFee: { lamports: input.summary.feeLamports, value: null },
-  };
+  const lamports = input.summary.feeLamports;
+  const sol = solToken();
+  const value = sol === undefined ? null : inrValue(sol.mint, lamports, input.prices);
+  const diff: BalanceDiff = { movements, networkFee: { lamports, value } };
   try {
     return describeBalanceDiff(diff, input.language, 'text');
   } catch {

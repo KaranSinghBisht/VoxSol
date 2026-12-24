@@ -24,9 +24,10 @@ import { draftSetup, type DraftInput } from '../draft-setup';
 import { changedKeys, figuresFromPermit } from '../setup/figures';
 import { plannedFigures } from '../setup/planned-figures';
 import { solRoom } from '../setup/reserve';
-import { emptyRefs, emptyRun, loadPermit } from '../setup/run-actions';
+import { loadPermit } from '../setup/run-actions';
+import { emptyRefs, emptyRun } from '../setup/run-state';
 import { sendSetup } from '../setup/send';
-import type { SetupEvent } from '../setup/model';
+import type { SetupEvent, SetupNote } from '../setup/model';
 import type { Drafted } from '../setup/arm';
 import { sizeAllowance } from '../sizing';
 import type { Persistence } from '../device/persistence';
@@ -697,7 +698,7 @@ describe('a permit that does not load', () => {
     const refs = { current: emptyRefs() };
     refs.current.draft = plan;
     const events: SetupEvent[] = [];
-    let quiet = false;
+    let note: SetupNote | null = null;
     await loadPermit(
       'user-1',
       main.address,
@@ -709,12 +710,12 @@ describe('a permit that does not load', () => {
       },
       (update) => {
         const next = typeof update === 'function' ? update(emptyRun()) : update;
-        quiet = next.quiet;
+        note = next.note;
       },
       () => true,
       () => Promise.resolve({ ok: false as const, code: 'chain_unavailable' as const }),
     );
-    expect(quiet).toBe(false);
+    expect(note).toBeNull();
     expect(events).toEqual([{ type: 'failed' }]);
   });
 

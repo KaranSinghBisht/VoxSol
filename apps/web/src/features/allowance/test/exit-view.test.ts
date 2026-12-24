@@ -55,6 +55,7 @@ function input(over: Partial<ExitScreenInput> = {}): ExitScreenInput {
     stopPreferred: [],
     proving: [],
     mode: 'quiet',
+    again: false,
     statuses: [],
     sheet: null,
     ...over,

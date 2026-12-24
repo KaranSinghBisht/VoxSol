@@ -8,16 +8,18 @@ import { changedKeys, figuresFromPermit } from '../setup/figures';
 import { sameShown } from '../setup/latest';
 import en from '../../../../messages/en.json';
 import hi from '../../../../messages/hi.json';
-import { initialSetup, loadKey, reduceSetup, setupOffers, type SetupEvent } from '../setup/model';
-import { emptyRefs, emptyRun, startApprove, type StepHooks } from '../setup/run-actions';
+import { initialSetup, loadKey, reduceSetup, type SetupEvent } from '../setup/model';
+import { startApprove, type StepHooks } from '../setup/run-actions';
+import { emptyRefs, emptyRun } from '../setup/run-state';
 import { payableContacts } from '../setup/people';
 import { floatText, plannedFigures, stepFee } from '../setup/planned-figures';
 import { DEVICE_FLOAT_LAMPORTS } from '../sizing';
 import { portfolioFromHoldings, quoteFromHoldings } from '../setup/quote';
 import { solRoom } from '../setup/reserve';
-import { accountsLanding, resumeLanding, scanLanding } from '../setup/resume';
+import { accountsLanding, resumeLanding, type LandingAccount } from '../setup/resume';
+import type { JournalEntry } from '../gate/journal';
 import { settleLanding } from '../setup/landing';
-import { approveOffers, setupScreen, visibleOffers } from '../setup/screen';
+import { setupScreen } from '../setup/screen';
 import { shownLanding, watchLanding } from '../setup/landing-view';
 
 const addr = (n: number): Address => getAddressDecoder().decode(new Uint8Array(32).fill(n));
@@ -74,7 +76,6 @@ describe('the setup state', () => {
       { type: 'pin_failed' },
     );
     expect(halfway.phase).toBe('halfway');
-    expect(setupOffers(halfway)).toEqual(['stop', 'move_home']);
     expect(halfway.selected).toEqual(['a']);
   });
 
@@ -98,7 +99,6 @@ describe('the setup state', () => {
     const open = reduceSetup(state, { type: 'preset', written: true, forgetKey: true });
     expect(open.mayTap).toBe(true);
     expect(open.forgetKey).toBe(true);
-    expect(setupOffers({ ...open, phase: 'check' })).toEqual(['stop']);
   });
 
   it('asks again when the permit differs, and will not begin until the write', () => {
@@ -118,7 +118,16 @@ describe('the setup state', () => {
       approvalIndex: 1,
     };
     expect(reduceSetup(mid, { type: 'close' }).phase).toBe('halfway');
-    expect(setupOffers(reduceSetup(mid, { type: 'close' }))).toEqual(['stop', 'move_home']);
+  });
+
+  const row = (operation: 'setup' | 'pay'): JournalEntry => ({
+    userId: 'u',
+    operation,
+    config: addr(9),
+    signature: 'sig',
+    signedWire: new Uint8Array([1]),
+    lastValidBlockHeight: 1n,
+    committedAtMs: 1,
   });
 
   it('reloads onto the exits when the journal is unresolved, even if the scan says ready', async () => {
@@ -126,7 +135,7 @@ describe('the setup state', () => {
     const result = await settleLanding({
       journal: () => {
         order.push('journal');
-        return Promise.resolve({ status: 'ok', entries: [] });
+        return Promise.resolve({ status: 'ok', entries: [row('setup')] });
       },
       follow: () => {
         order.push('follow');
@@ -144,7 +153,6 @@ describe('the setup state', () => {
     expect(resumeLanding('unresolved', 'ready')).toBe('follow');
     expect(resumeLanding('corrupt', 'nothing')).toBe('follow');
     expect(setupScreen('follow', 'card')).toBe('exits');
-    expect(visibleOffers('exits', initialSetup('u', 'w'))).toEqual(['stop', 'move_home']);
   });
 
   it('does not follow an empty journal, and a failed scan stays quiet', async () => {
@@ -166,32 +174,40 @@ describe('the setup state', () => {
       scan: () => Promise.resolve('failed' as const),
     });
     expect(quiet).toBe('quiet');
-    expect(scanLanding(0, false)).toBe('nothing');
-    expect(scanLanding(1, false)).toBe('partial');
-    expect(scanLanding(1, true)).toBe('ready');
     expect(setupScreen('ready', 'card')).toBe('hidden');
-    const shell = { hasRoles: false, hasMoney: false, matches: false, started: true };
-    expect(accountsLanding([shell])).toBe('nothing');
-    expect(accountsLanding([shell, shell])).toBe('nothing');
-    expect(
-      accountsLanding([{ hasRoles: true, hasMoney: false, matches: false, started: true }]),
-    ).toBe('partial');
-    expect(
-      accountsLanding([{ hasRoles: false, hasMoney: true, matches: false, started: true }]),
-    ).toBe('partial');
-    expect(
-      accountsLanding([{ hasRoles: true, hasMoney: false, matches: true, started: true }]),
-    ).toBe('ready');
-    const stranger = { hasRoles: true, hasMoney: true, matches: false, started: false };
-    expect(accountsLanding([stranger])).toBe('nothing');
-    expect(accountsLanding([{ ...stranger, hasRoles: false }])).toBe('nothing');
-    expect(
-      accountsLanding([
-        stranger,
-        { hasRoles: true, hasMoney: false, matches: true, started: true },
-      ]),
-    ).toBe('ready');
-    expect(setupScreen('nothing', 'card')).toBe('card');
+  });
+
+  it.each<[string, Partial<LandingAccount>[], string]>([
+    ['no account', [], 'nothing'],
+    ['empty ones', [{}, {}], 'nothing'],
+    ['a permission that is not all of it', [{ hasRoles: true }], 'partial'],
+    ['money and no permission yet', [{ hasMoney: true }], 'partial'],
+    ['all of it', [{ hasRoles: true, hasMoney: true, matches: true }], 'ready'],
+    ['a stopped one with money in it', [{ hasMoney: true, stopped: true }], 'stopped'],
+    ['a stopped and empty one', [{ stopped: true }], 'nothing'],
+    [
+      'a stopped one beside half of one',
+      [{ hasMoney: true, stopped: true }, { hasRoles: true }],
+      'partial',
+    ],
+    [
+      'a stopped one beside all of one',
+      [
+        { hasMoney: true, stopped: true },
+        { hasRoles: true, matches: true },
+      ],
+      'stopped',
+    ],
+    ["someone else's", [{ hasRoles: true, hasMoney: true, started: false }], 'nothing'],
+  ])('reads %s', (_what, accounts, landing) => {
+    const none = {
+      hasRoles: false,
+      hasMoney: false,
+      matches: false,
+      stopped: false,
+      started: true,
+    };
+    expect(accountsLanding(accounts.map((account) => ({ ...none, ...account })))).toBe(landing);
   });
 });
 
@@ -389,7 +405,7 @@ describe('what the sheet may claim', () => {
     expect(setupScreen('nothing', unsure.phase)).not.toBe('done');
     expect(setupScreen('nothing', unsure.phase)).not.toBe('quiet');
     expect(setupScreen('halfway', unsure.phase)).toBe('exits');
-    expect(setupScreen('ready', unsure.phase)).toBe('exits');
+    expect(setupScreen('ready', unsure.phase)).toBe('done');
   });
 
   it('leaves try again and the exits when the first permit does not load', () => {
@@ -398,7 +414,6 @@ describe('what the sheet may claim', () => {
     expect(failed.permitFailed).toBe(true);
     expect(failed.attempt).toBe(0);
     expect(setupScreen('nothing', failed.phase, failed.permitFailed)).toBe('retry');
-    expect(approveOffers(true)).toEqual(['again', 'stop', 'move_home']);
     const again = reduceSetup(failed, { type: 'retry' });
     expect(again.attempt).toBe(1);
     expect(loadKey('approve', 0, failed.attempt, false)).toBe('0:0');
@@ -475,34 +490,34 @@ describe('after the passkey', () => {
       () => true,
       hooks,
     );
-    return { events, quiet: box.run.quiet, asked: refs.current.asked };
+    return { events, note: box.run.note, asked: refs.current.asked };
   }
 
   it('asks again when a fresh permit differs, and retries a first step that did not move', async () => {
     for (const failure of ['withheld', 'not_checked', 'changed_after_signing'] as const) {
       const refused = await tap(failure);
       expect(refused.events, failure).toEqual([{ type: 'failed' }]);
-      expect(refused.quiet, failure).toBe(false);
+      expect(refused.note, failure).toBeNull();
     }
     const changed = await tap('withheld', undefined, { asked: true });
     expect(changed.events).toEqual([]);
     expect(changed.asked).toBe(false);
-    expect(changed.quiet).toBe(false);
+    expect(changed.note).toBeNull();
     for (const failure of ['cancelled', 'timed_out'] as const) {
       const stayed = await tap(failure);
       expect(stayed.events, failure).toEqual([]);
-      expect(stayed.quiet, failure).toBe(false);
+      expect(stayed.note, failure).toBeNull();
     }
   });
 
   it('retries a first step the send refused, and a later step that never left', async () => {
     const refused = await tap(null);
-    expect(refused.quiet).toBe(false);
+    expect(refused.note).toBeNull();
     expect(refused.events).toEqual([{ type: 'failed' }]);
     const pin = await tap(null, {
       send: () => Promise.resolve({ ok: false as const, code: 'pin_mismatch' as const }),
     });
-    expect(pin.quiet).toBe(false);
+    expect(pin.note).toBeNull();
     expect(pin.events).toEqual([{ type: 'failed' }]);
     for (const code of ['busy', 'stale', 'chain_unavailable'] as const) {
       const again = await tap(
@@ -548,7 +563,7 @@ describe('after the passkey', () => {
         }),
       follow: () => Promise.resolve('unconfirmable'),
     });
-    expect(unsure.quiet).toBe(false);
+    expect(unsure.note).toBeNull();
     expect(unsure.events).toEqual([{ type: 'uncertain' }]);
     expect(scans).toBe(1);
     stop();

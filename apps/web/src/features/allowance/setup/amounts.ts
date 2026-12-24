@@ -54,6 +54,11 @@ export function parsedAmounts(
   return { sol, usdc, usdt };
 }
 
+/** Whether every amount can be read and there is something to put in. */
+export function hasAmount(parsed: ReturnType<typeof parsedAmounts>): boolean {
+  return parsed !== null && parsed.sol + parsed.usdc + parsed.usdt > 0n;
+}
+
 /** Paise, shown as rupees. The price is paise per whole token. */
 export function rupeeText(baseUnits: bigint, priceMinor: bigint, decimals: number): string {
   const paise = (baseUnits * priceMinor) / 10n ** BigInt(decimals);

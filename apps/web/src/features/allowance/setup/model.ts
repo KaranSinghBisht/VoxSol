@@ -1,3 +1,6 @@
+import type { ChainVerdict } from '@/features/send/send-follow-view';
+import type { LandingView } from './resume';
+
 export type SetupPhase =
   | 'card'
   | 'intro'
@@ -8,7 +11,8 @@ export type SetupPhase =
   | 'again'
   | 'halfway'
   | 'confirming'
-  | 'uncertain';
+  | 'uncertain'
+  | 'done';
 
 export interface SetupState {
   readonly userId: string;
@@ -40,7 +44,17 @@ export type SetupEvent =
   | { readonly type: 'retry' }
   | { readonly type: 'close' }
   | { readonly type: 'begin' }
+  | { readonly type: 'emptied' }
+  | { readonly type: 'looked'; readonly landing: LandingView }
   | { readonly type: 'identity'; readonly userId: string; readonly wallet: string };
+
+/** How a try ended that did not go through: nothing moved, only the fee was paid, or it is not known. */
+export type SetupNote = 'nothing' | 'fee' | 'unknown';
+
+export function noteOf(verdict: Exclude<ChainVerdict, 'final'>): SetupNote {
+  if (verdict === 'never') return 'nothing';
+  return verdict === 'landed_failed' ? 'fee' : 'unknown';
+}
 
 const NEXT: Partial<Record<SetupPhase, SetupPhase>> = {
   card: 'intro',
@@ -78,13 +92,6 @@ export function loadKey(
   return `${String(step)}:${String(attempt)}`;
 }
 
-/** Halfway offers both exits. A key the browser may drop still offers Stop, from any step. */
-export function setupOffers(state: SetupState): readonly ('stop' | 'move_home')[] {
-  if (state.phase === 'halfway') return ['stop', 'move_home'];
-  if (state.forgetKey) return ['stop'];
-  return [];
-}
-
 function toggle(selected: readonly string[], address: string): readonly string[] {
   if (selected.includes(address)) return selected.filter((item) => item !== address);
   if (selected.length >= 3) return selected;
@@ -92,11 +99,19 @@ function toggle(selected: readonly string[], address: string): readonly string[]
 }
 
 function close(state: SetupState): SetupState {
-  if (state.phase === 'halfway' || state.phase === 'confirming' || state.phase === 'uncertain') {
-    return state;
-  }
+  if (state.phase === 'halfway' || state.phase === 'confirming') return state;
   if (state.approvalIndex > 0) return { ...state, phase: 'halfway' };
   return initialSetup(state.userId, state.wallet);
+}
+
+/** A scan answered. A setup is done once it has been seen on the chain, and over when that allowance ends. */
+function looked(state: SetupState, landing: LandingView): SetupState {
+  const { phase } = state;
+  if ((phase === 'confirming' || phase === 'uncertain') && landing === 'ready') {
+    return { ...state, phase: 'done' };
+  }
+  const ended = landing === 'nothing' || landing === 'stopped';
+  return phase === 'done' && ended ? initialSetup(state.userId, state.wallet) : state;
 }
 
 function begin(state: SetupState): SetupState {
@@ -123,6 +138,7 @@ function advance(state: SetupState, event: SetupEvent): SetupState {
  * In memory only. A different person, a sign-out, or another wallet drops it.
  * A preset that was not written leaves the tap closed. A permit is ignored
  * until that write has succeeded. Closing after a step has landed offers the exits.
+ * Once those have emptied the allowance, the setup starts again from its card.
  */
 export function reduceSetup(state: SetupState, event: SetupEvent): SetupState {
   if (event.type === 'identity') {
@@ -135,6 +151,8 @@ export function reduceSetup(state: SetupState, event: SetupEvent): SetupState {
   if (event.type === 'failed') return { ...state, permitFailed: true };
   if (event.type === 'retry') return { ...state, attempt: state.attempt + 1, permitFailed: true };
   if (event.type === 'close') return close(state);
+  if (event.type === 'emptied') return initialSetup(state.userId, state.wallet);
+  if (event.type === 'looked') return looked(state, event.landing);
   if (event.type === 'begin') return begin(state);
   if (event.type === 'preset') {
     if (!event.written) return state;

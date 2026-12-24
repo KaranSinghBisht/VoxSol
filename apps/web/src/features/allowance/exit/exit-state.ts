@@ -1,6 +1,17 @@
 import type { Address } from '@solana/kit';
 import { BLOCKHASH_SLOTS, RECHECK_SLOTS, STALE_LEAD_MS } from './exit-clock';
-import { back, begin, choose, focus, forget, resend, resumeOpen, retry, start } from './exit-flow';
+import {
+  again,
+  back,
+  begin,
+  choose,
+  focus,
+  forget,
+  resend,
+  resumeOpen,
+  retry,
+  start,
+} from './exit-flow';
 import { bringFloat, confirm, removeKey } from './exit-sign';
 import {
   createBox,
@@ -23,7 +34,10 @@ export interface ExitMachine {
   confirm(): void;
   choose(choices: Parameters<typeof choose>[1]): void;
   back(): void;
+  /** Looks again: at the chain, and at a step that is still open. */
   retry(): void;
+  /** Starts the exit that did not go through once more. */
+  again(): void;
   resend(): void;
   removeKey(): void;
   bringFloat(): void;
@@ -59,6 +73,9 @@ export function createExitMachine(deps: ExitMachineDeps): ExitMachine {
     },
     retry: () => {
       retry(box);
+    },
+    again: () => {
+      again(box);
     },
     resend: () => {
       resend(box);

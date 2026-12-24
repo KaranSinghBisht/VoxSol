@@ -1,6 +1,6 @@
 'use client';
 
-import { useReducer, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import { address, isAddress } from '@solana/kit';
 import { useAddressBook } from '@/features/contacts/use-address-book';
 import { EMPTY_AMOUNTS } from './amounts';
@@ -21,6 +21,14 @@ function bookWallet(wallet: string) {
   return isAddress(wallet) ? wallet : BOOK_FALLBACK;
 }
 
+/** Who can be paid, and who is chosen. `key` names those, for the reads that depend on them. */
+function useContacts(userId: string, wallet: string, selected: readonly string[]) {
+  const book = useAddressBook(userId, bookWallet(wallet));
+  const contacts = isAddress(wallet) ? payableContacts(book.view) : [];
+  const chosen = chosenContacts(contacts, selected);
+  return { contacts, chosen, key: chosen.map((entry) => entry.address).join('\n') };
+}
+
 /** The setup sheet. A different person or wallet mounts a fresh one, so nothing is remembered. */
 export function SetupSheet(props: { readonly userId: string; readonly wallet: string }) {
   return (
@@ -36,11 +44,11 @@ function SetupBody(props: { readonly userId: string; readonly wallet: string }) 
   const landing = useAllowanceLanding(props.userId, props.wallet);
   const [state, dispatch] = useReducer(reduceSetup, initialSetup(props.userId, props.wallet));
   const [amounts, setAmounts] = useState(EMPTY_AMOUNTS);
-  const book = useAddressBook(props.userId, bookWallet(props.wallet));
-  const contacts = isAddress(props.wallet) ? payableContacts(book.view) : [];
-  const chosen = chosenContacts(contacts, state.selected);
-  const contactKey = chosen.map((entry) => entry.address).join('\n');
-  const facts = useAmountFacts(props.userId, props.wallet, contactKey);
+  useEffect(() => {
+    dispatch({ type: 'looked', landing });
+  }, [landing]);
+  const { contacts, chosen, key } = useContacts(props.userId, props.wallet, state.selected);
+  const facts = useAmountFacts(props.userId, props.wallet, key, state.phase !== 'card');
   const paused = pausedNow(state, useSwigChanged(state));
   const screen = setupScreen(landing, state.phase, state.permitFailed, paused);
   const run = useSetupRun({
@@ -66,15 +74,17 @@ function SetupBody(props: { readonly userId: string; readonly wallet: string }) 
       noPrice={facts.noPrice}
       review={run.review}
       summary={run.summary}
-      quiet={run.quiet}
-      exitArmed={run.exitArmed}
+      note={run.note}
+      exits={run.exits}
       exitNote={run.exitNote}
       left={run.left}
-      sending={run.sending}
+      busy={run.busy}
       onApprove={run.onApprove}
       onStop={run.onStop}
       onMoveHome={run.onMoveHome}
       onConfirm={run.onConfirm}
+      onRetry={run.onRetry}
+      onLookAgain={run.onLookAgain}
       onScanAgain={rescanLanding}
     />
   );

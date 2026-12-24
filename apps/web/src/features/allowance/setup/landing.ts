@@ -30,29 +30,40 @@ import {
   type ResumeScan,
 } from './resume';
 
+/** The next permission's number while an account has only ever had its owner's. The chain never reuses one. */
+const OWNER_ONLY = 1;
+
 export interface LandingDeps {
   readonly journal: () => Promise<JournalRead>;
   readonly follow: () => Promise<void>;
   readonly scan: () => Promise<ResumeScan | 'failed'>;
 }
 
+/**
+ * Only a setup step's own row says a setup is unsettled. A payment can keep
+ * its row after it landed, until the server has recorded it, and an exit's
+ * row belongs to the exit card.
+ */
 function journalKind(read: JournalRead): ResumeJournal {
   if (read.status === 'empty') return 'empty';
   if (read.status === 'corrupt') return 'corrupt';
-  return 'unresolved';
+  return read.entries.some((entry) => entry.operation === 'setup') ? 'unresolved' : 'empty';
 }
 
 /**
  * The journal is read and followed before the scan is trusted. An unresolved
- * row stays on the exits even when the scan would say the allowance is ready.
+ * setup row stays on the exits even when the scan would say the allowance is
+ * ready.
  */
 export async function settleLanding(deps: LandingDeps): Promise<ResumeLanding | 'quiet'> {
-  const first = journalKind(await deps.journal());
-  if (first !== 'empty') await deps.follow();
-  const after = first === 'empty' ? 'empty' : journalKind(await deps.journal());
+  let read = await deps.journal();
+  if (read.status !== 'empty') {
+    await deps.follow();
+    read = await deps.journal();
+  }
   const scan = await deps.scan();
   if (scan === 'failed') return 'quiet';
-  return resumeLanding(after, scan);
+  return resumeLanding(journalKind(read), scan);
 }
 
 function sentOf(entry: JournalEntry): SentAllowance {
@@ -125,6 +136,7 @@ async function landingRow(
     hasRoles: account.hasRoles,
     hasMoney,
     matches: matched,
+    stopped: !account.hasRoles && account.view.nextRoleId > OWNER_ONLY,
     started: started.includes(account.config),
   };
 }

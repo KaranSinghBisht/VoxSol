@@ -490,8 +490,7 @@ describe('exit machine', () => {
     await ready(made, 'home');
     made.machine.confirm();
     await made.machine.settled();
-    expect(keysOf(made.machine.screen())).toContain('closeFailed');
-    expect(keysOf(made.machine.screen())).not.toContain('failedFee');
+    expect(keysOf(made.machine.screen())).toEqual(['failedFee', 'closeFailed']);
     made.machine.begin(CONFIG, 'home');
     await made.machine.settled();
     expect(made.calls.choices.at(-1)?.closeTokenAccounts).toBe(false);

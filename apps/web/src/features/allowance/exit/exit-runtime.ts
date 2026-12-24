@@ -11,6 +11,7 @@ import type { AllowancePermit } from '../gate/permit';
 import type { SweepResult } from '../gate/sweep';
 import type { ResendResult, SubmitResult } from '../gate/submit';
 import type { ExitChoices, ExitFacts, SentAllowance } from '../gate/types';
+import { floatMayLeave, idleFloat } from './device-guard';
 import { holdsDevice, type RoleFact } from './exit-capabilities';
 import type { ExitFollow } from './stop-slot';
 import {
@@ -141,6 +142,8 @@ export interface Memory {
   stopNeutral: boolean | null;
   /** The signed permit closed allowance token accounts. A landed failure then retries with closing off. */
   closing: boolean;
+  /** An exit landed, and what follows it is not done: the scan, and the fee money's way home. */
+  settling: boolean;
   polls: number;
   homeDone: boolean;
   epoch: number;
@@ -197,6 +200,7 @@ export function blankMemory(): Memory {
     sweepUnknown: false,
     stopNeutral: null,
     closing: false,
+    settling: false,
     polls: 0,
     homeDone: false,
     epoch: 0,
@@ -286,12 +290,30 @@ function modeOf(phase: Phase): ScreenMode {
   return 'busy';
 }
 
-function statusesOf(memory: Memory): ExitStatus[] {
-  const list = [...memory.notices];
-  if (memory.phase === 'preparing') list.push({ key: 'preparing' });
-  if (memory.phase === 'sending') list.push({ key: 'sending' });
-  if (memory.phase === 'following') list.push({ key: 'following' });
-  if (memory.proving.length > 0) list.push({ key: 'recheck' });
+/** The notices whose button starts a sweep. They wait while one is on its way. */
+const SWEEPS: ReadonlySet<ExitStatus['key']> = new Set([
+  'floatStayed',
+  'keyNotRemoved',
+  'keyMayRemain',
+]);
+
+/** Unless a sweep already spoke for it, fee money no allowance needs is said to be here. */
+function noticesOf(box: ExitBox): ExitStatus[] {
+  const { notices, sweeping, sweepUnknown } = box.memory;
+  if (sweeping) return notices.filter((status) => !SWEEPS.has(status.key));
+  const left = sweepUnknown ? null : idleFloat(box);
+  if (left === null || notices.some((status) => SWEEPS.has(status.key))) return [...notices];
+  return [...notices, { key: 'floatStayed', amount: solAmount(left) }];
+}
+
+function statusesOf(box: ExitBox): ExitStatus[] {
+  const { phase, proving, settling, sweeping } = box.memory;
+  const list = noticesOf(box);
+  if (phase === 'preparing') list.push({ key: 'preparing' });
+  if (phase === 'signing') list.push({ key: 'signing' });
+  if (phase === 'sending') list.push({ key: 'sending' });
+  if (phase === 'following' || settling || sweeping) list.push({ key: 'following' });
+  if (proving.length > 0) list.push({ key: 'recheck' });
   return list;
 }
 
@@ -302,15 +324,19 @@ function rolesAt(box: ExitBox, config: Address): readonly RoleFact[] {
   return [];
 }
 
-/** The fee float is this device's key, read from the chain. A move home does not show it. */
+/**
+ * The fee float is this device's key, read from the chain. It comes home with
+ * a stop of the role that uses it, and with money whose key has no role yet.
+ */
 function floatOf(
   box: ExitBox,
   config: Address,
   operation: string,
 ): { floatAmount: string | null; floatStays: boolean } {
+  const { deviceAddress, floatLamports: lamports } = box.memory;
+  const unused = deviceAddress !== null && floatMayLeave(box, deviceAddress) && lamports !== 0n;
   const stays =
-    operation !== 'move_home' && holdsDevice(rolesAt(box, config), box.memory.deviceAddress);
-  const lamports = box.memory.floatLamports;
+    operation === 'move_home' ? unused : holdsDevice(rolesAt(box, config), deviceAddress);
   const amount = stays && lamports !== null ? solAmount(lamports) : null;
   return { floatAmount: amount, floatStays: stays };
 }
@@ -349,7 +375,8 @@ export function render(box: ExitBox): ExitScreen {
     stopPreferred: box.memory.stopPreferred,
     proving: box.memory.proving,
     mode,
-    statuses: statusesOf(box.memory),
+    again: box.memory.ask !== null && box.memory.config !== null,
+    statuses: statusesOf(box),
     sheet,
   });
 }

@@ -23,7 +23,7 @@ import {
   WSOL,
   type Beta,
 } from '@voxsol/allowance/testing';
-import type { RawAccount, SimulationAnswer } from '@voxsol/solana/observe';
+import type { RawAccount } from '@voxsol/solana/observe';
 import { describe, expect, it } from 'vitest';
 import { readBalances } from '../balances';
 import type { DeviceKeySigner } from '../device/status';
@@ -49,6 +49,7 @@ import { signDevice } from '@/features/signing/sign-device';
 import { addForeignRole } from './exit-world';
 import { memoryDatabase, memoryLocks } from './memory';
 import { accountAt, spendChainOf, type SpendLite } from './spend-chain';
+import { moved } from './spend-craft';
 import { routeInstruction } from './spend-route';
 
 const NOW = 1_700_000_000_000;
@@ -118,44 +119,10 @@ function deviceSigner(device: KeyPairSigner): DeviceKeySigner {
   };
 }
 
-function amountOf(account: RawAccount): bigint {
-  return new DataView(
-    account.data.buffer,
-    account.data.byteOffset,
-    account.data.byteLength,
-  ).getBigUint64(64, true);
-}
-
-function withAmount(account: RawAccount, amount: bigint, lamports = account.lamports): RawAccount {
-  const data = Uint8Array.from(account.data);
-  new DataView(data.buffer).setBigUint64(64, amount, true);
-  return { ...account, data, lamports };
-}
-
 function withOwner(account: RawAccount, owner: Address): RawAccount {
   const data = Uint8Array.from(account.data);
   data.set(getAddressEncoder().encode(owner), 32);
   return { ...account, data };
-}
-
-function moved(
-  svm: Beta['svm'],
-  deltas: readonly { readonly at: Address; readonly tokens: bigint; readonly lamports?: bigint }[],
-): (addresses: readonly Address[]) => SimulationAnswer {
-  return (addresses) => ({
-    failed: false,
-    accounts: addresses.map((at) => {
-      const account = accountAt(svm, at);
-      const delta = deltas.find((item) => item.at === at);
-      if (account === null || delta === undefined) return account;
-      const lamports = account.lamports + (delta.lamports ?? 0n);
-      return withAmount(account, amountOf(account) + delta.tokens, lamports);
-    }),
-    fee: null,
-    preBalances: null,
-    preTokenBalances: null,
-    loadedAddresses: null,
-  });
 }
 
 async function tradeAsk(beta: Beta, minimum: bigint, destination?: Address): Promise<TradeAsk> {

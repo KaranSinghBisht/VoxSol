@@ -1,4 +1,6 @@
 import type { Address } from '@solana/kit';
+import { hasSpendableFunds } from '../balances';
+import { SWEEP_FEE } from '../gate/sweep-check';
 import type { ExitBox } from './exit-runtime';
 
 /** A scan that has not finished is not evidence that the role is gone. */
@@ -27,12 +29,35 @@ export function mayHoldKey(box: ExitBox, device: Address | null): boolean {
   });
 }
 
+/** A signed setup step that has not settled can still send this key its fee money. */
+function setupOnItsWay(box: ExitBox): boolean {
+  return box.memory.unfinished.some((row) => row.operation === 'setup');
+}
+
 /**
  * The sweep and the delete both need a ready scan that shows this key
- * holds no role. A scan that is not ready keeps the key where it is.
+ * holds no role, and no setup on its way to it. A scan that is not ready
+ * keeps the key where it is.
  */
 export function floatMayLeave(box: ExitBox, device: Address): boolean {
-  return scanReady(box) && !mayHoldKey(box, device);
+  return scanReady(box) && !mayHoldKey(box, device) && !setupOnItsWay(box);
+}
+
+/**
+ * Fee money on this phone that no allowance needs: a setup that stopped
+ * before the AI had a permission, once its own money is home. Null when there
+ * is none, or while anything on this wallet could still use it.
+ */
+export function idleFloat(box: ExitBox): bigint | null {
+  const { accounts, corrupt, deviceAddress, floatLamports, phase, unfinished } = box.memory;
+  if (deviceAddress === null || floatLamports === null || floatLamports <= SWEEP_FEE) return null;
+  if (phase !== 'idle' || corrupt || unfinished.length > 0) return null;
+  if (!floatMayLeave(box, deviceAddress)) return null;
+  const ours = accounts.filter((account) => account.kind === 'ours');
+  const empty = ours.every(
+    ({ hasRoles, balances }) => !hasRoles && balances !== null && !hasSpendableFunds(balances),
+  );
+  return ours.length > 0 && empty ? floatLamports : null;
 }
 
 /**

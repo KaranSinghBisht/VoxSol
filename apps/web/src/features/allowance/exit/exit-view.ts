@@ -84,6 +84,7 @@ export function exitOwns(operation: string): boolean {
 
 export type ExitStatus =
   | { readonly key: 'preparing' }
+  | { readonly key: 'signing' }
   | { readonly key: 'sending' }
   | { readonly key: 'following' }
   | { readonly key: 'recheck' }
@@ -134,6 +135,8 @@ export interface ExitScreenInput {
   /** Configs whose stop landed and the blockhash lifetime has not passed. */
   readonly proving: readonly Address[];
   readonly mode: ScreenMode;
+  /** An exit was asked for, and can be asked for again. */
+  readonly again: boolean;
   readonly statuses: readonly ExitStatus[];
   readonly sheet: SheetModel | null;
 }
@@ -184,6 +187,8 @@ export type ExitScreen =
       readonly actionsEnabled: boolean;
       /** Check again, and send the same signed bytes again, without hiding the other buttons. */
       readonly resume: boolean;
+      /** The last exit can be started again from here. */
+      readonly again: boolean;
       readonly sheet: SheetModel | null;
     };
 
@@ -345,6 +350,7 @@ function shown(input: ExitScreenInput): ExitScreen {
     statuses: withScanFailure(input, input.statuses),
     actionsEnabled: quiet,
     resume: input.unfinished.some((row) => exitOwns(row.operation)) || input.mode === 'paused',
+    again: quiet && input.again,
     sheet: input.mode === 'sheet' ? input.sheet : null,
   };
 }

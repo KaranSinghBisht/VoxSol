@@ -1,11 +1,11 @@
-import { readFileSync } from 'node:fs';
 import { getAddressDecoder, type Address } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 import type { ChainVerdict } from '@/features/send/send-follow-view';
 import { issuePermit } from '../gate/permit';
 import type { PermitSummary } from '../gate/summary';
 import type { SetupEvent } from '../setup/model';
-import { emptyRefs, emptyRun, startApprove, type StepHooks } from '../setup/run-actions';
+import { startApprove, type StepHooks } from '../setup/run-actions';
+import { emptyRefs, emptyRun } from '../setup/run-state';
 
 /**
  * On 14 Dec 2026 the owner approved the last setup step and the screen did not
@@ -127,30 +127,22 @@ describe('a setup step on its way to Solana', () => {
     const wait = held();
     const first = tap({ send: sentOk, follow: wait.follow, rescan: () => undefined });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(box.run.sending).toBe(true);
+    expect(box.run.busy).toBe('sending');
     await tap({ send: sentOk, follow: wait.follow });
     expect(passkeys()).toBe(1);
     wait.settle('final');
     await first;
     expect(events).toEqual([{ type: 'landed', last: true }]);
-    expect(box.run.sending).toBe(false);
+    expect(box.run.busy).toBeNull();
     expect(refs.current.signing).toBe(false);
   });
 
   it('lets the tap go again once a step did not land', async () => {
     const { refs, box, tap, passkeys } = harness();
     await tap({ send: () => Promise.resolve({ ok: false as const, code: 'busy' as const }) });
-    expect(box.run.sending).toBe(false);
+    expect(box.run.busy).toBeNull();
     expect(refs.current.signing).toBe(false);
     await tap({ send: () => Promise.resolve({ ok: false as const, code: 'busy' as const }) });
     expect(passkeys()).toBe(2);
-  });
-
-  it('holds the Approve and exit buttons on the screen while it waits', () => {
-    const frame = readFileSync(new URL('../setup/frame.tsx', import.meta.url), 'utf8');
-    expect(frame).toMatch(/if \(!props\.sending\) props\.onApprove\(\)/);
-    expect(frame).toMatch(/aria-disabled=\{props\.sending\}/);
-    expect(frame.match(/armed=\{props\.exitArmed && !props\.sending\}/g)?.length).toBe(2);
-    expect(frame).toMatch(/t\('approve\.loading'\)/);
   });
 });

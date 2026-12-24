@@ -1,20 +1,6 @@
-import { act, type ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
-
-/** The real ones, taken before a test fakes the clock. */
-const nextTurn = setImmediate;
-const wait = setTimeout;
-
-/** How long `until` waits before the test fails: 2,000 looks, 5 ms apart. */
-const LOOKS = 2_000;
-const BETWEEN_MS = 5;
-
-/** Lets answers already on their way arrive: a fake server's body takes a few turns to read. */
-async function arrivals(): Promise<void> {
-  for (let turn = 0; turn < 4; turn += 1) {
-    await new Promise((resolve) => nextTurn(resolve));
-  }
-}
+import type { ReactNode } from 'react';
+import { createRoot } from './react-client';
+import { allowAct, settle, settledUntil } from './settle';
 
 /** What React asks of the page around a root that draws nothing. */
 function blankPage(): Element {
@@ -35,10 +21,7 @@ export interface RunningHook<Props, Result> {
   readonly render: (props: Props) => Promise<void>;
   /** Runs something that changes its state, and waits until answers have come and React has settled. */
   readonly act: (work: () => unknown) => Promise<void>;
-  /**
-   * Waits until `ready` says so, for work that ends in its own time: a hash
-   * or a signature is made on another thread, so no number of turns is enough.
-   */
+  /** Waits until `ready` says so (settledUntil). */
   readonly until: (ready: (now: Result) => boolean) => Promise<void>;
   /** Takes the component away: its cleanups run. */
   readonly leave: () => Promise<void>;
@@ -53,21 +36,13 @@ export async function runHook<Props, Result>(
   first: Props,
   around: (screen: ReactNode) => ReactNode = (screen) => screen,
 ): Promise<RunningHook<Props, Result>> {
-  // React reads window.event to rank an update, and this flag to allow act().
-  const page = globalThis as { window?: unknown; IS_REACT_ACT_ENVIRONMENT?: boolean };
-  page.window ??= {};
-  page.IS_REACT_ACT_ENVIRONMENT = true;
+  allowAct();
   const all: Result[] = [];
   function Screen({ props }: { readonly props: Props }) {
     all.push(hook(props));
     return null;
   }
   const root = createRoot(blankPage());
-  const settle = (work: () => unknown) =>
-    act(async () => {
-      await work();
-      await arrivals();
-    });
   const render = (props: Props) =>
     settle(() => {
       root.render(around(<Screen props={props} />));
@@ -83,13 +58,11 @@ export async function runHook<Props, Result>(
     all,
     render,
     act: settle,
-    until: async (ready) => {
-      for (let look = 0; look < LOOKS; look += 1) {
-        if (ready(now())) return;
-        await settle(() => new Promise((resolve) => wait(resolve, BETWEEN_MS)));
-      }
-      throw new Error('What the test waited for never came.');
-    },
+    until: (ready) =>
+      settledUntil(
+        () => ready(now()),
+        () => 'What the test waited for never came.',
+      ),
     leave: () =>
       settle(() => {
         root.unmount();

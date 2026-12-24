@@ -2,9 +2,9 @@ import type { Address } from '@solana/kit';
 import { journalAnswer } from '../gate/journal-wait';
 import { SWEEP_FEE } from '../gate/sweep-check';
 import type { SentAllowance } from '../gate/types';
-import { floatMayLeave, keyRemainIsNews, mayHoldKey, scanReady } from './device-guard';
+import { floatMayLeave, keyRemainIsNews, mayHoldKey } from './device-guard';
 import { scanNow } from './exit-scan';
-import { live, type ExitBox } from './exit-runtime';
+import { live, notify, type ExitBox } from './exit-runtime';
 import type { ExitStatus } from './exit-view';
 import { solAmount } from './sheet-lines';
 
@@ -37,6 +37,8 @@ function clearDevice(box: ExitBox): void {
   box.memory.keyNotOurs = false;
   box.memory.floatNotice = null;
   box.memory.sweepUnknown = false;
+  box.memory.deviceAddress = null;
+  box.memory.floatLamports = null;
 }
 
 function knownDevice(box: ExitBox): Address | null {
@@ -310,7 +312,7 @@ function sweepLeftEmpty(
   applied: boolean,
   lamports: bigint | null,
 ): boolean {
-  return applied && scanReady(box) && lamports === 0n && !mayHoldKey(box, device);
+  return applied && lamports === 0n && floatMayLeave(box, device);
 }
 
 /** The sweep came home. The key is still on this phone, and the fee sentence would be false. */
@@ -389,6 +391,7 @@ export async function bringFloatHome(
   pass: FloatPass = 'tap',
 ): Promise<void> {
   box.memory.sweeping = true;
+  notify(box);
   try {
     if (again) {
       const applied = await scanNow(box, epoch);

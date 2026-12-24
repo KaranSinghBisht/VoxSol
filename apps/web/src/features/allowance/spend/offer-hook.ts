@@ -57,6 +57,8 @@ function useOfferLook(
     const held = bag.current;
     if (seen.current !== key) {
       seen.current = key;
+      // A sheet still being prepared is for the old form: nobody is shown it.
+      held.work?.abort();
       const keep = held.sentence === 'cannotTellPay' || held.sentence === 'cannotTellTrade';
       sets.machine(null);
       sets.label(null);

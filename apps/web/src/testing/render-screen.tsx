@@ -6,13 +6,20 @@ import hi from '../../messages/hi.json';
 
 const MESSAGES = { en, hi } as const;
 
-/** For tests: a screen's markup in one language, as the browser first gets it. Effects do not run. */
-export function renderScreen(screen: ReactNode, locale: keyof typeof MESSAGES = 'en'): string {
-  return renderToStaticMarkup(
+export type TestLocale = keyof typeof MESSAGES;
+
+/** For tests: a screen with the app's own words in one language around it. */
+export function inLanguage(screen: ReactNode, locale: TestLocale = 'en'): ReactNode {
+  return (
     <NextIntlClientProvider locale={locale} messages={MESSAGES[locale]} timeZone="Asia/Kolkata">
       {screen}
-    </NextIntlClientProvider>,
+    </NextIntlClientProvider>
   );
+}
+
+/** For tests: a screen's markup in one language, as the browser first gets it. Effects do not run. */
+export function renderScreen(screen: ReactNode, locale: TestLocale = 'en'): string {
+  return renderToStaticMarkup(inLanguage(screen, locale));
 }
 
 /** What a person reads: the markup without its tags, one space between pieces. */

@@ -1,5 +1,5 @@
 import { isAddress } from '@solana/kit';
-import type { LandingView } from './screen';
+import type { LandingView } from './resume';
 
 /**
  * The scan on screen. A newer request that has not answered yet keeps the
@@ -29,10 +29,16 @@ export function landingNonce(): number {
   return generation;
 }
 
-/** Ask the landing hook to scan again. The last scan stays up until this one answers. */
-export function rescanLanding(): void {
+/**
+ * The allowance changed: everyone showing it looks again. The last scan stays
+ * up until the new one answers. `except` is the one that made the change, and
+ * has already looked.
+ */
+export function rescanLanding(except?: () => void): void {
   generation += 1;
-  for (const hear of listeners) hear();
+  for (const hear of listeners) {
+    if (hear !== except) hear();
+  }
 }
 
 export function watchLanding(hear: () => void): () => void {

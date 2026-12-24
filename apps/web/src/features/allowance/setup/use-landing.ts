@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useBrowserChain } from '@/features/chain/chain-provider';
 import { loadLanding } from './landing';
 import { landingKey, landingNonce, shownLanding, watchLanding } from './landing-view';
-import type { LandingView } from './screen';
+import type { LandingView } from './resume';
 
 /** Hidden until the first scan answers. A rescan keeps the previous answer up. */
 export function useAllowanceLanding(userId: string, wallet: string): LandingView {

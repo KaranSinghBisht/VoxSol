@@ -15,8 +15,10 @@ import { rescanLanding } from '../setup/landing-view';
 import { initialSetup, type SetupState } from '../setup/model';
 import { readFeed } from '../setup/prices';
 import type * as RunActions from '../setup/run-actions';
-import { armExits, loadPermit, startApprove, startExit, storeArmed } from '../setup/run-actions';
-import type { LandingView } from '../setup/screen';
+import { loadPermit, startApprove, storeArmed } from '../setup/run-actions';
+import type * as RunExits from '../setup/run-exits';
+import { armExits, startExit } from '../setup/run-exits';
+import type { LandingView } from '../setup/resume';
 import { useAmountFacts, type AmountBase } from '../setup/use-amount';
 import { useAllowanceLanding } from '../setup/use-landing';
 import { useSetupRun } from '../setup/use-run';
@@ -44,8 +46,11 @@ vi.mock('../setup/run-actions', async (load) => ({
   ...(await load<typeof RunActions>()),
   storeArmed: vi.fn(() => Promise.resolve()),
   loadPermit: vi.fn(() => Promise.resolve()),
-  armExits: vi.fn(() => Promise.resolve()),
   startApprove: vi.fn(() => Promise.resolve()),
+}));
+vi.mock('../setup/run-exits', async (load) => ({
+  ...(await load<typeof RunExits>()),
+  armExits: vi.fn(() => Promise.resolve()),
   startExit: vi.fn(),
 }));
 vi.mock('../setup/landing', () => ({ loadLanding: vi.fn() }));
@@ -147,14 +152,24 @@ describe('useSetupRun', () => {
   it('has Stop and Move home ready wherever the sheet offers them', async () => {
     const hook = await sheet(input(at('halfway')));
     expect(armExits).not.toHaveBeenCalled();
-    await hook.render(input(at('halfway'), { screen: 'exits' }));
+    // A first step that failed offers neither: there is nothing yet to stop.
     await hook.render(input(at('approve'), { screen: 'retry' }));
-    expect(vi.mocked(armExits).mock.calls.map(([wallet, chain]) => [wallet, chain])).toEqual([
-      [WALLET, page.chain],
-      [WALLET, page.chain],
-    ]);
-    const live = vi.mocked(armExits).mock.calls[1]?.[4];
+    expect(armExits).not.toHaveBeenCalled();
+    await hook.render(input(at('halfway'), { screen: 'exits' }));
+    await hook.act(() => {
+      hook.now().onLookAgain();
+    });
     await hook.render(input(at('approve')));
+    await hook.render(input(at('approve', { approvalIndex: 1 }), { screen: 'retry' }));
+    const asked = vi.mocked(armExits).mock.calls;
+    expect(asked.map(([userId, wallet, chain]) => [userId, wallet, chain])).toEqual([
+      [ASHA, WALLET, page.chain],
+      [ASHA, WALLET, page.chain],
+      [ASHA, WALLET, page.chain],
+    ]);
+    const live = asked[2]?.[6];
+    expect(live?.()).toBe(true);
+    await hook.render(input(at('approve', { approvalIndex: 1 })));
     expect(live?.()).toBe(false);
   });
 
@@ -293,7 +308,7 @@ describe('useAmountFacts', () => {
     vi.mocked(knownRents).mockResolvedValue(5_000_000n);
   });
   const step = (contactKey = '') =>
-    runHook((key: string) => useAmountFacts(ASHA, WALLET, key), contactKey);
+    runHook((key: string) => useAmountFacts(ASHA, WALLET, key, false), contactKey);
 
   it('shows no field before the balances, and says there is no price when they never come', async () => {
     const hook = await step();

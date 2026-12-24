@@ -1,30 +1,16 @@
 'use client';
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject } from 'react';
 import { useBrowserChain } from '@/features/chain/chain-provider';
 import type { BookEntry } from '@/features/contacts/verify-book';
 import { useSigner } from '@/features/signing/use-signer';
 import type { AmountText } from './amounts';
+import { watchLanding } from './landing-view';
 import { loadKey, type SetupEvent, type SetupState } from './model';
 import { requestStep } from './request-step';
-import {
-  armExits,
-  emptyRefs,
-  emptyRun,
-  loadPermit,
-  startApprove,
-  startExit,
-  storeArmed,
-  type Bag,
-  type RunState,
-} from './run-actions';
+import { loadPermit, startApprove, storeArmed, type Bag } from './run-actions';
+import { armExits, startExit } from './run-exits';
+import { emptyRefs, emptyRun, type RefsRef, type RunState, type SetRun } from './run-state';
 import type { AmountBase } from './use-amount';
 
 export interface RunView extends RunState {
@@ -32,6 +18,10 @@ export interface RunView extends RunState {
   onStop: () => void;
   onMoveHome: () => void;
   onConfirm: () => void;
+  /** Loads this step afresh, after it was refused or could not be loaded. */
+  onRetry: () => void;
+  /** Looks for the ways out again, after they could not be read. */
+  onLookAgain: () => void;
 }
 
 interface RunInput {
@@ -45,9 +35,6 @@ interface RunInput {
   readonly base: AmountBase | null;
 }
 
-type Refs = RefObject<ReturnType<typeof emptyRefs>>;
-type SetRun = Dispatch<SetStateAction<RunState>>;
-
 function bagOf(input: RunInput, chain: Bag['chain']): Bag {
   return { amounts: input.amounts, contacts: input.contacts, base: input.base, chain };
 }
@@ -58,7 +45,7 @@ function useArm(
   wallet: string,
   bag: RefObject<Bag>,
   base: AmountBase | null,
-  refs: Refs,
+  refs: RefsRef,
   dispatch: Dispatch<SetupEvent>,
   setRun: SetRun,
 ): void {
@@ -85,7 +72,7 @@ function useStep(
   userId: string,
   wallet: string,
   chain: Bag['chain'],
-  refs: Refs,
+  refs: RefsRef,
   dispatch: Dispatch<SetupEvent>,
   setRun: SetRun,
 ): void {
@@ -100,30 +87,50 @@ function useStep(
   }, [key, step, userId, wallet, chain, refs, dispatch, setRun]);
 }
 
+/** Whether the screen offers Stop and Move home, so they have to be ready. */
+function wantsExits(screen: string, landed: boolean): boolean {
+  return screen === 'exits' || (screen === 'retry' && landed);
+}
+
+/** Gets the ways out ready while they are on screen, and again when the allowance changes. */
 function useExits(
-  screen: string,
+  wanted: boolean,
+  look: number,
+  userId: string,
   wallet: string,
   chain: Bag['chain'],
-  refs: Refs,
+  refs: RefsRef,
+  dispatch: Dispatch<SetupEvent>,
   setRun: SetRun,
 ): void {
   useEffect(() => {
-    if (screen !== 'exits' && screen !== 'retry') return;
+    if (!wanted) return;
     let live = true;
-    void armExits(wallet, chain, refs, setRun, () => live);
+    void armExits(userId, wallet, chain, refs, dispatch, setRun, () => live);
     return () => {
       live = false;
     };
-  }, [screen, wallet, chain, refs, setRun]);
+  }, [wanted, look, userId, wallet, chain, refs, dispatch, setRun]);
+}
+
+/** Counts the times to look for the ways out again: when asked to, and when the allowance changed. */
+function useLook(): readonly [number, () => void] {
+  const [look, setLook] = useState(0);
+  const again = useCallback(() => {
+    setLook((times) => times + 1);
+  }, []);
+  useEffect(() => watchLanding(again), [again]);
+  return [look, again];
 }
 
 function useRunEffects(
   input: RunInput,
   chain: Bag['chain'],
   bagRef: RefObject<Bag>,
-  refs: Refs,
+  refs: RefsRef,
   setRun: SetRun,
   liveRef: RefObject<boolean>,
+  look: number,
 ): void {
   useEffect(() => {
     bagRef.current = bagOf(input, chain);
@@ -155,7 +162,8 @@ function useRunEffects(
     input.dispatch,
     setRun,
   );
-  useExits(input.screen, input.wallet, chain, refs, setRun);
+  const wanted = wantsExits(input.screen, input.state.approvalIndex > 0);
+  useExits(wanted, look, input.userId, input.wallet, chain, refs, input.dispatch, setRun);
 }
 
 /** Wires the draft, the approvals, and the exits. The tap handlers call the signer immediately. */
@@ -165,33 +173,36 @@ export function useSetupRun(input: RunInput): RunView {
   const refs = useRef(emptyRefs());
   const live = useRef(true);
   const [run, setRun] = useState(emptyRun);
+  const [look, lookAgain] = useLook();
   const bag = useRef<Bag>(bagOf(input, chain));
-  useRunEffects(input, chain, bag, refs, setRun, live);
+  useRunEffects(input, chain, bag, refs, setRun, live, look);
   const sign = signer.signAllowance;
   const still = (): boolean => live.current;
+  const { userId, wallet, dispatch } = input;
+  const leave = (kind: 'stop' | 'home'): void => {
+    startExit(kind, userId, wallet, chain, sign, refs, dispatch, setRun, still);
+  };
   return {
     ...run,
     onApprove: () => {
-      void startApprove(
-        input.state.approvalIndex,
-        input.userId,
-        input.wallet,
-        chain,
-        sign,
-        refs,
-        input.dispatch,
-        setRun,
-        still,
-      );
+      const step = input.state.approvalIndex;
+      void startApprove(step, userId, wallet, chain, sign, refs, dispatch, setRun, still);
     },
     onStop: () => {
-      startExit('stop', input.userId, input.wallet, chain, sign, refs, setRun, still);
+      leave('stop');
     },
     onMoveHome: () => {
-      startExit('home', input.userId, input.wallet, chain, sign, refs, setRun, still);
+      leave('home');
     },
     onConfirm: () => {
-      input.dispatch({ type: 'permit', changes: [] });
+      dispatch({ type: 'permit', changes: [] });
     },
+    onRetry: () => {
+      // A permit in hand is not loaded again (`loadKey`), and this one was refused.
+      refs.current.permit = null;
+      refs.current.shown = null;
+      dispatch({ type: 'retry' });
+    },
+    onLookAgain: lookAgain,
   };
 }

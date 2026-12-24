@@ -73,9 +73,10 @@ function wait(ms: number, signal: AbortSignal): Promise<boolean> {
   });
 }
 
+/** `never` is proof, as in Send: it can no longer land, so nothing left the allowance. */
 function verdictOf(verdict: ChainVerdict): Exclude<Settled, 'left' | 'not_sent'> {
   if (verdict === 'final') return 'confirmed';
-  if (verdict === 'landed_failed') return 'failed';
+  if (verdict === 'landed_failed' || verdict === 'never') return 'failed';
   return 'cannot_tell';
 }
 

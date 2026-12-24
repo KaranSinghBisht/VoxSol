@@ -47,15 +47,17 @@ function draw(
       noPrice={false}
       review={REVIEW}
       summary={null}
-      quiet={false}
-      exitArmed
+      note={null}
+      exits={{ stop: 'ready', home: 'ready' }}
       exitNote={false}
       left={null}
-      sending={false}
+      busy={null}
       onApprove={nothing}
       onStop={nothing}
       onMoveHome={nothing}
       onConfirm={nothing}
+      onRetry={nothing}
+      onLookAgain={nothing}
       onScanAgain={nothing}
     />,
     locale,

@@ -251,7 +251,7 @@ describe('a send the node may already have', () => {
       sent.sent,
       new AbortController().signal,
     );
-    expect(followed).toBe('cannot_tell');
+    expect(followed).toBe('failed');
     expect((await ready.journal.get('user')).status).toBe('empty');
   });
 
@@ -316,7 +316,7 @@ describe('a send the node may already have', () => {
         sent.sent,
         new AbortController().signal,
       );
-      expect(followed).toBe('cannot_tell');
+      expect(followed).toBe('failed');
       const words = JSON.parse(
         readFileSync(new URL('../../../../messages/en.json', import.meta.url), 'utf8'),
       ) as { Allowance: { spend: { cannotTellPay: string; notSent: string } } };

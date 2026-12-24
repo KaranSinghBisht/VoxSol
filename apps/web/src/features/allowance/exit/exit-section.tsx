@@ -141,13 +141,13 @@ function FollowUp({
       </div>
     );
   }
-  if (!screen.actionsEnabled || !wantsRetry(screen.statuses)) return null;
+  if (!screen.again || !wantsRetry(screen.statuses)) return null;
   return (
     <button
       type="button"
       className={SECONDARY_BUTTON}
       onClick={() => {
-        machine.retry();
+        machine.again();
       }}
     >
       {t('tryAgain')}

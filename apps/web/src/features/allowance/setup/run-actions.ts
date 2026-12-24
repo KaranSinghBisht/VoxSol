@@ -1,101 +1,42 @@
-import { isAddress, type Address } from '@solana/kit';
-import type { Dispatch, RefObject, SetStateAction } from 'react';
+import { isAddress } from '@solana/kit';
+import type { Dispatch } from 'react';
 import type { BrowserChain } from '@/features/chain/browser-chain';
 import type { BookEntry } from '@/features/contacts/verify-book';
-import type { LatestPermit, SignedPermit } from '@/features/signing/sign-allowance';
+import type { SignedPermit } from '@/features/signing/sign-allowance';
 import type { Signed } from '@/features/signing/prompt-then-sign';
 import type { SigningFailure } from '@/features/signing/signing-failure';
-import { gateMoveHome, gateStop, submitAllowance } from '../gate';
 import { allowanceJournal } from '../gate/journal';
 import type { AllowancePermit } from '../gate/permit';
 import type { PermitSummary } from '../gate/summary';
 import { openPresetStore, writePreset } from '../presets';
-import { armSetup, presetRecord, type Drafted } from './arm';
+import { armSetup, presetRecord } from './arm';
 import { setupPin } from './chain-pin';
-import { exitFacts } from './exit-facts';
 import { changedKeys, figuresFromPermit } from './figures';
 import { followUntilSettled, waitMs } from './follow-step';
 import { rescanLanding } from './landing-view';
 import { sameShown } from './latest';
-import type { SetupEvent } from './model';
+import { noteOf, type SetupEvent } from './model';
 import { parsedAmounts, type AmountText } from './amounts';
 import { refusalScreen } from './refusal';
 import { requestStep, type PermitAsk } from './request-step';
-import { reviewOf, type Review } from './review';
+import { reviewOf } from './review';
+import {
+  busyWith,
+  noted,
+  session,
+  startOver,
+  type RefsRef,
+  type SetRun,
+  type Sign,
+} from './run-state';
 import { sendSetup, type SendSetupResult } from './send';
 import type { AmountBase } from './use-amount';
-
-interface Refs {
-  draft: Drafted | null;
-  permit: AllowancePermit | null;
-  shown: PermitSummary | null;
-  pending: Uint8Array | null;
-  previous: Uint8Array | null;
-  stop: AllowancePermit | null;
-  home: AllowancePermit | null;
-  asked: boolean;
-  signing: boolean;
-}
-
-export interface RunState {
-  review: Review | null;
-  quiet: boolean;
-  summary: PermitSummary | null;
-  exitArmed: boolean;
-  exitNote: boolean;
-  left: 'stopped' | 'home' | null;
-  /**
-   * A signed transaction is on its way and Solana has not settled it. The
-   * screen says so and its buttons do nothing: on 14 Dec 2026 the approve
-   * screen sat unchanged through the wait and every tap asked for the
-   * passkey again.
-   */
-  sending: boolean;
-}
 
 export interface Bag {
   amounts: AmountText;
   contacts: readonly BookEntry[];
   base: AmountBase | null;
   chain: BrowserChain;
-}
-
-type Sign = (permit: AllowancePermit, latest: LatestPermit) => Promise<Signed<SignedPermit>>;
-type SetRun = Dispatch<SetStateAction<RunState>>;
-type RefsRef = RefObject<Refs>;
-
-export function emptyRefs(): Refs {
-  return {
-    draft: null,
-    permit: null,
-    shown: null,
-    pending: null,
-    previous: null,
-    stop: null,
-    home: null,
-    asked: false,
-    signing: false,
-  };
-}
-
-export function emptyRun(): RunState {
-  return {
-    review: null,
-    quiet: false,
-    summary: null,
-    exitArmed: false,
-    exitNote: false,
-    left: null,
-    sending: false,
-  };
-}
-
-function sending(setRun: SetRun, now: boolean): void {
-  setRun((run) => ({ ...run, sending: now }));
-}
-
-function quiet(setRun: SetRun): void {
-  setRun((run) => ({ ...run, quiet: true }));
 }
 
 export async function storeArmed(
@@ -107,9 +48,10 @@ export async function storeArmed(
   setRun: SetRun,
   live: () => boolean,
 ): Promise<void> {
+  startOver(refs, setRun);
   const parsed = parsedAmounts(bag.amounts);
   if (!live() || bag.base === null || parsed === null || !isAddress(wallet)) {
-    if (live()) quiet(setRun);
+    if (live()) noted(setRun, 'nothing');
     return;
   }
   const armed = await armSetup({
@@ -122,25 +64,21 @@ export async function storeArmed(
     sol: bag.base.feed.sol,
   });
   if (!live() || !armed.ok) {
-    if (live() && !armed.ok) quiet(setRun);
+    if (live() && !armed.ok) noted(setRun, 'nothing');
     return;
   }
   const wrote = await writePreset(await openPresetStore(), presetRecord(userId, armed.draft));
   if (!live() || !wrote.ok) {
-    if (live()) quiet(setRun);
+    if (live()) noted(setRun, 'nothing');
     return;
   }
   refs.current.draft = armed.draft;
   setRun((run) => ({
     ...run,
-    quiet: false,
+    note: null,
     review: reviewOf(armed.draft.input, armed.draft.plan, bag.contacts),
   }));
   dispatch({ type: 'preset', written: true, forgetKey: armed.draft.warning === 'may_be_cleared' });
-}
-
-function session(wallet: string): Address | null {
-  return isAddress(wallet) ? wallet : null;
 }
 
 export async function loadPermit<Chain>(
@@ -167,7 +105,7 @@ export async function loadPermit<Chain>(
   refs.current.pending = result.configAfter;
   refs.current.permit = result.permit;
   refs.current.shown = result.permit.summary;
-  setRun((run) => ({ ...run, summary: result.permit.summary, quiet: false }));
+  setRun((run) => ({ ...run, summary: result.permit.summary, note: null }));
   dispatch({ type: 'permit', changes: [] });
 }
 
@@ -227,7 +165,7 @@ function afterRefusal(
   const unsent =
     failure === 'withheld' || failure === 'not_checked' || failure === 'changed_after_signing';
   if (step === 0 || unsent) dispatch({ type: 'failed' });
-  else quiet(setRun);
+  else noted(setRun, 'nothing');
 }
 
 async function afterSend(
@@ -253,9 +191,10 @@ async function afterSend(
     dispatch({ type: 'uncertain' });
     return;
   }
+  if (verdict === 'stopped') return;
   if (verdict !== 'final') {
+    noted(setRun, noteOf(verdict));
     if (step > 0) dispatch({ type: 'halfway' });
-    else quiet(setRun);
     return;
   }
   refs.current.previous = refs.current.pending;
@@ -327,124 +266,14 @@ export function startApprove(
   const shown = refs.current.shown;
   if (permit === null || shown === null || refs.current.signing) return Promise.resolve();
   refs.current.signing = true;
+  busyWith(setRun, 'signing');
   return sign(permit, () => reload(shown, userId, wallet, step, chain, refs, dispatch, setRun))
     .then(async (signed) => {
-      if (signed.ok) sending(setRun, true);
+      if (signed.ok) busyWith(setRun, 'sending');
       await finishStep(signed, step, userId, chain, refs, dispatch, setRun, live, hooks);
     })
     .finally(() => {
       refs.current.signing = false;
-      sending(setRun, false);
-    });
-}
-
-async function oneExit(
-  chain: BrowserChain,
-  wallet: Address,
-  config: Address | null,
-  kind: 'stop' | 'home',
-): Promise<AllowancePermit | null> {
-  const read = () => exitFacts(chain, wallet, config);
-  const deps = { chain, now: () => Date.now() };
-  const choices = { unwrapSol: true, closeTokenAccounts: true };
-  const result =
-    kind === 'stop' ? await gateStop(read, deps) : await gateMoveHome(read, choices, deps);
-  return result.ok ? result.permit : null;
-}
-
-export async function armExits(
-  wallet: string,
-  chain: BrowserChain,
-  refs: RefsRef,
-  setRun: SetRun,
-  live: () => boolean,
-): Promise<void> {
-  const main = session(wallet);
-  if (main === null) return;
-  const config = refs.current.draft?.config ?? null;
-  const stop = await oneExit(chain, main, config, 'stop');
-  const home = await oneExit(chain, main, config, 'home');
-  if (!live()) return;
-  refs.current.stop = stop;
-  refs.current.home = home;
-  setRun((run) => ({ ...run, exitArmed: true, quiet: stop === null && home === null }));
-}
-
-async function reloadExit(
-  kind: 'stop' | 'home',
-  wallet: string,
-  chain: BrowserChain,
-  refs: RefsRef,
-  setRun: SetRun,
-): Promise<AllowancePermit | null> {
-  const main = session(wallet);
-  const current = kind === 'stop' ? refs.current.stop : refs.current.home;
-  if (main === null || current === null) return null;
-  const fresh = await oneExit(chain, main, refs.current.draft?.config ?? null, kind);
-  if (fresh === null) return null;
-  if (sameShown(current.summary, fresh) !== null) return fresh;
-  if (kind === 'stop') refs.current.stop = fresh;
-  else refs.current.home = fresh;
-  refs.current.asked = true;
-  setRun((run) => ({ ...run, exitNote: true, summary: fresh.summary }));
-  return null;
-}
-
-async function finishExit(
-  signed: Signed<SignedPermit>,
-  kind: 'stop' | 'home',
-  userId: string,
-  chain: BrowserChain,
-  refs: RefsRef,
-  setRun: SetRun,
-  live: () => boolean,
-): Promise<void> {
-  if (!signed.ok) {
-    if (refs.current.asked) refs.current.asked = false;
-    else quiet(setRun);
-    return;
-  }
-  const sent = await submitAllowance({
-    permit: signed.value.permit,
-    signed: signed.value.bytes,
-    userId,
-    chain,
-    journal: allowanceJournal(),
-  });
-  if (!sent.ok) {
-    quiet(setRun);
-    return;
-  }
-  const verdict = await followUntilSettled(chain, sent.sent, allowanceJournal(), waitMs, live);
-  if (verdict === 'final')
-    setRun((run) => ({ ...run, left: kind === 'stop' ? 'stopped' : 'home' }));
-  else quiet(setRun);
-}
-
-/**
- * The passkey is the first call. Nothing is awaited before `sign`. The tap is
- * held until Solana has settled it.
- */
-export function startExit(
-  kind: 'stop' | 'home',
-  userId: string,
-  wallet: string,
-  chain: BrowserChain,
-  sign: Sign,
-  refs: RefsRef,
-  setRun: SetRun,
-  live: () => boolean,
-): void {
-  const permit = kind === 'stop' ? refs.current.stop : refs.current.home;
-  if (permit === null || refs.current.signing) return;
-  refs.current.signing = true;
-  void sign(permit, () => reloadExit(kind, wallet, chain, refs, setRun))
-    .then(async (signed) => {
-      if (signed.ok) sending(setRun, true);
-      await finishExit(signed, kind, userId, chain, refs, setRun, live);
-    })
-    .finally(() => {
-      refs.current.signing = false;
-      sending(setRun, false);
+      busyWith(setRun, null);
     });
 }

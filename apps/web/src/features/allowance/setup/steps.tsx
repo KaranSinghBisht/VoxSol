@@ -110,6 +110,8 @@ export function AmountStep(props: {
   readonly amounts: AmountText;
   readonly noPrice: boolean;
   readonly over: boolean;
+  /** Whether the amounts can be used, so Continue does something. */
+  readonly ready: boolean;
   readonly onChange: (symbol: AmountField['symbol'], value: string) => void;
   readonly onNext: () => void;
   readonly onClose: () => void;
@@ -134,11 +136,7 @@ export function AmountStep(props: {
           onChange={props.onChange}
         />
       ))}
-      <NextButtons
-        disabled={props.fields === null || props.noPrice || props.over}
-        onNext={props.onNext}
-        onClose={props.onClose}
-      />
+      <NextButtons disabled={!props.ready} onNext={props.onNext} onClose={props.onClose} />
     </>
   );
 }

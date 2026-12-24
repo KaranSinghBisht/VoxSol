@@ -78,14 +78,23 @@ function priced(
   return { fields: fieldsFor(sized.value, base.held, spendable), noPrice: false, base };
 }
 
-/** Ceilings for the amount step. `contactKey` is the chosen addresses, one per line. */
+/**
+ * Ceilings for the amount step. `contactKey` is the chosen addresses, one per
+ * line. Home can stay open for hours before the sheet is, so the balances and
+ * prices are asked for again each time it opens.
+ */
 export function useAmountFacts(
   userId: string,
   wallet: string,
   contactKey: string,
+  open: boolean,
 ): { fields: AmountField[] | null; noPrice: boolean; base: AmountBase | null } {
   const chain = useBrowserChain();
   const portfolio = usePortfolio(userId, wallet, 'INR');
+  const { refresh } = portfolio;
+  useEffect(() => {
+    if (open) refresh();
+  }, [open, refresh]);
   const holdings = holdingsOf(portfolio.view);
   const [slot, setSlot] = useState<Slot | null>(null);
   useEffect(() => {

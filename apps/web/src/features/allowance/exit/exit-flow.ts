@@ -1,6 +1,7 @@
 import type { Address } from '@solana/kit';
 import type { ClassifiedAccount } from '@voxsol/allowance';
 import { CHANGED_HOLD_MS, MAX_POLLS, POLL_INTERVAL_MS } from '@/features/send/send-state';
+import { hasSpendableFunds } from '../balances';
 import type { ExitResult } from '../gate/commit';
 import { EXIT_NETWORK_FEE, type GateCode } from '../gate/constants';
 import type { AllowancePermit } from '../gate/permit';
@@ -9,7 +10,7 @@ import type { ExitFacts, SentAllowance } from '../gate/types';
 import { RECHECK_SLOTS, STALE_LEAD_MS } from './exit-clock';
 import { movesMoney, refusalKind } from './exit-refusal';
 import { isExitCode } from './exit-sentences';
-import { watchLanding } from '../setup/landing-view';
+import { rescanLanding, watchLanding } from '../setup/landing-view';
 import { scanNow, startScan } from './exit-scan';
 import { exitOwns, neutralStop, type ExitAsk, type ExitStatus } from './exit-view';
 import { bringFloatHome, deviceNotices, markSweepUnknown, sweepMissed } from './float-home';
@@ -23,12 +24,17 @@ import {
   later,
   live,
   notify,
+  oursAt,
   render,
   track,
   type ExitBox,
 } from './exit-runtime';
 
-const landingHeard = new WeakMap<ExitBox, () => void>();
+interface Heard {
+  readonly hear: () => void;
+  readonly stop: () => void;
+}
+const landingHeard = new WeakMap<ExitBox, Heard>();
 
 const KEPT: ReadonlySet<ExitStatus['key']> = new Set([
   'mfa',
@@ -244,10 +250,17 @@ export function begin(box: ExitBox, config: Address, ask: ExitAsk): void {
   box.memory.held = false;
   box.memory.closing = false;
   box.memory.permit = null;
+  box.memory.notices = box.memory.notices.filter((status) => KEPT.has(status.key));
   clearStale(box);
   const epoch = box.memory.epoch;
   notify(box);
   track(box, 'gate', () => runGate(box, config, ask, epoch));
+}
+
+/** Starts the exit that did not go through once more: a fresh read and a new sheet, never the old bytes. */
+export function again(box: ExitBox): void {
+  const { ask, config } = box.memory;
+  if (ask !== null && config !== null) begin(box, config, ask);
 }
 
 async function runGate(box: ExitBox, config: Address, ask: ExitAsk, epoch: number): Promise<void> {
@@ -344,11 +357,23 @@ function onUndecided(box: ExitBox, sent: SentAllowance, epoch: number, quiet: bo
   });
 }
 
+/** What was asked for, as the signed step says it. A setup step is no exit. */
+function askOf(operation: SentAllowance['operation']): ExitAsk | null {
+  if (operation === 'stop_and_home') return 'both';
+  if (operation === 'move_home') return 'home';
+  return operation === 'stop' ? 'stop' : null;
+}
+
 function giveUp(
   box: ExitBox,
   sent: SentAllowance,
   key: 'failedNothing' | 'failedFee' | 'closeFailed',
 ): void {
+  if (box.memory.permit === null) {
+    // After a reload only the signed step says what there is to try again.
+    box.memory.ask = askOf(sent.operation);
+    box.memory.config = sent.config;
+  }
   if (key === 'closeFailed') {
     box.memory.choices = { ...box.memory.choices, closeTokenAccounts: false };
     if (box.memory.ask === 'both') preferStop(box, box.memory.config);
@@ -358,7 +383,7 @@ function giveUp(
   box.memory.sent = null;
   box.memory.phase = 'idle';
   box.memory.permit = null;
-  box.memory.notices = [{ key }];
+  box.memory.notices = key === 'closeFailed' ? [{ key: 'failedFee' }, { key }] : [{ key }];
   notify(box);
   startScan(box);
 }
@@ -389,6 +414,36 @@ async function finishSweepFinal(box: ExitBox, epoch: number): Promise<void> {
   notify(box);
 }
 
+/** Whether nothing else has begun, such as another exit while a scan ran. */
+function resting(box: ExitBox): boolean {
+  return box.memory.phase === 'idle';
+}
+
+/** Whether the account shows that this exit is done. What could not be read does not. */
+function shownDone(box: ExitBox, sent: SentAllowance): boolean {
+  if (box.memory.scan !== 'ready') return false;
+  const account = box.memory.accounts.map((item) => oursAt(item, sent.config)).find(Boolean);
+  if (account === undefined || account === null) return false;
+  if (stops(sent.operation)) return !account.hasRoles;
+  if (sent.operation !== 'move_home' || account.balances === null) return false;
+  return !hasSpendableFunds(account.balances);
+}
+
+/**
+ * Too old to land any more, and the network no longer says whether it did.
+ * The account does: a permission that is gone was removed, whoever asks.
+ */
+async function askAccount(box: ExitBox, sent: SentAllowance, epoch: number): Promise<void> {
+  box.memory.sent = null;
+  box.memory.phase = 'idle';
+  box.memory.permit = null;
+  box.memory.notices = [openQuestion(sent.operation)];
+  notify(box);
+  await scanNow(box, epoch);
+  if (!live(box, epoch) || !resting(box) || !shownDone(box, sent)) return;
+  await onFinal(box, sent, epoch);
+}
+
 async function onVerdict(
   box: ExitBox,
   sent: SentAllowance,
@@ -413,12 +468,7 @@ async function onVerdict(
     return;
   }
   if (verdict === 'unconfirmable') {
-    box.memory.sent = null;
-    box.memory.phase = 'idle';
-    box.memory.permit = null;
-    box.memory.notices = [openQuestion(sent.operation)];
-    notify(box);
-    startScan(box);
+    await askAccount(box, sent, epoch);
     return;
   }
   if (sent.operation === 'stop' || sent.operation === 'stop_and_home') box.memory.stopSlot = slot;
@@ -426,7 +476,7 @@ async function onVerdict(
 }
 
 function noteHome(box: ExitBox, config: Address): void {
-  if (hasMoney(box, config)) return;
+  if (box.memory.scan !== 'ready' || hasMoney(box, config)) return;
   box.memory.homeDone = true;
   if (box.memory.notices.some((status) => status.key === 'doneHome')) return;
   box.memory.notices = [...box.memory.notices, { key: 'doneHome' }];
@@ -436,16 +486,20 @@ function leftPermission(summary: PermitSummary): boolean {
   return summary.operation !== 'move_home' && summary.remainingRoleIds.length > 0;
 }
 
-function stoppedClean(summary: PermitSummary): boolean {
-  const stop = summary.operation === 'stop' || summary.operation === 'stop_and_home';
-  return stop && summary.remainingRoleIds.length === 0;
+function stops(operation: string): boolean {
+  return operation === 'stop' || operation === 'stop_and_home';
 }
 
-/** A resumed stop has no permit. The scan, not the permit, decides whether the key may go. */
-function homeAfterStop(summary: PermitSummary | null, operation: string): boolean {
-  const stop = operation === 'stop' || operation === 'stop_and_home';
-  if (!stop) return false;
-  return summary === null || stoppedClean(summary);
+/**
+ * Whether the fee money follows this exit home. A resumed stop has no permit:
+ * the scan, not the permit, decides whether the key may go. Money brought home
+ * takes it along too, and there the scan alone decides: a key that still has a
+ * role keeps its fee money.
+ */
+function floatFollows(summary: PermitSummary | null, operation: string): boolean {
+  if (operation === 'move_home') return true;
+  if (!stops(operation)) return false;
+  return summary === null || summary.remainingRoleIds.length === 0;
 }
 
 function finalNotices(summary: PermitSummary | null, box: ExitBox): ExitStatus[] {
@@ -461,36 +515,49 @@ function finalNotices(summary: PermitSummary | null, box: ExitBox): ExitStatus[]
 async function onFinal(box: ExitBox, sent: SentAllowance, epoch: number): Promise<void> {
   const summary = box.memory.permit?.summary ?? null;
   const operation = summary?.operation ?? sent.operation;
+  const config = summary?.config ?? sent.config;
   if (box.memory.stopNeutral === null) {
-    const config = summary?.config ?? sent.config;
     const device = box.memory.heldDevice ?? box.memory.deviceAddress;
     box.memory.stopNeutral = neutralStop(box.memory.accounts, config, device);
   }
   box.memory.sent = null;
   box.memory.phase = 'idle';
   box.memory.permit = null;
+  box.memory.settling = true;
+  notify(box);
   await scanNow(box, epoch);
   if (!live(box, epoch)) return;
-  if (homeAfterStop(summary, operation)) await bringFloatAfter(box, epoch, 'stop');
+  if (floatFollows(summary, operation)) await bringFloatAfter(box, epoch, 'stop');
   if (!live(box, epoch)) return;
+  box.memory.settling = false;
   box.memory.notices = finalNotices(summary, box);
   notify(box);
-  if (summary === null || leftPermission(summary)) return;
-  finishFinal(box, summary, epoch);
+  tellSetup(box);
+  if (summary !== null && leftPermission(summary)) return;
+  finishFinal(box, { operation, config, continues: summary?.continues ?? false }, epoch);
 }
 
-function finishFinal(box: ExitBox, summary: PermitSummary, epoch: number): void {
-  const remaining = summary.remainingRoleIds.length;
-  const off =
-    summary.operation !== 'move_home' && remaining === 0 && !hasRoles(box, summary.config);
-  if (off) startProof(box, summary.config, epoch);
-  const wantHome = box.memory.ask === 'both' && summary.continues && remaining === 0;
-  if (wantHome && !hasRoles(box, summary.config) && hasMoney(box, summary.config)) {
-    begin(box, summary.config, 'home');
+/** The setup card looks again: an allowance that ended can be set up anew. This card has already looked. */
+function tellSetup(box: ExitBox): void {
+  rescanLanding(landingHeard.get(box)?.hear);
+}
+
+/** An exit that landed. After a reload nothing says whether a step was to follow, so none starts by itself. */
+interface Ended {
+  readonly operation: string;
+  readonly config: Address;
+  readonly continues: boolean;
+}
+
+function finishFinal(box: ExitBox, ended: Ended, epoch: number): void {
+  const { operation, config } = ended;
+  const off = !hasRoles(box, config);
+  if (off && stops(operation)) startProof(box, config, epoch);
+  if (off && box.memory.ask === 'both' && ended.continues && hasMoney(box, config)) {
+    begin(box, config, 'home');
     return;
   }
-  if (summary.operation === 'move_home' || summary.operation === 'stop_and_home')
-    noteHome(box, summary.config);
+  if (operation === 'move_home' || operation === 'stop_and_home') noteHome(box, config);
   notify(box);
 }
 
@@ -654,18 +721,15 @@ function bringFloatAfter(box: ExitBox, epoch: number, pass: 'stop' | 'sweep'): P
 
 /** A setup that landed in this session is the same signal the setup card hears. */
 function hearLanding(box: ExitBox): void {
-  landingHeard.get(box)?.();
-  landingHeard.set(
-    box,
-    watchLanding(() => {
-      if (!box.started) return;
-      startScan(box);
-    }),
-  );
+  landingHeard.get(box)?.stop();
+  const hear = () => {
+    if (box.started) startScan(box);
+  };
+  landingHeard.set(box, { hear, stop: watchLanding(hear) });
 }
 
 export function forget(box: ExitBox): void {
-  landingHeard.get(box)?.();
+  landingHeard.get(box)?.stop();
   landingHeard.delete(box);
   const epoch = box.memory.epoch + 1;
   const scanId = box.memory.scanId + 1;

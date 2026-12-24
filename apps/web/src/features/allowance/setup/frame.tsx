@@ -5,10 +5,11 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { BookEntry } from '@/features/contacts/verify-book';
 import { CARD, ON_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import type { PermitSummary } from '../gate/summary';
-import { fitsFields, parsedAmounts, type AmountField, type AmountText } from './amounts';
-import type { SetupEvent, SetupState } from './model';
+import { fitsFields, hasAmount, parsedAmounts, type AmountField, type AmountText } from './amounts';
+import type { SetupEvent, SetupNote, SetupState } from './model';
 import type { Review } from './review';
-import { approveOffers, type SetupScreen } from './screen';
+import type { ExitsReady, RunState } from './run-state';
+import type { SetupScreen } from './screen';
 import { AmountStep, ApproveFigures, CardStep, CheckStep, IntroStep, WhoStep } from './steps';
 
 type Copy = ReturnType<typeof useTranslations<'Allowance.setup'>>;
@@ -24,15 +25,17 @@ interface FrameProps {
   readonly noPrice: boolean;
   readonly review: Review | null;
   readonly summary: PermitSummary | null;
-  readonly quiet: boolean;
-  readonly exitArmed: boolean;
+  readonly note: SetupNote | null;
+  readonly exits: ExitsReady | null;
   readonly exitNote: boolean;
   readonly left: 'stopped' | 'home' | null;
-  readonly sending: boolean;
+  readonly busy: RunState['busy'];
   readonly onApprove: () => void;
   readonly onStop: () => void;
   readonly onMoveHome: () => void;
   readonly onConfirm: () => void;
+  readonly onRetry: () => void;
+  readonly onLookAgain: () => void;
   readonly onScanAgain: () => void;
 }
 
@@ -56,58 +59,123 @@ function closeOf(dispatch: Dispatch<SetupEvent>): () => void {
   };
 }
 
-function ExitButtons(props: {
-  readonly armed: boolean;
-  readonly onStop: () => void;
-  readonly onHome: () => void;
-}) {
+function emptied(exits: ExitsReady | null): boolean {
+  return exits?.stop === 'nothing' && exits.home === 'nothing';
+}
+
+/**
+ * The ways out that have something to do: no Stop before the AI has a
+ * permission, no Move home once the money is home. Both wait while a
+ * transaction is on its way.
+ */
+function ExitButtons(props: FrameProps & { readonly main: boolean }) {
   const t = useTranslations('Allowance.setup');
-  const stop = (): void => {
-    if (props.armed) props.onStop();
-  };
-  const home = (): void => {
-    if (props.armed) props.onHome();
-  };
+  const { exits } = props;
+  const off = props.busy !== null;
+  if (exits === null) return <p role="status">{t('looking')}</p>;
+  const stops = exits.stop === 'ready';
+  const unread = exits.stop === 'unread' || exits.home === 'unread';
   return (
     <div className="flex flex-col gap-3">
-      <button
-        type="button"
-        className={`${PRIMARY_BUTTON} aria-disabled:opacity-60`}
-        aria-disabled={!props.armed}
-        onClick={stop}
-      >
-        {t('stop')}
-      </button>
-      <button
-        type="button"
-        className={`${SECONDARY_BUTTON} aria-disabled:opacity-60`}
-        aria-disabled={!props.armed}
-        onClick={home}
-      >
-        {t('moveHome')}
-      </button>
+      {stops && (
+        <ExitButton main={props.main} off={off} onPress={props.onStop}>
+          {t('stop')}
+        </ExitButton>
+      )}
+      {exits.home === 'ready' && (
+        <ExitButton main={props.main && !stops} off={off} onPress={props.onMoveHome}>
+          {t('moveHome')}
+        </ExitButton>
+      )}
+      {unread && <Unread onAgain={props.onLookAgain} />}
     </div>
   );
 }
 
+function ExitButton(props: {
+  readonly main: boolean;
+  readonly off: boolean;
+  readonly onPress: () => void;
+  readonly children: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={`${props.main ? PRIMARY_BUTTON : SECONDARY_BUTTON} aria-disabled:opacity-60`}
+      aria-disabled={props.off}
+      onClick={() => {
+        if (!props.off) props.onPress();
+      }}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+/** The allowance, or one of its ways out, could not be checked. */
+function Unread(props: { readonly onAgain: () => void }) {
+  const t = useTranslations('Allowance.setup');
+  return (
+    <>
+      <p role="status">{t('scanFailed')}</p>
+      <button type="button" className={SECONDARY_BUTTON} onClick={props.onAgain}>
+        {t('tryAgain')}
+      </button>
+    </>
+  );
+}
+
+/** How the last try ended, when it did not go through. */
+function Note(props: { readonly note: SetupNote }) {
+  const t = useTranslations('Allowance.setup');
+  if (props.note === 'fee') return <p role="status">{t('note.fee')}</p>;
+  if (props.note === 'unknown') return <p role="status">{t('note.unknown')}</p>;
+  return <p role="status">{t('note.nothing')}</p>;
+}
+
 export function SetupFrame(props: FrameProps) {
   const t = useTranslations('Allowance.setup');
-  if (props.left === 'stopped') return <p>{t('stopped')}</p>;
-  if (props.left === 'home') return <p>{t('home')}</p>;
   if (props.screen === 'quiet') return <ScanFailed onAgain={props.onScanAgain} />;
   if (props.screen === 'card') {
     return (
-      <CardStep
-        onOpen={() => {
-          props.dispatch({ type: 'open' });
-        }}
-      />
+      <>
+        {props.left !== null && <Left left={props.left} />}
+        <CardStep
+          onOpen={() => {
+            props.dispatch({ type: 'open' });
+          }}
+        />
+      </>
     );
   }
   if (props.screen === 'done') return <p>{t('ready')}</p>;
   if (props.screen === 'confirming') return <p role="status">{t('checking')}</p>;
-  if (props.screen === 'uncertain') return <p role="status">{t('uncertain')}</p>;
+  if (props.screen === 'uncertain') return <Uncertain dispatch={props.dispatch} />;
   return <SheetBody {...props} />;
+}
+
+/** A step nobody can vouch for. What the account shows takes this place, and Close goes by that too. */
+function Uncertain(props: { readonly dispatch: Dispatch<SetupEvent> }) {
+  const t = useTranslations('Allowance.setup');
+  return (
+    <section className={CARD}>
+      <p role="status">{t('uncertain')}</p>
+      <button type="button" className={SECONDARY_BUTTON} onClick={closeOf(props.dispatch)}>
+        {t('close')}
+      </button>
+    </section>
+  );
+}
+
+/** What a way out did. */
+function Left(props: { readonly left: 'stopped' | 'home' }) {
+  const t = useTranslations('Allowance.setup');
+  return <p role="status">{props.left === 'home' ? t('home') : t('stopped')}</p>;
+}
+
+/** `paused` and `retry` say for themselves what happened. */
+function noted(screen: SetupScreen): boolean {
+  return screen !== 'paused' && screen !== 'retry';
 }
 
 function SheetBody(props: FrameProps) {
@@ -116,7 +184,7 @@ function SheetBody(props: FrameProps) {
   return (
     <section className={`${ON_FIELD} gap-4 pt-5 pb-6`}>
       {props.state.forgetKey && <p>{t('forget')}</p>}
-      {props.quiet && props.screen !== 'paused' && <p role="status">{t('quiet')}</p>}
+      {props.note !== null && noted(props.screen) && <Note note={props.note} />}
       <SheetStep {...props} what={what} />
     </section>
   );
@@ -196,9 +264,9 @@ function AmountPane(props: FrameProps) {
   const most = props.fields?.map((field) => field.mostBase) ?? [];
   const values = parsed === null ? [] : [parsed.sol, parsed.usdc, parsed.usdt];
   const over = parsed !== null && props.fields !== null && !fitsFields(values, most);
+  const ready = hasAmount(parsed) && props.fields !== null && !over && !props.noPrice;
   const next = (): void => {
-    if (parsed === null || props.fields === null || over || props.noPrice) return;
-    props.dispatch({ type: 'next' });
+    if (ready) props.dispatch({ type: 'next' });
   };
   return (
     <AmountStep
@@ -206,6 +274,7 @@ function AmountPane(props: FrameProps) {
       amounts={props.amounts}
       noPrice={props.noPrice}
       over={over}
+      ready={ready}
       onChange={(symbol, value) => {
         props.setAmounts((current) => ({ ...current, [amountKey(symbol)]: value }));
       }}
@@ -228,31 +297,36 @@ function CheckPane(props: FrameProps) {
   );
 }
 
-function Sending(props: { readonly shown: boolean }) {
+/** What the sheet waits for: the passkey, or Solana. */
+function Waiting(props: { readonly busy: RunState['busy'] }) {
   const t = useTranslations('Allowance.setup');
-  return props.shown ? <p role="status">{t('approve.sending')}</p> : null;
+  if (props.busy === null) return null;
+  return (
+    <p role="status">{props.busy === 'signing' ? t('approve.signing') : t('approve.sending')}</p>
+  );
 }
 
 function ApprovePane(props: FrameProps) {
   const t = useTranslations('Allowance.setup');
   if (props.summary === null) return <p role="status">{t('approve.loading')}</p>;
+  const off = props.busy !== null;
   const approve = (): void => {
-    if (!props.sending) props.onApprove();
+    if (!off) props.onApprove();
   };
   return (
     <>
       <h2 className="text-lg font-semibold">{t('approve.title')}</h2>
       <ApproveFigures summary={props.summary} />
-      <Sending shown={props.sending} />
+      <Waiting busy={props.busy} />
       <button
         type="button"
         className={`${PRIMARY_BUTTON} aria-disabled:opacity-60`}
-        aria-disabled={props.sending}
+        aria-disabled={off}
         onClick={approve}
       >
         {t('approve.approve')}
       </button>
-      {!props.sending && (
+      {!off && (
         <button type="button" className={SECONDARY_BUTTON} onClick={closeOf(props.dispatch)}>
           {t('cancel')}
         </button>
@@ -276,42 +350,56 @@ function AgainPane(props: FrameProps & { readonly what: string }) {
 
 function RetryPane(props: FrameProps) {
   const t = useTranslations('Allowance.setup');
-  const offers = approveOffers(true);
-  const again = (): void => {
-    props.dispatch({ type: 'retry' });
-  };
+  const landed = props.state.approvalIndex > 0;
+  const off = props.busy !== null;
   return (
     <>
-      <p role="status">{t('quiet')}</p>
-      {offers.includes('again') ? (
-        <button type="button" className={PRIMARY_BUTTON} onClick={again}>
-          {t('tryAgain')}
+      <Note note={props.note ?? 'nothing'} />
+      <button
+        type="button"
+        className={`${PRIMARY_BUTTON} aria-disabled:opacity-60`}
+        aria-disabled={off}
+        onClick={() => {
+          if (!off) props.onRetry();
+        }}
+      >
+        {t('tryAgain')}
+      </button>
+      <Waiting busy={props.busy} />
+      {landed ? (
+        <ExitButtons {...props} main={false} />
+      ) : (
+        <button type="button" className={SECONDARY_BUTTON} onClick={closeOf(props.dispatch)}>
+          {t('cancel')}
         </button>
-      ) : null}
-      <Sending shown={props.sending} />
-      {offers.includes('stop') ? (
-        <ExitButtons
-          armed={props.exitArmed && !props.sending}
-          onStop={props.onStop}
-          onHome={props.onMoveHome}
-        />
-      ) : null}
+      )}
     </>
   );
 }
+
+/** Where a halfway setup stands: whether the AI can spend yet, and what an exit already did. */
+function Standing(props: FrameProps) {
+  const t = useTranslations('Allowance.setup');
+  if (props.left !== null) return <Left left={props.left} />;
+  if (emptied(props.exits)) return <Left left="home" />;
+  return (
+    <>
+      <h2 className="text-lg font-semibold">{t('halfway')}</h2>
+      {props.exits?.stop === 'ready' && <p>{t('halfwayOn')}</p>}
+      {props.exits?.stop === 'nothing' && <p>{t('halfwayOff')}</p>}
+    </>
+  );
+}
+
 function ExitsPane(props: FrameProps) {
   const t = useTranslations('Allowance.setup');
   return (
     <>
-      <h2 className="text-lg font-semibold">{t('halfway')}</h2>
+      <Standing {...props} />
       {props.exitNote && <p role="alert">{t('again', { what: t('change.summary') })}</p>}
-      {props.summary !== null && <ApproveFigures summary={props.summary} />}
-      <Sending shown={props.sending} />
-      <ExitButtons
-        armed={props.exitArmed && !props.sending}
-        onStop={props.onStop}
-        onHome={props.onMoveHome}
-      />
+      {props.exitNote && props.summary !== null && <ApproveFigures summary={props.summary} />}
+      <Waiting busy={props.busy} />
+      <ExitButtons {...props} main />
     </>
   );
 }
