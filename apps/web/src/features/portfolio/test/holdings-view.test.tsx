@@ -111,6 +111,13 @@ describe('the balances card', () => {
     expect(draw({ ...empty, total: null, pricesUnavailable: true })).not.toContain('right now');
   });
 
+  it('is not empty while any one token is held', () => {
+    const words = draw({ total: 900, tokens: [NO_SOL, USDC] });
+    expect(words).not.toContain('No SOL, USDC or USDT yet');
+    expect(words).toContain('USDC USD Coin ₹900.00 10 USDC');
+    expect(words).toContain('in 24 hours');
+  });
+
   it('says when it was updated, that it is loading, or why it could not be', () => {
     const time = formatReadTime(0, 0, 'en');
     expect(draw({})).toContain(`Updated ${time} Refresh`);

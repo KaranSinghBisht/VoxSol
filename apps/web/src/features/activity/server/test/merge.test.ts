@@ -345,6 +345,19 @@ describe('mergeActivity: the cursor', () => {
     expect(second.cursor).toBeNull();
   });
 
+  it('holds back a whole slot for one transaction in it without a verdict', () => {
+    const world: World = {
+      ledger: [],
+      chain: { ...EMPTY_CHAIN, wallet: [info('a', 30, 30), info('b', 30, 30)] },
+      verdicts: new Map<string, Verdict>([[sigOf('a'), receiveVerdict(1n)]]),
+    };
+    // Taking the slot now would move past `b` for good: it would never be listed.
+    const first = page(world, FIRST_PAGE, { limit: 20, list: 25 });
+    expect(first.entries).toEqual([]);
+    expect(first.stoppedUnread).toBe(true);
+    expect(first.cursor && chainPositions(first.cursor)?.wallet).toBe('start');
+  });
+
   it('keeps the allowances it was given from page to page, whatever becomes of the chain', () => {
     const start: ListingCursor = { ...FIRST_PAGE, allowances: [4, 1] };
     const world: World = {

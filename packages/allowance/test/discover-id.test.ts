@@ -174,4 +174,26 @@ describe('discoverAllowances', () => {
     );
     expect(found).toEqual({ ok: false, problem: 'unavailable' });
   });
+
+  it.each([0, 15, 31])('is unavailable when byte %i of the stored id is wrong', async (byte) => {
+    const main = await generateKeyPairSigner();
+    const svm = createSvm();
+    svm.airdrop(main.address, lamports(1_000_000_000n));
+    const id = await allowanceId(main.address, 0);
+    const created = await getCreateSwigInstruction({ payer: main, id, root: main.address });
+    expectOk(await send(svm, main, [created.instruction]));
+    const account = svm.getAccount(created.accounts.config);
+    if (!account.exists) throw new Error('The allowance was not made.');
+    const right = Uint8Array.from(account.data);
+    const scan = (data: Uint8Array) =>
+      discoverAllowances(main.address, readOf([rawOf(account.programAddress, data)]), 1);
+
+    const found = await scan(right);
+    expect(found.ok && found.accounts.map((item) => item.kind)).toEqual(['ours']);
+    // The id starts at the account's third byte.
+    const wrong = Uint8Array.from(right, (value, index) =>
+      index === 2 + byte ? value ^ 1 : value,
+    );
+    expect(await scan(wrong)).toEqual({ ok: false, problem: 'unavailable' });
+  });
 });

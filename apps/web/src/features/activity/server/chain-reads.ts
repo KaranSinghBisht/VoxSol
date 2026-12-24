@@ -151,18 +151,19 @@ function verdictOf(read: TransactionRead, own: OwnAccounts): Verdict {
 
 /**
  * An absent transaction leaves no verdict, so the merge stops before it and
- * the next page asks again; after ABSENT_TRIES on this instance it is
+ * the next page asks again; from ABSENT_TRIES on this instance on it is
  * counted unreadable, so one missing transaction can't stop the listing.
+ * It is still asked for each time, and listed once the node has it.
  */
 function afterAbsence(caches: ChainCaches, key: string): Verdict | null {
   const tries = (caches.absences.get(key) ?? 0) + 1;
+  // Put back at the end, which marks it as the last one asked for.
   caches.absences.delete(key);
-  if (tries >= ABSENT_TRIES) return { kind: 'skip', reason: 'unreadable' };
   caches.absences.set(key, tries);
   // A Map keeps insertion order: past 5,000 the oldest is forgotten.
   if (caches.absences.size > 5_000)
     caches.absences.delete(caches.absences.keys().next().value ?? '');
-  return null;
+  return tries >= ABSENT_TRIES ? { kind: 'skip', reason: 'unreadable' } : null;
 }
 
 /** Raised by a read past the page's budget: never cached. The merge stops there, and the next page reads it. */

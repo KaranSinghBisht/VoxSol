@@ -242,6 +242,23 @@ describe('reading the chain for a page', () => {
       failed: false,
     });
     expect(chain.calls).toHaveLength(ABSENT_TRIES);
+
+    // A reload doesn't stop at it again. It is still asked for, and listed once the node has it.
+    const reload = await readVerdicts(chain, caches, [info('gone', 1, 1)], REQUEST);
+    expect(reload).toEqual(pages.at(-1));
+    const caughtUp = fakeChain({}, new Map([[sigOf('gone'), solReceive(1n)]]));
+    const listed = await readVerdicts(caughtUp, caches, [info('gone', 1, 1)], REQUEST);
+    expect(listed.verdicts.get(sigOf('gone'))?.kind).toBe('list');
+  });
+
+  it('forgets the one it was asked for longest ago, not the first it ever counted', async () => {
+    const caches = createChainCaches();
+    await readVerdicts(fakeChain({}), caches, [info('gone', 1, 1)], REQUEST);
+    for (let i = 0; i < 4_999; i += 1) caches.absences.set(`later ${String(i)}`, 1);
+    await readVerdicts(fakeChain({}), caches, [info('gone', 1, 1)], REQUEST);
+    await readVerdicts(fakeChain({}), caches, [info('another', 1, 1)], REQUEST);
+    expect(caches.absences.has('later 0')).toBe(false);
+    expect([...caches.absences.values()].filter((tries) => tries === 2)).toHaveLength(1);
   });
 
   it('remembers how often for the last 5,000 such transactions, and forgets the oldest', async () => {

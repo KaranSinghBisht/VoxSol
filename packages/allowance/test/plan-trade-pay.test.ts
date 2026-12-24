@@ -12,7 +12,7 @@ import { DOLLAR, expectOk, expectRefused, TEST_WINDOW } from './harness/allowanc
 import { COMPUTE, setUpBeta, type Beta } from './harness/beta';
 import { asBuildInstruction, standinBuild } from './harness/build';
 import { routeAddresses, setLookupTable } from './harness/lookup';
-import { expectPlanned, sendPlanned } from './harness/plan';
+import { decodePlanned, expectPlanned, sendPlanned } from './harness/plan';
 import { defaultRoute, JUPITER_EVENT_AUTHORITY, route } from './harness/route';
 import { makePool, type Pool } from './harness/standin';
 import { ata, fundAta, tokenBalance, USDC, USDT, WSOL } from './harness/tokens';
@@ -151,6 +151,43 @@ describe('planTrade', () => {
         refusal: { code },
       });
     }
+  });
+
+  it('lets the swap write only where the route says it writes, and signs with the AI’s key alone', async () => {
+    const input = await tradeInput(DOLLAR);
+    const extra = (await generateKeyPairSigner()).address;
+    const { swap } = input.instructions;
+    const readOnly = { address: extra, isSigner: false, isWritable: false };
+    const roles = async (added: typeof readOnly) => {
+      const accounts = [...swap.accounts, added];
+      const instructions = { ...input.instructions, swap: { ...swap, accounts } };
+      const planned = expectPlanned(await planTrade({ ...input, instructions }));
+      return decodePlanned(beta.svm, planned, input.addressLookupTables);
+    };
+    // Not the allowance's own wallet: Swig's instruction around the swap names it as written to.
+    const others = swap.accounts.filter((account) => account.address !== wallet);
+    const wanted = new Map(others.map((account) => [account.address, account.isWritable]));
+    expect(new Set(wanted.values()).size, 'the route has accounts of both kinds').toBe(2);
+    for (const isWritable of [false, true]) {
+      const decoded = await roles({ ...readOnly, isWritable });
+      expect(decoded.signers.map((signer) => signer.address)).toEqual([beta.device.address]);
+      expect(decoded.accounts.find((account) => account.address === extra)).toMatchObject({
+        signer: false,
+        writable: isWritable,
+      });
+      for (const [at, writable] of wanted) {
+        const account = decoded.accounts.find((each) => each.address === at);
+        expect(account, at).toMatchObject({ signer: false, writable });
+      }
+    }
+  });
+
+  it('refuses the root’s role, which has no limits, and a lookup table that is not at an address', async () => {
+    const invalid = { ok: false, refusal: { code: 'invalid_input' } };
+    expect(await planTrade(await tradeInput(DOLLAR, { roleId: 0 }))).toEqual(invalid);
+    expect((await planTrade(await tradeInput(DOLLAR, { roleId: 2 }))).ok).toBe(true);
+    const addressLookupTables = { 'not an address': [USDC] };
+    expect(await planTrade(await tradeInput(DOLLAR, { addressLookupTables }))).toEqual(invalid);
   });
 
   it('fits a 33-account route with a lookup table, not without, and refuses past 64 accounts', async () => {
