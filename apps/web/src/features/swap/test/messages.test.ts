@@ -40,6 +40,7 @@ function everyRefusal(): SwapRefusal[] {
     { kind: 'approval', refusal: { kind: 'valuation', reason: 'rate_out_of_band' } },
     { kind: 'approval', refusal: { kind: 'fee', feePercent: '3.50' } },
     { kind: 'approval', refusal: { kind: 'rate', reason: 'out_of_bound' } },
+    { kind: 'approval', refusal: { kind: 'rate', reason: 'out_of_bound_stable' } },
     { kind: 'approval', refusal: { kind: 'rate', reason: 'oracle_needed' } },
     ...ORACLE_REFUSALS.map((reason): SwapRefusal => ({ kind: 'oracle', reason })),
     { kind: 'oracle', reason: 'oracle_stale', ages: { slots: 401n, seconds: 95n } },
@@ -78,10 +79,9 @@ describe('the swap messages', () => {
       const { key, ...rest } = swapWordsOf({ kind: 'server', error });
       return [key, 'values' in rest ? rest.values : undefined];
     };
-    expect(words({ error: 'over_cap', valueInr: '10800.00' })).toEqual([
-      'errors.over_cap',
-      { valueInr: '10800.00' },
-    ]);
+    expect(
+      swapWordsOf({ kind: 'server', error: { error: 'over_cap', valueInr: '10800.00' } }),
+    ).toEqual({ namespace: 'Limits', key: 'over_cap', value: 10_800 });
     expect(words({ error: 'over_cap' })).toEqual(['errors.value_unknown', undefined]);
     expect(words({ error: 'sol_reserve', maxSol: '0.007' })).toEqual([
       'errors.sol_reserve',

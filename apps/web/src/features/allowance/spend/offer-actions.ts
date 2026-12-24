@@ -7,6 +7,7 @@ import { openDeviceKeyStore } from '../device/store';
 import type { DeviceKeySigner } from '../device/status';
 import { gatePay } from '../gate/spend';
 import type { PayAsk, SpendDeps, SpendResult } from '../gate/spend-types';
+import { bookOf } from '../prices';
 import { loadSpendSession, spendChain } from './live-read';
 import { answerTap, applyFresh, resumeJournal, showSheet, spendLatest } from './machine';
 import type { SpendMachine } from './machine';
@@ -280,6 +281,8 @@ async function broadcast(
     deviceAddress: () => deviceKeyAddress(shot.userId),
     onPosted: () => {
       flight.posted = true;
+      if (!current(held, armed.generation) || held.machine === null) return;
+      sets.machine({ ...held.machine, sent: true });
     },
   });
   if (leaveStale(held, sets, armed.generation)) return;
@@ -444,7 +447,8 @@ async function openSheet(held: Bag, sets: OfferSets, signal: AbortSignal): Promi
     return;
   }
   assignSheet(held, opened.stored, requestId, prepared.sol);
-  sets.label(prepared.name);
+  const prices = form.holdings === null ? null : bookOf(form.holdings);
+  sets.label({ name: prepared.name, prices });
   await present(held, opened.result, sets, signal);
 }
 

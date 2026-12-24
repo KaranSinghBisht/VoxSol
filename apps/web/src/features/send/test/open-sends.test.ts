@@ -94,6 +94,30 @@ describe('POST /api/sends while a send is on its way', () => {
     expect(again.ok).toBe(true);
   });
 
+  it('settles one the chain has decided and nobody asked about, and plans the next', async () => {
+    const world = await makeWorld();
+    const { id } = await submitted(world);
+    world.chain.statuses = [{ state: 'finalized', slot: 4_242n, failed: false }];
+    const input = PlanRequest.parse(sendIntent(world, { value: '0.05', unit: 'token' }, 'SOL'));
+    expect((await planSend(world.user, input, world.deps)).ok).toBe(true);
+    expect(world.store.proposals.get(id)?.status).toBe('finalized');
+    expect(world.store.ledger[0]).toMatchObject({ status: 'finalized', slot: 4_242n });
+  });
+
+  it('refuses when the chain can’t say, and decides nothing', async () => {
+    const world = await makeWorld();
+    const { id } = await submitted(world);
+    world.chain.signatureStatus = () => Promise.reject(new Error('down'));
+    const input = PlanRequest.parse(sendIntent(world, { value: '0.05', unit: 'token' }, 'SOL'));
+    const refused = await planSend(world.user, input, world.deps);
+    expect(refused.ok ? null : refused.body).toEqual({ error: 'send_in_flight' });
+    expect(world.store.proposals.get(id)?.status).toBe('submitted');
+    expect(world.logs).toContainEqual({
+      event: 'send.settle_skipped',
+      fields: { step: 'send_plan', error: expect.any(String) as string },
+    });
+  });
+
   it('settles a submitted send nobody followed at the next list, so a new plan goes through', async () => {
     const world = await makeWorld();
     const { id } = await submitted(world);

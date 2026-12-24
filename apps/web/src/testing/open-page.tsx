@@ -28,7 +28,7 @@ export interface Page {
   readonly button: (name: string) => Pressable;
   /** Presses the one button or link of that name, as a tap does. It may do nothing, if it says so. */
   readonly press: (name: string) => Promise<void>;
-  /** Types into the field whose label holds these words, in place of what was there. */
+  /** Types into the field labelled so (or whose label holds the words), in place of what was there. */
   readonly type: (label: string, text: string) => Promise<void>;
   /** Picks an option by its words from the list whose label holds these words. */
   readonly choose: (label: string, option: string) => Promise<void>;
@@ -36,6 +36,8 @@ export interface Page {
   readonly tick: (label: string) => Promise<void>;
   /** Whether that tick box or switch is on. */
   readonly ticked: (label: string) => boolean;
+  /** What a field holds: the text typed, or the words of the option picked. */
+  readonly holds: (label: string) => string;
   /** Waits until these words are on the screen. */
   readonly reads: (words: string | RegExp) => Promise<void>;
   /** Waits until `ready` says so. */
@@ -73,10 +75,16 @@ function found(body: PageElement, name: string): PageElement {
 
 const isField = (element: PageElement) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(element.tagName);
 
+/** The labels that say exactly these words, or else those that hold them. */
+function labelled(body: PageElement, words: string): PageElement[] {
+  const labels = body.all((at) => at.tagName === 'LABEL');
+  const exact = labels.filter((at) => at.words(unread) === words);
+  return exact.length > 0 ? exact : labels.filter((at) => at.words(unread).includes(words));
+}
+
 /** The field a label belongs to: the one it names, or the one inside it. */
 function fieldOf(body: PageElement, label: string): PageElement {
-  const labels = body.all((at) => at.tagName === 'LABEL' && at.words(unread).includes(label));
-  const fields = labels.flatMap((at) => {
+  const fields = labelled(body, label).flatMap((at) => {
     const id = at.getAttribute('for');
     if (id === null) return at.all(isField);
     return body.all((element) => element.getAttribute('id') === id);
@@ -86,9 +94,14 @@ function fieldOf(body: PageElement, label: string): PageElement {
   throw new Error(`${String(fields.length)} fields are labelled "${label}" on: ${body.words()}`);
 }
 
-/** What a browser does when a control is tapped: the click, then a form's submit if it asks for one. */
+/**
+ * What a browser does when a control is tapped: the finger down and up, the
+ * click, then a form's submit if it asks for one.
+ */
 function tap(element: PageElement): void {
   if (element.hasAttribute('disabled')) return;
+  dispatch(element, 'pointerdown');
+  dispatch(element, 'pointerup');
   element.focus();
   if (!dispatch(element, 'click') || element.tagName !== 'BUTTON') return;
   if ((element.getAttribute('type') ?? 'submit') !== 'submit') return;
@@ -96,18 +109,20 @@ function tap(element: PageElement): void {
   if (form !== null) dispatch(form, 'submit');
 }
 
-function fill(field: PageElement, value: string, event: 'input' | 'change'): void {
+function fill(field: PageElement, text: string): void {
   field.focus();
   dispatch(field, 'focusin');
-  field.value = value;
-  dispatch(field, event);
+  field.write(text);
+  dispatch(field, 'input');
 }
 
 function pick(field: PageElement, words: string): void {
   const option = field.options.find((at) => at.words() === words);
   if (option === undefined) throw new Error(`There is no "${words}" in: ${field.words()}`);
+  field.focus();
+  dispatch(field, 'focusin');
   for (const other of field.options) other.selected = other === option;
-  fill(field, option.getAttribute('value') ?? words, 'change');
+  dispatch(field, 'change');
 }
 
 /** A tick box flips before anything hears of the click, as in a browser. */
@@ -118,11 +133,17 @@ function flip(field: PageElement): void {
   dispatch(field, 'click');
 }
 
-type Reading = Pick<Page, 'words' | 'buttons' | 'button' | 'ticked' | 'focused'>;
+type Reading = Pick<Page, 'words' | 'buttons' | 'button' | 'ticked' | 'holds' | 'focused'>;
+
+function heldIn(field: PageElement): string {
+  if (field.tagName !== 'SELECT') return field.value;
+  return field.options.find((at) => at.selected)?.words() ?? '';
+}
 
 function readerOf(body: PageElement): Reading {
   return {
     ticked: (label) => fieldOf(body, label).checked,
+    holds: (label) => heldIn(fieldOf(body, label)),
     words: () => body.words(unread),
     buttons: () => pressables(body).map(nameOf),
     button: (name) => {
@@ -149,7 +170,7 @@ function handsOn(body: PageElement): Using {
     press: (name) => doing(found(body, name), tap),
     type: (label, text) =>
       doing(fieldOf(body, label), (field) => {
-        fill(field, text, 'input');
+        fill(field, text);
       }),
     choose: (label, option) =>
       doing(fieldOf(body, label), (field) => {
@@ -183,7 +204,7 @@ export async function openPage(first: ReactNode, options: PageOptions = {}): Pro
   onTestFinished(leave);
   await show(first);
   const reader = readerOf(body);
-  const holds = (words: string | RegExp) =>
+  const says = (words: string | RegExp) =>
     typeof words === 'string' ? reader.words().includes(words) : words.test(reader.words());
   return {
     ...reader,
@@ -193,7 +214,7 @@ export async function openPage(first: ReactNode, options: PageOptions = {}): Pro
     act: settle,
     reads: (words) =>
       settledUntil(
-        () => holds(words),
+        () => says(words),
         () => `The screen never said ${String(words)}. It says: ${reader.words()}`,
       ),
     until: (ready) =>

@@ -14,9 +14,11 @@ import {
   offerProps,
   payOf,
   SCREEN,
+  sentenceOf,
   showOffer,
   type OfferPage,
 } from './offer-page';
+import { fakeWaits, inTime } from './waits';
 
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
 
@@ -297,7 +299,7 @@ describe('leaving and coming back', () => {
     await page.hook.until(() => browser.node.sent.length === 1);
     await page.hook.leave();
 
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fakeWaits();
     const back = await show();
     await back.hook.until((now) => now.kind === 'sheet');
     expect(back.sheet()).toMatchObject({
@@ -308,8 +310,12 @@ describe('leaving and coming back', () => {
     await back.approve();
     expect(back.sheet().machine.phase).toBe('following');
     browser.node.land();
-    await back.hook.act(() => vi.advanceTimersByTimeAsync(2_000));
-    await lands(back);
+    await inTime(back.hook, () => browser.server.some((row) => row.path === ANSWERED));
+    const answered = await back.asked(ANSWERED);
+    await back.hook.act(() => {
+      answered.answer(200, { outcome: 'none' });
+    });
+    await inTime(back.hook, () => sentenceOf(back.hook.now()) === 'confirmed');
     expect(browser.node.sent).toHaveLength(1);
     expect(await journalNow()).toEqual({ status: 'empty' });
   });

@@ -119,13 +119,13 @@ describe('sheetOf', () => {
     const rupees = sheetOf(
       input({
         summary: home,
-        prices: { currency: 'INR', locale: 'en', price: () => 80 },
+        prices: { currency: 'INR', price: () => 80 },
       }),
     );
     const dollars = sheetOf(
       input({
         summary: home,
-        prices: { currency: 'USD', locale: 'en', price: () => 1 },
+        prices: { currency: 'USD', price: () => 1 },
       }),
     );
     expect(rupees.amounts[0]?.beside).toBe(formatMoney(80, 'INR', 'en'));

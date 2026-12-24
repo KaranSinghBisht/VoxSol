@@ -286,3 +286,69 @@ describe('asking for open sends', () => {
     expect(api.calls).not.toContain('list');
   });
 });
+
+describe('a new send refused because three already wait', () => {
+  /** This page plans a send and is refused; `listed` are the ones the server says wait. */
+  async function refusedOver(
+    world: World,
+    listed: OpenSendJson[] | 'fails',
+    signed = pageSignedMemory(),
+  ) {
+    const api: RecordedApi = {
+      ...apiOver(world),
+      plan: () => Promise.resolve(ok({ kind: 'refused', error: { error: 'too_many_pending' } })),
+      list: () =>
+        Promise.resolve(
+          listed === 'fails'
+            ? unavailable()
+            : ok({ kind: 'ok', value: OpenSendsResponse.parse({ sends: listed }) }),
+        ),
+    };
+    const { controller } = controllerOver(world, { api, signed });
+    controller.start(choiceOf(world), CONTEXT);
+    await controller.settled();
+    return controller.getState();
+  }
+
+  const REFUSED = {
+    phase: 'refused',
+    refusal: { kind: 'server', error: { error: 'too_many_pending' } },
+  };
+
+  const waitingSend = (world: World, n: number): OpenSendJson => ({
+    proposalId: `3f0f2a9e-5a0b-4f0f-9d5e-2f6f0e6f7a1${String(n)}`,
+    status: 'pending',
+    expiresAt: new Date(world.now + 60_000).toISOString(),
+    facts: { token: 'SOL', amount: String(n), recipient: world.contact.address },
+    prices: { usdPrices: { SOL: 80, USDC: 1, USDT: 1 }, inrPerUsd: 90 },
+    signature: null,
+    lastValidBlockHeight: null,
+  });
+
+  it('shows one of them, to review or cancel', async () => {
+    const world = await makeWorld();
+    const state = await refusedOver(world, [waitingSend(world, 1), waitingSend(world, 2)]);
+    expect(state.phase === 'waiting' && state.waiting.amount).toBe(1n);
+  });
+
+  it('never shows one signed here, nor one on its way', async () => {
+    const world = await makeWorld();
+    const signed = pageSignedMemory();
+    const [first, second, third] = [1, 2, 3].map((n) => waitingSend(world, n));
+    if (first === undefined || second === undefined || third === undefined)
+      throw new Error('setup');
+    signed.remember(first.proposalId, { signature: 'mine', lifeBound: 5n, verdict: null });
+    const state = await refusedOver(
+      world,
+      [first, { ...second, status: 'submitted' }, third],
+      signed,
+    );
+    expect(state.phase === 'waiting' && state.waiting.amount).toBe(3n);
+  });
+
+  it('keeps the reason on the form when they are swaps, or can’t be listed', async () => {
+    const world = await makeWorld();
+    expect(await refusedOver(world, [])).toEqual(REFUSED);
+    expect(await refusedOver(world, 'fails')).toEqual(REFUSED);
+  });
+});

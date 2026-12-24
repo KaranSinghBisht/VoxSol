@@ -68,6 +68,7 @@ export function transaction(fields: Partial<HistoryTransaction> & { accounts: st
     failed: false,
     fee: 5_000n,
     signerCount: 1,
+    signatures: [sigOf('anyone')],
     preBalances: zeros,
     postBalances: zeros,
     preTokenBalances: [],

@@ -24,7 +24,7 @@ import {
   type Newcomer,
 } from './setup-page';
 import { accountAt } from './spend-chain';
-import { fakeWaits, says } from './waits';
+import { fakeWaits, pressHeld, says } from './waits';
 
 const held = vi.hoisted(() => ({ signer: null as Signer | null }));
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
@@ -114,9 +114,7 @@ describe('a first step nobody can vouch for', () => {
     const page = await openSetup(person);
     await toFirstApproval(person, page);
     fakeWaits();
-    person.node.hold = true;
-    await page.press('Approve');
-    await says(page, 'Sent. Waiting for Solana to confirm...');
+    await pressHeld(person.node, page, 'Approve', 'Sent. Waiting for Solana to confirm...');
     person.node.pass(20_000n);
     await says(page, UNCERTAIN);
     expect(page.buttons()).toEqual(['Close']);
@@ -133,9 +131,7 @@ describe('a first step nobody can vouch for', () => {
     const page = await openSetup(person);
     await toFirstApproval(person, page);
     fakeWaits();
-    person.node.hold = true;
-    await page.press('Approve');
-    await says(page, 'Sent. Waiting for Solana to confirm...');
+    await pressHeld(person.node, page, 'Approve', 'Sent. Waiting for Solana to confirm...');
     person.node.land();
     person.node.forget();
     person.node.pass(20_000n);
@@ -265,8 +261,8 @@ describe('in Hindi', () => {
     await page.press('आगे');
     await page.until(() => page.buttons().includes('मंज़ूर करें'));
     await page.press('मंज़ूर करें');
-    await page.until(() => person.node.sent.length === 1 && page.buttons().includes('मंज़ूर करें'));
-    await page.until(() => !page.button('मंज़ूर करें').off);
+    const second = () => page.buttons().includes('मंज़ूर करें') && !page.button('मंज़ूर करें').off;
+    await page.until(() => person.node.sent.length === 1 && second());
     await page.press('मंज़ूर करें');
     await page.reads('AI के लिए अलग रखा गया हिस्सा सेट हो गया है।');
     expect(await holdingOf(person, 'allowance', 'USDC')).toBe(5n * DOLLAR);

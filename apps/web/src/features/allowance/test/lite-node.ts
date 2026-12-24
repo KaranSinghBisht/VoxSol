@@ -8,9 +8,10 @@ import {
   lamports,
   type Address,
   type Signature,
+  type Transaction,
 } from '@solana/kit';
-import { SWIG_PROGRAM_ADDRESS } from '@voxsol/allowance';
-import type { RawAccount } from '@voxsol/solana/observe';
+import { findAllowanceTokenAccount, SWIG_PROGRAM_ADDRESS } from '@voxsol/allowance';
+import { parseTokenAccount, type RawAccount } from '@voxsol/solana/observe';
 import { FailedTransactionMetadata, type LiteSVM } from 'litesvm';
 import { stringifyJsonWithBigInts } from '@/features/chain/json';
 import {
@@ -19,13 +20,17 @@ import {
   PYTH_SOL_USD_ACCOUNT,
   SOL_USD_FEED_ID,
 } from '@/features/chain/sol-usd-oracle';
+import { GAS_SPONSOR } from '@/features/swap/test/swap-fixtures';
 import { SWIG_DEPLOY_SLOT, SWIG_PROGRAM_DATA, UPGRADEABLE_LOADER } from '../constants';
+import { liteHistory } from './lite-history';
 import { accountAt, spendChainOf } from './spend-chain';
 
 /** The one endpoint the browser may use: naming it here holds the tests to its rules. */
 export const NODE_URL = 'https://solana-rpc.publicnode.com';
 /** PublicNode refuses a read of more accounts than this. */
-const ACCOUNTS_PER_READ = 10;
+const PUBLIC_ACCOUNTS_PER_READ = 10;
+/** What any other node allows, such as the server's own. */
+const ACCOUNTS_PER_READ = 100;
 /** How long a blockhash lives, in blocks. */
 const BLOCKHASH_LIFE = 150n;
 const NODE_BEHIND = -32016;
@@ -42,6 +47,7 @@ class Refusal extends Error {
   constructor(
     readonly code: number,
     message: string,
+    readonly data?: Json,
   ) {
     super(message);
   }
@@ -72,7 +78,7 @@ export interface LiteNode {
    * not have, such as Jupiter's. Nothing on the chain moves. Null runs it.
    */
   decide: ((wire: string) => boolean) | null;
-  /** Runs the transactions held back. */
+  /** Runs the transactions held back. Nothing held back is a test that did not wait for one. */
   land(): void;
   /** Lets `slots` go by, and with them every blockhash given out so far. */
   pass(slots: bigint): void;
@@ -164,6 +170,15 @@ function reader(node: LiteNode) {
   };
 }
 
+/** A wallet's one account for a token, spelled out as `jsonParsed` does. */
+async function tokenAccounts(svm: LiteSVM, owner: Address, mint: Address) {
+  const account = accountAt(svm, await findAllowanceTokenAccount(owner, mint));
+  const held = account === null ? null : parseTokenAccount(account);
+  if (held === null) return [];
+  const info = { mint, owner, tokenAmount: { amount: held.amount.toString() } };
+  return [{ account: { data: { parsed: { info } } } }];
+}
+
 function readMethods(node: LiteNode) {
   const slot = () => node.svm.getClock().slot;
   const read = reader(node);
@@ -174,10 +189,10 @@ function readMethods(node: LiteNode) {
     }
   };
   return {
-    getMultipleAccounts: (params: Params) => {
+    getMultipleAccounts: (params: Params, most: number) => {
       const addresses = params[0] as readonly Address[];
       inTime(configOf(params, 1));
-      if (addresses.length > ACCOUNTS_PER_READ) throw new Error('too many accounts');
+      if (addresses.length > most) throw new Error('too many accounts');
       return { context: { slot: slot() }, value: addresses.map((at) => accountJson(read(at))) };
     },
     getAccountInfo: (params: Params) => {
@@ -186,6 +201,18 @@ function readMethods(node: LiteNode) {
       const slice = config.dataSlice as { offset: number; length: number } | undefined;
       return { context: { slot: slot() }, value: accountJson(read(params[0] as Address), slice) };
     },
+    getBalance: (params: Params) => ({
+      context: { slot: slot() },
+      value: read(params[0] as Address)?.lamports ?? 0n,
+    }),
+    getTokenAccountsByOwner: async (params: Params) => ({
+      context: { slot: slot() },
+      value: await tokenAccounts(
+        node.svm,
+        params[0] as Address,
+        (params[1] as { mint: Address }).mint,
+      ),
+    }),
     getMinimumBalanceForRentExemption: (params: Params) =>
       node.svm.minimumBalanceForRentExemption(BigInt(params[0] as number)),
     getLatestBlockhash: (params: Params) => {
@@ -257,31 +284,45 @@ function sender(node: LiteNode) {
   const waiting: string[] = [];
   const decided = new Map<string, boolean>();
   const forgotten = new Set<string>();
+  const history = liteHistory(node.svm);
   const decode = (wire: string) => getTransactionDecoder().decode(getBase64Encoder().encode(wire));
+  /** Whether the chain takes it: as a rehearsal, or for good. */
+  const works = (transaction: Transaction, how: 'simulateTransaction' | 'sendTransaction') => {
+    // Only Jupiter can sign for its sponsor. Its stand-in has checked the person's own signature.
+    node.svm.withSigverify(!(GAS_SPONSOR in transaction.signatures));
+    const ran = node.svm[how](transaction);
+    node.svm.withSigverify(true);
+    return !(ran instanceof FailedTransactionMetadata);
+  };
   const run = (wire: string) => {
     const transaction = decode(wire);
-    if (node.decide === null) node.svm.sendTransaction(transaction);
-    else decided.set(getSignatureFromTransaction(transaction), node.decide(wire));
+    history.around(transaction, () => {
+      if (node.decide === null) return works(transaction, 'sendTransaction');
+      const landed = node.decide(wire);
+      decided.set(getSignatureFromTransaction(transaction), landed);
+      return landed;
+    });
     // The chain moves on, so the same payment made again is another transaction.
     node.svm.expireBlockhash();
     node.svm.warpToSlot(node.svm.getClock().slot + 1n);
   };
   return {
+    history,
     status: (signature: string) =>
       forgotten.has(signature) ? null : statusOf(node, decided, signature),
     forget: () => {
       for (const wire of node.sent) forgotten.add(getSignatureFromTransaction(decode(wire)));
+      history.forget();
     },
     land: () => {
+      if (waiting.length === 0) throw new Error('No transaction has reached the node yet.');
       for (const wire of waiting.splice(0)) run(wire);
     },
     send: (wire: string) => {
       const transaction = decode(wire);
-      if (
-        node.decide === null &&
-        node.svm.simulateTransaction(transaction) instanceof FailedTransactionMetadata
-      ) {
-        throw new Refusal(PREFLIGHT_FAILED, 'Transaction simulation failed');
+      if (node.decide === null && !works(transaction, 'simulateTransaction')) {
+        const err = { InstructionError: [0, 'Custom'] };
+        throw new Refusal(PREFLIGHT_FAILED, 'Transaction simulation failed', { err });
       }
       node.sent.push(wire);
       node.meanwhile?.();
@@ -291,6 +332,10 @@ function sender(node: LiteNode) {
     },
   };
 }
+
+/** How many questions the test's nodes are answering. One that stalls on purpose is not. */
+let answering = 0;
+export const nodesBusy = (): boolean => answering > 0;
 
 interface Call {
   readonly id: number;
@@ -337,33 +382,48 @@ export function liteNode(svm: LiteSVM): LiteNode {
       });
       return release;
     },
-    fetch: async (_url, init) => {
+    fetch: async (url, init) => {
       await stalled;
-      const call = JSON.parse(init?.body as string) as Call;
-      node.calls.push(call.method);
-      if (node.failing.has(call.method)) return new Response('broker: node error', { status: 500 });
-      const said = await answer(call);
-      return new Response(stringifyJsonWithBigInts({ jsonrpc: '2.0', id: call.id, ...said }));
+      answering += 1;
+      try {
+        return await reply(url, JSON.parse(init?.body as string) as Call);
+      } finally {
+        answering -= 1;
+      }
     },
   };
   const sending = sender(node);
-  const methods: Readonly<Record<string, (params: Params) => unknown>> = {
+  const methods: Readonly<Record<string, (params: Params, most: number) => unknown>> = {
     ...readMethods(node),
     simulateTransaction: (params) => simulated(node, spend, params),
     sendTransaction: (params) => sending.send(params[0] as string),
+    getTransaction: (params) =>
+      sending.history.getTransaction(params[0] as string, configOf(params, 1)),
+    getSignaturesForAddress: (params) =>
+      sending.history.getSignaturesForAddress(params[0] as string, configOf(params, 1)),
     getSignatureStatuses: (params) => ({
       context: { slot: svm.getClock().slot },
       value: (params[0] as readonly string[]).map((signature) => sending.status(signature)),
     }),
   };
-  const answer = async (call: Call): Promise<Json> => {
+  const reply = async (url: unknown, call: Call): Promise<Response> => {
+    node.calls.push(call.method);
+    if (node.failing.has(call.method)) return new Response('broker: node error', { status: 500 });
+    const said = await answer(
+      call,
+      url === NODE_URL ? PUBLIC_ACCOUNTS_PER_READ : ACCOUNTS_PER_READ,
+    );
+    return new Response(stringifyJsonWithBigInts({ jsonrpc: '2.0', id: call.id, ...said }));
+  };
+  const answer = async (call: Call, most: number): Promise<Json> => {
     const method = methods[call.method];
     if (method === undefined) throw new Error(`The test node has no ${call.method}.`);
     try {
-      return { result: await method(call.params) };
+      return { result: await method(call.params, most) };
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
-      return { error: { code: error.code, message: error.message } };
+      const { code, message, data } = error;
+      return { error: { code, message, ...(data === undefined ? {} : { data }) } };
     }
   };
   return node;

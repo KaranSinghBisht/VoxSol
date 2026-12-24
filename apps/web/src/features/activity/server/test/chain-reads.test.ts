@@ -27,7 +27,7 @@ const SENDER = addressOf(2);
 const POSITIONS = FIRST_PAGE.chain as ChainPositions;
 /** A user with no AI allowance. */
 const OWN = await accountsOf(WALLET, []);
-const REQUEST = { own: OWN, inLedger: new Set<string>() };
+const REQUEST = { own: OWN, inLedger: new Set<string>(), swaps: new Set<string>() };
 const FINISHED: SourceBuffer<SignatureInfo> = { items: [], exhausted: true };
 /** Only signatures and transactions are asked for here. */
 const NO_ACCOUNTS: ActivityChain['accounts'] = () => Promise.reject(new Error('not asked'));
@@ -134,7 +134,7 @@ describe('reading the chain for a page', () => {
       chain,
       createChainCaches(),
       signaturesByAge(lists({ wallet: { items: infos, exhausted: true } }, FINISHED)),
-      { own: OWN, inLedger: new Set([sigOf('ledger')]) },
+      { own: OWN, inLedger: new Set([sigOf('ledger')]), swaps: new Set<string>() },
     );
     const read = chain.calls.map((call) => call.target);
     expect(read).toEqual(many('t', TRANSACTION_READS_PER_PAGE, 800).map((each) => each.signature));
@@ -216,12 +216,51 @@ describe('reading the chain for a page', () => {
       const { verdicts } = await readVerdicts(chain, caches, [info('setup', 2, 2)], {
         own,
         inLedger: new Set(),
+        swaps: new Set<string>(),
       });
       const verdict = verdicts.get(sigOf('setup'));
       return verdict?.kind === 'list' ? verdict.entryKind : null;
     };
     expect(await kindFor(OWN)).toBe('outside');
     expect(await kindFor(await accountsOf(WALLET, [allowance]))).toBe('between_wallets');
+  });
+
+  it('takes a transaction for the user’s swap only by a signature of theirs in it', async () => {
+    const leaving = (signatures: readonly string[]): TransactionRead => ({
+      kind: 'found',
+      transaction: transaction({
+        accounts: [WALLET, SENDER],
+        signerCount: signatures.length,
+        signatures,
+        preBalances: [10_000_000n, 0n],
+        postBalances: [7_995_000n, 2_000_000n],
+      }),
+    });
+    const chain = fakeChain(
+      {},
+      new Map([
+        [sigOf('own'), leaving([sigOf('own')])],
+        [sigOf('sponsor'), leaving([sigOf('sponsor'), sigOf('mine')])],
+        [sigOf('drain'), leaving([sigOf('drain'), sigOf('else')])],
+        [sigOf('gift'), solReceive(1_000n)],
+      ]),
+    );
+    const infos = ['own', 'sponsor', 'drain', 'gift'].map((label, i) => info(label, 9 - i, 9 - i));
+    const swaps = new Set(['own', 'mine', 'gift'].map(sigOf));
+    const { verdicts } = await readVerdicts(chain, createChainCaches(), infos, {
+      ...REQUEST,
+      swaps,
+    });
+    const listed = infos.map(({ signature }) => {
+      const verdict = verdicts.get(signature);
+      return verdict?.kind === 'list' ? [verdict.entryKind, verdict.counterparty] : null;
+    });
+    expect(listed).toEqual([
+      ['swap', null],
+      ['swap', null],
+      ['outside', SENDER],
+      ['receive', SENDER],
+    ]);
   });
 
   it(`asks again for a transaction the node says it lacks, and counts it unreadable after ${String(ABSENT_TRIES)} tries`, async () => {

@@ -1,6 +1,7 @@
 // Jupiter v2 routes laid out as the IDL lays them out (the same layout
-// @voxsol/solana's tests use), for the browser check's tests. They are never
-// run: LiteSVM holds the swap stand-in at Jupiter's address, not Jupiter.
+// @voxsol/solana's tests use), for the browser check's tests. The stand-in at
+// Jupiter's address runs a route_v2 whose pools are one of its own (`poolFor`
+// in standin.ts); any other route is only ever judged.
 
 import { AccountRole, type Address, type Instruction } from '@solana/kit';
 

@@ -317,7 +317,8 @@ describe('following an allowance signature', () => {
 
 describe('the balances card hears of a move', () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // The clock too: a card that opens within seconds of a move asks once more for that one.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   });
   afterEach(() => {
     vi.useRealTimers();

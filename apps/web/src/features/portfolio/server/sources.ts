@@ -47,17 +47,17 @@ export function cachedSources(
   sources: PortfolioSources,
   options: CachedSourcesOptions = {},
 ): PortfolioSources {
-  const now = options.now ?? Date.now;
+  const now = options.now ?? (() => Date.now());
   const balances = createTtlCache<UserBalances>({
     freshForMs: BALANCES_FRESH_MS,
     maxEntries: MAX_ADDRESSES,
-    now: options.now,
+    now,
     keep: ({ allowance }) => allowance !== 'unavailable',
   });
   const prices = createTtlCache<UsdPrice | null>({
     freshForMs: PRICES_FRESH_MS,
     maxEntries: MAX_MINTS,
-    now: options.now,
+    now,
   });
   return {
     // Stamped when read, so a reused answer says how old it is, not "just now".

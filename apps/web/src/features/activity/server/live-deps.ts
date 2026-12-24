@@ -3,6 +3,7 @@ import {
   ACTIVITY_LOOKUP_MAX,
   ledgerSignaturesAmong,
   listLedger,
+  listOpenProposals,
   sendRecipients,
   type Db,
 } from '@voxsol/db';
@@ -37,11 +38,21 @@ async function signaturesInLedger(
   return found;
 }
 
+/** The wallet's signatures of the swaps on their way: posted, and not settled yet. */
+async function submittedSwaps(db: Db, userId: string): Promise<string[]> {
+  return (await listOpenProposals(db, userId)).flatMap((each) =>
+    each.status === 'submitted' && each.intent.type === 'swap' && each.transactionSignature !== null
+      ? [each.transactionSignature]
+      : [],
+  );
+}
+
 /** The user's rows over @voxsol/db, every read scoped to `userId`. */
 export function dbActivityStore(db: Db, userId: string): ActivityStore {
   return {
     ledgerPage: (before, limit) => listLedger(db, userId, { limit, before }),
     ledgerSignaturesAmong: (signatures) => signaturesInLedger(db, userId, signatures),
+    submittedSwaps: () => submittedSwaps(db, userId),
     sendRecipients: (proposalIds) => sendRecipients(db, userId, proposalIds),
   };
 }

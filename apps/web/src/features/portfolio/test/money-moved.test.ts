@@ -49,4 +49,28 @@ describe('the balances after the allowance moved money', () => {
     vi.advanceTimersByTime(60_000);
     expect(ask).not.toHaveBeenCalled();
   });
+
+  it('are asked for once more when they first load just after a move, on another screen', () => {
+    moneyMoved();
+    vi.advanceTimersByTime(5_000);
+    const ask = vi.fn();
+    const stop = askAfterMoves(ask);
+    vi.advanceTimersByTime(Math.max(...ASK_AGAIN_MS) - 5_001);
+    expect(ask).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(ask).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(60_000);
+    expect(ask).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('are asked for once, as usual, when they load long after a move', () => {
+    moneyMoved();
+    vi.advanceTimersByTime(Math.max(...ASK_AGAIN_MS));
+    const ask = vi.fn();
+    const stop = askAfterMoves(ask);
+    vi.advanceTimersByTime(60_000);
+    expect(ask).not.toHaveBeenCalled();
+    stop();
+  });
 });

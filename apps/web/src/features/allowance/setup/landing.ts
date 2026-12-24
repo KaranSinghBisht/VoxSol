@@ -19,6 +19,7 @@ import { openPresetStore } from '../presets';
 import { startedHere } from '../started-here';
 import { balancesRead, discoveryRead } from './chain-reads';
 import { followUntilSettled, waitMs } from './follow-step';
+import { rescanLanding } from './landing-view';
 import { markPaid } from '../spend/offer-post';
 import { finalHold } from '../spend/offer-send';
 import {
@@ -84,12 +85,16 @@ async function followJournal(
 ): Promise<void> {
   const read = await journal.get(userId);
   if (read.status !== 'ok') return;
+  let spent = false;
   for (const entry of read.entries) {
     if (!live()) return;
-    await followUntilSettled(chain, sentOf(entry), journal, waitMs, live, (sent) =>
+    const verdict = await followUntilSettled(chain, sentOf(entry), journal, waitMs, live, (sent) =>
       finalHold(markPaid, sent.signature, new AbortController().signal),
     );
+    if (verdict !== 'stopped') spent ||= entry.operation === 'pay' || entry.operation === 'trade';
   }
+  // Its own card read what is in the allowance before this payment ended.
+  if (spent) rescanLanding();
 }
 
 async function storedPreset(userId: string): Promise<AllowancePreset | null | 'failed'> {

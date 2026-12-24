@@ -1,13 +1,15 @@
 // Builds calls to the swap stand-in (test/programs/swap-standin), loaded at
 // Jupiter's program address. It moves tokens the way a swap does: amount_in
 // leaves the caller's account, amount_out arrives wherever the instruction
-// says. It proves what Swig checks on a program it allows; it does not prove
-// anything about Jupiter's own program, routes or prices.
+// says. It also runs Jupiter's own route_v2 (route.ts) when the route ends in
+// a pool's accounts. It proves what Swig checks on a program it allows; it
+// does not prove anything about Jupiter's own program, routes or prices.
 
 import {
   AccountRole,
   generateKeyPairSigner,
   getProgramDerivedAddress,
+  lamports,
   type Address,
   type Instruction,
 } from '@solana/kit';
@@ -21,6 +23,8 @@ export interface Pool {
   readonly authority: Address;
   readonly bump: number;
   readonly accounts: Readonly<Record<Address, Address>>;
+  /** Where the program reads how far below its quotes the pool pays now. */
+  readonly market: Address;
 }
 
 const POOL_DEPTH = 1n << 50n;
@@ -36,7 +40,27 @@ export async function makePool(svm: LiteSVM): Promise<Pool> {
     setTokenAccount(svm, at, mint, authority, POOL_DEPTH);
     accounts[mint] = at;
   }
-  return { authority, bump, accounts };
+  const market = (await generateKeyPairSigner()).address;
+  const pool = { authority, bump, accounts, market };
+  moveMarket(svm, pool, 0);
+  return pool;
+}
+
+/** From now on the pool pays this much less than it quoted, in basis points. */
+export function moveMarket(svm: LiteSVM, { market }: Pool, worseBps: number): void {
+  svm.setAccount({
+    address: market,
+    programAddress: JUPITER_PROGRAM_ADDRESS,
+    data: Uint8Array.from([worseBps & 0xff, worseBps >> 8]),
+    executable: false,
+    lamports: lamports(svm.minimumBalanceForRentExemption(2n)),
+    space: 2n,
+  });
+}
+
+/** What a route_v2 ends in for the stand-in to run it: this pool's side of the swap. */
+export function poolFor(pool: Pool, inMint: Address, outMint: Address): Address[] {
+  return [pool.authority, poolAccount(pool, inMint), poolAccount(pool, outMint), pool.market];
 }
 
 export interface SwapInput {

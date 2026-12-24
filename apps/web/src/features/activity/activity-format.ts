@@ -53,14 +53,21 @@ export function whenText(at: string, locale: Locale): string {
   );
 }
 
+/** What VoxSol posts, when it failed: the title says so, for someone who reads only that. */
+const NOT_DONE = { send: 'not_sent', swap: 'not_swapped', between_wallets: 'not_moved' } as const;
+
 /**
  * An entry's title, as a key under Activity.kind. A move between the user's
  * wallet and their AI allowance says which way the money went, read from its
  * own amounts; one that moved nothing, or went both ways, doesn't guess.
  */
-export type TitleKey = EntryKind | 'to_allowance' | 'from_allowance';
+export type TitleKey =
+  EntryKind | 'to_allowance' | 'from_allowance' | (typeof NOT_DONE)[keyof typeof NOT_DONE];
 
 export function titleKey(entry: ActivityEntry): TitleKey {
+  if (entry.status === 'failed' && entry.kind in NOT_DONE) {
+    return NOT_DONE[entry.kind as keyof typeof NOT_DONE];
+  }
   if (entry.kind !== 'between_wallets') return entry.kind;
   const ways = new Set(entry.legs.map((leg) => leg.direction));
   if (ways.size !== 1) return 'between_wallets';

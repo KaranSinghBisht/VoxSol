@@ -44,7 +44,7 @@ export type ChainBuffers = Readonly<Record<ChainSource, SourceBuffer<SignatureIn
 export type Verdict =
   | {
       readonly kind: 'list';
-      readonly entryKind: Exclude<EntryKind, 'send' | 'swap'>;
+      readonly entryKind: Exclude<EntryKind, 'send'>;
       readonly legs: readonly ChainLeg[];
       readonly counterparty: string | null;
       readonly fee: bigint | null;

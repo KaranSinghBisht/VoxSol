@@ -108,6 +108,28 @@ export async function resumeSends(flow: Flow): Promise<void> {
   }
 }
 
+/**
+ * After a new send was refused because three already wait: shows one of
+ * them, to review or cancel. "Approve or cancel one first" is no help on a
+ * form that offers neither, and on a bad connection the three can be plans
+ * this page never heard back about. Never one signed here.
+ */
+export async function offerWaiting(flow: Flow): Promise<void> {
+  const state = flow.state();
+  const refusal = state.phase === 'refused' ? state.refusal : null;
+  if (refusal?.kind !== 'server' || refusal.error.error !== 'too_many_pending') return;
+  const token = flow.step();
+  const answer = valueOf(await flow.deps.api.list());
+  if (!flow.isCurrent(token) || !answer.ok) return;
+  const waiting = answer.value.sends.find(
+    ({ status, proposalId }) =>
+      status !== 'submitted' && unprovenSignature(flow, proposalId) === null,
+  );
+  if (waiting !== undefined) {
+    flow.set(token, { phase: 'waiting', waiting: waitingOf(waiting, flow) });
+  }
+}
+
 /** The choice a waiting send is reviewed as: the verified book's contact, its token and exact amount. */
 export function choiceOfWaiting(waiting: WaitingSend, contact: SendChoice['contact']): SendChoice {
   const value = baseUnitsToDecimal(waiting.amount, TOKENS[waiting.token].decimals);

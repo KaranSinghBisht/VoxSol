@@ -129,7 +129,7 @@ export class PageElement extends PageNode {
   readonly namespaceURI = HTML;
   readonly style = styleSheet();
   readonly attributes = new Map<string, string>();
-  value = '';
+  private written = '';
   defaultValue = '';
   checked = false;
   selected = false;
@@ -153,6 +153,25 @@ export class PageElement extends PageNode {
 
   set name(value: string) {
     this.setAttribute('name', value);
+  }
+
+  /**
+   * What a field holds. It is an accessor, as in a browser: React watches it
+   * to tell a person's typing from its own writing.
+   */
+  get value(): string {
+    if (this.tagName === 'OPTION') return this.getAttribute('value') ?? this.words();
+    if (this.tagName === 'SELECT') return this.options.find((at) => at.selected)?.value ?? '';
+    return this.written;
+  }
+
+  set value(text: string) {
+    this.written = text;
+  }
+
+  /** What a person's typing leaves in a field, past React's own watch on it. */
+  write(text: string): void {
+    this.written = text;
   }
 
   /** A select's own options. */
@@ -232,6 +251,11 @@ export class PageDocument extends PageNode {
 
   createTextNode(text: string): PageText {
     return new PageText(this, text);
+  }
+
+  /** The page has none of what the app looks for this way: Next.js's own scripts. */
+  querySelectorAll(): PageElement[] {
+    return [];
   }
 
   /** Focus falls back to the page when what held it goes. */

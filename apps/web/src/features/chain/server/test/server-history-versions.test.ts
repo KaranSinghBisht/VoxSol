@@ -70,6 +70,7 @@ describe('transactionForHistory: version 1', () => {
         fee: 5_000n,
         accounts: [PAYER, RECIPIENT, SYSTEM_PROGRAM],
         signerCount: 1,
+        signatures: [SIGNATURE],
         preBalances: [15_362_671_646n, 1_136_295n, 1n],
         postBalances: [15_362_665_646n, 1_137_295n, 1n],
         preTokenBalances: [],

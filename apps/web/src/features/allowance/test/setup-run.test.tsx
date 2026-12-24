@@ -24,7 +24,7 @@ import {
   type Newcomer,
 } from './setup-page';
 import { accountAt } from './spend-chain';
-import { fakeWaits, outlive } from './waits';
+import { fakeWaits, outlive, pressHeld, says } from './waits';
 
 const held = vi.hoisted(() => ({ signer: null as Signer | null }));
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
@@ -274,17 +274,15 @@ describe('a first step that does not go through', () => {
     await toFirstApproval(person, page);
     const before = mainLamports();
     fakeWaits();
-    person.node.hold = true;
-    await page.press('Approve');
-    await page.reads(SENT);
+    await pressHeld(person.node, page, 'Approve', SENT);
     expect(page.buttons()).toEqual(['Approve']);
     expect(page.button('Approve').off).toBe(true);
     await page.press('Approve');
     expect(person.passkey.asked).toBe(1);
     await outlive(person.node, page, 100n);
     expect(page.words()).toContain(SENT);
-    await outlive(person.node, page, 200n);
-    await page.reads(NOTHING_MOVED);
+    person.node.pass(200n);
+    await says(page, NOTHING_MOVED);
     expect(page.words()).not.toContain(SENT);
     expect(mainLamports()).toBe(before);
     person.node.hold = false;

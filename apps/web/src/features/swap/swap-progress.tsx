@@ -2,17 +2,23 @@
 
 import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
 import { TOKENS } from '@voxsol/intents/tokens';
+import { formatTokenAmount } from '@voxsol/spoken-preview';
 import { useLocale, useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
+import { betaCapText } from '@/features/approval/cap-text';
+import { formatMoney } from '@/features/portfolio/currencies';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import type { SwapController } from './swap-controller';
 import { SwapSheet } from './swap-sheet';
-import type { SwapState } from './swap-state';
+import type { PreparedSwap, SwapState } from './swap-state';
 import { swapWordsOf } from './swap-words';
 
 interface SwapProgressProps {
   readonly state: SwapState;
   readonly controller: SwapController;
   readonly onApprove: () => void;
+  /** Back to an empty form, once a swap has gone or may have. One that failed goes back into it. */
+  readonly onReset: () => void;
 }
 
 const CONFIRM_KEYS = {
@@ -36,11 +42,17 @@ function Refused({ state }: { readonly state: Extract<SwapState, { phase: 'refus
   const swap = useTranslations('Swap');
   const check = useTranslations('CheckRefusal');
   const signing = useTranslations('SigningFailure');
+  const limits = useTranslations('Limits');
+  const locale = useLocale();
   const words = swapWordsOf(state.refusal);
   let text: string;
   if (words.namespace === 'Swap') text = swap(words.key as never, (words.values ?? {}) as never);
   else if (words.namespace === 'CheckRefusal') text = check(words.key as never);
-  else text = signing(words.key as never);
+  else if (words.namespace === 'SigningFailure') text = signing(words.key as never);
+  else {
+    const value = formatMoney(words.value, 'INR', locale);
+    text = limits(words.key, { cap: betaCapText(locale), value });
+  }
   return <p role="alert">{text}</p>;
 }
 
@@ -84,53 +96,89 @@ type AfterState = Extract<
   { phase: 'confirming' | 'swapped' | 'failed' | 'unconfirmed' }
 >;
 
-/** A signed swap: still confirming, or how this browser's own RPC decided it. */
-function AfterSignature({
-  state,
-  controller,
-}: {
-  readonly state: AfterState;
-  readonly controller: SwapController;
+/**
+ * A signed swap: which one, how it stands, and what can be done about it.
+ * The words come from the approval this browser built. One picked up after
+ * a reload has no approval any more, so only how it stands is said.
+ */
+function Standing(props: {
+  readonly swap: PreparedSwap | null;
+  readonly role: 'status' | 'alert';
+  readonly text: string;
+  readonly children?: ReactNode;
 }) {
   const t = useTranslations('Swap');
-  if (state.phase === 'confirming') {
-    return (
-      <div className="flex flex-col gap-2" role="status">
-        <p>{t(state.slow ? 'slow' : CONFIRM_KEYS[state.view])}</p>
-        {state.slow && <Button label={t('checkAgain')} onClick={controller.checkAgain} />}
-      </div>
-    );
-  }
-  if (state.phase === 'swapped') {
-    return (
-      <div className="flex flex-col gap-2">
-        <p role="status">{t('swapped')}</p>
-        <Button label={t('another')} onClick={controller.reset} />
-      </div>
-    );
-  }
-  if (state.phase === 'failed') {
-    return (
-      <div className="flex flex-col gap-2">
-        <p role="alert">{t(`failed.${state.failure}`)}</p>
-        <Button label={t('startOver')} onClick={controller.reset} />
-      </div>
-    );
-  }
+  const { swap, role, text, children } = props;
   return (
     <div className="flex flex-col gap-2">
-      <p role="alert">{t('unconfirmed')}</p>
-      <Button label={t('checkAgain')} onClick={controller.checkAgain} />
-      {state.target.pendingOnServer && (
-        <Button label={t('cancelWaiting')} onClick={controller.cancel} />
-      )}
-      <Button label={t('done')} onClick={controller.reset} />
+      <p role={role}>
+        {swap !== null && (
+          <strong className="block text-lg">
+            {t('what', {
+              amount: formatTokenAmount({
+                mint: TOKENS[swap.choice.from].mint,
+                baseUnits: swap.approval.input.maxAmount,
+              }),
+              to: swap.choice.to,
+            })}
+          </strong>
+        )}{' '}
+        {text}
+      </p>
+      {children}
     </div>
   );
 }
 
+/** A signed swap: still confirming, or how this browser's own RPC decided it. */
+function AfterSignature({
+  state,
+  controller,
+  onReset,
+}: {
+  readonly state: AfterState;
+  readonly controller: SwapController;
+  readonly onReset: () => void;
+}) {
+  const t = useTranslations('Swap');
+  const { swap, pendingOnServer } = state.target;
+  const again = <Button label={t('checkAgain')} onClick={controller.checkAgain} />;
+  switch (state.phase) {
+    case 'confirming':
+      return (
+        <Standing
+          swap={swap}
+          role="status"
+          text={t(state.slow ? 'slow' : CONFIRM_KEYS[state.view])}
+        >
+          {state.slow && again}
+        </Standing>
+      );
+    case 'swapped':
+      return (
+        <Standing swap={swap} role="status" text={t('swapped')}>
+          <Button label={t('another')} onClick={onReset} />
+        </Standing>
+      );
+    case 'failed':
+      return (
+        <Standing swap={swap} role="alert" text={t(`failed.${state.failure}`)}>
+          <Button label={t('startOver')} onClick={controller.reset} />
+        </Standing>
+      );
+    case 'unconfirmed':
+      return (
+        <Standing swap={swap} role="alert" text={t('unconfirmed')}>
+          {again}
+          {pendingOnServer && <Button label={t('cancelWaiting')} onClick={controller.cancel} />}
+          <Button label={t('done')} onClick={onReset} />
+        </Standing>
+      );
+  }
+}
+
 /** Where a swap stands, from the sheet to its outcome, in fixed words. */
-export function SwapProgress({ state, controller, onApprove }: SwapProgressProps) {
+export function SwapProgress({ state, controller, onApprove, onReset }: SwapProgressProps) {
   const t = useTranslations('Swap');
   switch (state.phase) {
     case 'planning':
@@ -146,7 +194,7 @@ export function SwapProgress({ state, controller, onApprove }: SwapProgressProps
     case 'swapped':
     case 'failed':
     case 'unconfirmed':
-      return <AfterSignature state={state} controller={controller} />;
+      return <AfterSignature state={state} controller={controller} onReset={onReset} />;
     case 'refused':
       return <Refused state={state} />;
     case 'cancelled':

@@ -415,6 +415,7 @@
     "unitInr": "Rupees (₹)",
     "unitUsd": "US dollars ($)",
     "amountHint": "For an amount in rupees or dollars, VoxSol works out the {token} amount at today's price and shows it to you before you approve.",
+    "contactProblem": "Choose who to pay.",
     "amountProblem": "Enter an amount, such as 0.5 or 200.",
     "review": "Check the transaction",
     "payMain": "Pay from my main wallet",
@@ -435,6 +436,7 @@
     "confirmingServerFinal": "VoxSol's server says it is final. Confirming it on the Solana network from this device…",
     "slow": "Still confirming. This can take a minute or two.",
     "checkAgain": "Check again",
+    "what": "{amount} to {name}.",
     "sent": "Sent, and final.",
     "failed": {
       "expired_unlanded": "The transaction didn't go through in time. Nothing left your wallet.",
@@ -541,6 +543,7 @@
     "confirmingServerFinal": "VoxSol's server says it is final. Confirming it on the Solana network from this device…",
     "slow": "Still confirming. This can take a minute or two.",
     "checkAgain": "Check again",
+    "what": "{amount} to {to}.",
     "swapped": "Swapped, and final.",
     "failed": {
       "expired_unlanded": "The swap didn't go through in time. Nothing left your wallet.",
@@ -591,7 +594,6 @@
       "amount_invalid": "That amount can't be swapped: it is zero, has too many decimal places, or is too large.",
       "token_amount_required": "To swap SOL, give the amount in SOL. Rupees and dollars work for USDC and USDT.",
       "own_wallet_blocked": "Your wallet appears on a sanctions list, so VoxSol can't swap from it. Please write to support@voxsol.app.",
-      "over_cap": "This swap is worth about ₹{valueInr}, over the beta's limit for one transaction.",
       "sol_reserve": "This would spend into the 0.005 SOL your wallet keeps for fees. You can swap at most {maxSol} SOL.",
       "sol_reserve_none": "This would spend into the 0.005 SOL your wallet keeps for fees, so no SOL can be swapped now.",
       "fee_short": "Your wallet doesn't have enough SOL for the network fee.",
@@ -630,6 +632,7 @@
     },
     "rate": {
       "out_of_bound": "This quote gives you much less than SOL's price on the Solana network says it should, so VoxSol refused it. Nothing was signed.",
+      "out_of_bound_stable": "This quote gives you much less than one dollar for each of USDC and USDT says it should, so VoxSol refused it. Nothing was signed.",
       "oracle_needed": "VoxSol couldn't read SOL's price on the Solana network, so it can't check this rate. Nothing was signed. Please try again in a minute."
     },
     "oracle": {
@@ -663,7 +666,10 @@
       "to_allowance": "To your AI allowance (not a sale)",
       "from_allowance": "Back from your AI allowance (not a sale)",
       "allowance_send": "Sent by your AI",
-      "allowance_swap": "Swapped by your AI"
+      "allowance_swap": "Swapped by your AI",
+      "not_sent": "Not sent",
+      "not_swapped": "Not swapped",
+      "not_moved": "Not moved to your AI allowance"
     },
     "toContact": "To {name}",
     "fromContact": "From {name}",
@@ -1106,6 +1112,7 @@
       "cannotSay": "We could not check this address, so this payment stops.",
       "lookAgain": "Look again",
       "checking": "Checking this.",
+      "sent": "Sent. Waiting for Solana to confirm…",
       "confirmed": "Solana has confirmed it.",
       "failed": "That did not go through. Nothing was sent from the allowance.",
       "notSent": "Nothing was sent."

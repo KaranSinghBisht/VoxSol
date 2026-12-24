@@ -691,3 +691,10 @@ export async function ready(
   made.machine.begin(CONFIG, ask);
   await made.machine.settled();
 }
+
+/** Lets the held sweep reach the chain, and any second tap that got through. */
+export async function turn(): Promise<void> {
+  await new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}

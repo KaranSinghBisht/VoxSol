@@ -33,9 +33,9 @@ interface SendStartProps {
   readonly userId: string;
   readonly wallet: Address;
   readonly controller: SendController;
-  readonly handoff: CommandHandoff;
   readonly ask: SendAsk | null;
   readonly armed: RefObject<boolean>;
+  readonly fill: Fill;
 }
 
 /**
@@ -63,7 +63,14 @@ function unreadyBook(
 
 type TypedFill = { readonly choice: SendChoice; readonly n: number };
 
-/** A typed command's choice, as Swap's box keeps it. A new ask replaces it. */
+type Fill = ReturnType<typeof useTypedFill>;
+
+/**
+ * What the form shows when it opens: a typed or heard command's choice, or
+ * the payment last asked for from it, so one that was refused or cancelled
+ * can be put right without choosing everything again. A new ask replaces
+ * it, and nothing is left of it once a payment has gone out.
+ */
 function useTypedFill(generation: number, handoff: CommandHandoff, userId: string) {
   const [typed, setTyped] = useState<TypedFill | null>(null);
   // The first keystroke creates a draft at the generation already showing, so it must not.
@@ -79,7 +86,25 @@ function useTypedFill(generation: number, handoff: CommandHandoff, userId: strin
   useEffect(() => {
     handoff.clear(userId, 'send');
   }, [handoff, userId]);
-  return { typed, setTyped, initialText, start };
+  // Survives the form remounting, so handed words fill or start once.
+  const handled = useRef(false);
+  return {
+    typed,
+    initialText,
+    start,
+    /** True the first time it is asked, and never again. */
+    firstTime: () => {
+      if (handled.current) return false;
+      handled.current = true;
+      return true;
+    },
+    show: (choice: SendChoice) => {
+      setTyped((now) => ({ choice, n: (now?.n ?? 0) + 1 }));
+    },
+    forget: () => {
+      setTyped(null);
+    },
+  };
 }
 
 function draftOf(choice: SendChoice): SendDraft {
@@ -91,12 +116,9 @@ function draftOf(choice: SendChoice): SendDraft {
   };
 }
 
-function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStartProps) {
+function SendStart({ userId, wallet, controller, ask, armed, fill }: SendStartProps) {
   const t = useTranslations('Send');
   const { view, reload } = useAddressBook(userId, wallet);
-  const fill = useTypedFill(ask?.generation ?? 0, handoff, userId);
-  // Survives the ready view remounting, so handed words fill or start once.
-  const handledRef = useRef(false);
   if (view.state !== 'verified') return unreadyBook(view.state, t, reload);
   const { book } = view;
   if (book.status === 'unusable') return <p role="alert">{t('unusableBook')}</p>;
@@ -112,7 +134,6 @@ function SendStart({ userId, wallet, controller, handoff, ask, armed }: SendStar
       payable={payable}
       bookChange={book.change}
       fill={fill}
-      handledRef={handledRef}
     />
   );
 }
@@ -125,8 +146,7 @@ interface SendReadyProps {
   readonly armed: RefObject<boolean>;
   readonly payable: readonly PayableContact[];
   readonly bookChange: number;
-  readonly fill: ReturnType<typeof useTypedFill>;
-  readonly handledRef: RefObject<boolean>;
+  readonly fill: Fill;
 }
 
 /**
@@ -136,25 +156,16 @@ interface SendReadyProps {
  * payment stay in the box, to be read and explained there.
  */
 function useHandedWords(props: SendReadyProps): string {
-  const { fill, payable, handledRef } = props;
+  const { fill, payable } = props;
   const [reading] = useState(() =>
     fill.initialText === '' ? null : readCommand(fill.initialText, payable),
   );
   const language = useLocale();
   useEffect(() => {
-    if (handledRef.current || reading?.kind !== 'send') return;
-    handledRef.current = true;
-    fill.setTyped((now) => ({ choice: reading.choice, n: (now?.n ?? 0) + 1 }));
+    if (reading?.kind !== 'send' || !fill.firstTime()) return;
+    fill.show(reading.choice);
     props.ask?.onEdit(draftOf(reading.choice));
-    if (!fill.start) return;
-    startAsked(
-      props.controller,
-      props.bookChange,
-      language,
-      props.ask,
-      props.armed,
-      reading.choice,
-    );
+    if (fill.start) startAsked(props, language, reading.choice);
   });
   return reading?.kind === 'send' ? '' : fill.initialText;
 }
@@ -165,7 +176,7 @@ function SendReady(props: SendReadyProps) {
   const [currency] = useCurrency();
   const [status, setStatus] = useState<OfferStatus>('looking');
   const boxText = useHandedWords(props);
-  const { typed, setTyped } = fill;
+  const { typed } = fill;
   return (
     <>
       {ask !== null && ask.note !== null && <p>{ask.note}</p>}
@@ -178,7 +189,8 @@ function SendReady(props: SendReadyProps) {
         onEdit={ask?.onEdit}
         onMissingContact={ask?.onMissingContact}
         onSend={(choice) => {
-          startAsked(props.controller, props.bookChange, language, ask, props.armed, choice);
+          fill.show(choice);
+          startAsked(props, language, choice);
         }}
         main={mainButtonOf(status)}
         allowance={(draft) => (
@@ -195,7 +207,7 @@ function SendReady(props: SendReadyProps) {
         contacts={payable}
         initialText={boxText}
         onRead={(choice) => {
-          setTyped({ choice, n: (typed?.n ?? 0) + 1 });
+          fill.show(choice);
           ask?.onEdit(draftOf(choice));
         }}
       />
@@ -230,11 +242,8 @@ function AllowanceUnderSend({
 
 /** The form's own button, and words handed with "Pay from my main wallet". The command box never carries a request id. */
 function startAsked(
-  controller: SendController,
-  bookChange: number,
+  { controller, bookChange, ask, armed }: SendReadyProps,
   language: Language,
-  ask: SendAsk | null,
-  armed: RefObject<boolean>,
   choice: SendChoice,
 ): void {
   const requestId = ask?.requestIdFor(choice);
@@ -260,9 +269,10 @@ function SendBody({ userId, signer, slot, handoff }: SendBodyProps) {
   const { controller, state } = useSendController({ wallet: signer.wallet, chain, slot });
   const ask = useSendAsk();
   const armed = useRef(false);
-  useReportSettlement(state.phase, serverErrorCode(state), armed, (settlement) => {
+  const askGone = useReportSettlement(state.phase, serverErrorCode(state), armed, (settlement) => {
     ask?.onSettled(settlement);
   });
+  const fill = useTypedFill(ask?.generation ?? 0, handoff, userId);
   return (
     <>
       {signer.status === 'no-mfa' && <p role="note">{t('mfa_not_enrolled')}</p>}
@@ -280,15 +290,19 @@ function SendBody({ userId, signer, slot, handoff }: SendBodyProps) {
         onApprove={() => {
           controller.approve(signer.signCheckedTransaction);
         }}
+        onReset={() => {
+          fill.forget();
+          controller.reset();
+        }}
       />
       {canStart(state) && (
         <SendStart
           userId={userId}
           wallet={signer.wallet}
           controller={controller}
-          handoff={handoff}
           ask={ask}
           armed={armed}
+          fill={askGone ? { ...fill, typed: null } : fill}
         />
       )}
     </>

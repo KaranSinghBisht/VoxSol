@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ok, unavailable } from '@/features/auth/api-outcome';
+import type { OpenSwap } from '../contract';
 import { browserFor, type Browser } from './browser-harness';
 import {
   approve,
@@ -256,5 +257,58 @@ describe('after a reload: which one is picked up', () => {
     page.controller.resume();
     await page.controller.settled();
     expect(at(page, 'confirming').target.proposalId).toBe(proposalId);
+  });
+});
+
+describe('a new swap refused because three actions already wait', () => {
+  /** This page asks for a swap and is refused; `listed` are the ones the server says wait. */
+  async function refusedOver(listed: readonly OpenSwap[] | 'fails', signed: string | null = null) {
+    const { browser } = await onTheForm();
+    if (signed !== null) {
+      const record = { signature: strangerId(4), lifeBound: 5n, walletPays: true, fromSlot: 7n };
+      browser.memory.remember(signed, { ...record, verdict: null });
+    }
+    vi.spyOn(browser.api, 'plan').mockResolvedValue(
+      ok({ kind: 'refused', error: { error: 'too_many_pending' } }),
+    );
+    vi.spyOn(browser.api, 'list').mockResolvedValue(
+      listed === 'fails' ? unavailable() : ok({ kind: 'ok', value: { swaps: [...listed] } }),
+    );
+    const amount = { value: '10', unit: 'token' } as const;
+    browser.controller.start({ from: 'USDC', to: 'USDT', amount }, 'en');
+    await browser.controller.settled();
+    return browser.controller.getState();
+  }
+
+  async function waitingSwap(n: number): Promise<OpenSwap> {
+    const { browser } = await onTheSheet();
+    const proposalId = `3f0f2a9e-5a0b-4f0f-9d5e-2f6f0e6f7a1${String(n)}`;
+    return { ...(await openSwap(browser)), proposalId };
+  }
+
+  it('shows one of them, to review or cancel', async () => {
+    const [first, second] = [await waitingSwap(1), await waitingSwap(2)];
+    const state = await refusedOver([first, second]);
+    expect(state.phase === 'waiting' && state.waiting.proposalId).toBe(first.proposalId);
+  });
+
+  it('never shows one signed here, nor one on its way', async () => {
+    const [first, second, third] = [
+      await waitingSwap(1),
+      await waitingSwap(2),
+      await waitingSwap(3),
+    ];
+    const listed = [first, { ...second, status: 'submitted' as const }, third];
+    const state = await refusedOver(listed, first.proposalId);
+    expect(state.phase === 'waiting' && state.waiting.proposalId).toBe(third.proposalId);
+  });
+
+  it('keeps the reason on the form when they are sends, or can’t be listed', async () => {
+    const refused = {
+      phase: 'refused',
+      refusal: { kind: 'server', error: { error: 'too_many_pending' } },
+    };
+    expect(await refusedOver([])).toEqual(refused);
+    expect(await refusedOver('fails')).toEqual(refused);
   });
 });

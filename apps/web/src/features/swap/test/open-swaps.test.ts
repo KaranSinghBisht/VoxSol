@@ -139,6 +139,38 @@ describe('GET /api/swaps: the open swaps', () => {
   });
 });
 
+describe('POST /api/swaps while a swap is on its way', () => {
+  const next = async (world: SwapWorld) => {
+    const wire = await swapWire({ ...world.shape, blockhash: bytesAddress(71) as never });
+    world.jupiter.orders = [{ wallet: world.wallet.address, wire }];
+    const plan = await planSwap(world.user, swapRequest(world), world.deps);
+    return plan.ok ? 'planned' : plan.body.error;
+  };
+
+  it('settles one the chain has decided and nobody asked about, and plans the next', async () => {
+    const world = await makeSwapWorld();
+    const { id } = await submitted(world);
+    expect(await next(world)).toBe('action_in_flight');
+    // It can no longer land, and it never did.
+    world.chain.base.heights.finalized = 1_000_226n;
+    expect(await next(world)).toBe('planned');
+    expect(world.store.proposals.get(id)?.status).toBe('failed');
+  });
+
+  it('refuses when the chain can’t say, and decides nothing', async () => {
+    const world = await makeSwapWorld();
+    const { id } = await submitted(world);
+    world.chain.base.heights.finalized = 1_000_226n;
+    world.chain.base.statusFails = true;
+    expect(await next(world)).toBe('action_in_flight');
+    expect(world.store.proposals.get(id)?.status).toBe('submitted');
+    expect(world.logs).toContainEqual({
+      event: 'swap.settle_skipped',
+      fields: { step: 'swap_plan', error: 'Error' },
+    });
+  });
+});
+
 describe('POST /api/swaps/{id}/cancel', () => {
   const OFF = { status: 'cancelled', signature: null, transactionId: null, failure: null };
 

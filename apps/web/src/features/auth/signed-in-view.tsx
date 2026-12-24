@@ -23,6 +23,7 @@ import { OnboardingGate } from '@/features/onboarding/onboarding-gate';
 import { allowanceShown } from '@/features/allowance/enabled';
 import { scanOnPortfolio } from '@/features/allowance/exit/when-ready';
 import { PortfolioCard } from '@/features/portfolio/portfolio-card';
+import { PortfolioElsewhere } from '@/features/portfolio/shared-portfolio';
 import { SetupCard } from '@/features/allowance/setup/entry';
 import {
   portfolioSnapshot,
@@ -146,6 +147,26 @@ function ExitMount({ userId, wallet }: { readonly userId: string; readonly walle
   );
 }
 
+/** The balances, where Home isn't there to load them, then the way out of an allowance, which reads them. */
+function UnderEverySection({
+  section,
+  userId,
+  wallet,
+}: {
+  readonly section: Section;
+  readonly userId: string;
+  readonly wallet: string;
+}) {
+  return (
+    <>
+      {section !== 'home' && <PortfolioElsewhere key={section} userId={userId} address={wallet} />}
+      {allowanceShown() && (
+        <ExitMount key={`${userId}:${wallet}`} userId={userId} wallet={wallet} />
+      )}
+    </>
+  );
+}
+
 /** One slot per wallet: a new wallet, or signing out, disposes the old one's controller. */
 function useSlot<T extends { dispose: () => void }>(wallet: string | null): SendSlot<T> {
   const slot = useMemo(() => createSendSlot<T>(wallet), [wallet]);
@@ -261,12 +282,8 @@ function AccountScreens(props: AccountScreensProps) {
             openSwap={props.voice.openSwap}
           />
         )}
-        {allowanceShown() && props.canSwitch && props.wallet !== null && (
-          <ExitMount
-            key={`${props.userId}:${props.wallet}`}
-            userId={props.userId}
-            wallet={props.wallet}
-          />
+        {props.canSwitch && props.wallet !== null && (
+          <UnderEverySection section={props.section} userId={props.userId} wallet={props.wallet} />
         )}
       </OnboardingGate>
     </VoiceStatusProvider>

@@ -37,7 +37,8 @@ export function embeddedSolana(address: string): LinkedAccount {
 export async function testPrivy() {
   const pair = await generateKeyPair('ES256');
   const jwk: JWK = { ...(await exportJWK(pair.publicKey)), kid: KID, alg: 'ES256', use: 'sig' };
-  const jwks = createLocalJWKSet({ keys: [jwk] });
+  const published = { keys: [jwk] };
+  const jwks = createLocalJWKSet(published);
   const sign = (claims: Record<string, unknown>, lifetimeSeconds = 3600): Promise<string> => {
     const now = Math.floor(Date.now() / 1000);
     return new SignJWT({
@@ -51,6 +52,8 @@ export async function testPrivy() {
       .sign(pair.privateKey);
   };
   return {
+    /** The keys as Privy publishes them for the app. */
+    published,
     verifierFor: (appId: string): AccessTokenVerifier => createAccessTokenVerifier({ appId, jwks }),
     identityVerifier: (): IdentityTokenVerifier =>
       createIdentityTokenVerifier({ appId: APP_ID, jwks }),

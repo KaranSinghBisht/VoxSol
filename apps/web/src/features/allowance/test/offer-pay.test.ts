@@ -13,9 +13,12 @@ import {
   offerProps,
   payOf,
   SCREEN,
+  sentenceOf,
   showOffer,
   type OfferPage,
 } from './offer-page';
+import type { Sentence } from '../spend/offer-model';
+import { fakeWaits, inTime, outlive } from './waits';
 
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
 
@@ -46,13 +49,11 @@ async function tapped(requestId: string | null): Promise<OfferPage> {
   return page;
 }
 
-/** Lets the payment's life run out, and the page look again. */
-async function outlive(page: OfferPage, slots = 300n): Promise<void> {
-  browser.node.pass(slots);
-  await page.hook.act(() => vi.advanceTimersByTimeAsync(2_000));
+/** Lets blocks go by, 300 of them being more than a payment lives, until the page says how it ended. */
+async function endsWith(page: OfferPage, sentence: Sentence, blocks = 300n): Promise<void> {
+  if (blocks > 0n) browser.node.pass(blocks);
+  await inTime(page.hook, () => sentenceOf(page.hook.now()) === sentence);
 }
-
-const fakeWaits = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
 describe('paying a contact from the allowance', () => {
   it('goes from the button to money in the contact’s account', async () => {
@@ -130,15 +131,15 @@ describe('paying a contact from the allowance', () => {
     browser.node.stage = 'confirmed';
     const page = await tapped(null);
     await page.hook.until(() => browser.node.sent.length === 1);
-    await page.hook.act(() => vi.advanceTimersByTimeAsync(2_000));
+    await outlive(browser.node, page.hook, 0n);
     expect(page.sheet()).toMatchObject({ sentence: null, machine: { phase: 'signing' } });
     await page.hook.act(page.sheet().onCancel);
     expect(page.sheet().machine.permit).not.toBeNull();
     expect((await journalNow()).status).toBe('ok');
     browser.node.stage = 'finalized';
-    await page.hook.act(() => vi.advanceTimersByTimeAsync(2_000));
+    await inTime(page.hook, () => browser.server.some((row) => row.path === ANSWERED));
     (await page.asked(ANSWERED)).answer(200, { outcome: 'none' });
-    await page.says('confirmed');
+    await endsWith(page, 'confirmed', 0n);
   });
 });
 
@@ -197,13 +198,12 @@ describe('a claim that does not go through', () => {
     await page.hook.act(() => {
       lose(claim);
     });
-    await page.hook.act(() => vi.advanceTimersByTimeAsync(2_000));
+    await outlive(browser.node, page.hook, 0n);
     expect(browser.node.sent).toHaveLength(0);
     expect((await journalNow()).status).toBe('ok');
     expect(page.sheet()).toMatchObject({ sentence: null, machine: { phase: 'signing' } });
     // Once the signed payment can no longer land, nothing was sent, and it may be tried again.
-    await outlive(page);
-    await page.says('failed');
+    await endsWith(page, 'failed');
     expect(await page.button()).toMatchObject({ sentence: 'failed' });
     expect(await journalNow()).toEqual({ status: 'empty' });
     expect(received()).toBe(before);
@@ -232,10 +232,9 @@ describe('a payment the chain does not make', () => {
     const page = await tapped(null);
     await page.hook.until(() => browser.node.sent.length === 1);
     // 150 blocks to live, and 75 more to be sure: not a block sooner.
-    await outlive(page, 225n);
+    await outlive(browser.node, page.hook, 225n);
     expect(page.sheet()).toMatchObject({ sentence: null, machine: { phase: 'signing' } });
-    await outlive(page, 1n);
-    await page.says('failed');
+    await endsWith(page, 'failed', 1n);
     expect(await journalNow()).toEqual({ status: 'empty' });
     expect(received()).toBe(before);
   });
@@ -245,8 +244,7 @@ describe('a payment the chain does not make', () => {
     browser.node.hold = true;
     const page = await tapped(null);
     await page.hook.until(() => browser.node.sent.length === 1);
-    await outlive(page, 20_000n);
-    await page.says('cannotTellPay');
+    await endsWith(page, 'cannotTellPay', 20_000n);
     expect(page.hook.now().kind).toBe('sheet');
     await page.hook.act(page.sheet().onCancel);
     // It may have gone through, so the same payment is not offered again.
@@ -265,11 +263,10 @@ describe('a payment the chain does not make', () => {
     await page.hook.act(() => {
       claim.answer(200, { outcome: 'claimed' });
     });
-    await page.hook.act(() => vi.advanceTimersByTimeAsync(2_000));
-    expect(browser.node.calls).toContain('sendTransaction');
+    await inTime(page.hook, () => browser.node.calls.includes('sendTransaction'));
+    await outlive(browser.node, page.hook, 0n);
     expect(page.sheet()).toMatchObject({ sentence: null, machine: { phase: 'signing' } });
     expect((await journalNow()).status).toBe('ok');
-    await outlive(page);
-    await page.says('failed');
+    await endsWith(page, 'failed');
   });
 });

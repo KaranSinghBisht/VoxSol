@@ -11,7 +11,7 @@ import { journalNow } from './offer-page';
 import { leaveOpen } from './passkey-world';
 import { holdingOf, newcomer, openExits, setUp, type Newcomer } from './setup-page';
 import { accountAt } from './spend-chain';
-import { fakeWaits, inTime, says } from './waits';
+import { fakeWaits, inBlocks, inTime, outlive, pressHeld, says } from './waits';
 
 const held = vi.hoisted(() => ({ signer: null as Signer | null }));
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
@@ -39,6 +39,7 @@ beforeEach(async () => {
 });
 
 const mainLamports = () => accountAt(person.node.svm, person.main.address)?.lamports ?? 0n;
+const slotNow = () => person.node.svm.getClock().slot;
 
 /** Opens the card, presses one of its buttons, and waits for the sheet. */
 async function toSheet(button = BOTH): Promise<Page> {
@@ -61,9 +62,7 @@ function refuse(type: string, message = 'no'): void {
 /** Signs and sends an exit the network holds back, and closes the page. */
 async function leaveMidway(button = BOTH): Promise<void> {
   const page = await toSheet(button);
-  person.node.hold = true;
-  await page.press(CONFIRM);
-  await says(page, SENT);
+  await pressHeld(person.node, page, CONFIRM, SENT);
   await page.leave();
 }
 
@@ -98,12 +97,14 @@ describe('stopping the AI and bringing the money home', () => {
     const page = await toSheet();
     await page.press(CONFIRM);
     await says(page, HOME);
-    person.node.pass(100n);
-    await page.act(() => vi.advanceTimersByTimeAsync(4_000));
+    const home = slotNow();
+    await outlive(person.node, page, 100n);
+    expect(page.words()).toContain(PROVING);
     expect(page.words()).not.toContain('The AI is off.');
-    person.node.pass(150n);
-    await says(page, 'The AI is off.');
+    await says(page, 'The AI is off.', inBlocks(person.node));
     expect(page.words()).not.toContain(PROVING);
+    // A signature lives 150 blocks, and the node asked may be 75 behind.
+    expect(slotNow() - home).toBeGreaterThan(225n);
   });
 
   it('leaves everything as it was on Cancel', async () => {
@@ -151,9 +152,7 @@ describe('an exit that does not go through', () => {
   it('that never lands moved nothing, and Try again brings a new sheet', async () => {
     const page = await toSheet();
     const before = mainLamports();
-    person.node.hold = true;
-    await page.press(CONFIRM);
-    await says(page, SENT);
+    await pressHeld(person.node, page, CONFIRM, SENT);
     person.node.pass(400n);
     await says(page, NOTHING_MOVED);
     expect(mainLamports()).toBe(before);
@@ -187,9 +186,7 @@ describe('an exit that does not go through', () => {
 
   it('that cannot be told is treated as still on, and can be stopped again', async () => {
     const page = await toSheet();
-    person.node.hold = true;
-    await page.press(CONFIRM);
-    await says(page, SENT);
+    await pressHeld(person.node, page, CONFIRM, SENT);
     person.node.pass(20_000n);
     await says(page, 'We cannot tell yet whether the AI was stopped, so treat it as still on.');
     person.node.hold = false;
@@ -239,8 +236,7 @@ describe('a page closed in the middle', () => {
     expect(later.words()).toContain(PROVING);
     expect(await holdingOf(person, 'main', 'USDC')).toBe(100n * DOLLAR);
     expect(person.passkey.asked).toBe(1);
-    person.node.pass(400n);
-    await says(later, 'The AI is off.');
+    await says(later, 'The AI is off.', inBlocks(person.node));
   });
 
   it('looks once more before it calls a stop done', async () => {
@@ -251,8 +247,7 @@ describe('a page closed in the middle', () => {
     await says(later, PROVING);
     expect(later.words()).not.toContain('The AI is off.');
     expect(later.buttons()).toEqual(['Bring my money home']);
-    person.node.pass(400n);
-    await says(later, AI_OFF);
+    await says(later, AI_OFF, inBlocks(person.node));
   });
 
   it('says nothing moved when it never landed, and Try again brings the same exit', async () => {

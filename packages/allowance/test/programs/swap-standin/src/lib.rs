@@ -1,6 +1,6 @@
 //! A stand-in for a swap program in VoxSol's Swig tests. Not Jupiter.
 //!
-//! The first data byte picks a mode.
+//! The first data byte picks a mode, unless the data is Jupiter's `route_v2`.
 //!
 //! Mode 0, swap: does what a swap does to the accounts Swig watches. Pulls
 //! `amount_in` of one token from the caller's account (the caller must sign)
@@ -24,14 +24,26 @@
 //! lent it (the Swig wallet's) goes along.
 //!   Data: mode (1), then the instruction data to forward.
 //!   Accounts: 0 the program to call, 1.. its accounts (at most 8).
+//!
+//! `route_v2`: the instruction the app swaps with on mainnet, read as Jupiter's
+//! IDL lays it out, so a test can run the very transaction a person signs. Pulls
+//! `in_amount` and pays the quote, less what the market has moved since; when
+//! that is more than `slippage_bps`, fails with Jupiter's own error 6001.
+//!   Data: the discriminator, in_amount (u64 LE), quoted_out_amount (u64 LE),
+//!   slippage_bps (u16 LE), then fees and the route plan, which are ignored.
+//!   Accounts: 0 to 9 as in the IDL, then
+//!     10 pool authority, the PDA of seed "pool"
+//!     11 pool token account for the input mint
+//!     12 pool token account for the output mint
+//!     13 the market: how far below the quote the pool pays, in bps (u16 LE)
 #![no_std]
 
 use pinocchio::{
     account_info::AccountInfo,
-    cpi::{invoke, invoke_signed, invoke_with_bounds},
+    cpi::{invoke_signed, invoke_with_bounds},
     instruction::{AccountMeta, Instruction, Seed, Signer},
     program_error::ProgramError,
-    pubkey::Pubkey,
+    pubkey::{find_program_address, Pubkey},
     ProgramResult,
 };
 
@@ -42,6 +54,9 @@ pinocchio::nostd_panic_handler!();
 const MODE_SWAP: u8 = 0;
 const MODE_FORWARD: u8 = 1;
 const MAX_FORWARD: usize = 8;
+const ROUTE_V2: [u8; 8] = [0xbb, 0x64, 0xfa, 0xcc, 0x31, 0xc4, 0xaf, 0x14];
+const SLIPPAGE_TOLERANCE_EXCEEDED: u32 = 6001;
+const BPS: u64 = 10_000;
 
 fn transfer_data(amount: u64) -> [u8; 9] {
     let mut data = [3u8; 9];
@@ -56,7 +71,21 @@ fn read_u64(data: &[u8], at: usize) -> Result<u64, ProgramError> {
     Ok(u64::from_le_bytes(out))
 }
 
-pub fn process(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+fn read_u16(data: &[u8], at: usize) -> Result<u64, ProgramError> {
+    let bytes = data.get(at..at + 2).ok_or(ProgramError::InvalidInstructionData)?;
+    Ok(u64::from(u16::from_le_bytes([bytes[0], bytes[1]])))
+}
+
+/// `amount` less `bps` of it, rounded down.
+fn less(amount: u64, bps: u64) -> Result<u64, ProgramError> {
+    let kept = BPS.checked_sub(bps).ok_or(ProgramError::InvalidInstructionData)?;
+    Ok((u128::from(amount) * u128::from(kept) / u128::from(BPS)) as u64)
+}
+
+pub fn process(program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+    if let Some(args) = data.strip_prefix(&ROUTE_V2) {
+        return route(program_id, accounts, args);
+    }
     match data.first() {
         Some(&MODE_SWAP) => swap(accounts, &data[1..]),
         Some(&MODE_FORWARD) => forward(accounts, &data[1..]),
@@ -64,39 +93,59 @@ pub fn process(_program_id: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> P
     }
 }
 
+/// Moves `amount` from one token account to another, by the owner's signature.
+fn transfer(
+    token: &AccountInfo,
+    from: &AccountInfo,
+    to: &AccountInfo,
+    owner: &AccountInfo,
+    signers: &[Signer],
+    amount: u64,
+) -> ProgramResult {
+    if amount == 0 {
+        return Ok(());
+    }
+    let data = transfer_data(amount);
+    let metas = [
+        AccountMeta::writable(from.key()),
+        AccountMeta::writable(to.key()),
+        AccountMeta::readonly_signer(owner.key()),
+    ];
+    let ix = Instruction { program_id: token.key(), data: &data, accounts: &metas };
+    invoke_signed(&ix, &[from, to, owner], signers)
+}
+
 fn swap(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
-    if accounts.len() < 7 || data.len() < 17 {
+    let [token, user, user_src, pool_in, pool_out, out, pool, ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    if data.len() < 17 {
         return Err(ProgramError::NotEnoughAccountKeys);
     }
-    let amount_in = read_u64(data, 0)?;
-    let amount_out = read_u64(data, 8)?;
     let bump = [data[16]];
-    let token = &accounts[0];
-    let (user, user_src, pool_in, pool_out, out, pool) = (
-        &accounts[1], &accounts[2], &accounts[3], &accounts[4], &accounts[5], &accounts[6],
-    );
-    if amount_in > 0 {
-        let data = transfer_data(amount_in);
-        let metas = [
-            AccountMeta::writable(user_src.key()),
-            AccountMeta::writable(pool_in.key()),
-            AccountMeta::readonly_signer(user.key()),
-        ];
-        let ix = Instruction { program_id: token.key(), data: &data, accounts: &metas };
-        invoke(&ix, &[user_src, pool_in, user])?;
+    let seeds = [Seed::from(b"pool".as_ref()), Seed::from(bump.as_ref())];
+    transfer(token, user_src, pool_in, user, &[], read_u64(data, 0)?)?;
+    transfer(token, pool_out, out, pool, &[Signer::from(&seeds)], read_u64(data, 8)?)
+}
+
+fn route(program_id: &Pubkey, accounts: &[AccountInfo], args: &[u8]) -> ProgramResult {
+    let [user, from, own, _, _, token, _, other, _, _, pool, pool_in, pool_out, market, ..] = accounts
+    else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    let quoted = read_u64(args, 8)?;
+    let least = less(quoted, read_u16(args, 16)?)?;
+    let pays = less(quoted, read_u16(&market.try_borrow_data()?, 0)?)?;
+    if pays < least {
+        return Err(ProgramError::Custom(SLIPPAGE_TOLERANCE_EXCEEDED));
     }
-    if amount_out > 0 {
-        let data = transfer_data(amount_out);
-        let metas = [
-            AccountMeta::writable(pool_out.key()),
-            AccountMeta::writable(out.key()),
-            AccountMeta::readonly_signer(pool.key()),
-        ];
-        let ix = Instruction { program_id: token.key(), data: &data, accounts: &metas };
-        let seeds = [Seed::from(b"pool".as_ref()), Seed::from(bump.as_ref())];
-        invoke_signed(&ix, &[pool_out, out, pool], &[Signer::from(&seeds)])?;
-    }
-    Ok(())
+    let (_, bump) = find_program_address(&[b"pool"], program_id);
+    let bump = [bump];
+    let seeds = [Seed::from(b"pool".as_ref()), Seed::from(bump.as_ref())];
+    // The program's own address in the optional destination's place means none.
+    let to = if other.key() == program_id { own } else { other };
+    transfer(token, from, pool_in, user, &[], read_u64(args, 0)?)?;
+    transfer(token, pool_out, to, pool, &[Signer::from(&seeds)], pays)
 }
 
 fn forward(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {

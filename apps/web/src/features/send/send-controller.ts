@@ -3,7 +3,7 @@ import type { CheckedTransaction } from '@voxsol/solana/verify';
 import type { LatestCopy, Signed } from '@/features/signing/sign-steps';
 import type { SendChoice } from './approval';
 import { createFlow, type SendControllerDeps } from './send-flow';
-import { resumeSends, reviewWaiting } from './send-resume';
+import { offerWaiting, resumeSends, reviewWaiting } from './send-resume';
 import type { SendState } from './send-state';
 import {
   approveSend,
@@ -89,7 +89,11 @@ export function createSendController(deps: SendControllerDeps): SendController {
       flow.track('open sends', () => resumeSends(flow));
     },
     start: (choice, context) => {
-      if (canStart(flow.state())) flow.track('plan', () => startSend(flow, choice, context));
+      if (!canStart(flow.state())) return;
+      flow.track('plan', async () => {
+        await startSend(flow, choice, context);
+        await offerWaiting(flow);
+      });
     },
     review: (contact, language) => {
       flow.track('review', () => reviewWaiting(flow, contact, language));

@@ -210,7 +210,7 @@ describe('prepareSwap refuses a hostile or wrong server', () => {
   it('a minimum worse than the rate bound allows', async () => {
     expect(await refusalOf({ minimum: '9000000', quoted: '9000000' })).toEqual({
       kind: 'approval',
-      refusal: { kind: 'rate', reason: 'out_of_bound' },
+      refusal: { kind: 'rate', reason: 'out_of_bound_stable' },
     });
   });
 

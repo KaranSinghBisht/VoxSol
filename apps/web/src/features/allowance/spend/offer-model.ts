@@ -1,9 +1,16 @@
 import type { TokenSymbol } from '@voxsol/intents/tokens';
+import type { PriceBook } from '../prices';
 import type { SpendMachine } from './machine';
 import type { ButtonLook, OfferNote } from './offer-look';
 import type { OfferProps, OfferStatus } from './offer-props';
 
 export type Sentence = 'confirmed' | 'failed' | 'notSent' | 'cannotTellPay' | 'cannotTellTrade';
+
+/** What the open sheet says besides its permit: who is paid, and the prices when it opened. */
+export interface SheetLabel {
+  readonly name: string | null;
+  readonly prices: PriceBook | null;
+}
 
 export type OfferModel =
   | { readonly kind: 'hidden' }
@@ -28,6 +35,8 @@ export type OfferModel =
       readonly kind: 'sheet';
       readonly machine: SpendMachine;
       readonly name: string | null;
+      /** For the worths on the sheet, as they were when it opened. */
+      readonly prices: PriceBook | null;
       readonly sentence: Sentence | null;
       readonly onApprove: () => void;
       readonly onAck: () => void;
@@ -41,7 +50,7 @@ export interface ViewState {
   /** False until the first look has answered. */
   readonly settled: boolean;
   readonly opening: boolean;
-  readonly label: string | null;
+  readonly label: SheetLabel | null;
   readonly onOpen: () => void;
   readonly onApprove: () => void;
   readonly onAck: () => void;
@@ -83,7 +92,8 @@ function sheetOf(state: ViewState, machine: SpendMachine): OfferModel {
   return {
     kind: 'sheet',
     machine,
-    name: state.label,
+    name: state.label?.name ?? null,
+    prices: state.label?.prices ?? null,
     sentence: state.sentence,
     onApprove: state.onApprove,
     onAck: state.onAck,

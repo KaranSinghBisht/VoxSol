@@ -138,7 +138,7 @@ class Absent extends Error {
   override readonly name = 'Absent';
 }
 
-function verdictOf(read: TransactionRead, own: OwnAccounts): Verdict {
+function verdictOf(read: TransactionRead, { own, swaps }: VerdictRequest): Verdict {
   if (read.kind === 'absent') throw new Absent();
   if (read.kind === 'unreadable') return { kind: 'skip', reason: 'unreadable' };
   const move = classifyForUser(read.transaction, own, MINTS);
@@ -146,6 +146,14 @@ function verdictOf(read: TransactionRead, own: OwnAccounts): Verdict {
     return { kind: 'skip', reason: move.kind };
   }
   const { kind: entryKind, legs, counterparty, fee } = move;
+  if (entryKind === 'outside' && read.transaction.signatures.some((each) => swaps.has(each))) {
+    // What was given, then what came back, as the ledger will have it.
+    const inOrder = [
+      ...legs.filter((leg) => leg.direction === 'out'),
+      ...legs.filter((leg) => leg.direction === 'in'),
+    ];
+    return { kind: 'list', entryKind: 'swap', legs: inOrder, counterparty: null, fee };
+  }
   return { kind: 'list', entryKind, legs, counterparty, fee };
 }
 
@@ -175,6 +183,13 @@ export interface VerdictRequest {
   readonly own: OwnAccounts;
   /** Signatures the user's ledger has: listed from the ledger, never read here. */
   readonly inLedger: ReadonlySet<string>;
+  /**
+   * The wallet's signatures of the swaps VoxSol posted and hasn't recorded
+   * yet: a swap reaches the ledger only once its amounts are read back, so
+   * for a moment the chain has it and the ledger doesn't. Such a
+   * transaction is the user's swap, not money that left outside VoxSol.
+   */
+  readonly swaps: ReadonlySet<string>;
 }
 
 export interface VerdictsRead {
@@ -207,7 +222,7 @@ export async function readVerdicts(
   const load = async (signature: string): Promise<Verdict> => {
     if (budget <= 0) throw new OverBudget();
     budget -= 1;
-    return verdictOf(await chain.transaction(signature), request.own);
+    return verdictOf(await chain.transaction(signature), request);
   };
   // A verdict depends on which allowances are known to be the user's: a new one asks again.
   const { wallet, allowances } = request.own;

@@ -11,7 +11,7 @@ import { moment } from '@/testing/settle';
 import { openBrowser } from './browser-world';
 import { holdingOf, newcomer, openExits, setUp, type Newcomer } from './setup-page';
 import { accountAt } from './spend-chain';
-import { fakeWaits, inTime, says } from './waits';
+import { fakeWaits, inBlocks, inTime, says } from './waits';
 
 const held = vi.hoisted(() => ({ signer: null as Signer | null }));
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
@@ -73,8 +73,7 @@ describe('a phone that did not set the allowance up', () => {
     await says(page, CONFIRM);
     await page.press(CONFIRM);
     await says(page, HOME);
-    other.node.pass(400n);
-    await says(page, 'The permission is removed.');
+    await says(page, 'The permission is removed.', inBlocks(other.node));
     expect(page.words()).not.toContain('The AI is off.');
   });
 });
@@ -118,8 +117,7 @@ describe('Solana out of reach', () => {
     await page.press(CONFIRM);
     await inTime(page, () => page.words().includes('Done. Checking once more'));
     person.node.failing.clear();
-    person.node.pass(400n);
-    await says(page, 'The AI is off.');
+    await says(page, 'The AI is off.', inBlocks(person.node));
   });
 });
 

@@ -38,8 +38,11 @@ export type ApprovalRefusal =
   | { readonly kind: 'valuation'; readonly reason: 'token_not_pegged' | 'rate_out_of_band' }
   /** Jupiter's total fee is over the app's bound; the figure is the browser's own reading. */
   | { readonly kind: 'fee'; readonly feePercent: string }
-  /** The minimum is worse than the oracle's rate allows, or the oracle can't be read. */
-  | { readonly kind: 'rate'; readonly reason: 'out_of_bound' | 'oracle_needed' };
+  /** The minimum is worse than the rate checked against allows (SOL's price, or a dollar each), or there is none. */
+  | {
+      readonly kind: 'rate';
+      readonly reason: 'out_of_bound' | 'out_of_bound_stable' | 'oracle_needed';
+    };
 
 export type SwapApprovalOutcome =
   | { readonly ok: true; readonly approval: SwapApproval }
@@ -144,7 +147,9 @@ export function rateOf(
     sol,
   );
   if (reading.verdict === 'within') return { refusal: null, gapBps: reading.gapBps };
-  return { refusal: { kind: 'rate', reason: reading.verdict }, gapBps: reading.gapBps };
+  const withSol = approval.input.token === 'SOL' || approval.output.token === 'SOL';
+  const reason = withSol ? reading.verdict : 'out_of_bound_stable';
+  return { refusal: { kind: 'rate', reason }, gapBps: reading.gapBps };
 }
 
 /** What a quote costs the wallet besides the swap itself, from this browser's own simulation. */

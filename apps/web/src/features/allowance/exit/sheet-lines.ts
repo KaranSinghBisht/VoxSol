@@ -9,22 +9,17 @@ import {
   type Language,
 } from '@voxsol/spoken-preview';
 import { tokenForMint } from '@voxsol/intents/tokens';
-import { formatMoney, type CurrencyCode } from '@/features/portfolio/currencies';
+import { formatMoney } from '@/features/portfolio/currencies';
 import { ALLOWANCE_TOKENS } from '../constants';
 import type { PermitSummary } from '../gate/summary';
 import type { ExitChoices } from '../gate/types';
+import { rupeeWorth, worthOf, type PriceBook } from '../prices';
 
 /**
  * The sheet, drawn from a permit summary. Amounts come from the simulation
  * the permit carries. A figure that is not on that summary is omitted, not
  * invented. The gate may turn a switch off. This never turns one on.
  */
-
-export interface PriceBook {
-  readonly currency: CurrencyCode;
-  readonly locale: 'en' | 'hi';
-  price(symbol: 'SOL' | 'USDC' | 'USDT'): number | null;
-}
 
 export interface SheetInput {
   readonly summary: PermitSummary;
@@ -86,37 +81,10 @@ function happens(operation: PermitSummary['operation']): SheetModel['happens'] {
   return 'both';
 }
 
-function knownToken(mint: string): (typeof ALLOWANCE_TOKENS)[number] | null {
-  return ALLOWANCE_TOKENS.find((token) => token.mint === mint) ?? null;
-}
-
-function worth(mint: string, baseUnits: bigint, book: PriceBook | null): number | null {
-  if (book === null) return null;
-  const token = knownToken(mint);
-  if (token === null) return null;
-  const price = book.price(token.symbol);
-  if (price === null) return null;
-  const amount = (Number(baseUnits) / 10 ** token.decimals) * price;
-  return Number.isFinite(amount) ? amount : null;
-}
-
-/** Rupees can sit inside the library's sentence. Any other currency is written beside it. */
-function inrValue(
-  mint: string,
-  baseUnits: bigint,
-  book: PriceBook | null,
-): IncomingMovement['value'] {
-  if (book === null || book.currency !== 'INR') return null;
-  const amount = worth(mint, baseUnits, book);
-  if (amount === null) return null;
-  return { amount, currency: 'INR' };
-}
-
-function beside(mint: string, baseUnits: bigint, book: PriceBook | null): string | null {
-  if (book === null) return null;
-  const amount = worth(mint, baseUnits, book);
-  if (amount === null) return null;
-  return formatMoney(amount, book.currency, book.locale);
+function beside(mint: string, baseUnits: bigint, input: SheetInput): string | null {
+  const amount = worthOf(mint, baseUnits, input.prices);
+  if (amount === null || input.prices === null) return null;
+  return formatMoney(amount, input.prices.currency, input.language);
 }
 
 function amountText(mint: string, baseUnits: bigint): string | null {
@@ -135,7 +103,7 @@ function incoming(input: SheetInput): IncomingMovement[] {
       direction: 'in',
       mint: movement.mint,
       baseUnits: movement.arrives,
-      value: inrValue(movement.mint, movement.arrives, input.prices),
+      value: rupeeWorth(movement.mint, movement.arrives, input.prices),
     });
   }
   return rows;
@@ -149,7 +117,7 @@ function amountsOf(input: SheetInput): HomeAmount[] {
     rows.push({
       mint: movement.mint,
       text,
-      beside: beside(movement.mint, movement.baseUnits, input.prices),
+      beside: beside(movement.mint, movement.baseUnits, input),
     });
   }
   return rows;
@@ -164,7 +132,7 @@ function describedOf(input: SheetInput): string | null {
   if (input.prices !== null && input.prices.currency !== 'INR') return null;
   const lamports = input.summary.feeLamports;
   const sol = solToken();
-  const value = sol === undefined ? null : inrValue(sol.mint, lamports, input.prices);
+  const value = sol === undefined ? null : rupeeWorth(sol.mint, lamports, input.prices);
   const diff: BalanceDiff = { movements, networkFee: { lamports, value } };
   try {
     return describeBalanceDiff(diff, input.language, 'text');

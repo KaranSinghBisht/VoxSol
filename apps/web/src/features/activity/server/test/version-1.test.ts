@@ -49,13 +49,21 @@ const SCAM_MINT = addressOf(99);
 const USDC = TOKENS.USDC.mint;
 const BOOK = [{ name: 'Mom', address: MOM }];
 
+/** The answer with its signers' signatures: the first is the transaction's ID. */
+function signedAs(label: string, parts: AnswerParts): AnswerParts {
+  const signatures = parts.signatures.map((_, i) =>
+    sigOf(i === 0 ? label : `${label} ${String(i)}`),
+  );
+  return { ...parts, signatures };
+}
+
 /**
  * One first page over these answers, newest first, each under the
  * signature of its label: the wallet's list names them all.
  */
 async function page(answers: readonly (readonly [string, AnswerParts])[]) {
   const results = new Map(
-    answers.map(([label, parts]) => [sigOf(label), transactionAnswer(parts)]),
+    answers.map(([label, parts]) => [sigOf(label), transactionAnswer(signedAs(label, parts))]),
   );
   const fetch = answeringFetch(results);
   const list = answers.map(([label], i) => info(label, 1_000 - i, 1_796_743_352 - i));
@@ -69,7 +77,7 @@ async function page(answers: readonly (readonly [string, AnswerParts])[]) {
   const positions = FIRST_PAGE.chain as ChainPositions;
   const own = await accountsOf(WALLET, []);
   const buffers = await readBuffers(chain, caches, own.lists, positions);
-  const request = { own, inLedger: new Set<string>() };
+  const request = { own, inLedger: new Set<string>(), swaps: new Set<string>() };
   const { verdicts } = await readVerdicts(chain, caches, signaturesByAge(buffers), request);
   const ledger = { items: [], exhausted: true };
   const merged = mergeActivity({ cursor: FIRST_PAGE, ledger, chain: buffers, verdicts, limit: 20 });

@@ -14,6 +14,7 @@ import {
   ready,
   releaseRole,
   saved,
+  turn,
   world,
 } from './exit-harness';
 import { addressOf } from './helpers';
@@ -34,13 +35,6 @@ function stayedAmount(screen: ExitScreen): string | null {
   const status = shown(screen).statuses.find((item) => item.key === 'floatStayed');
   if (status === undefined) throw new Error('no float');
   return status.amount;
-}
-
-/** Lets the held sweep reach the chain, and any second tap that got through. */
-async function turn(): Promise<void> {
-  await new Promise((resolve) => {
-    setTimeout(resolve, 0);
-  });
 }
 
 /** A stop whose sweep is held after it was sent, before its follow answers. */

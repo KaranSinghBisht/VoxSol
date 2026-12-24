@@ -8,6 +8,7 @@ import {
   storedValue,
   titleKey,
 } from '../activity-format';
+import type { ActivityEntry } from '../contract';
 import { receive, send, signatureOf } from './entries';
 
 describe('how an entry is shown', () => {
@@ -63,6 +64,17 @@ describe('how an entry is shown', () => {
     for (const kind of ['send', 'swap', 'outside', 'allowance_send', 'allowance_swap'] as const) {
       expect(titleKey(send({ kind }))).toBe(kind);
     }
+  });
+
+  it('never titles what failed as if it had been done', () => {
+    const failed = (kind: ActivityEntry['kind'], failure: ActivityEntry['failure']) =>
+      titleKey(send({ kind, status: 'failed', failure }));
+    for (const failure of ['landed', 'never_landed', null] as const) {
+      expect(failed('send', failure)).toBe('not_sent');
+      expect(failed('swap', failure)).toBe('not_swapped');
+      expect(failed('between_wallets', failure)).toBe('not_moved');
+    }
+    expect(titleKey(send({ status: 'submitted' }))).toBe('send');
   });
 
   it('words a failure by how it failed', () => {

@@ -11,7 +11,7 @@ import { RECHECK_SLOTS, STALE_LEAD_MS } from './exit-clock';
 import { movesMoney, refusalKind } from './exit-refusal';
 import { isExitCode } from './exit-sentences';
 import { rescanLanding, watchLanding } from '../setup/landing-view';
-import { scanNow, startScan } from './exit-scan';
+import { lookAgain, scanNow, startScan } from './exit-scan';
 import { exitOwns, neutralStop, type ExitAsk, type ExitStatus } from './exit-view';
 import { bringFloatHome, deviceNotices, markSweepUnknown, sweepMissed } from './float-home';
 import { choicesKept, summaryChanged } from './sheet-lines';
@@ -719,11 +719,11 @@ function bringFloatAfter(box: ExitBox, epoch: number, pass: 'stop' | 'sweep'): P
   return bringFloatHome(box, epoch, true, pass);
 }
 
-/** A setup that landed in this session is the same signal the setup card hears. */
+/** A setup step that landed, or a payment by the AI: the same signal the setup card hears. */
 function hearLanding(box: ExitBox): void {
   landingHeard.get(box)?.stop();
   const hear = () => {
-    if (box.started) startScan(box);
+    if (box.started) lookAgain(box);
   };
   landingHeard.set(box, { hear, stop: watchLanding(hear) });
 }

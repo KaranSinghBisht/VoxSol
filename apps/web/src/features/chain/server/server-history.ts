@@ -118,6 +118,8 @@ export interface HistoryTransaction {
   readonly accounts: readonly string[];
   /** The first this many accounts signed it. */
   readonly signerCount: number;
+  /** Their signatures, in the same order: the first is the transaction's ID. */
+  readonly signatures: readonly string[];
   readonly preBalances: readonly bigint[];
   readonly postBalances: readonly bigint[];
   readonly preTokenBalances: readonly TokenBalance[];
@@ -141,6 +143,7 @@ const RawTokenBalance = z
 const balances = z.array(u64).max(MAX_ACCOUNT_KEYS);
 const tokenBalances = z.array(RawTokenBalance).max(MAX_ACCOUNT_KEYS).nullable().optional();
 const loaded = z.array(address).max(MAX_ACCOUNT_KEYS);
+const signatures = z.array(signature).min(1).max(MAX_ACCOUNT_KEYS);
 const noneLoaded = z.array(address).max(0);
 
 /** What every version's `meta` carries that is read here. */
@@ -169,7 +172,7 @@ const RawLegacyOrV0 = z.object({
   meta: Meta.extend({
     loadedAddresses: z.object({ writable: loaded, readonly: loaded }).optional(),
   }),
-  transaction: z.object({ message: Message }),
+  transaction: z.object({ message: Message, signatures }),
 });
 
 /**
@@ -189,6 +192,7 @@ const RawV1 = z.object({
       addressTableLookups: z.never().optional(),
       transactionConfig: z.object({}),
     }),
+    signatures,
   }),
 });
 
@@ -219,7 +223,7 @@ function historyTransactionOf(raw: z.output<typeof RawTransaction>): HistoryTran
     accounts.length <= MAX_ACCOUNT_KEYS &&
     meta.preBalances.length === accounts.length &&
     meta.postBalances.length === accounts.length &&
-    signerCount >= 1 &&
+    signerCount === transaction.signatures.length &&
     signerCount <= transaction.message.accountKeys.length &&
     [...preTokenBalances, ...postTokenBalances].every(
       (each) => each.accountIndex < accounts.length,
@@ -233,6 +237,7 @@ function historyTransactionOf(raw: z.output<typeof RawTransaction>): HistoryTran
     fee: meta.fee,
     accounts,
     signerCount,
+    signatures: transaction.signatures,
     preBalances: meta.preBalances,
     postBalances: meta.postBalances,
     preTokenBalances,

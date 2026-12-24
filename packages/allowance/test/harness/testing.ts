@@ -16,6 +16,8 @@ export {
 export { betaInput, setUpBeta, type Beta } from './beta';
 export { sendAll, sendPlanned } from './plan';
 export { planBeta } from './root';
+export { defaultRoute, route, type RouteFields } from './route';
+export { makePool, moveMarket, poolFor, type Pool } from './standin';
 export { accountData, createSvm, send } from './svm';
 export {
   ata,

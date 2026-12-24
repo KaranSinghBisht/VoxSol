@@ -101,6 +101,7 @@ export async function toAmounts(person: Newcomer, page: Page, everyone = false):
   await page.reads('Let an AI spend for you, within limits');
   await page.press('Continue');
   await page.press('Continue');
+  await page.reads(person.mummy);
   await page.press(`Mummy ${person.mummy}`);
   if (everyone) {
     await page.press(`Ravi ${person.ravi}`);

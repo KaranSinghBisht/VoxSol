@@ -2,7 +2,7 @@ import type { Language } from '@voxsol/spoken-preview';
 import type { SwapChoice } from './approval';
 import { createSwapFlow, type SwapControllerDeps } from './swap-flow';
 import { checkAgain } from './swap-follow';
-import { resumeSwaps, reviewWaiting } from './swap-resume';
+import { offerWaiting, resumeSwaps, reviewWaiting } from './swap-resume';
 import type { SwapState } from './swap-state';
 import {
   approveSwap,
@@ -47,8 +47,11 @@ export function createSwapController(deps: SwapControllerDeps): SwapController {
       flow.track('open swaps', () => resumeSwaps(flow));
     },
     start: (choice, language, requestId) => {
-      if (canStart(flow.state()))
-        flow.track('plan', () => startSwap(flow, choice, language, requestId));
+      if (!canStart(flow.state())) return;
+      flow.track('plan', async () => {
+        await startSwap(flow, choice, language, requestId);
+        await offerWaiting(flow);
+      });
     },
     review: (language) => {
       flow.track('review', () => reviewWaiting(flow, language));

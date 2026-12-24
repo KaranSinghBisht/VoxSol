@@ -11,6 +11,7 @@ import type { AllowancePermit } from '../gate/permit';
 import type { SweepResult } from '../gate/sweep';
 import type { ResendResult, SubmitResult } from '../gate/submit';
 import type { ExitChoices, ExitFacts, SentAllowance } from '../gate/types';
+import type { PriceBook } from '../prices';
 import { floatMayLeave, idleFloat } from './device-guard';
 import { holdsDevice, type RoleFact } from './exit-capabilities';
 import type { ExitFollow } from './stop-slot';
@@ -24,7 +25,7 @@ import {
   type UnfinishedView,
   type ViewAccount,
 } from './exit-view';
-import { sheetOf, solAmount, type PriceBook } from './sheet-lines';
+import { sheetOf, solAmount } from './sheet-lines';
 
 export type SignResult =
   | {
@@ -164,6 +165,9 @@ export interface ExitBox {
   afterJournal: (() => void) | null;
   /** A resumed row being followed without taking the phase. Null when none is. */
   background: { readonly signature: string; readonly epoch: number } | null;
+  /** How many scans an exit is waiting for, and whether another look was asked for meanwhile. */
+  awaited: number;
+  lookAfter: boolean;
 }
 
 export function blankMemory(): Memory {
@@ -221,6 +225,8 @@ export function createBox(deps: ExitMachineDeps): ExitBox {
     running: new Map(),
     afterJournal: null,
     background: null,
+    awaited: 0,
+    lookAfter: false,
   };
 }
 

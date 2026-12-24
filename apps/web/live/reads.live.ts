@@ -25,6 +25,7 @@ const SIGNED_IN = { ok: true, userId: 'did:privy:rehearsal', sessionId: 'rehears
 const NO_LEDGER: ActivityStore = {
   ledgerPage: () => Promise.resolve([]),
   ledgerSignaturesAmong: () => Promise.resolve([]),
+  submittedSwaps: () => Promise.resolve([]),
   sendRecipients: () => Promise.resolve([]),
 };
 

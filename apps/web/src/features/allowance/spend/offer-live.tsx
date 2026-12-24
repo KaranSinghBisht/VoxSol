@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import { ApprovalSheet } from '@/features/approval/approval-sheet';
-import { PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_BUTTON } from '@/ui/styles';
+import { PRIMARY_BUTTON, TEXT_BUTTON } from '@/ui/styles';
 import { ALLOWANCE_TOKENS } from '../constants';
 import { allowanceShown } from '../enabled';
 import type { AllowancePermit } from '../gate/permit';
@@ -136,21 +136,12 @@ function SpendSheet({ model }: { readonly model: SheetModel }) {
   return <CheckedSheet model={model} permit={permit} spend={spend} />;
 }
 
+/** How it ended, or that nobody can say yet. There is nothing here to cancel any more. */
 function StatusLine({ model }: { readonly model: SheetModel }) {
   const t = useTranslations('Allowance.spend');
-  const approval = useTranslations('Approval');
   const key =
     model.sentence ?? (model.machine.kind === 'trade' ? 'cannotTellTrade' : 'cannotTellPay');
-  return (
-    <div className="flex flex-col gap-3">
-      <p role="status">{t(key)}</p>
-      {canLeave(model) && (
-        <button type="button" className={SECONDARY_BUTTON} onClick={model.onCancel}>
-          {approval('cancel')}
-        </button>
-      )}
-    </div>
-  );
+  return <p role="status">{t(key)}</p>;
 }
 
 function warningsOf(screen: ScreenOutcome, t: Phrase): readonly string[] {
@@ -161,6 +152,7 @@ function warningsOf(screen: ScreenOutcome, t: Phrase): readonly string[] {
 
 function busyOf(model: SheetModel, t: Phrase): string | null {
   if (model.sentence !== null) return null;
+  if (model.machine.sent) return t('sent');
   if (model.machine.phase === 'signing' || model.machine.phase === 'regate') return t('checking');
   if (model.machine.phase === 'following') {
     return t(model.machine.kind === 'trade' ? 'cannotTellTrade' : 'cannotTellPay');
@@ -185,7 +177,7 @@ function CheckedSheet({
   const t = useTranslations('Allowance.spend');
   const locale = useLocale();
   const lang = locale === 'hi' ? 'hi' : 'en';
-  const preview = spendPreview(permit.summary, counterparty(model, spend), lang);
+  const preview = spendPreview(permit.summary, counterparty(model, spend), lang, model.prices);
   return (
     <div className="flex flex-col gap-3">
       {model.sentence !== null && <p role="status">{t(model.sentence)}</p>}
@@ -218,9 +210,16 @@ function SheetDetails({
   readonly spend: SpendShown;
 }) {
   const t = useTranslations('Allowance.spend');
+  const send = useTranslations('Send');
   const left = leftAfter(spend);
   return (
     <div className="flex flex-col gap-1">
+      {spend.contact !== null && (
+        <div>
+          <p className="text-sm text-muted-foreground">{send('fullAddress')}</p>
+          <p className="font-mono text-sm break-all select-all">{spend.contact}</p>
+        </div>
+      )}
       {left !== '' && <p>{t('leftAfter', { amount: left })}</p>}
       {model.machine.phase === 'changed' && (
         <button type="button" className={TEXT_BUTTON} onClick={model.onAck}>

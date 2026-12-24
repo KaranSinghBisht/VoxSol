@@ -19,6 +19,8 @@ export interface SpendMachine {
   readonly canApprove: boolean;
   readonly screen: ScreenOutcome;
   readonly signing: boolean;
+  /** It is on its way, and only Solana's word is awaited. */
+  readonly sent: boolean;
   readonly pending: Promise<Signed<SignedDevice>> | null;
   readonly code: GateCode | null;
 }
@@ -31,6 +33,7 @@ function blank(kind: SpendMachine['kind'], phase: SpendPhase): SpendMachine {
     canApprove: false,
     screen: 'none',
     signing: false,
+    sent: false,
     pending: null,
     code: null,
   };

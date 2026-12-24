@@ -4,15 +4,7 @@ import { usePrivy } from '@privy-io/react-auth';
 import type { Address } from '@solana/kit';
 import type { UnknownReason } from '@voxsol/intents';
 import { useLocale, useTranslations } from 'next-intl';
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { useSwapAsk, type SwapAsk } from '@/features/agent-requests/ask-fill';
 import { serverErrorCode } from '@/features/agent-requests/plan-settlement';
 import { useReportSettlement } from '@/features/agent-requests/use-report-settlement';
@@ -28,6 +20,7 @@ import { CARD, FIELD, SECONDARY_BUTTON } from '@/ui/styles';
 import type { SwapChoice } from './approval';
 import { MAX_COMMAND_LENGTH, readSwapCommand } from './swap-command';
 import type { SwapController } from './swap-controller';
+import type { SwapState } from './swap-state';
 import { SwapForm } from './swap-form';
 import { SwapProgress } from './swap-progress';
 import { canStart } from './swap-steps';
@@ -118,9 +111,17 @@ function useCommandFill(generation: number, handoff: CommandHandoff, userId: str
   // section has mounted, so a discarded render loses nothing. A swap they
   // name fills the form at once; anything else stays in the box.
   const [handed] = useState(() => handedOf(handoff, userId));
+  // So does the swap last asked for, so one that was refused or cancelled can
+  // be put right without choosing everything again.
   const [filled, setFilled] = useState<CommandFill | null>(() =>
     handed.choice === null ? null : { choice: handed.choice, n: 1 },
   );
+  const show = (choice: SwapChoice) => {
+    setFilled((now) => ({ choice, n: (now?.n ?? 0) + 1 }));
+  };
+  const forget = () => {
+    setFilled(null);
+  };
   // A new ask (a new generation) replaces a command fill. The first keystroke
   // creates a draft at the generation already showing, so it must not.
   const [seen, setSeen] = useState(generation);
@@ -131,7 +132,8 @@ function useCommandFill(generation: number, handoff: CommandHandoff, userId: str
   useEffect(() => {
     handoff.clear(userId, 'swap');
   }, [handoff, userId]);
-  return { filled, setFilled, initialText: handed.choice === null ? handed.text : '', handed };
+  const initialText = handed.choice === null ? handed.text : '';
+  return { filled, show, forget, initialText, handed };
 }
 
 /**
@@ -145,6 +147,15 @@ function useHandedStart(handed: Handed, ready: boolean, start: (choice: SwapChoi
     done.current = true;
     start(handed.choice);
   });
+}
+
+/** Tells the ask what became of its swap. `gone` when it was answered or withdrawn elsewhere. */
+function useAskOutcome(state: SwapState, ask: SwapAsk | null) {
+  const armed = useRef(false);
+  const gone = useReportSettlement(state.phase, serverErrorCode(state), armed, (settlement) => {
+    ask?.onSettled(settlement);
+  });
+  return { armed, gone };
 }
 
 function SwapBody({
@@ -163,10 +174,7 @@ function SwapBody({
   const chain = useBrowserChain();
   const { controller, state } = useSwapController({ wallet: signer.wallet, chain, slot });
   const ask = useSwapAsk();
-  const armed = useRef(false);
-  useReportSettlement(state.phase, serverErrorCode(state), armed, (settlement) => {
-    ask?.onSettled(settlement);
-  });
+  const { armed, gone } = useAskOutcome(state, ask);
   const fill = useCommandFill(ask?.generation ?? 0, handoff, userId);
   useHandedStart(fill.handed, canStart(state), (choice) => {
     startAsked(controller, language, ask, armed, choice);
@@ -180,6 +188,10 @@ function SwapBody({
         onApprove={() => {
           controller.approve(signer.signCheckedTransaction);
         }}
+        onReset={() => {
+          fill.forget();
+          controller.reset();
+        }}
       />
       {canStart(state) && (
         <SwapReady
@@ -187,7 +199,7 @@ function SwapBody({
           language={language}
           controller={controller}
           armed={armed}
-          fill={fill}
+          fill={gone ? { ...fill, filled: null } : fill}
           userId={userId}
           wallet={signer.wallet}
         />
@@ -226,17 +238,13 @@ interface SwapReadyProps {
   readonly language: 'en' | 'hi';
   readonly controller: SwapController;
   readonly armed: RefObject<boolean>;
-  readonly fill: {
-    readonly filled: CommandFill | null;
-    readonly setFilled: Dispatch<SetStateAction<CommandFill | null>>;
-    readonly initialText: string;
-  };
+  readonly fill: ReturnType<typeof useCommandFill>;
   readonly userId: string | null;
   readonly wallet: Address;
 }
 
 function SwapReady({ ask, language, controller, armed, fill, userId, wallet }: SwapReadyProps) {
-  const { filled, setFilled, initialText } = fill;
+  const { filled, show, initialText } = fill;
   const [status, setStatus] = useState<OfferStatus>('looking');
   return (
     <>
@@ -247,6 +255,7 @@ function SwapReady({ ask, language, controller, armed, fill, userId, wallet }: S
         pinnedUnit={filled === null ? (ask?.pinnedUnit ?? null) : null}
         onEdit={ask?.onEdit}
         onSwap={(choice) => {
+          show(choice);
           startAsked(controller, language, ask, armed, choice);
         }}
         main={userId === null ? 'lead' : mainButtonOf(status)}
@@ -267,7 +276,7 @@ function SwapReady({ ask, language, controller, armed, fill, userId, wallet }: S
       <CommandBox
         initialText={initialText}
         onRead={(choice) => {
-          setFilled({ choice, n: (filled?.n ?? 0) + 1 });
+          show(choice);
           ask?.onEdit(choice);
         }}
       />

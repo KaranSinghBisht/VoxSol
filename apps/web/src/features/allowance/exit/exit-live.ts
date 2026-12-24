@@ -11,6 +11,7 @@ import { ALLOWANCE_ENABLED } from '../enabled';
 import { allowanceConnection, PRESET_STORE } from '../database';
 import { deleteDeviceKey, loadDeviceSigner } from '../device/key';
 import { openDeviceKeyStore } from '../device/store';
+import { bookOf, type PriceBook } from '../prices';
 import { startedHere } from '../started-here';
 import { stopSlotOf } from './stop-slot';
 import { gateMoveHome, gateStop, gateStopAndHome } from '../gate/exit';
@@ -20,7 +21,6 @@ import { allowanceJournal } from '../gate/journal';
 import type { AllowancePermit } from '../gate/permit';
 import { resendAllowance, submitAllowance } from '../gate/submit';
 import type { DeviceLook, ExitMachineDeps, SignResult } from './exit-runtime';
-import type { PriceBook } from './sheet-lines';
 
 /**
  * The chain, the journal and the device key, as the state machine asks for
@@ -184,18 +184,9 @@ async function finalizedSlotOf(chain: BrowserChain): Promise<bigint | null> {
   }
 }
 
-function priceBook(language: () => 'en' | 'hi'): PriceBook | null {
+function pricesNow(): PriceBook | null {
   const snapshot = portfolioSnapshot();
-  if (snapshot.status !== 'ready' || snapshot.pricesUnavailable) return null;
-  const { currency, tokens } = snapshot;
-  return {
-    currency,
-    locale: language(),
-    price(symbol) {
-      const row = tokens.find((token) => token.symbol === symbol);
-      return row === undefined ? null : row.price;
-    },
-  };
+  return snapshot.status === 'ready' && !snapshot.pricesUnavailable ? bookOf(snapshot) : null;
 }
 
 async function signedPermit(
@@ -244,6 +235,6 @@ export function liveExitDeps(input: LiveExitInput): ExitMachineDeps {
     resend: (sent) => resendAllowance(chain, sent),
     height: () => heightOf(chain),
     language: input.language,
-    prices: () => priceBook(input.language),
+    prices: pricesNow,
   };
 }

@@ -42,6 +42,7 @@ async function settleListed(
   deps: SwapServerDeps,
   user: { id: string; wallet: string },
   open: readonly StoredSwap[],
+  step: 'open_swaps' | 'swap_plan',
 ): Promise<void> {
   const submitted = open.filter((swap) => swap.status === 'submitted');
   for (const swap of submitted.slice(0, MAX_SETTLED_PER_LIST)) {
@@ -49,9 +50,26 @@ async function settleListed(
       await settleSubmitted(deps, user, swap);
     } catch (error) {
       const cause: unknown = error instanceof ChainFault ? error.cause : error;
-      deps.log('swap.settle_skipped', { step: 'open_swaps', error: describeError(cause) });
+      deps.log('swap.settle_skipped', { step, error: describeError(cause) });
     }
   }
+}
+
+/**
+ * Whether one of the user's actions is still on its way, for the plan of the
+ * next swap. A page asks for a swap's status once its own reading of the
+ * chain is conclusive, and nothing follows if that one request is lost. So
+ * one the chain has already decided is settled here first, as for a send
+ * (features/send/server/open-sends.ts).
+ */
+export async function stillInFlight(
+  deps: SwapServerDeps,
+  user: { id: string; wallet: string },
+  finalizedHeight: bigint | null,
+): Promise<boolean> {
+  if (!(await deps.store.actionInFlight(user.id, finalizedHeight))) return false;
+  await settleListed(deps, user, await deps.store.openSwaps(user.id), 'swap_plan');
+  return deps.store.actionInFlight(user.id, finalizedHeight);
 }
 
 async function openSwaps(user: SwapUser, deps: SwapServerDeps): Promise<SwapResult<OpenSwapsJson>> {
@@ -61,7 +79,9 @@ async function openSwaps(user: SwapUser, deps: SwapServerDeps): Promise<SwapResu
     .map((swap) => openSwapOf(swap, now))
     .filter((swap) => swap !== null)
     .slice(0, MAX_OPEN_SWAPS);
-  if (user.wallet !== null) await settleListed(deps, { id: user.id, wallet: user.wallet }, open);
+  if (user.wallet !== null) {
+    await settleListed(deps, { id: user.id, wallet: user.wallet }, open, 'open_swaps');
+  }
   return answer({ swaps });
 }
 

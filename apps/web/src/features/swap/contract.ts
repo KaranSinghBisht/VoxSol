@@ -124,7 +124,7 @@ export type SwapValuation = z.infer<typeof SwapValuation>;
 export const PlanResponse = z.object({
   proposalId: ProposalId,
   transaction: WireTransaction,
-  /** The last block height the server bounds the transaction's life at. Compared, never used. */
+  /** The last block height the server bounds the transaction's life at. The browser goes by its own. */
   lastValidBlockHeight: U64String,
   expiresAt: IsoTime,
   facts: SwapFacts,

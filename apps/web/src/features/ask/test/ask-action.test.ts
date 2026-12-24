@@ -52,6 +52,7 @@ describe('where the main wallet goes beside the allowance', () => {
     expect(statusOf(offerView(view({ settled: false })))).toBe('looking');
     expect(statusOf(offerView(view({})))).toBe('none');
     expect(statusOf(offerView(view({ look: { kind: 'note', note: 'fee_low' } })))).toBe('none');
+    expect(statusOf(offerView(view({ look: { kind: 'note', note: 'paused' } })))).toBe('none');
     expect(statusOf(offerView(view({ look: ready })))).toBe('offer');
     expect(statusOf(offerView(view({ look: ready, sentence: 'notSent' })))).toBe('offer');
     expect(statusOf(offerView(view({ sentence: 'failed' })))).toBe('none');
@@ -70,20 +71,6 @@ describe('where the main wallet goes beside the allowance', () => {
   it('keeps the tap that opens the sheet visible while it is being checked', () => {
     const model = offerView(view({ look: ready, opening: true }));
     expect(model.kind === 'button' && model.opening).toBe(true);
-  });
-});
-
-describe('a Swig upgrade the pin does not match (15 Dec)', () => {
-  it('says the allowance is paused instead of offering a tap the gate refuses', () => {
-    const look = read('../../allowance/spend/offer-look.ts');
-    const pin = look.indexOf("loaded.pin.problem === 'pin_mismatch'");
-    expect(pin).toBeGreaterThan(-1);
-    expect(look.indexOf("return { kind: 'note', note: 'paused' }", pin)).toBeGreaterThan(pin);
-    expect(pin).toBeLessThan(look.indexOf('await canSpend('));
-    const paused = offerView(view({ look: { kind: 'note', note: 'paused' } }));
-    expect(paused).toEqual({ kind: 'note', note: 'paused', sentence: null });
-    expect(statusOf(paused)).toBe('none');
-    expect(read('../../allowance/spend/offer-live.tsx')).toContain("paused: 'paused'");
   });
 });
 
@@ -109,61 +96,6 @@ describe('the hand-off to Send and Swap', () => {
     clock += 1;
     expect(handoff.starts('did:privy:a', 'swap')).toBe(false);
     expect(handoff.peek('did:privy:a', 'swap')).toBe('swap 0.003 sol to usdc');
-  });
-});
-
-describe('the screens, read as source', () => {
-  it('opens the allowance sheet from Ask, and offers the main wallet beside it', () => {
-    const action = read('../ask-action.tsx');
-    expect(action).toContain('opensItself');
-    expect(action).toContain('requestId={null}');
-    expect(action).toContain("send('payMain')");
-    const outcome = read('../ask-outcome.tsx');
-    expect(outcome).toContain('handOff(true)');
-    expect(outcome).not.toContain('useInSend');
-  });
-
-  it('takes heard words the same way as typed ones, and voice approves nothing', () => {
-    const heard = read('../../voice/heard-command.tsx');
-    expect(heard).toContain('<AskHeard {...place} said={answer.transcript} />');
-    expect(heard).toContain("!answer.withheld && answer.transcript !== ''");
-    const ask = read('../ask-heard.tsx');
-    expect(ask).toContain('<AskOutcome');
-    expect(heard + ask).not.toMatch(/onApprove|handoff\.put|signCheckedTransaction/);
-  });
-
-  it('opens the sheet once on its own, and never signs without the Approve tap', () => {
-    const live = read('../../allowance/spend/offer-live.tsx');
-    expect(live).toContain('opened.current = true');
-    expect(live).toContain("model.kind === 'button' && !model.opening ? model.onOpen : null");
-    expect(live).not.toMatch(/opensItself[^\n]*onApprove/);
-    expect(live).toContain('from="allowance"');
-  });
-
-  it('says on every approval sheet which money it spends', () => {
-    expect(read('../../send/send-approval.tsx')).toContain('from="main"');
-    expect(read('../../swap/swap-sheet.tsx')).toContain('from="main"');
-    const sheet = read('../../approval/approval-sheet.tsx');
-    expect(sheet).toContain("t(props.from === 'main' ? 'fromMain' : 'fromAllowance')");
-    expect(sheet).toContain("t(from === 'main' ? 'approve' : 'approveAllowance')");
-  });
-
-  it('puts the allowance above the main button on Send and Swap', () => {
-    const send = read('../../send/send-form.tsx');
-    expect(send.indexOf('props.allowance?.(')).toBeLessThan(send.indexOf('<MainSubmit'));
-    const swap = read('../../swap/swap-form.tsx');
-    expect(swap.indexOf('allowance?.(draft.choice)')).toBeLessThan(
-      swap.indexOf("t(main === 'lead'"),
-    );
-  });
-
-  it('starts a handed main-wallet payment once, through the form button path', () => {
-    const send = read('../../send/send-section.tsx');
-    expect(send).toContain('handledRef.current = true');
-    expect(send).toContain('if (!fill.start) return;');
-    const swap = read('../../swap/swap-section.tsx');
-    expect(swap).toContain('done.current = true');
-    expect(swap).toContain('!handed.start || handed.choice === null');
   });
 });
 

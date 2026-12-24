@@ -140,6 +140,7 @@ describe('transactionForHistory', () => {
         fee: 5_000n,
         accounts: [SENDER, SENDER, ACCOUNT, 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'],
         signerCount: 1,
+        signatures: [SIGNATURE],
         preBalances: [100_000_000n, 2_039_280n, 2_039_280n, 1n],
         postBalances: [99_995_000n, 2_039_280n, 2_039_280n, 1n],
         preTokenBalances: [
@@ -168,6 +169,14 @@ describe('transactionForHistory', () => {
     expect(await transactionForHistory(options([result(short)]).options, SIGNATURE)).toEqual({
       kind: 'unreadable',
     });
+    // Every signer signs: one signature for one signer, no more and no fewer.
+    for (const signatures of ['[]', `["${SIGNATURE}", "${SIGNATURE}"]`, '["x"]']) {
+      const odd = TRANSFER.replace(`"signatures": ["${SIGNATURE}"]`, `"signatures": ${signatures}`);
+      expect(odd).not.toBe(TRANSFER);
+      expect(await transactionForHistory(options([result(odd)]).options, SIGNATURE)).toEqual({
+        kind: 'unreadable',
+      });
+    }
     const pastEnd = TRANSFER.replace('"accountIndex": 2,', '"accountIndex": 9,');
     expect(await transactionForHistory(options([result(pastEnd)]).options, SIGNATURE)).toEqual({
       kind: 'unreadable',

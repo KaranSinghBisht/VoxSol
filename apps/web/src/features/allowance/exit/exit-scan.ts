@@ -179,10 +179,35 @@ export function startScan(box: ExitBox): void {
   });
 }
 
+/**
+ * Something else changed the allowance, such as a payment by the AI. An exit
+ * that is waiting for its own scan gets that one's answer first.
+ */
+export function lookAgain(box: ExitBox): void {
+  if (box.awaited > 0) box.lookAfter = true;
+  else startScan(box);
+}
+
 /** The discovery's answer. False when a newer scan took this one's place. */
 export async function scanNow(box: ExitBox, epoch: number): Promise<boolean> {
   box.memory.scanId += 1;
   const id = box.memory.scanId;
-  const [, applied] = await Promise.all([remember(box, id, epoch), discoverApply(box, id, epoch)]);
-  return applied;
+  box.awaited += 1;
+  try {
+    const [, applied] = await Promise.all([
+      remember(box, id, epoch),
+      discoverApply(box, id, epoch),
+    ]);
+    return applied;
+  } finally {
+    box.awaited -= 1;
+    lookNow(box, epoch);
+  }
+}
+
+/** The look asked for while an exit was waiting. */
+function lookNow(box: ExitBox, epoch: number): void {
+  if (box.awaited > 0 || !box.lookAfter) return;
+  box.lookAfter = false;
+  if (live(box, epoch)) startScan(box);
 }

@@ -4,17 +4,20 @@ import type { SwapRefusal } from './swap-state';
 /**
  * Every refusal as a key in the message files (under "Swap", or the check's
  * "CheckRefusal" and "SigningFailure"), with the figure it carries: fixed
- * words in the page's language, never a server's text.
+ * words in the page's language, never a server's text. Over the beta's
+ * limit, it is the sentence Send has too, with the value in rupees for the
+ * screen to format.
  */
 export type SwapWords =
   | { readonly namespace: 'Swap'; readonly key: string; readonly values?: Record<string, string> }
+  | { readonly namespace: 'Limits'; readonly key: 'over_cap'; readonly value: number }
   | { readonly namespace: 'CheckRefusal'; readonly key: string }
   | { readonly namespace: 'SigningFailure'; readonly key: string };
 
 function serverWords(refusal: Extract<SwapRefusal, { kind: 'server' }>): SwapWords {
   const { error, valueInr, maxSol, feePercent } = refusal.error;
   if (error === 'over_cap' && valueInr !== undefined) {
-    return { namespace: 'Swap', key: 'errors.over_cap', values: { valueInr } };
+    return { namespace: 'Limits', key: 'over_cap', value: Number(valueInr) };
   }
   if (error === 'sol_reserve') {
     return maxSol === undefined

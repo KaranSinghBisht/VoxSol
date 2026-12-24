@@ -82,15 +82,16 @@ function useSendForm(props: SendFormProps) {
   const [token, setToken] = useState<TokenSymbol>(filled?.token ?? 'USDC');
   const [value, setValue] = useState(filled?.amount.value ?? '');
   const [unit, setUnit] = useState<AmountUnit>(filled?.amount.unit ?? 'token');
-  const [problem, setProblem] = useState(false);
+  const [problem, setProblem] = useState<'contact' | 'amount' | null>(null);
   const units = unitsOffered(props.currency, token, props.pinnedUnit ?? null);
   const fields = { contact, token, value, unit };
   const submit = (event: { preventDefault: () => void }) => {
     event.preventDefault();
     const offered = units.includes(unit) ? unit : 'token';
     const choice = formChoice(props.contacts[contact], token, value, offered);
-    setProblem(choice === null);
     if (choice !== null) props.onSend(choice);
+    const missing = props.contacts[contact] === undefined ? 'contact' : 'amount';
+    setProblem(choice === null ? missing : null);
   };
   return {
     contact,
@@ -142,21 +143,24 @@ function ContactSelect({ form, contacts }: ContactSelectProps) {
   const t = useTranslations('Send');
   const missing = form.contact < 0;
   return (
-    <Select
-      id={useId()}
-      label={t('contactLabel')}
-      value={missing ? '' : String(form.contact)}
-      onChange={(next) => {
-        if (next !== '') form.setContact(Number(next));
-      }}
-    >
-      {missing && <option value="">{t('contactLabel')}</option>}
-      {contacts.map((each, index) => (
-        <option key={`${each.name} ${each.address}`} value={index}>
-          {each.name}
-        </option>
-      ))}
-    </Select>
+    <>
+      <Select
+        id={useId()}
+        label={t('contactLabel')}
+        value={missing ? '' : String(form.contact)}
+        onChange={(next) => {
+          if (next !== '') form.setContact(Number(next));
+        }}
+      >
+        {missing && <option value="">{t('contactLabel')}</option>}
+        {contacts.map((each, index) => (
+          <option key={`${each.name} ${each.address}`} value={index}>
+            {each.name}
+          </option>
+        ))}
+      </Select>
+      {missing && form.problem === 'contact' && <p role="alert">{t('contactProblem')}</p>}
+    </>
   );
 }
 
@@ -219,7 +223,7 @@ export function SendForm(props: SendFormProps) {
       <TokenSelect form={form} />
       <AmountField
         value={form.value}
-        problem={form.problem}
+        problem={form.problem === 'amount'}
         token={form.token}
         currencyOffered={form.units.length > 1}
         onChange={form.setValue}

@@ -9,6 +9,7 @@ import { readSignedPermit } from '../gate/permit';
 import { submitSpend } from '../gate/spend-submit';
 import type { SpendDeps } from '../gate/spend-types';
 import type { SentAllowance } from '../gate/types';
+import { rescanLanding } from '../setup/landing-view';
 import { claimAsk, markPaid, type PaidOutcome } from './offer-post';
 import type { SolPricePair } from './sol-amount';
 
@@ -147,6 +148,8 @@ export async function settleSignature(
   if (verdict === 'left') return 'left';
   if (verdict === 'confirmed') await finalHold(mark, sent.signature, signal);
   if (!signal.aborted) await removeRow(journal, sent.signature);
+  // The allowance's own card shows what is in it and what is left today.
+  rescanLanding();
   return verdict;
 }
 

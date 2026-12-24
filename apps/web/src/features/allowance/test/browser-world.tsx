@@ -74,6 +74,18 @@ function connect(node: LiteNode, rupees: Readonly<Rupees>): Asked[] {
   return server;
 }
 
+/** The clock's own functions, asked for by name each time, so a test may fake them later. */
+const timers = {
+  setTimeout: (work: () => void, ms?: number) => setTimeout(work, ms),
+  clearTimeout: (timer?: NodeJS.Timeout) => {
+    clearTimeout(timer);
+  },
+  setInterval: (work: () => void, ms?: number) => setInterval(work, ms),
+  clearInterval: (timer?: NodeJS.Timeout) => {
+    clearInterval(timer);
+  },
+};
+
 /** A window that remembers what the page stores, and hears what the browser tells it. */
 function pageWindow(): EventTarget & { readonly localStorage: Storage } {
   const kept = new Map<string, string>();
@@ -82,7 +94,7 @@ function pageWindow(): EventTarget & { readonly localStorage: Storage } {
     setItem: (key: string, value: string) => void kept.set(key, value),
     removeItem: (key: string) => void kept.delete(key),
   } as Storage;
-  return Object.assign(new EventTarget(), { localStorage });
+  return Object.assign(new EventTarget(), { localStorage }, timers);
 }
 
 /**

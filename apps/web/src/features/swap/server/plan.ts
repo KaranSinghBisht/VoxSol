@@ -11,6 +11,7 @@ import { buildSwapPreview } from '../swap-preview';
 import type { CheckedOrder } from './check';
 import { checkedOrder } from './checked-order';
 import type { PlanAnswer, SwapDraft, SwapServerDeps, SwapUser } from './deps';
+import { stillInFlight } from './open-swaps';
 import type { SwapSpec } from './order';
 import { checkFunds, screenWallet, valueSwap, walletFor, type ValuedSwap } from './plan-steps';
 import { swapRebuildJson } from './records';
@@ -89,7 +90,7 @@ async function before(
   const owner = walletFor(user, input.wallet);
   if (!owner.ok) return { ok: false, result: refuse(owner.error) };
   const height = await finalizedHeightOn(deps.chain, deps.log, 'swap_plan');
-  if (await deps.store.actionInFlight(user.id, height)) {
+  if (await stillInFlight(deps, { id: user.id, wallet: owner.wallet }, height)) {
     return { ok: false, result: refuse('action_in_flight') };
   }
   const screened = await screenWallet(deps, owner.wallet);

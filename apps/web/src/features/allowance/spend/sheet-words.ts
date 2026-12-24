@@ -1,5 +1,5 @@
 import type { Address } from '@solana/kit';
-import { tokenForMint } from '@voxsol/intents/tokens';
+import { tokenForMint, TOKENS } from '@voxsol/intents/tokens';
 import {
   describeBalanceDiff,
   type BalanceDiff,
@@ -9,6 +9,7 @@ import {
 } from '@voxsol/spoken-preview';
 import { ALLOWANCE_TOKENS } from '../constants';
 import type { PermitSummary } from '../gate/summary';
+import { rupeeWorth, type PriceBook } from '../prices';
 import { amountText } from './amount-text';
 
 export interface SpendPreview {
@@ -18,15 +19,17 @@ export interface SpendPreview {
 }
 
 /**
- * The simulation sentence. Values stay null: one price is not a quote,
- * and a missing price is not invented as zero.
+ * The simulation sentence, each amount with what it is worth "about" at the
+ * portfolio's prices. Nothing is decided by these: the limits are in tokens.
+ * An amount without a price says so.
  */
 export function spendPreview(
   summary: PermitSummary,
   counterparty: Counterparty,
   lang: Language,
+  prices: PriceBook | null,
 ): SpendPreview {
-  const diff = diffOf(summary, counterparty);
+  const diff = diffOf(summary, counterparty, prices);
   const text = spoken(diff, lang, 'text') ?? fallback(summary);
   const speech = spoken(diff, lang, 'speech') ?? text;
   return { text, speech, diff };
@@ -49,26 +52,35 @@ function fallback(summary: PermitSummary): string {
   return amountText(spend.amount, token.decimals, token.symbol);
 }
 
-function diffOf(summary: PermitSummary, counterparty: Counterparty): BalanceDiff {
-  const movements: TokenMovement[] = [];
-  for (const row of summary.observed.movements) {
-    pushMovement(movements, row.mint, row.leaves, 'out', counterparty);
-    pushMovement(movements, row.mint, row.arrives, 'in', counterparty);
-  }
-  return { movements, networkFee: { lamports: summary.feeLamports, value: null } };
+/**
+ * The preview reads what arrives as "at least". So a swap's output is its
+ * minimum, which the transaction holds to, and not what one simulation gave.
+ */
+function promised({ spend }: PermitSummary, mint: Address, arrives: bigint): bigint {
+  if (spend?.kind !== 'trade' || spend.outputMint !== mint) return arrives;
+  return arrives < spend.minimum ? arrives : spend.minimum;
 }
 
-function pushMovement(
-  movements: TokenMovement[],
-  mint: Address,
-  baseUnits: bigint,
-  direction: 'out' | 'in',
+function diffOf(
+  summary: PermitSummary,
   counterparty: Counterparty,
-): void {
-  if (baseUnits <= 0n || tokenForMint(mint) === null) return;
-  if (direction === 'out') {
-    movements.push({ direction, mint, baseUnits, value: null, counterparty });
-    return;
+  prices: PriceBook | null,
+): BalanceDiff {
+  const movements: TokenMovement[] = [];
+  const amount = (mint: Address, baseUnits: bigint) => ({
+    mint,
+    baseUnits,
+    value: rupeeWorth(mint, baseUnits, prices),
+  });
+  for (const { mint, leaves, arrives } of summary.observed.movements) {
+    if (tokenForMint(mint) === null) continue;
+    const sure = promised(summary, mint, arrives);
+    if (leaves > 0n) movements.push({ direction: 'out', ...amount(mint, leaves), counterparty });
+    if (sure > 0n) movements.push({ direction: 'in', ...amount(mint, sure) });
   }
-  movements.push({ direction, mint, baseUnits, value: null });
+  const lamports = summary.feeLamports;
+  return {
+    movements,
+    networkFee: { lamports, value: rupeeWorth(TOKENS.SOL.mint, lamports, prices) },
+  };
 }

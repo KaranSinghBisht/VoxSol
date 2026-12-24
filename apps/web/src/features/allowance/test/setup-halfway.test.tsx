@@ -19,7 +19,7 @@ import {
   type Newcomer,
 } from './setup-page';
 import { accountAt } from './spend-chain';
-import { fakeWaits, outlive } from './waits';
+import { fakeWaits, outlive, pressHeld, says } from './waits';
 
 const held = vi.hoisted(() => ({ signer: null as Signer | null }));
 vi.mock('@privy-io/react-auth', () => ({ getAccessToken: () => Promise.resolve('session-token') }));
@@ -101,16 +101,16 @@ describe('a setup that stops halfway', () => {
   it.each([
     ['the network dropped', true, NOTHING_MOVED],
     ['landed and failed', false, 'That did not go through. Only the network fee was paid.'],
-  ])('offers the way out after a second step that %s', async (_how, drops, says) => {
+  ])('offers the way out after a second step that %s', async (_how, drops, why) => {
     const page = await firstLanded();
     fakeWaits();
     if (drops) person.node.hold = true;
     else person.node.decide = () => false;
     await page.press('Approve');
     await page.until(() => person.node.sent.length === 2);
-    if (drops) await outlive(person.node, page, 400n);
-    await page.reads(HALFWAY);
-    expect(page.words()).toContain(says);
+    if (drops) person.node.pass(400n);
+    await says(page, HALFWAY);
+    expect(page.words()).toContain(why);
     person.node.hold = false;
     person.node.decide = null;
     await canMoveHome(page);
@@ -192,19 +192,16 @@ describe('a halfway setup after a reload', () => {
   it('waits for a step still on its way, then says where it stands', async () => {
     const page = await openSetup(person);
     await toFirstApproval(person, page);
-    person.node.hold = true;
-    await page.press('Approve');
-    await page.reads(SENT);
+    await pressHeld(person.node, page, 'Approve', SENT);
     await page.leave();
     expect((await journalNow()).status).toBe('ok');
     fakeWaits();
     const later = await openSetup(person);
-    await later.act(() => vi.advanceTimersByTimeAsync(2_000));
+    await outlive(person.node, later, 0n);
     expect(later.words()).toBe('');
     person.node.hold = false;
     person.node.land();
-    await outlive(person.node, later, 1n);
-    await later.reads(HALFWAY);
+    await says(later, HALFWAY);
     expect(await journalNow()).toEqual({ status: 'empty' });
   });
 });
@@ -239,19 +236,17 @@ describe('a way out that does not go through', () => {
     await page.reads(NOTHING_MOVED);
     person.passkey.given = () => Promise.resolve();
     fakeWaits();
-    person.node.hold = true;
-    await page.press('Move home');
-    await page.reads(SENT);
+    await pressHeld(person.node, page, 'Move home', SENT);
     expect(page.words()).not.toContain(NOTHING_MOVED);
     expect(page.button('Move home').off).toBe(true);
     const asked = person.passkey.asked;
     await page.press('Move home');
     expect(person.passkey.asked).toBe(asked);
-    await outlive(person.node, page, 400n);
-    await page.reads(NOTHING_MOVED);
+    person.node.pass(400n);
+    await says(page, NOTHING_MOVED);
     person.node.hold = false;
     await page.press('Move home');
-    await page.reads(HOME);
+    await says(page, HOME);
   });
 
   it('says only the fee was paid when it landed and failed', async () => {
@@ -268,8 +263,8 @@ describe('a way out that does not go through', () => {
     person.node.hold = true;
     await page.press('Move home');
     await page.until(() => person.node.sent.length === 2);
-    await outlive(person.node, page, 20_000n);
-    await page.reads('We could not tell whether that went through, so we looked again.');
+    person.node.pass(20_000n);
+    await says(page, 'We could not tell whether that went through, so we looked again.');
     expect(page.words()).not.toContain('did not go through');
   });
 

@@ -11,7 +11,13 @@ import { acknowledge, type SpendMachine } from './machine';
 import { begin, cancelSheet, lookInput, resume, sheetLocked, tap } from './offer-actions';
 import { createBag, type Bag, type OfferSets } from './offer-bag';
 import { buttonLook, type ButtonLook } from './offer-look';
-import { offerKey, offerView, type OfferModel, type Sentence } from './offer-model';
+import {
+  offerKey,
+  offerView,
+  type OfferModel,
+  type Sentence,
+  type SheetLabel,
+} from './offer-model';
 import type { OfferProps } from './offer-props';
 
 function holdingsOf(view: PortfolioView): Holdings | null {
@@ -120,7 +126,7 @@ function useSpendBag() {
   const [look, setLook] = useState<ButtonLook>({ kind: 'hidden' });
   const [settled, setSettled] = useState(false);
   const [opening, setOpening] = useState(false);
-  const [label, setLabel] = useState<string | null>(null);
+  const [label, setLabel] = useState<SheetLabel | null>(null);
   const rememberLook = useCallback((next: ButtonLook) => {
     setLook(next);
     setSettled(true);

@@ -92,6 +92,22 @@ export async function resumeSwaps(flow: SwapFlow): Promise<void> {
     flow.set(token, { phase: 'waiting', waiting: waitingOf(waiting, flow) });
 }
 
+/** After a new swap was refused because three actions already wait: shows one, as for sends. */
+export async function offerWaiting(flow: SwapFlow): Promise<void> {
+  const state = flow.state();
+  const refusal = state.phase === 'refused' ? state.refusal : null;
+  if (refusal?.kind !== 'server' || refusal.error.error !== 'too_many_pending') return;
+  const token = flow.step();
+  const answer = valueOf(await flow.deps.api.list());
+  if (!flow.isCurrent(token) || !answer.ok) return;
+  const waiting = answer.value.swaps.find(
+    ({ status, proposalId }) =>
+      status !== 'submitted' && unprovenSignature(flow, proposalId) === null,
+  );
+  if (waiting !== undefined)
+    flow.set(token, { phase: 'waiting', waiting: waitingOf(waiting, flow) });
+}
+
 /** The choice a waiting swap is reviewed as: its own pair and exact amount. */
 export function choiceOfWaiting(waiting: WaitingSwap): SwapChoice {
   const value = baseUnitsToDecimal(waiting.amount, TOKENS[waiting.from].decimals);

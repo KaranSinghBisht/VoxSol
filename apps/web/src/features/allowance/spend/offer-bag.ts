@@ -5,7 +5,7 @@ import { allowanceJournal, type Journal } from '../gate/journal';
 import type { SpendDeps } from '../gate/spend-types';
 import type { SpendMachine } from './machine';
 import type { ButtonLook } from './offer-look';
-import type { Sentence } from './offer-model';
+import type { Sentence, SheetLabel } from './offer-model';
 import type { PayOffer, TradeOffer } from './offer-props';
 import type { StoredAsk } from './offer-run';
 
@@ -58,7 +58,7 @@ export interface OfferSets {
   readonly machine: (next: SpendMachine | null) => void;
   readonly sentence: (next: Sentence | null) => void;
   readonly look: (next: ButtonLook) => void;
-  readonly label: (next: string | null) => void;
+  readonly label: (next: SheetLabel | null) => void;
 }
 
 export interface Armed {

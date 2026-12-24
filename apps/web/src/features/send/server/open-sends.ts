@@ -33,7 +33,7 @@ export function openSendOf(send: StoredSend, now: number): OpenSendJson | null {
 }
 
 /** Whether any of the user's sends is submitted and not yet final or failed. */
-export function inFlight(open: readonly StoredSend[]): boolean {
+function inFlight(open: readonly StoredSend[]): boolean {
   return open.some((send) => send.status === 'submitted');
 }
 
@@ -47,6 +47,7 @@ async function settleListed(
   deps: SendServerDeps,
   user: SendUser,
   open: readonly StoredSend[],
+  step: 'open_sends' | 'send_plan',
 ): Promise<void> {
   const submitted = open.filter((send) => send.status === 'submitted');
   for (const send of submitted.slice(0, MAX_SETTLED_PER_LIST)) {
@@ -55,9 +56,24 @@ async function settleListed(
       await settleSubmitted(deps, user.id, send, send.transactionSignature, user.wallet);
     } catch (error) {
       const cause: unknown = error instanceof ChainFault ? error.cause : error;
-      deps.log('send.settle_skipped', { step: 'open_sends', error: describeError(cause) });
+      deps.log('send.settle_skipped', { step, error: describeError(cause) });
     }
   }
+}
+
+/**
+ * Whether one of the user's sends is still on its way, for the plan of the
+ * next. A page asks for a send's status once its own reading of the chain
+ * is conclusive, and nothing follows if that one request is lost. So one the
+ * chain has already decided is settled here first: otherwise "sent, and
+ * final" on the screen would be answered with "still on its way" until the
+ * person leaves Send and comes back.
+ */
+export async function stillInFlight(deps: SendServerDeps, user: SendUser): Promise<boolean> {
+  const open = await deps.store.openSends(user.id);
+  if (!inFlight(open)) return false;
+  await settleListed(deps, user, open, 'send_plan');
+  return inFlight(await deps.store.openSends(user.id));
 }
 
 async function openSends(user: SendUser, deps: SendServerDeps): Promise<SendResult<OpenSendsJson>> {
@@ -67,7 +83,7 @@ async function openSends(user: SendUser, deps: SendServerDeps): Promise<SendResu
     .map((send) => openSendOf(send, now))
     .filter((send) => send !== null)
     .slice(0, MAX_OPEN_SENDS);
-  await settleListed(deps, user, open);
+  await settleListed(deps, user, open, 'open_sends');
   return answer({ sends });
 }
 

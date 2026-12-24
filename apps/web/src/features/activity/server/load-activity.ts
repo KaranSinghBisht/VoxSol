@@ -21,6 +21,7 @@ import {
   type LedgerItem,
   type MergeResult,
   type SourceBuffer,
+  type Verdict,
 } from './merge';
 import { accountsForPage, type OwnAccounts } from './own-accounts';
 
@@ -34,6 +35,8 @@ export interface ActivityStore {
     limit: number,
   ): Promise<LedgerEntry[]>;
   ledgerSignaturesAmong(signatures: readonly string[]): Promise<string[]>;
+  /** The wallet's signatures of the user's swaps that were posted and aren't recorded yet. */
+  submittedSwaps(): Promise<string[]>;
   sendRecipients(proposalIds: readonly string[]): Promise<SendRecipient[]>;
 }
 
@@ -68,7 +71,7 @@ async function ownAccounts(
 async function readLedger(
   store: ActivityStore,
   position: LedgerPosition,
-  own: Promise<OwnAccounts | null>,
+  own: OwnAccounts | null,
 ): Promise<SourceBuffer<LedgerItem>> {
   if (position === 'end') return { items: [], exhausted: true };
   const before =
@@ -80,7 +83,7 @@ async function readLedger(
   const recipients = new Map(
     (await store.sendRecipients(sends)).map((each) => [each.proposalId, each.recipientAddress]),
   );
-  const allowances = new Set<string>((await own)?.allowances.map(({ wallet }) => wallet));
+  const allowances = new Set<string>(own?.allowances.map(({ wallet }) => wallet));
   return {
     items: entries.map((entry) => ledgerItemOf(entry, recipients, allowances)),
     exhausted: entries.length < PAGE_LIMIT,
@@ -107,9 +110,23 @@ async function readChain(own: OwnAccounts | null, cursor: ListingCursor, deps: L
     return null;
   }
   const infos = signaturesByAge(buffers);
+  // The swaps first: one recorded between the two reads is then in the ledger's answer.
+  const swaps = new Set(await deps.store.submittedSwaps());
   const inLedger = new Set(await deps.store.ledgerSignaturesAmong(infos.map((i) => i.signature)));
-  const read = await readVerdicts(deps.chain, deps.caches, infos, { own, inLedger });
+  const read = await readVerdicts(deps.chain, deps.caches, infos, { own, inLedger, swaps });
   return { buffers, ...read } satisfies ChainPart;
+}
+
+/** The chain's verdicts, less what this page of the ledger lists: a swap recorded meanwhile shows once. */
+function besideLedger(
+  verdicts: ReadonlyMap<string, Verdict>,
+  ledger: SourceBuffer<LedgerItem>,
+): ReadonlyMap<string, Verdict> {
+  const listed = ledger.items.map(({ entry }): [string, Verdict] => [
+    entry.signature,
+    { kind: 'skip', reason: 'ledger' },
+  ]);
+  return new Map([...verdicts, ...listed]);
 }
 
 function chainStateOf(
@@ -123,24 +140,25 @@ function chainStateOf(
   return merged.stoppedUnread && part.failed ? 'incomplete' : 'ok';
 }
 
-/** One page of the user's activity, from `start` on. */
+/**
+ * One page of the user's activity, from `start` on. The ledger is read
+ * after the chain: a swap the server records in between is then in one of
+ * the two, where the other order could leave it out of both.
+ */
 export async function loadActivity(
   wallet: Address,
   start: ListingCursor,
   deps: LoadDeps,
 ): Promise<ActivityResponse> {
-  const looking = ownAccounts(wallet, start, deps);
-  const [own, ledger, part] = await Promise.all([
-    looking,
-    readLedger(deps.store, start.ledger, looking),
-    looking.then((accounts) => readChain(accounts, start, deps)),
-  ]);
+  const own = await ownAccounts(wallet, start, deps);
+  const part = await readChain(own, start, deps);
+  const ledger = await readLedger(deps.store, start.ledger, own);
   const cursor = { ...start, allowances: own?.allowances.map(({ n }) => n) ?? null };
   const merged = mergeActivity({
     cursor,
     ledger,
     chain: part?.buffers ?? null,
-    verdicts: part?.verdicts ?? new Map(),
+    verdicts: besideLedger(part?.verdicts ?? new Map(), ledger),
     limit: PAGE_LIMIT,
   });
   return {

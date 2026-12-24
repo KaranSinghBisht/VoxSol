@@ -2,18 +2,15 @@
 
 import { usePrivy } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
-import { useEffect, useId } from 'react';
+import { useId } from 'react';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
 import { useSessionReports } from '@/features/auth/session-reports';
 import { ON_FIELD, SECONDARY_BUTTON } from '@/ui/styles';
 import { VoiceLine } from '@/ui/voice-line';
 import { CurrencySelect } from './currency-select';
 import { HoldingsView, TokenList } from './holdings-view';
-import { publishPortfolio, snapshotOf } from './loaded-holdings';
-import { askAfterMoves } from './money-moved';
 import type { PortfolioProblem, PortfolioView } from './portfolio-view';
-import { useCurrency } from './use-currency';
-import { usePortfolio } from './use-portfolio';
+import { useSharedPortfolio } from './shared-portfolio';
 
 /**
  * The signed-in user's balances, valued in the currency they choose. Renders
@@ -34,18 +31,7 @@ export function PortfolioCard() {
 function Portfolio({ userId, address }: { readonly userId: string; readonly address: string }) {
   const t = useTranslations('Portfolio');
   const titleId = useId();
-  const [currency, setCurrency] = useCurrency();
-  const { view, refresh } = usePortfolio(userId, address, currency);
-  useEffect(() => askAfterMoves(refresh), [refresh]);
-  useEffect(() => {
-    publishPortfolio(snapshotOf(view));
-  }, [view]);
-  useEffect(
-    () => () => {
-      publishPortfolio({ status: 'pending' });
-    },
-    [],
-  );
+  const { view, refresh, currency, setCurrency } = useSharedPortfolio(userId, address);
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-3">

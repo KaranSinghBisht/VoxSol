@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import en from '../../../../messages/en.json';
 import hi from '../../../../messages/hi.json';
 import { SECTIONS } from '@/features/auth/section-switch';
-import { statusKey, type StatusKey } from '../activity-format';
+import { statusKey, titleKey, type StatusKey, type TitleKey } from '../activity-format';
 import { ENTRY_KINDS, ENTRY_STATUSES, FAILURE_KINDS, type ActivityEntry } from '../contract';
 import { send } from './entries';
 
@@ -18,14 +18,13 @@ function keysOf(node: unknown, prefix = ''): string[] {
   );
 }
 
-function everyStatus(): StatusKey[] {
-  const entries: ActivityEntry[] = ENTRY_KINDS.flatMap((kind) =>
-    ENTRY_STATUSES.flatMap((status) =>
-      [...FAILURE_KINDS, null].map((failure) => send({ kind, status, failure })),
-    ),
-  );
-  return [...new Set(entries.map(statusKey))];
-}
+const EVERY_ENTRY: ActivityEntry[] = ENTRY_KINDS.flatMap((kind) =>
+  ENTRY_STATUSES.flatMap((status) =>
+    [...FAILURE_KINDS, null].map((failure) => send({ kind, status, failure })),
+  ),
+);
+const everyStatus = (): StatusKey[] => [...new Set(EVERY_ENTRY.map(statusKey))];
+const everyTitle = (): TitleKey[] => [...new Set(EVERY_ENTRY.map(titleKey))];
 
 describe('Activity’s words', () => {
   it('exist in English and Hindi with the same keys, and no em dash', () => {
@@ -43,7 +42,7 @@ describe('Activity’s words', () => {
     'have a sentence for every kind and status (%s)',
     (locale) => {
       const t = createTranslator({ locale, messages: CATALOGS[locale], namespace: 'Activity' });
-      for (const kind of ENTRY_KINDS) expect(t(`kind.${kind}`)).not.toBe(`Activity.kind.${kind}`);
+      for (const key of everyTitle()) expect(t(`kind.${key}`)).not.toContain('Activity.');
       for (const key of everyStatus()) expect(t(`status.${key}`)).not.toContain('Activity.');
     },
   );
