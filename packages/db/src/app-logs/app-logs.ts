@@ -7,6 +7,12 @@ import { parseInput, parseRow, StorableText } from '../schemas.ts';
 /** How long app logs are kept. The plan's rule, and the database function's. */
 export const APP_LOG_RETENTION_DAYS = 180;
 
+/** The most fields one line may carry. */
+export const MAX_APP_LOG_FIELDS = 32;
+
+/** The most bytes they may take as the table counts them: its own check (migration 0007). */
+export const MAX_APP_LOG_BYTES = 4096;
+
 /** Looks like a JSON Web Token: a session token must never reach a log. */
 const JWT_LIKE = /eyJ[A-Za-z0-9_-]{8,}/;
 
@@ -31,7 +37,7 @@ const NewAppLog = z.strictObject({
     .regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$/),
   fields: z
     .record(z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/), FieldValue)
-    .refine((fields) => Object.keys(fields).length <= 16)
+    .refine((fields) => Object.keys(fields).length <= MAX_APP_LOG_FIELDS)
     .default({}),
 });
 

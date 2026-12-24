@@ -74,4 +74,19 @@ describe('sizing totals under one cap', () => {
     const odd = [{ ...TOKENS[1], decimals: 19 } as BudgetToken];
     expect(() => sizeTotals({ capMinor: CAP, headroomBps: 0, tokens: odd })).toThrow(RangeError);
   });
+
+  it('takes the smallest honest values, and refuses the ones just past them', () => {
+    const token: BudgetToken = { mint: USDC, decimals: 0, priceMinor: 1n, shareBps: 10_000 };
+    const total = (change: Partial<BudgetToken>, capMinor = 100n, headroomBps = 0) =>
+      sizeTotals({ capMinor, headroomBps, tokens: [{ ...token, ...change }] })[0]?.total;
+    // A token with no decimals at one paisa each: a cap of 100 paise buys 100.
+    expect(total({})).toBe(100n);
+    expect(total({}, 0n)).toBe(0n);
+    expect(total({ shareBps: 0 })).toBe(0n);
+    expect(() => total({}, -1n)).toThrow(RangeError);
+    expect(() => total({}, 100n, -1)).toThrow(RangeError);
+    expect(() => total({ priceMinor: -1n })).toThrow(RangeError);
+    expect(() => total({ shareBps: -1 })).toThrow(RangeError);
+    expect(() => total({ decimals: -1 })).toThrow(RangeError);
+  });
 });

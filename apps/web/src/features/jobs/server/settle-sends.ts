@@ -47,8 +47,10 @@ const LIVE: SettleSendsDeps = {
  * once the server's RPC proves it, each with its ledger and audit entries
  * in one transaction under the proposal's lock. At most SETTLE_PER_RUN,
  * none started past SETTLE_BUDGET_MS. A send the RPC can't read is left
- * for the next run and counted in one log line; a database failure
- * throws. Returns how many were settled.
+ * for the next run and counted in one log line. One the database won't
+ * settle never holds up those behind it: they are settled first, and then
+ * its failure is thrown, so the run still says it failed. Returns how many
+ * were settled.
  */
 export async function settleSends(
   db: Db,
@@ -59,6 +61,7 @@ export async function settleSends(
   const chain = deps.chain(env, deps.log);
   let settled = 0;
   let unreadable = 0;
+  const failures: unknown[] = [];
   for (const { userId, proposal } of await deps.list(db, SETTLE_PER_RUN)) {
     if (deps.elapsed() - started > SETTLE_BUDGET_MS) break;
     const send = readStoredSend(proposal);
@@ -73,10 +76,14 @@ export async function settleSends(
       );
       if (now.status !== 'submitted') settled += 1;
     } catch (error) {
-      if (!(error instanceof ChainFault)) throw error;
-      unreadable += 1;
+      if (error instanceof ChainFault) unreadable += 1;
+      else failures.push(error);
     }
   }
   if (unreadable > 0) deps.log('jobs.settle_unreadable', { unreadable });
+  if (failures.length > 0) {
+    deps.log('jobs.settle_failed', { failed: failures.length, settled });
+    throw failures[0];
+  }
   return settled;
 }

@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { browserStorage } from '@/ui/browser-storage';
 import type { ConsentAccountProps } from './consent-account';
 import {
   sessionRequestMemory,
@@ -53,14 +54,16 @@ function pendingOnServer(): Found {
   return PENDING;
 }
 
+/** Without storage the fragment alone holds the request, for this page only. */
+const NOT_KEPT: RequestMemory = {
+  read: () => null,
+  write: () => undefined,
+  clear: () => undefined,
+};
+
 function findRequest(): Found {
-  let memory: RequestMemory;
-  try {
-    memory = sessionRequestMemory(window.sessionStorage);
-  } catch {
-    // Storage blocked: the fragment alone, for this page only.
-    memory = { read: () => null, write: () => undefined, clear: () => undefined };
-  }
+  const storage = browserStorage('sessionStorage');
+  const memory = storage === null ? NOT_KEPT : sessionRequestMemory(storage);
   const request = takeRequest(window.location.hash, memory);
   if (window.location.hash !== '') {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);

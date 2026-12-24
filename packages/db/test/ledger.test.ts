@@ -144,6 +144,7 @@ describe('recordLedgerEntry', () => {
     const bad: unknown[] = [
       { ...good, movements: [] },
       { ...good, status: 'finalized' },
+      { ...good, finalizedSlot: '312345678' },
       { ...good, kind: 'receive' },
       { ...good, valuation: null },
       { ...good, movements: [{ ...out, amount: 1.5 }, into] },
@@ -205,6 +206,30 @@ describe('a failed entry', () => {
     await recordLedgerEntry(database.app, user.id, swapEntry('lost', null));
     const lost = await markLedgerFailed(database.app, user.id, signature('lost'), null);
     expect([lost.status, lost.finalizedSlot, lost.feeLamports]).toEqual(['failed', null, '0']);
+  });
+
+  it('may be written as failed at once, as a swap is: with its slot and fee if it landed', async () => {
+    const user = await newUser(database.app);
+    const failed = { ...swapEntry('failed-at-once', null), status: 'failed' as const };
+    const landed = await recordLedgerEntry(database.app, user.id, {
+      ...failed,
+      finalizedSlot: '777',
+    });
+    expect([landed.entry.status, landed.entry.finalizedSlot, landed.entry.feeLamports]).toEqual([
+      'failed',
+      '777',
+      '5000',
+    ]);
+    const lost = await recordLedgerEntry(database.app, user.id, {
+      ...failed,
+      signature: signature('never-landed'),
+      feeLamports: '0',
+    });
+    expect([lost.entry.status, lost.entry.finalizedSlot, lost.entry.feeLamports]).toEqual([
+      'failed',
+      null,
+      '0',
+    ]);
   });
 
   it('lets the app change the fee only to 0, on the move to failed', async () => {

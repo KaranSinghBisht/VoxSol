@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { pruneAppLogs, writeAppLog, writeAppLogs } from '../src/app-logs/app-logs.ts';
+import {
+  MAX_APP_LOG_BYTES,
+  MAX_APP_LOG_FIELDS,
+  pruneAppLogs,
+  writeAppLog,
+  writeAppLogs,
+} from '../src/app-logs/app-logs.ts';
 import { ageAppLogs } from './support/ageing.ts';
 import { startTestDatabase, type TestDatabase } from './support/database.ts';
 import { address, expectDbError, signature } from './support/fixtures.ts';
@@ -52,6 +58,33 @@ describe('writeAppLog', () => {
     for (const line of bad) {
       await expectDbError(writeAppLog(database.app, line as never), 'invalid_input');
     }
+  });
+
+  it('takes the most fields a line may carry, and refuses one more', async () => {
+    const line = (count: number) => ({
+      level: 'info' as const,
+      event: 'jobs.housekeeping',
+      fields: Object.fromEntries(Array.from({ length: count }, (_, i) => [`f${String(i)}`, i])),
+    });
+    await writeAppLog(database.app, line(MAX_APP_LOG_FIELDS));
+    await expectDbError(writeAppLog(database.app, line(MAX_APP_LOG_FIELDS + 1)), 'invalid_input');
+  });
+
+  it('is refused by the table one byte past what a line may take', async () => {
+    // 25 fields named f00 to f24: `"f00": "…", ` is 9 bytes around its text and 2 after it.
+    const line = (total: number) => {
+      const names = Array.from({ length: 25 }, (_, i) => `f${String(i).padStart(2, '0')}`);
+      const texts = total - 2 - names.length * 9 - (names.length - 1) * 2;
+      const each = Math.floor(texts / names.length);
+      const extra = texts - each * names.length;
+      return Object.fromEntries(
+        names.map((name, i) => [name, '-'.repeat(each + (i < extra ? 1 : 0))]),
+      );
+    };
+    const write = (total: number) =>
+      writeAppLog(database.app, { level: 'info', event: 'log.width', fields: line(total) });
+    await write(MAX_APP_LOG_BYTES);
+    await expectDbError(write(MAX_APP_LOG_BYTES + 1), 'invalid_input');
   });
 
   it('can not be read back, deleted, or backdated by the app', async () => {

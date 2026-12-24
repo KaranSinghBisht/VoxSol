@@ -15,6 +15,8 @@ import {
 } from '@/features/chain/server/server-chain';
 import { ServerRpcError, type ServerRpcOptions } from '@/features/chain/server/server-rpc';
 import { readPortfolioKeys } from '@/features/portfolio/server/env';
+import { describeError } from '@/observability/error-detail';
+import { logServerError } from '@/observability/server-log';
 import { provePaidAsk } from './landed-read';
 
 function rpcOf(env: EnvSource, signal?: AbortSignal): ServerRpcOptions | null {
@@ -48,25 +50,39 @@ async function counted(db: Db, row: UnpaidClaim, reason: ReleaseReason): Promise
   return released === 'released' ? 1 : 0;
 }
 
+interface SettledRows {
+  readonly count: number;
+  /** What the claims that could not be settled threw: each is left as it was. */
+  readonly failures: readonly unknown[];
+}
+
+/** One claim that can't be settled, for whatever reason, never stops the ones behind it. */
 async function settleRows(
   db: Db,
   rows: readonly UnpaidClaim[],
   options: ServerRpcOptions,
   finished: () => boolean = () => false,
-): Promise<number> {
+): Promise<SettledRows> {
   const chain = createServerChain(options);
+  const failures: unknown[] = [];
   let count = 0;
   for (const row of rows) {
     if (finished()) break;
-    count += await oneClaim(db, row, chain, options);
+    try {
+      count += await oneClaim(db, row, chain, options);
+    } catch (error) {
+      failures.push(error);
+    }
   }
-  return count;
+  return { count, failures };
 }
 
 /**
  * Proves or releases this user's unpaid claims. No Helius key means nothing
  * is asked of the chain and nothing is read. One signature that the node
  * cannot answer is skipped. A finalized success that does not match stays claimed.
+ * One the database won't settle is logged and left to the daily job: it never
+ * takes the inbox, or Claude's list, away from the user.
  */
 export async function settleUserClaims(
   db: Db,
@@ -76,7 +92,12 @@ export async function settleUserClaims(
 ): Promise<number> {
   const options = rpcOf(env, signal);
   if (options === null) return 0;
-  return settleRows(db, await listUnpaidAllowanceClaims(db, userId), options);
+  const rows = await listUnpaidAllowanceClaims(db, userId);
+  const { count, failures } = await settleRows(db, rows, options);
+  for (const error of failures) {
+    logServerError('allowance.settle_skipped', { error: describeError(error) });
+  }
+  return count;
 }
 
 /**
@@ -91,7 +112,10 @@ export async function settleUserClaims(
  */
 export const CLAIMS_BUDGET_MS = 40_000;
 
-/** The same pass for every user, from the daily job. */
+/**
+ * The same pass for every user, from the daily job. A claim the database
+ * won't settle is thrown only after the ones behind it, so the job alerts.
+ */
 export async function settleAllClaims(
   db: Db,
   env: EnvSource,
@@ -101,5 +125,8 @@ export async function settleAllClaims(
   if (options === null) return 0;
   const started = elapsed();
   const rows = await listEveryUnpaidAllowanceClaim(db);
-  return settleRows(db, rows, options, () => elapsed() - started > CLAIMS_BUDGET_MS);
+  const finished = () => elapsed() - started > CLAIMS_BUDGET_MS;
+  const { count, failures } = await settleRows(db, rows, options, finished);
+  if (failures.length > 0) throw failures[0];
+  return count;
 }

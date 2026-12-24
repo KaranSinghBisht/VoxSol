@@ -1,6 +1,6 @@
 import { getBase58Decoder, getBase64Encoder, getTransactionDecoder } from '@solana/kit';
 import { TOKENS } from '@voxsol/intents/tokens';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { planSwap } from '../server/plan';
 import { requoteSwap } from '../server/requote';
 import { submitSwap } from '../server/submit';
@@ -143,13 +143,19 @@ describe('submitSwap refuses, and hands nothing over', () => {
     expect(world.jupiter.executed).toEqual([]);
   });
 
-  it('a transaction whose life has run short', async () => {
+  it('a transaction with ten blocks of life left or fewer, and takes one with eleven', async () => {
     const { world, plan, signed } = await planned();
-    world.chain.base.heights.confirmed = 1_000_145n;
+    // Its life ends at block 1,000,150, by Jupiter's word and the server's own.
+    world.chain.base.heights.confirmed = 1_000_140n;
     expect(await submit(world, plan.proposalId, signed)).toEqual({
       ok: false,
       body: { error: 'blockhash_expired' },
     });
+    expect(world.jupiter.executed).toEqual([]);
+    world.chain.base.heights.confirmed = 1_000_139n;
+    const result = await submit(world, plan.proposalId, signed);
+    expect(result.ok && result.value.status).toBe('submitted');
+    expect(world.jupiter.executed).toHaveLength(1);
   });
 
   it('refuses when Jupiter’s own last valid height is already inside the margin', async () => {
@@ -235,6 +241,34 @@ describe('submitSwap refuses, and hands nothing over', () => {
     expect(await submit(world, plan.proposalId, signed)).toEqual({
       ok: false,
       body: { error: 'expired' },
+    });
+  });
+
+  it('a proposal called off, or one whose ten minutes end while it is claimed', async () => {
+    const { world, plan, signed } = await planned();
+    vi.spyOn(world.store, 'claim').mockResolvedValueOnce({ outcome: 'expired' });
+    expect(await submit(world, plan.proposalId, signed)).toEqual({
+      ok: false,
+      body: { error: 'expired' },
+    });
+    await world.store.cancel(world.user.id, plan.proposalId);
+    expect(await submit(world, plan.proposalId, signed)).toEqual({
+      ok: false,
+      body: { error: 'not_pending' },
+    });
+    expect(world.jupiter.executed).toEqual([]);
+  });
+
+  it('one the database wouldn’t claim, and logs why nothing was sent', async () => {
+    const { world, plan, signed } = await planned();
+    vi.spyOn(world.store, 'claim').mockRejectedValueOnce(new Error('connection lost'));
+    expect(await submit(world, plan.proposalId, signed)).toEqual({
+      ok: false,
+      body: { error: 'unavailable' },
+    });
+    expect(world.jupiter.executed).toEqual([]);
+    expect(world.logs.find((line) => line.event === 'swap.execute_not_sent')?.fields).toEqual({
+      code: 'claim_failed',
     });
   });
 });

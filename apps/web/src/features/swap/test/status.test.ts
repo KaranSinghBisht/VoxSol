@@ -1,6 +1,6 @@
 import { getBase58Decoder, getBase64Encoder, getTransactionDecoder } from '@solana/kit';
 import { TOKENS } from '@voxsol/intents/tokens';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { takeBalanceRefresh } from '@/features/portfolio/server/balance-refresh';
 import { listOpenSwaps } from '../server/open-swaps';
 import { planSwap } from '../server/plan';
@@ -239,6 +239,21 @@ describe('swapStatus settles a submitted swap only on the chain’s word', () =>
     expect(second.ok && second.value).toMatchObject({ failure: 'expired_unlanded' });
     expect(read).toHaveLength(21);
     expect(new Set(read).size).toBe(21);
+    expect(world.logs.filter((line) => line.event === 'swap.search_continues')).toEqual([
+      { event: 'swap.search_continues', fields: { examined: 20, stuck: false } },
+    ]);
+  });
+
+  it('reads nothing at the slot its life had already ended by', async () => {
+    const { world, id } = await submitted({ payer: 'jupiter' });
+    world.chain.base.heights.finalized = 1_000_300n;
+    const { slot } = await world.chain.finalizedPoint();
+    await strangersInto(world, swapWireOf(world), 1, { slot, blockTime: null });
+    const read = vi.fn(() => Promise.resolve(null));
+    world.chain.finalizedTransaction = read;
+    const result = await status(world, id);
+    expect(result.ok && result.value).toMatchObject({ failure: 'expired_unlanded' });
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('never passes a transaction in the window it couldn’t read: it waits there', async () => {
@@ -254,6 +269,10 @@ describe('swapStatus settles a submitted swap only on the chain’s word', () =>
       upperSlot: 401_000_300n,
       examined: 0,
       before: null,
+    });
+    expect(world.logs.at(-1)).toEqual({
+      event: 'swap.search_continues',
+      fields: { examined: 0, stuck: true },
     });
     if (kept === undefined || only === undefined) throw new Error('setup');
     world.chain.transactions.set(only.signature, kept);
@@ -346,6 +365,15 @@ describe('swapStatus settles a submitted swap only on the chain’s word', () =>
     const at = { slot: 401_000_100n, blockTime: null };
     await strangersInto(world, swapWireOf(world), 1, { ...at, version: 2n });
     world.chain.base.heights.finalized = 1_000_300n;
+    expect(await status(world, id)).toEqual({ ok: false, body: { error: 'chain_unavailable' } });
+    expect(world.store.proposals.get(id)?.status).toBe('submitted');
+  });
+
+  it('never takes another version for the wallet’s own swap, whatever its ID says', async () => {
+    const { world, id, signed } = await submitted();
+    const own = signatureAt(signed, 0);
+    world.chain.base.landed.set(own, { state: 'finalized', slot: 401_000_100n, failed: false });
+    world.chain.answers.set(own, { ...(await landedOf(world, signed)), version: 1n });
     expect(await status(world, id)).toEqual({ ok: false, body: { error: 'chain_unavailable' } });
     expect(world.store.proposals.get(id)?.status).toBe('submitted');
   });

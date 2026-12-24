@@ -46,6 +46,15 @@ describe('the canonical form of an address book', () => {
     expect(addressBookText(book)?.split('\n')[0]).toBe(`Ravi ${privateUse}\t${addressOf(2)}`);
   });
 
+  it('sorts by the first byte that differs, wherever it is, and a shorter name first', () => {
+    const names = ['Aab', 'Aba', 'Aa', 'A', 'Ab', 'Aaa'];
+    const book = names.map((name) => ({ name, address: addressOf(1) }));
+    const sorted = addressBookText(book)
+      ?.split('\n')
+      .map((line) => line.split('\t')[0]);
+    expect(sorted).toEqual(['A', 'Aa', 'Aaa', 'Aab', 'Ab', 'Aba']);
+  });
+
   it('is the empty string for an empty book', () => {
     expect(addressBookText([])).toBe('');
   });
@@ -70,6 +79,7 @@ describe('the frozen book-name rule', () => {
     ['an emoji', `Mom ${String.fromCodePoint(0x1f600)}`],
     ['a name an older rule allowed and today’s refuses', 'Papa जी'],
     ['an invisible filler, which the add rule now refuses', 'Mum\u3164my'],
+    ['a no-break space, the first character after the controls', 'Mum\u00A0my'],
     ['128 code units', 'x'.repeat(128)],
   ])('accepts %s, so such a contact can always be removed', (_case, name) => {
     expect(isBookName(name)).toBe(true);
@@ -82,6 +92,8 @@ describe('the frozen book-name rule', () => {
     ['a space at the end', 'Mummy '],
     ['a tab', 'Mum\tmy'],
     ['NEL', 'Mum\u0085my'],
+    ['the last C1 control', 'Mum\u009Fmy'],
+    ['a control right after an emoji', `${String.fromCodePoint(0x1f600)}\u0007my`],
     ['a line separator', 'Mum\u2028my'],
     ['a lone surrogate', 'Mum\uD800'],
     ['U+FFFD', 'Mum\uFFFD'],

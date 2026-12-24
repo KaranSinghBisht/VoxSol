@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type * as VoxsolDb from '@voxsol/db';
 import type { Db } from '@voxsol/db';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerRpcError } from '@/features/chain/server/server-rpc';
@@ -11,7 +12,8 @@ const prove = vi.hoisted(() => vi.fn());
 const createServerChain = vi.hoisted(() => vi.fn());
 const readPortfolioKeys = vi.hoisted(() => vi.fn());
 
-vi.mock('@voxsol/db', () => ({
+vi.mock('@voxsol/db', async (load) => ({
+  ...(await load<typeof VoxsolDb>()),
   listUnpaidAllowanceClaims: listUnpaid,
   listEveryUnpaidAllowanceClaim: listEvery,
   releaseAllowanceClaim: release,
@@ -145,6 +147,28 @@ describe('settling unpaid claims', () => {
     });
     await settleAllClaims(DB, { HELIUS_API_KEY: 'k' }, () => now);
     expect(reads).toBe(2);
+  });
+
+  it('settles the claims behind one the database won’t settle, for the user and in the daily job', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    readPortfolioKeys.mockReturnValue(KEYS);
+    status('not_found');
+    const behind = { userId: 'user', signature: 'behind' };
+    listUnpaid.mockResolvedValue([ROW, behind]);
+    listEvery.mockResolvedValue([ROW, behind]);
+    const broken = new Error('no such claim');
+    release.mockImplementation((_db, _user, signature) =>
+      signature === ROW.signature ? Promise.reject(broken) : Promise.resolve('released'),
+    );
+    expect(await settleUserClaims(DB, 'user', { HELIUS_API_KEY: 'k' })).toBe(1);
+    expect(release).toHaveBeenLastCalledWith(DB, 'user', 'behind', 'absent');
+    expect(said).toHaveBeenCalledTimes(1);
+    expect(said.mock.calls[0]?.join(' ')).toContain('allowance.settle_skipped');
+
+    release.mockClear();
+    await expect(settleAllClaims(DB, { HELIUS_API_KEY: 'k' })).rejects.toBe(broken);
+    expect(release).toHaveBeenLastCalledWith(DB, 'user', 'behind', 'absent');
+    said.mockRestore();
   });
 
   it('skips a signature the node cannot answer', async () => {

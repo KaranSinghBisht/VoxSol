@@ -166,8 +166,20 @@ describe('containsHiddenAddress: separators and invisible marks', () => {
     expect(containsHiddenAddress(`Mom ${split(ADDRESS, '.')} ji`)).toBe(true);
   });
 
-  it('finds the system program, which is all ones', () => {
+  it.each([
+    ['1 and then zeros', '4uQeVj5tqViQh7yWWGStvkEG1Zmhx6uasJtWCJziofM'],
+    ['0, 1 and then zeros', '1tJ93RwaVfE1PEMxd5rpZZuPtLCwbEaDCrNBhAy8Cw'],
+    ['nothing but 255', 'JEKNVnkbo3jma5nREBBJCDoXFVeKkD56V3xKrvRmWxFG'],
+  ])('finds an address at the edge of what 32 bytes hold: %s', (_label, address) => {
+    expect(decodeBase58(address)).toHaveLength(32);
+    expect(containsHiddenAddress(address)).toBe(true);
+    expect(containsHiddenAddress(`Mom ${split(address, '.')} ji`)).toBe(true);
+  });
+
+  it('finds the system program, which is all ones, also glued to other letters', () => {
     expect(containsHiddenAddress(SYSTEM_PROGRAM)).toBe(true);
+    expect(containsHiddenAddress(`Mom${SYSTEM_PROGRAM}`)).toBe(true);
+    expect(containsHiddenAddress(`Mom${SYSTEM_PROGRAM}ji`)).toBe(true);
   });
 
   it('finds a fullwidth address, folded by NFKC', () => {
@@ -190,6 +202,10 @@ describe('containsHiddenAddress: real names', () => {
     'Mom ❤️',
   ])('passes %s', (name) => {
     expect(containsHiddenAddress(name)).toBe(false);
+  });
+
+  it('passes a run of 42 letters: too short a number for an address', () => {
+    expect(containsHiddenAddress('z'.repeat(42))).toBe(false);
   });
 
   it('passes base58 that does not decode to 32 bytes', () => {

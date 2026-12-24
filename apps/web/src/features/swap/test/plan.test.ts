@@ -1,10 +1,10 @@
 import type { Blockhash } from '@solana/kit';
 import { TOKENS } from '@voxsol/intents/tokens';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { bytesAddress } from '@/features/send/test/chain-fixtures';
 import { SWAP_FEE_CEILING } from '../bounds';
 import { planSwap } from '../server/plan';
-import { requoteSwap } from '../server/requote';
+import { MAX_ISSUED_PER_SWAP, requoteSwap } from '../server/requote';
 import { MINIMUM, priorityFee, PROMISED, QUOTED, swapWire, type SwapShape } from './swap-fixtures';
 import { makeSwapWorld, swapRequest, type SwapWorld } from './swap-world';
 
@@ -42,6 +42,17 @@ describe('planSwap: a quote from Jupiter, checked and stored', () => {
     // The server's own bound: its newest blockhash's life plus a margin, above Jupiter's word.
     expect(issued?.lastValidBlockHeight).toBe(1_000_000n + 150n + 75n);
     expect(value.lastValidBlockHeight).toBe('1000225');
+  });
+
+  it('states Jupiter’s fee: its mint, its rate and what it comes to', async () => {
+    const world = await makeSwapWorld({ feeBps: 20, platformFeeBps: 20 });
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    if (!result.ok) throw new Error(result.body.error);
+    expect(result.value.facts.routingFee).toEqual({
+      mint: TOKENS.USDC.mint,
+      bps: '20',
+      amount: '20000',
+    });
   });
 
   it('says a gasless order is paid by Jupiter, and the wallet pays no network fee', async () => {
@@ -161,6 +172,8 @@ describe('planSwap refuses', () => {
       ok: false,
       body: { error: 'own_wallet_blocked' },
     });
+    expect(world.logs.map((line) => line.event)).toEqual(['swap.screening_refused']);
+    expect(JSON.stringify(world.logs)).not.toContain(world.wallet.address);
     const blind = await makeSwapWorld();
     blind.sanctions = { ok: false, reason: 'no_list' };
     expect(await planSwap(blind.user, swapRequest(blind), blind.deps)).toEqual({
@@ -220,6 +233,41 @@ describe('planSwap refuses', () => {
     expect(thin.jupiter.requestIds).toEqual([]);
   });
 
+  it('a wallet with nothing in it, or a token account with nothing in it', async () => {
+    const world = await makeSwapWorld();
+    const { before } = world.scenario;
+    (before as Map<string, unknown>).clear();
+    expect(await planSwap(world.user, swapRequest(world), world.deps)).toEqual({
+      ok: false,
+      body: { error: 'insufficient_balance' },
+    });
+    const sol = {
+      ...swapRequest(world),
+      intent: {
+        type: 'swap' as const,
+        from: 'SOL' as const,
+        to: 'USDC' as const,
+        amount: { value: '0.01', unit: 'token' as const },
+      },
+    };
+    // Nothing above the reserve can go, so no figure is offered.
+    expect(await planSwap(world.user, sol, world.deps)).toEqual({
+      ok: false,
+      body: { error: 'sol_reserve' },
+    });
+  });
+
+  it('an amount of nothing, or finer than the token goes', async () => {
+    const world = await makeSwapWorld();
+    for (const value of ['0', '0.0000001']) {
+      expect(await planSwap(world.user, swapRequest(world, value), world.deps)).toEqual({
+        ok: false,
+        body: { error: 'amount_invalid' },
+      });
+    }
+    expect(world.jupiter.requestIds).toEqual([]);
+  });
+
   it('a total fee over the app’s bound, with the figure', async () => {
     const world = await makeSwapWorld({ feeBps: 350, platformFeeBps: 350 });
     const result = await planSwap(world.user, swapRequest(world), world.deps);
@@ -267,5 +315,45 @@ describe('planSwap refuses', () => {
       body: { error: 'check_refused' },
     });
     expect(floored.logs.map((line) => line.fields.reason)).toContain('output_too_low');
+  });
+});
+
+describe('planSwap takes', () => {
+  it('a swap of every USDC held, from a wallet with only its SOL reserve', async () => {
+    const world = await makeSwapWorld({ heldUsdc: 10_000_000n, walletSol: 5_000_000n });
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    if (!result.ok) throw new Error(result.body.error);
+    expect(result.value.facts.amount).toBe('10000000');
+  });
+});
+
+describe('requoteSwap refuses', () => {
+  async function pending() {
+    const world = await makeSwapWorld();
+    const plan = await planSwap(world.user, swapRequest(world), world.deps);
+    if (!plan.ok) throw new Error(plan.body.error);
+    const id = plan.value.proposalId;
+    return { world, id, requote: () => requoteSwap(world.user, id, world.deps) };
+  }
+
+  it(`a quote past ${String(MAX_ISSUED_PER_SWAP)}, without asking Jupiter`, async () => {
+    const { world, id, requote } = await pending();
+    const [first] = world.store.issued.get(id) ?? [];
+    if (first === undefined) throw new Error('setup');
+    const issued = (count: number) =>
+      Array.from({ length: count }, (_, n) => ({ ...first, messageHash: String(n) }));
+    world.store.issued.set(id, issued(MAX_ISSUED_PER_SWAP));
+    expect(await requote()).toEqual({ ok: false, body: { error: 'reissue_limit' } });
+    expect(world.jupiter.requestIds).toEqual(['req-1']);
+    world.store.issued.set(id, issued(MAX_ISSUED_PER_SWAP - 1));
+    expect((await requote()).ok).toBe(true);
+  });
+
+  it('one the database wouldn’t record, so nothing unrecorded is ever handed over', async () => {
+    const { world, requote } = await pending();
+    for (const outcome of ['expired', 'not_pending', 'reissue_limit'] as const) {
+      vi.spyOn(world.store, 'recordRequote').mockResolvedValueOnce(outcome);
+      expect(await requote()).toEqual({ ok: false, body: { error: outcome } });
+    }
   });
 });

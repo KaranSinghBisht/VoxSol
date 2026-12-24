@@ -66,6 +66,27 @@ describe('encoders match Swig’s SDK byte for byte', () => {
   });
 });
 
+describe('what the encoders refuse', () => {
+  const cap = (amount: bigint): SwigAction => ({ kind: 'tokenLimit', mint: USDC, amount });
+
+  it('an amount that does not fit in eight bytes, instead of cutting it', () => {
+    const most = (1n << 64n) - 1n;
+    expect(decodeActions(encodeActions([cap(most)]), 1)).toEqual([
+      { kind: 'tokenLimit', mint: USDC, remaining: most },
+    ]);
+    for (const amount of [most + 1n, -1n]) {
+      expect(() => encodeActions([cap(amount)])).toThrow(RangeError);
+    }
+  });
+
+  it('a role with no rules, or with more than one byte can count', () => {
+    const rules = (count: number) => Array.from({ length: count }, () => cap(1n));
+    expect(() => encodeActions([])).toThrow(RangeError);
+    expect(() => encodeActions(rules(256))).toThrow(RangeError);
+    expect(decodeActions(encodeActions(rules(255)), 255)).toHaveLength(255);
+  });
+});
+
 describe('decoding', () => {
   it('reads back what it wrote, counters included', () => {
     const decoded = decodeActions(encodeActions(ACTIONS), ACTIONS.length);

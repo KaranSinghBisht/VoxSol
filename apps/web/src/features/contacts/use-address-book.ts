@@ -4,6 +4,7 @@ import { getAccessToken } from '@privy-io/react-auth';
 import type { Address } from '@solana/kit';
 import { useCallback, useEffect, useState } from 'react';
 import { useSessionReports } from '@/features/auth/session-reports';
+import { browserStorage } from '@/ui/browser-storage';
 import { localBookMemory, rememberNewest, type BookMemory, type SeenChange } from './book-memory';
 import { fetchBook } from './contacts-api';
 import { verifyBook, type BookState } from './verify-book';
@@ -43,12 +44,8 @@ let memory: BookMemory | null = null;
 /** This browser's memory of each wallet's newest book (book-memory.ts). */
 function deviceMemory(): BookMemory {
   if (memory !== null) return memory;
-  try {
-    memory = localBookMemory(window.localStorage);
-  } catch {
-    // Storage blocked (some private modes): remember for this page only.
-    memory = pageMemory();
-  }
+  const storage = browserStorage('localStorage');
+  memory = storage === null ? pageMemory() : localBookMemory(storage);
   return memory;
 }
 

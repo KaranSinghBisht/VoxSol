@@ -77,6 +77,16 @@ describe('the request in the fragment', () => {
   });
 });
 
+describe('the request when session storage is full', () => {
+  it('is still the one on this page', () => {
+    const full = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    const memory = sessionRequestMemory({ ...storage(), setItem: full });
+    expect(takeRequest(FRAGMENT, memory)).toEqual(REQUEST);
+  });
+});
+
 describe('the consent calls', () => {
   it('open the request, and accept only a client name from the compiled list', async () => {
     const deps = answering(200, { ...SCREEN, request: HANDLE });

@@ -5,7 +5,7 @@ import hi from '../../../../messages/hi.json';
 import { ORACLE_REFUSALS } from '@/features/chain/sol-usd-oracle';
 import { SIGNING_FAILURES } from '@/features/signing/signing-failure';
 import { SWAP_MISMATCHES } from '../approval';
-import { SWAP_ERROR_CODES } from '../contract';
+import { SWAP_ERROR_CODES, type SwapErrorBody } from '../contract';
 import type { SwapRefusal } from '../swap-state';
 import { SWAP_FAILURES_SEEN } from '../swap-state';
 import { swapWordsOf } from '../swap-words';
@@ -73,6 +73,33 @@ describe('the swap messages', () => {
     }
   });
 
+  it('give the figure a refusal carries, and say it another way without one', () => {
+    const words = (error: SwapErrorBody) => {
+      const { key, ...rest } = swapWordsOf({ kind: 'server', error });
+      return [key, 'values' in rest ? rest.values : undefined];
+    };
+    expect(words({ error: 'over_cap', valueInr: '10800.00' })).toEqual([
+      'errors.over_cap',
+      { valueInr: '10800.00' },
+    ]);
+    expect(words({ error: 'over_cap' })).toEqual(['errors.value_unknown', undefined]);
+    expect(words({ error: 'sol_reserve', maxSol: '0.007' })).toEqual([
+      'errors.sol_reserve',
+      { maxSol: '0.007' },
+    ]);
+    expect(words({ error: 'sol_reserve' })).toEqual(['errors.sol_reserve_none', undefined]);
+    expect(words({ error: 'fee_too_high', feePercent: '3.50' })).toEqual([
+      'errors.fee_too_high',
+      { feePercent: '3.50' },
+    ]);
+    expect(words({ error: 'fee_too_high' })).toEqual(['errors.fee_too_high_unknown', undefined]);
+    // A figure beside another code is never shown.
+    expect(words({ error: 'no_route', valueInr: '1', maxSol: '1', feePercent: '1' })).toEqual([
+      'errors.no_route',
+      undefined,
+    ]);
+  });
+
   it('say how old a stale price was, only when it was too old rather than dated ahead', () => {
     const aged = swapWordsOf({
       kind: 'oracle',
@@ -89,10 +116,14 @@ describe('the swap messages', () => {
       expect(text).toContain('{seconds}');
       expect(text).toContain('{slots}');
     }
-    const ahead = { slots: 10n, seconds: -31n };
-    expect(swapWordsOf({ kind: 'oracle', reason: 'oracle_stale', ages: ahead }).key).toBe(
+    const stale = (slots: bigint, seconds: bigint) =>
+      swapWordsOf({ kind: 'oracle', reason: 'oracle_stale', ages: { slots, seconds } }).key;
+    expect([stale(10n, -31n), stale(-1n, 95n), stale(0n, 95n), stale(401n, 0n)]).toEqual([
       'oracle.oracle_stale',
-    );
+      'oracle.oracle_stale',
+      'oracle.oracle_stale_aged',
+      'oracle.oracle_stale_aged',
+    ]);
   });
 
   it('word every outcome, and no em dash anywhere', () => {

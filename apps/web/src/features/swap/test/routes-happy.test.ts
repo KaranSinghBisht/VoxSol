@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { getBase58Decoder, getBase64Encoder } from '@solana/kit';
 import { getLedgerEntry, saveIdempotentAnswer } from '@voxsol/db';
 import { TOKENS } from '@voxsol/intents/tokens';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,7 +20,7 @@ import {
   swapRouteWorld,
   type SwapRouteWorld,
 } from './swap-route-world';
-import { landedOf } from './swap-world';
+import { landedOf, sponsorSigned } from './swap-world';
 
 let database: TestDatabase;
 let privy: TestPrivy;
@@ -33,16 +32,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await database.stop();
 });
-
-/** The wire as it landed: the gas sponsor's slot (the first) filled, as Jupiter's sponsor signs it. */
-function sponsorSigned(wire: string): { wire: string; id: string } {
-  const bytes = Uint8Array.from(getBase64Encoder().encode(wire));
-  bytes.fill(7, 1, 65);
-  return {
-    wire: Buffer.from(bytes).toString('base64'),
-    id: getBase58Decoder().decode(bytes.subarray(1, 65)),
-  };
-}
 
 const SLOT = 400_999_000n;
 
@@ -160,16 +149,23 @@ describe('the plan’s idempotency key', () => {
     expect(OpenSwapsResponse.parse(list).swaps).toHaveLength(1);
   });
 
-  it('sends the first answer when another request with the key committed first', async () => {
+  it('sends the first answer when another request with the key commits first, and keeps one proposal', async () => {
     const world = await swapRouteWorld(database, privy);
+    const calls = swapCallsOf(world);
     const key = randomUUID();
     const body = swapBody(world);
     const first = { proposalId: randomUUID(), stored: 'first' };
-    const requestHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
-    const lookup = { key, route: 'swaps.plan', requestHash };
-    await saveIdempotentAnswer(world.db, world.user.id, lookup, { status: 201, body: first });
-    expect(await swapCallsOf(world).plan(body, key)).toEqual([201, first]);
-    expect(world.jupiter.requestIds).toEqual([]);
+    world.whilePlanning = async () => {
+      world.whilePlanning = undefined;
+      const requestHash = createHash('sha256').update(JSON.stringify(body)).digest('hex');
+      const lookup = { key, route: 'swaps.plan', requestHash };
+      await saveIdempotentAnswer(world.db, world.user.id, lookup, { status: 201, body: first });
+    };
+    expect(await calls.plan(body, key)).toEqual([201, first]);
+    // This request had asked Jupiter and was about to store: its own proposal went back.
+    expect(world.jupiter.requestIds).toEqual(['req-1']);
+    const [, list] = await calls.list();
+    expect(OpenSwapsResponse.parse(list).swaps).toEqual([]);
   });
 
   it('refuses a plan without one', async () => {

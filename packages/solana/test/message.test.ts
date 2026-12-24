@@ -328,6 +328,15 @@ describe('parsing is strict', () => {
     expect(parseSignedMessage(concat(bytes, Uint8Array.of(0xc3))).ok).toBe(false);
   });
 
+  it('refuses a second spelling as long as the first: a cut-off character read as U+FFFD', () => {
+    // Three bytes of a four-byte character decode to U+FFFD, which is three bytes too.
+    const written = rawEnvelope([WALLET], 'Mum\uFFFD');
+    const respelled = Uint8Array.from(written);
+    respelled.set([0xf0, 0x90, 0x80], written.length - 3);
+    expect(unwrapText(written)).toEqual({ signer: WALLET, text: 'Mum\uFFFD' });
+    expect(unwrapText(respelled)).toBeNull();
+  });
+
   it('refuses bytes that are no envelope', () => {
     expect(parseSignedMessage(utf8(CONTACT_TEXT)).ok).toBe(false);
   });

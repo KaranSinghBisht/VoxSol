@@ -232,6 +232,21 @@ describe('verifySendOutcome: each check', () => {
     expect(await sendReason(usdcSend, (a) => honest(a))).toBe('passes');
   });
 
+  it.each([
+    ['one unit more', 3_499_999n],
+    ['one unit less', 3_500_001n],
+    ['nothing', 5_000_000n],
+  ])(
+    'refuses %s leaving than approved, though the contact gets the right amount',
+    async (_label, left) => {
+      const changes = (a: { source: Address; destination: Address }) =>
+        honest(a).map((change) =>
+          change.address === a.source ? { ...change, after: usdc(WALLET, left) } : change,
+        );
+      expect(await sendReason(usdcSend, changes)).toBe('wrong_amount');
+    },
+  );
+
   it('refuses a send whose fee someone else pays', async () => {
     const changes = (a: { source: Address; destination: Address }) =>
       honest(a).map((change) =>

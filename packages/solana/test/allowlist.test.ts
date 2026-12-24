@@ -261,6 +261,19 @@ describe('the compute budget', () => {
     });
   });
 
+  it.each([
+    [1, 1n],
+    [1_000_000, 1n],
+    [1_000_001, 2n],
+  ])(
+    'charges a whole lamport for any part of one: %d units at 1 micro-lamport',
+    async (units, fee) => {
+      const checked = await check([limit(units), price(1n), transferSol()], 'send');
+      if (!checked.ok) throw new Error(checked.reason);
+      expect(checked.value.computeBudget.priorityFee).toBe(fee);
+    },
+  );
+
   it('charges nothing without a price', async () => {
     const checked = await check([transferSol()], 'send');
     if (!checked.ok) throw new Error(checked.reason);

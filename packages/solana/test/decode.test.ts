@@ -106,6 +106,24 @@ describe('decodeTransaction: what a transaction says', () => {
     ]);
   });
 
+  it('tells a second signer who only signs from one whose account is written', async () => {
+    const signs = (role: AccountRole): Instruction => ({
+      programAddress: TOKEN,
+      accounts: [{ address: FRIEND, role }],
+    });
+    for (const [role, writable] of [
+      [AccountRole.READONLY_SIGNER, false],
+      [AccountRole.WRITABLE_SIGNER, true],
+    ] as const) {
+      const decoded = await decodeOk(wireOf(WALLET, [signs(role)]));
+      expect(decoded.accounts.slice(0, 2)).toEqual([
+        { address: WALLET, signer: true, writable: true, fromLookupTable: false },
+        { address: FRIEND, signer: true, writable, fromLookupTable: false },
+      ]);
+      expect(decoded.signers[1]).toEqual({ address: FRIEND, writable, signed: false });
+    }
+  });
+
   it('says which signatures are already present', async () => {
     const compiled = compiledOf(WALLET, [transfer(WALLET, FRIEND)]);
     const unsigned = getBase64Encoder().encode(wireOfCompiled(compiled));

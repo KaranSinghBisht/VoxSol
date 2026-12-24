@@ -164,6 +164,11 @@ describe('an allowance from setup to home', () => {
     });
     expect(contact?.leftNow).toBe(DOLLAR / 2n);
     expect(contact?.risesAt).toBe(SLOT + TEST_WINDOW + 1n);
+    // Read later in the same window, it still started with the payment.
+    const later = view(beta, SLOT + 10n).roles[2]?.contacts.find(
+      (c) => c.destination === beta.contacts[0]?.usdc,
+    );
+    expect(later).toEqual(contact);
     expect([trade.planned.size, pay.planned.size]).toMatchInlineSnapshot(`
       [
         470,

@@ -1,5 +1,13 @@
 import 'server-only';
-import { DbError, MAX_APP_LOG_BATCH, writeAppLogs, type Db, type NewAppLog } from '@voxsol/db';
+import {
+  DbError,
+  MAX_APP_LOG_BATCH,
+  MAX_APP_LOG_BYTES,
+  MAX_APP_LOG_FIELDS,
+  writeAppLogs,
+  type Db,
+  type NewAppLog,
+} from '@voxsol/db';
 import { containsAddressLike } from '@voxsol/intents/address';
 import { after } from 'next/server';
 import { describeError } from '@/observability/error-detail';
@@ -204,7 +212,6 @@ const DEFAULT_DEPS: AppLogSinkDeps = {
 export const keepInDatabase: AppLogSink = createAppLogSink(DEFAULT_DEPS);
 
 /** What app_logs takes per field (packages/db, app-logs.ts). */
-const MAX_FIELDS = 16;
 const MAX_TEXT = 200;
 const FIELD_NAME = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/;
 /** packages/db refuses text that looks like a JSON Web Token; the same pattern. */
@@ -213,21 +220,47 @@ const JWT_LIKE = /eyJ[A-Za-z0-9_-]{8,}/;
 const LONE_SURROGATE = /\p{Cs}/u;
 /** Stands in for a value the database would refuse, so the rest of the line is kept. */
 export const WITHHELD = '[withheld]';
+/** Says how many of a line's fields were left out. */
+const LEFT_OUT = 'fieldsLeftOut';
 
 /**
  * The fields as app_logs accepts them, so one odd value doesn't cost the
- * whole line: at most 16 fields with plain names, text cut to 200
- * characters, and any text the database refuses (32 or more base58
- * characters in a row, as in an address or a hex ETag, or a token)
- * replaced by "[withheld]". Numbers that aren't finite become null.
+ * whole line: plain names, text cut to 200 characters, and any text the
+ * database refuses (32 or more base58 characters in a row, as in an address
+ * or a hex ETag, or a token) replaced by "[withheld]". Numbers that aren't
+ * finite become null. A field with an odd name, or past what one line may
+ * carry in number or in bytes, is left out and counted in `fieldsLeftOut`.
  */
 export function storableFields(
   fields: Readonly<Record<string, LogValue>>,
 ): Record<string, LogValue> {
-  const entries = Object.entries(fields).filter(([name]) => FIELD_NAME.test(name));
-  return Object.fromEntries(
-    entries.slice(0, MAX_FIELDS).map(([name, value]) => [name, storableValue(value)]),
-  );
+  const all = Object.entries(fields).map(([name, value]) => [name, storableValue(value)] as const);
+  const whole = keepWithin(all, MAX_APP_LOG_FIELDS, MAX_APP_LOG_BYTES);
+  if (whole.length === all.length) return Object.fromEntries(whole);
+  // Not all of them fit: keep room to say so.
+  const room = bytesOf(LEFT_OUT, all.length);
+  const kept = keepWithin(all, MAX_APP_LOG_FIELDS - 1, MAX_APP_LOG_BYTES - room);
+  return { ...Object.fromEntries(kept), [LEFT_OUT]: all.length - kept.length };
+}
+
+type Field = readonly [name: string, value: LogValue];
+
+/** The fields with a plain name, in order, as long as they fit. */
+function keepWithin(fields: readonly Field[], most: number, bytes: number): readonly Field[] {
+  const kept: Field[] = [];
+  let used = 0;
+  for (const [name, value] of fields) {
+    const size = bytesOf(name, value);
+    if (!FIELD_NAME.test(name) || kept.length >= most || used + size > bytes) continue;
+    kept.push([name, value]);
+    used += size;
+  }
+  return kept;
+}
+
+/** What one field takes in the table's own text of a line: `"name": value` and `, ` (or the braces). */
+function bytesOf(name: string, value: LogValue): number {
+  return Buffer.byteLength(`${JSON.stringify(name)}: ${JSON.stringify(value)}, `);
 }
 
 function storableValue(value: LogValue): LogValue {

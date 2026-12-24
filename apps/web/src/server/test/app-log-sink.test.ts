@@ -1,4 +1,4 @@
-import { DbError, type Db, type NewAppLog } from '@voxsol/db';
+import { DbError, MAX_APP_LOG_FIELDS, writeAppLog, type Db, type NewAppLog } from '@voxsol/db';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createAppLogSink,
@@ -8,6 +8,7 @@ import {
   type AppLogSinkDeps,
   type ConsoleTransport,
 } from '../app-log-sink';
+import { startTestDatabase } from './support/test-database';
 
 const POOL = { fake: true } as unknown as Db;
 const LINE: AppLogLine = {
@@ -252,12 +253,49 @@ describe('storableFields', () => {
     });
   });
 
-  it('drops odd field names, keeps at most 16 fields, and nulls numbers that are not finite', () => {
-    const many = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`f${String(i)}`, i]));
-    expect(Object.keys(storableFields(many))).toHaveLength(16);
+  it('nulls numbers that are not finite, and counts a field with an odd name as left out', () => {
     expect(storableFields({ 'bad key': 1, ok: Number.NaN, inf: Infinity })).toEqual({
       ok: null,
       inf: null,
+      fieldsLeftOut: 1,
     });
+  });
+
+  it('keeps as many fields as a line may carry, and says how many it left out', () => {
+    const line = (count: number) =>
+      Object.fromEntries(Array.from({ length: count }, (_, i) => [`f${String(i)}`, i]));
+    expect(storableFields(line(MAX_APP_LOG_FIELDS))).toEqual(line(MAX_APP_LOG_FIELDS));
+    expect(storableFields(line(MAX_APP_LOG_FIELDS + 8))).toEqual({
+      ...line(MAX_APP_LOG_FIELDS - 1),
+      fieldsLeftOut: 9,
+    });
+  });
+});
+
+describe('a line as wide as the sink lets it be', () => {
+  // Hindi text and quotes: more bytes than characters, and more in JSON than on their own.
+  const TEXTS = [
+    'x'.repeat(200),
+    'ज'.repeat(200),
+    '"'.repeat(200),
+    'नमस्ते "जी"\n'.repeat(20),
+    null,
+    7,
+  ];
+
+  it('is one the table takes, whatever its fields hold', async () => {
+    const database = await startTestDatabase();
+    try {
+      for (let shift = 0; shift < TEXTS.length; shift += 1) {
+        const all = Object.fromEntries(
+          Array.from({ length: 40 }, (_, i) => [`f${String(i)}`, TEXTS[(i + shift) % 6] ?? null]),
+        );
+        const fields = storableFields(all);
+        expect(fields.fieldsLeftOut).toBe(40 - (Object.keys(fields).length - 1));
+        await writeAppLog(database.app, { level: 'info', event: 'log.width', fields });
+      }
+    } finally {
+      await database.stop();
+    }
   });
 });

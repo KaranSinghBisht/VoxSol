@@ -194,6 +194,8 @@ export {
 export {
   APP_LOG_RETENTION_DAYS,
   MAX_APP_LOG_BATCH,
+  MAX_APP_LOG_BYTES,
+  MAX_APP_LOG_FIELDS,
   pruneAppLogs,
   writeAppLog,
   writeAppLogs,

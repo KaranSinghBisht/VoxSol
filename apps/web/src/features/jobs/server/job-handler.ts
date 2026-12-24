@@ -147,10 +147,11 @@ async function finish(
   }
   const event = `jobs.${job.name}`;
   if (outcome.kind === 'done') {
-    log.info(event, { ...outcome.log, alert: false });
+    log.info(event, { alert: false, ...outcome.log });
     return answer(200, { ...outcome.summary, job: job.name, alert: false });
   }
-  log.error(event, { ...outcome.log, alert: true });
+  // First, so a line too long to keep whole still says it is an alert.
+  log.error(event, { alert: true, ...outcome.log });
   await raise(new JobAlert(job.name, outcome.reasons), job, log, report);
   return answer(outcome.status, {
     ...outcome.summary,

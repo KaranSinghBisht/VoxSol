@@ -41,7 +41,9 @@ const LIVE: SettleSwapsDeps = {
  * the server's RPC proves it, each with its ledger and audit entries in
  * one transaction under the proposal's lock. At most SETTLE_PER_RUN, none
  * started past SETTLE_BUDGET_MS; a swap the RPC can't read waits for the
- * next run, counted in one log line. Returns how many were settled.
+ * next run, counted in one log line. As for sends, one the database won't
+ * settle is thrown only after those behind it. Returns how many were
+ * settled.
  */
 export async function settleSwaps(
   db: Db,
@@ -52,6 +54,7 @@ export async function settleSwaps(
   const chain = deps.chain(env, deps.log);
   let settled = 0;
   let unreadable = 0;
+  const failures: unknown[] = [];
   for (const { userId, proposal } of await deps.list(db, SETTLE_PER_RUN)) {
     if (deps.elapsed() - started > SETTLE_BUDGET_MS) break;
     const swap = readStoredSwap(proposal);
@@ -66,10 +69,14 @@ export async function settleSwaps(
       );
       if (now.status !== 'submitted') settled += 1;
     } catch (error) {
-      if (!(error instanceof ChainFault)) throw error;
-      unreadable += 1;
+      if (error instanceof ChainFault) unreadable += 1;
+      else failures.push(error);
     }
   }
   if (unreadable > 0) deps.log('jobs.settle_swaps_unreadable', { unreadable });
+  if (failures.length > 0) {
+    deps.log('jobs.settle_swaps_failed', { failed: failures.length, settled });
+    throw failures[0];
+  }
   return settled;
 }

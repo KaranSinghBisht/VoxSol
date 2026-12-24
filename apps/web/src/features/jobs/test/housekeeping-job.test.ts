@@ -11,6 +11,8 @@ import {
   type Db,
 } from '@voxsol/db';
 import { describe, expect, it, vi } from 'vitest';
+import type { LogValue } from '@/observability/server-log';
+import { storableFields } from '@/server/app-log-sink';
 import {
   ERASE_BATCH,
   ERASE_CALLS,
@@ -116,6 +118,29 @@ describe('the housekeeping job', () => {
     }
     expect(settle).toHaveBeenCalledWith(POOL, env);
     expect(settleSwaps).toHaveBeenCalledWith(POOL, env);
+  });
+
+  it('is kept whole in the log when every step fails: each reason, and that it is an alert', async () => {
+    const fail = () => Promise.reject(new DbError('permission_denied', '42501'));
+    const { job } = setup({
+      expire: fail,
+      prune: fail,
+      pruneKeys: fail,
+      pruneOAuth: fail,
+      settle: fail,
+      settleSwaps: fail,
+      settleClaims: fail,
+      expireAgentRequests: fail,
+      pruneAgentRequests: fail,
+      eraseDue: fail,
+    });
+    const outcome = await job.run({});
+    if (outcome.kind !== 'alert') throw new Error('Every step failed: this is an alert.');
+    const line: Record<string, LogValue> = { alert: true, ...outcome.log };
+    expect(Object.values(line).filter((value) => value === 'db_permission_denied')).toHaveLength(
+      10,
+    );
+    expect(storableFields(line)).toEqual(line);
   });
 
   it('still runs the other steps when settling fails, and names it in the alert', async () => {

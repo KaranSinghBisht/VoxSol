@@ -76,6 +76,15 @@ export interface Browser {
   signs: number;
 }
 
+/** The browser's own check, on the world's scripted RPC. */
+export function checkOver(world: SwapWorld): SwapControllerDeps['check'] {
+  return (wire, approval) =>
+    checkTransaction(wire, approval, {
+      rpc: world.chain.observation,
+      loadLookupTables: () => Promise.resolve({}),
+    });
+}
+
 export function browserFor(world: SwapWorld, overrides: Partial<SwapControllerDeps> = {}): Browser {
   const timers = heldTimers();
   const memory = overrides.memory ?? pageSwapMemory();
@@ -100,11 +109,7 @@ export function browserFor(world: SwapWorld, overrides: Partial<SwapControllerDe
   };
   const deps: SwapControllerDeps = {
     wallet: world.wallet.address,
-    check: (wire, approval) =>
-      checkTransaction(wire, approval, {
-        rpc: chain.observation,
-        loadLookupTables: () => Promise.resolve({}),
-      }),
+    check: checkOver(world),
     lifeBound: () => Promise.resolve(chain.base.heights.confirmed + 150n + 75n),
     simulationSlot: () => null,
     readOracle: () => Promise.resolve({ ok: false, failure: 'unreachable' }),

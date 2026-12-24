@@ -75,7 +75,11 @@ export function sessionRequestMemory(
       return requestOf((name) => (stored as Record<string, unknown>)[name]);
     },
     write: (request) => {
-      storage.setItem(KEY, JSON.stringify(request));
+      try {
+        storage.setItem(KEY, JSON.stringify(request));
+      } catch {
+        // Full: the page still has the request; only a sign-in that leaves it starts over.
+      }
     },
     clear: () => {
       storage.removeItem(KEY);

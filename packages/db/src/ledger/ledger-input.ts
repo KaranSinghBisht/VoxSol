@@ -41,6 +41,16 @@ function hasDirections(kind: LedgerKind, movements: readonly LedgerMovement[]): 
   return ins && !outs;
 }
 
+/**
+ * As the table's own check (migration 0012): a finalized entry has its slot
+ * and a submitted one has none. A failed one keeps the slot it landed in,
+ * and has none when it never landed.
+ */
+function slotFits(status: LedgerStatus, slot: string | null): boolean {
+  if (status === 'failed') return true;
+  return (status === 'finalized') === (slot !== null);
+}
+
 export const NewLedgerEntry = z
   .strictObject({
     signature: Base58Signature,
@@ -48,14 +58,14 @@ export const NewLedgerEntry = z
     /** The proposal it came from: one of this user's own. Null for a receive. */
     proposalId: RowId.nullable(),
     status: z.enum(LEDGER_STATUSES),
-    /** The slot it finalized in; set exactly when status is finalized. */
+    /** The slot it finalized in (slotFits). */
     finalizedSlot: BaseUnits.nullable(),
     /** The network fee the user paid, in lamports; null for a receive. */
     feeLamports: BaseUnits.nullable(),
     valuation: Valuation.nullable(),
     movements: z.array(Movement).min(1).max(8),
   })
-  .refine((entry) => (entry.status === 'finalized') === (entry.finalizedSlot !== null))
+  .refine((entry) => slotFits(entry.status, entry.finalizedSlot))
   .refine((entry) => entry.kind !== 'receive' || entry.proposalId === null)
   .refine((entry) => hasDirections(entry.kind, entry.movements))
   .refine(

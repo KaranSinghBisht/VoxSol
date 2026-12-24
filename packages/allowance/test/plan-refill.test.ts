@@ -156,6 +156,51 @@ describe('the refill', () => {
     expect(result).toEqual({ ok: false, refusal: { code: 'invalid_input' } });
   });
 
+  it('refuses pay totals that leave out one of the pay role’s tokens', async () => {
+    const parkPay = expectPlanned(
+      planRefillPark({
+        config: beta.plan.accounts.config,
+        main: beta.main.address,
+        roleId: 2,
+        computeBudget: COMPUTE,
+      }),
+    );
+    expectOk(await sendPlanned(beta.svm, parkPay, beta.main));
+    const totals = [{ mint: USDC, total: DOLLAR }];
+    const result = await planRefillRewrite(rewriteInput(view(), { role: 'pay', totals }));
+    expect(result).toEqual({ ok: false, refusal: { code: 'invalid_input' } });
+  });
+
+  it('says when the role is not there any more, and refuses an input that is not one', async () => {
+    await park();
+    const read = view();
+    const gone = { ...read, roles: read.roles.filter((role) => role.id !== 1) };
+    expect(await planRefillRewrite(rewriteInput(gone))).toEqual({
+      ok: false,
+      refusal: { code: 'role_not_found' },
+    });
+    const bad: Partial<RewriteInput>[] = [
+      { totals: [] },
+      { totals: [{ mint: USDC, total: 0n }] },
+      { config: 'not an address' as RewriteInput['config'] },
+    ];
+    for (const change of bad) {
+      expect(await planRefillRewrite(rewriteInput(read, change))).toEqual({
+        ok: false,
+        refusal: { code: 'invalid_input' },
+      });
+    }
+  });
+
+  it('refills a role that covers one token', async () => {
+    beta = await setUpBeta({ tradeTokens: 1, contacts: 0 });
+    beta.svm.warpToSlot(3n * TEST_WINDOW + 10n);
+    await park();
+    const plan = expectPlanned(await planRefillRewrite(rewriteInput(view())));
+    expectOk(await sendPlanned(beta.svm, plan.transaction, beta.main));
+    expect(view().roles.find((role) => role.id === 1)?.authority).toBe(beta.device.address);
+  });
+
   it('tightens to what is left when that is lower, and never raises a total', async () => {
     expectOk(await spendUsdc(DOLLAR));
     await park();

@@ -163,6 +163,36 @@ describe('matchesPreset', () => {
     });
   });
 
+  it('names a payee’s limit on the trade role, and a pay role that lost one of its totals', async () => {
+    const destination = await ata(beta.main.address, USDC);
+    const payee = { mint: USDC, destination, amount: 1n, window: 10n };
+    expectOk(
+      await rewriteTrade((t) => [
+        ...tradeRoleActions(t),
+        { kind: 'tokenRecurringDestinationLimit', ...payee },
+      ]),
+    );
+    expect(await match()).toEqual({
+      ok: false,
+      difference: { code: 'unexpected_contact', roleId: 1, destination },
+    });
+    expectOk(await rewriteTrade((t) => tradeRoleActions(t)));
+    // Without its total, a pay role could go on paying its contacts window after window.
+    const pay = beta.plan.preset.pay;
+    if (pay === null) throw new Error('no pay role');
+    const set = await payRoleActions(pay);
+    const totals = pay.totals ?? [];
+    expect(totals.length).toBeGreaterThan(1);
+    for (const { mint } of totals) {
+      const actions = set.filter((a) => !(a.kind === 'tokenLimit' && a.mint === mint));
+      expectOk(await asRoot(getUpdateRoleInstruction({ ...root(), roleId: 2, actions })));
+      expect(await match()).toEqual({
+        ok: false,
+        difference: { code: 'total_missing', roleId: 2, mint },
+      });
+    }
+  });
+
   it('names a missing role, after Stop AI', async () => {
     expectOk(
       await asRoot(

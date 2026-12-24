@@ -102,6 +102,57 @@ describe('toBalanceDiff', () => {
     );
   });
 
+  it('states the deposit of a swap between two stablecoins, in which no SOL is swapped', async () => {
+    const change = await observed([
+      {
+        address: WALLET,
+        before: walletAccount(ONE_SOL),
+        after: walletAccount(ONE_SOL - RENT - FEE),
+      },
+      {
+        address: WALLET_USDC,
+        before: tokenAccount({ mint: USDC_MINT, owner: WALLET, amount: 50_000_000n }),
+        after: tokenAccount({ mint: USDC_MINT, owner: WALLET, amount: 0n }),
+      },
+      {
+        address: WALLET_USDT,
+        before: null,
+        after: tokenAccount({ mint: USDT_MINT, owner: WALLET, amount: 49_950_000n }),
+      },
+    ]);
+    const context = {
+      kind: 'swap' as const,
+      venue: 'Jupiter',
+      output: { mint: USDT_MINT, minimum: 49_900_000n },
+    };
+    const diff = toBalanceDiff(change, context, valueOf);
+    expect(diff.accountDeposit).toMatchObject({ lamports: RENT, holder: 'you', mint: USDT_MINT });
+    expect(diff.movements.map((each) => [each.mint, each.direction, each.baseUnits])).toEqual([
+      [USDC_MINT, 'out', 50_000_000n],
+      [USDT_MINT, 'in', 49_900_000n],
+    ]);
+  });
+
+  it('states a swap’s routing fee', async () => {
+    const change = await observed([
+      {
+        address: WALLET,
+        before: walletAccount(ONE_SOL),
+        after: walletAccount(ONE_SOL - 500_000_000n - FEE),
+      },
+    ]);
+    const context = {
+      kind: 'swap' as const,
+      venue: 'Jupiter',
+      output: { mint: USDC_MINT, minimum: 41_000_000n },
+    };
+    const routingFee = { mint: USDC_MINT, baseUnits: 41_000n, value: null };
+    expect(toBalanceDiff(change, { ...context, routingFee }, valueOf).routingFee).toEqual(
+      routingFee,
+    );
+    expect(toBalanceDiff(change, context, valueOf)).not.toHaveProperty('routingFee');
+  });
+
   it('says no network fee and no deposit when a gasless sponsor pays both', async () => {
     const change = await observed(
       [

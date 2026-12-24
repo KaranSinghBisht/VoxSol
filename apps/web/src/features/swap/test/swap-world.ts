@@ -262,6 +262,16 @@ export async function landedOf(
   };
 }
 
+/** The wire as it landed: the gas sponsor's slot (the first) filled, as Jupiter's sponsor signs it. */
+export function sponsorSigned(wire: string): { readonly wire: string; readonly id: string } {
+  const bytes = Uint8Array.from(getBase64Encoder().encode(wire));
+  bytes.fill(7, 1, 65);
+  return {
+    wire: Buffer.from(bytes).toString('base64'),
+    id: getBase58Decoder().decode(bytes.subarray(1, 65)),
+  };
+}
+
 /** A made-up transaction ID for the nth stranger's transfer: 64 bytes in base58, nobody's. */
 export function strangerId(n: number): string {
   const bytes = new Uint8Array(64).fill(200);

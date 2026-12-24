@@ -67,6 +67,40 @@ describe('estimateSlotTime', () => {
     expect(t.stepMs).toBe(15 * MINUTE);
   });
 
+  it('gives the middle of the band and its far end, each to the step', () => {
+    // 250 ms a slot, no spread: 24,000 slots are 100 minutes, and 1% of that is one minute.
+    const steady = Array.from({ length: 10 }, () => ({ slots: 240, seconds: 60 }));
+    const t = estimateSlotTime(input({ samples: steady, targetSlot: CURRENT + 24_000n }));
+    expect(t).toEqual({
+      kind: 'estimate',
+      aroundMs: NOW + 100 * MINUTE,
+      byMs: NOW + 101 * MINUTE,
+      stepMs: MINUTE,
+    });
+    // One slot more and the band no longer fits in a minute: 100 and 105, to the nearest 5.
+    const wider = estimateSlotTime(input({ samples: steady, targetSlot: CURRENT + 24_001n }));
+    expect(wider).toEqual({
+      kind: 'estimate',
+      aroundMs: NOW + 100 * MINUTE,
+      byMs: NOW + 105 * MINUTE,
+      stepMs: 5 * MINUTE,
+    });
+  });
+
+  it('takes half the samples’ spread, and steps from 30 minutes to an hour where it must', () => {
+    // 200 and 250 ms a slot: 222.2 on average, so 25 + 2.2 ms either way for each slot.
+    const uneven = Array.from({ length: 10 }, (_, i) => ({
+      slots: i < 5 ? 300 : 240,
+      seconds: 60,
+    }));
+    const step = (ahead: bigint) =>
+      estimate(estimateSlotTime(input({ samples: uneven, targetSlot: CURRENT + ahead }))).stepMs;
+    expect(step(2_204n)).toBe(MINUTE);
+    expect(step(2_205n)).toBe(5 * MINUTE);
+    expect(step(66_122n)).toBe(30 * MINUTE);
+    expect(step(66_123n)).toBe(HOUR);
+  });
+
   it('counts from when the slot was read, not from now', () => {
     expect(estimateSlotTime(input({ nowMs: NOW + MINUTE }))).toEqual(estimateSlotTime(input()));
   });

@@ -30,7 +30,7 @@ import {
   planBeta,
   ROOT_FEE,
 } from './harness/root';
-import { mapAccount } from './harness/root-edit';
+import { lamportsAfter, mapAccount, mapToken } from './harness/root-edit';
 import { send } from './harness/svm';
 import { ata, lamportsOf, setTokenAccount, tokenBalance, USDC, USDT } from './harness/tokens';
 
@@ -280,4 +280,65 @@ it('refuses a stop or home whose required account was not observed', async () =>
     closed.expected,
     'account_not_observed',
   );
+});
+
+it('checks every account a setup opens, not only the first', async () => {
+  // Edited observations: one new account at a time can be spent from by the AI's key.
+  const funded = asSetup(setup);
+  expect(funded.createdTokenAccounts.length).toBeGreaterThan(1);
+  for (const { account } of funded.createdTokenAccounts) {
+    const handed = mapToken(setup.observed, account, 'after', (token) => ({
+      ...token,
+      delegate: funded.device,
+    }));
+    await refuse(handed, funded, 'authority_changed');
+  }
+});
+
+it('refuses an opened account for another token when nothing was moved into it', async () => {
+  // Edited observation and expected: the USDT account is opened and left empty,
+  // so only the check on opened accounts looks at its token.
+  const funded = asSetup(setup);
+  const credit = funded.tokens.find((item) => item.mint === USDT);
+  if (credit === undefined || credit.from === null) throw new Error('no USDT credit');
+  const from = credit.from;
+  const unmoved = (observed: ObservedChange) => ({
+    ...observed,
+    accounts: observed.accounts.map((account) =>
+      account.address === from ? { ...account, after: account.before } : account,
+    ),
+  });
+  const empty = mapToken(unmoved(setup.observed), credit.to, 'after', (token) => ({
+    ...token,
+    amount: 0n,
+  }));
+  const opening = { ...funded, tokens: funded.tokens.filter((item) => item !== credit) };
+  expect(await checkRootLedger(empty, opening)).toEqual({ ok: true, value: { fee: ROOT_FEE } });
+  const swapped = mapToken(empty, credit.to, 'after', (token) => ({ ...token, mint: USDC }));
+  await refuse(swapped, opening, 'wrong_mint');
+});
+
+it('refuses tokens from an account another token program runs', async () => {
+  // Edited observation: the same bytes under a program this version does not send with.
+  const funded = asSetup(setup);
+  for (const { from } of funded.tokens) {
+    if (from === null) continue;
+    const elsewhere = mapAccount(setup.observed, from, (account) => ({
+      ...account,
+      before: account.before && { ...account.before, programOwner: funded.config },
+      after: account.after && { ...account.after, programOwner: funded.config },
+    }));
+    await refuse(elsewhere, funded, 'wrong_owner');
+  }
+});
+
+it('refuses SOL turning up on, or leaving, a token account that only moves its tokens', async () => {
+  // Edited observations of a home that closes and opens nothing.
+  const moving = asHome(kept);
+  expect(moving.tokens.length).toBeGreaterThan(1);
+  for (const account of moving.tokens.flatMap((move) => [move.from, move.to])) {
+    for (const by of [1n, -1n]) {
+      await refuse(lamportsAfter(kept.observed, account, by), moving, 'unexpected_lamports');
+    }
+  }
 });

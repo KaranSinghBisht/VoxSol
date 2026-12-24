@@ -1,5 +1,6 @@
 import type { Address } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
+import { accountState } from '../src/observe/accounts';
 import { observeChange, observedAddresses, type RawAccount } from '../src/observe/index';
 import { TOKEN_2022_PROGRAM } from '../src/programs';
 import {
@@ -280,6 +281,31 @@ describe('observeChange: authority changes', () => {
     expect(change.authorityChanges).toEqual([{ address: WALLET, change: 'wallet_data' }]);
   });
 
+  it('in a wallet that is something else already, counts only what changes', async () => {
+    const odd = { ...walletAccount(ONE_SOL), programOwner: FRIEND, data: new Uint8Array(8) };
+    const paid = { ...odd, lamports: ONE_SOL - FEE };
+    const kinds = async (after: RawAccount) => {
+      const changes = [{ address: WALLET, before: odd, after }];
+      const change = await observed({ wallet: WALLET, changes });
+      return change.authorityChanges.map((each) => each.change);
+    };
+    expect(await kinds(paid)).toEqual([]);
+    expect(await kinds({ ...paid, programOwner: ATTACKER })).toEqual(['program_owner']);
+    expect(await kinds({ ...paid, executable: true })).toEqual(['program_owner']);
+    expect(await kinds({ ...paid, data: new Uint8Array(9) })).toEqual(['wallet_data']);
+  });
+
+  it('sees the wallet itself emptied and gone', async () => {
+    const change = await observed({
+      wallet: WALLET,
+      changes: [
+        { address: WALLET, before: walletAccount(ONE_SOL), after: null },
+        { address: FRIEND, before: null, after: walletAccount(ONE_SOL - FEE) },
+      ],
+    });
+    expect(change.closedAccounts).toEqual([{ address: WALLET, mint: null }]);
+  });
+
   it('sees the user’s USDC account closed, and its rent leaving', async () => {
     const change = await observed({
       wallet: WALLET,
@@ -291,6 +317,26 @@ describe('observeChange: authority changes', () => {
     });
     expect(change.closedAccounts).toEqual([{ address: WALLET_USDC, mint: USDC_MINT }]);
     expect(change.movements).toEqual([{ mint: SOL_MINT, leaves: RENT, arrives: 0n }]);
+  });
+});
+
+describe('accountState', () => {
+  it('takes an account with no lamports for one that does not exist, and no other', () => {
+    expect(accountState(null)).toBeNull();
+    expect(accountState(walletAccount(0n))).toBeNull();
+    expect(accountState(walletAccount(1n))?.lamports).toBe(1n);
+  });
+
+  it('reads a token account where the token program writes it', () => {
+    const extra = { delegate: FRIEND, delegatedAmount: 3n, closeAuthority: ATTACKER };
+    expect(accountState(usdc(WALLET, 5n, extra))?.token).toEqual({
+      mint: USDC_MINT,
+      owner: WALLET,
+      amount: 5n,
+      isNative: false,
+      extensions: new Uint8Array(),
+      ...extra,
+    });
   });
 });
 

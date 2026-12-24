@@ -1,5 +1,6 @@
 import { getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder } from '@solana/kit';
-import { describe, expect, it } from 'vitest';
+import { DbError } from '@voxsol/db';
+import { describe, expect, it, vi } from 'vitest';
 import { OpenSendsResponse, PlanRequest } from '../contract';
 import { cancelSend } from '../server/cancel';
 import { listOpenSends, MAX_SETTLED_PER_LIST } from '../server/open-sends';
@@ -133,6 +134,18 @@ describe('POST /api/sends while a send is on its way', () => {
     expect((await openSends(world)).map((send) => send.proposalId)).toEqual([id]);
     expect(world.store.proposals.get(id)?.status).toBe('submitted');
     expect(world.logs.map((line) => line.event)).toContain('send.settle_skipped');
+  });
+
+  it('still lists it when its outcome can’t be stored, and says why in the log', async () => {
+    const world = await makeWorld();
+    const { id } = await submitted(world);
+    world.chain.statuses = [{ state: 'finalized', slot: 4_242n, failed: false }];
+    vi.spyOn(world.store, 'finalize').mockRejectedValue(new DbError('invalid_input'));
+    expect((await openSends(world)).map((send) => send.proposalId)).toEqual([id]);
+    expect(world.logs).toContainEqual({
+      event: 'send.settle_skipped',
+      fields: { step: 'open_sends', error: 'DbError (invalid_input)' },
+    });
   });
 
   it('still plans while other sends are only pending', async () => {

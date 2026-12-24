@@ -18,7 +18,7 @@ import { expectOk, expectRefused } from './harness/allowance';
 import { COMPUTE, setUpBeta, type Beta } from './harness/beta';
 import { expectPlanned, sendAll, sendPlanned } from './harness/plan';
 import { accountData } from './harness/svm';
-import { ata, lamportsOf, tokenBalance, USDC, USDT } from './harness/tokens';
+import { ata, lamportsOf, setTokenAccount, tokenBalance, USDC, USDT } from './harness/tokens';
 
 function stopInput(beta: Beta, change: Partial<StopInput> = {}): StopInput {
   return {
@@ -127,6 +127,23 @@ describe('Move AI funds home', () => {
     expect(svm.getAccount(await ata(wallet, WRAPPED_SOL_MINT)).exists).toBe(false);
     expect(lamportsOf(svm, wallet)).toBe(svm.minimumBalanceForRentExemption(0n));
     expect(lamportsOf(svm, beta.main.address)).toBeGreaterThan(mainSol);
+  });
+
+  it('brings the last base unit home: an account that still holds one cannot be closed', async () => {
+    const beta = await setUpBeta();
+    const input = await homeInput(beta);
+    const wallet = beta.plan.accounts.wallet;
+    const dust = async (amount: bigint) => {
+      setTokenAccount(beta.svm, await ata(wallet, USDC), USDC, wallet, amount);
+      const tokens = input.tokens.map((t) => (t.mint === USDC ? { ...t, amount } : t));
+      return expectPlanned(await planMoveHome({ ...input, tokens }));
+    };
+    const moved = (plan: Awaited<ReturnType<typeof dust>>) =>
+      plan.effects.flatMap((e) => (e.kind === 'move_token' ? [[e.mint, e.amount]] : []));
+    expect(moved(await dust(0n))).not.toContainEqual([USDC, 0n]);
+    const one = await dust(1n);
+    expect(moved(one)).toContainEqual([USDC, 1n]);
+    expectOk(await sendPlanned(beta.svm, one, beta.main));
   });
 
   it('keeps the token accounts open when asked, and says so', async () => {

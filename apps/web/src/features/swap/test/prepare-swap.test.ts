@@ -328,3 +328,48 @@ describe('prepareSwap refuses a hostile or wrong server', () => {
     });
   });
 });
+
+describe('swapApprovalFor: an amount typed in rupees or dollars', () => {
+  const PRICES = { usdPrices: { SOL: 60, USDC: 1, USDT: 1 }, inrPerUsd: 90 };
+  const approve = (
+    amount: SwapChoice['amount'],
+    prices: Offer['prices'] = PRICES,
+    pair: Pick<SwapChoice, 'from' | 'to'> = CHOICE,
+  ) => {
+    const facts = { ...FACTS, from: pair.from, to: pair.to };
+    const outcome = swapApprovalFor({ ...pair, amount }, bytesAddress(1), { facts, prices });
+    return outcome.ok ? outcome.approval.input : outcome.refusal;
+  };
+  const TEN = { token: 'USDC', maxAmount: AMOUNT };
+
+  it('is converted here, at a dollar and a rupee rate inside their bands', () => {
+    expect(approve({ value: '900', unit: 'inr' })).toEqual(TEN);
+    expect(approve({ value: '10', unit: 'usd' })).toEqual(TEN);
+    // The server's amount for ₹900 is compared, never taken.
+    expect(approve({ value: '901', unit: 'inr' })).toEqual({
+      kind: 'mismatch',
+      mismatch: 'amount',
+    });
+  });
+
+  it('is refused at a price or a rate no honest server would send', () => {
+    const outOfBand = { kind: 'valuation', reason: 'rate_out_of_band' };
+    const cheap = { ...PRICES, usdPrices: { ...PRICES.usdPrices, USDC: 0.5 } };
+    expect(approve({ value: '900', unit: 'inr' }, cheap)).toEqual(outOfBand);
+    expect(approve({ value: '10', unit: 'usd' }, cheap)).toEqual(outOfBand);
+    const unpriced = { ...PRICES, usdPrices: { ...PRICES.usdPrices, USDC: null } };
+    expect(approve({ value: '10', unit: 'usd' }, unpriced)).toEqual(outOfBand);
+    const weakRupee = { ...PRICES, inrPerUsd: 900 };
+    expect(approve({ value: '900', unit: 'inr' }, weakRupee)).toEqual(outOfBand);
+    // Dollars don't use the rupee's rate.
+    expect(approve({ value: '10', unit: 'usd' }, weakRupee)).toEqual(TEN);
+  });
+
+  it('is refused for SOL, which has no fixed price', () => {
+    const sol = { from: 'SOL', to: 'USDC' } as const;
+    expect(approve({ value: '900', unit: 'inr' }, PRICES, sol)).toEqual({
+      kind: 'valuation',
+      reason: 'token_not_pegged',
+    });
+  });
+});

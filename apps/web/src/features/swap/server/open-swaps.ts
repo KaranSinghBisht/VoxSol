@@ -33,6 +33,11 @@ export function openSwapOf(swap: StoredSwap, now: number): OpenSwapJson | null {
   };
 }
 
+/**
+ * Settles the submitted swaps the chain has decided. One that can't be
+ * settled now, for whatever reason, is logged and left for a later read: it
+ * never takes the list, which was already read, away from the user.
+ */
 async function settleListed(
   deps: SwapServerDeps,
   user: { id: string; wallet: string },
@@ -43,8 +48,8 @@ async function settleListed(
     try {
       await settleSubmitted(deps, user, swap);
     } catch (error) {
-      if (!(error instanceof ChainFault)) throw error;
-      deps.log('swap.settle_skipped', { step: 'open_swaps', error: describeError(error.cause) });
+      const cause: unknown = error instanceof ChainFault ? error.cause : error;
+      deps.log('swap.settle_skipped', { step: 'open_swaps', error: describeError(cause) });
     }
   }
 }

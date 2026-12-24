@@ -1,4 +1,4 @@
-import { getLedgerEntry, listSubmittedSends, type Db } from '@voxsol/db';
+import { getLedgerEntry, listSubmittedSends, markLedgerFinalized, type Db } from '@voxsol/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ServerChain } from '@/features/send/server/deps';
 import {
@@ -79,6 +79,26 @@ describe('settling sends nobody is following, in the daily housekeeping', () => 
     expect(await storedStatus(world, send.id)).toBe('submitted');
     const line = log.mock.calls.find(([event]) => event === 'jobs.settle_unreadable');
     expect(line?.[1]?.unreadable).toBeGreaterThan(0);
+  });
+
+  it('settles those behind one the database refuses, and still says the run failed', async () => {
+    const stuckWorld = await routeWorld(database, privy);
+    const stuck = await abandoned(stuckWorld);
+    const behindWorld = await routeWorld(database, privy);
+    const behind = await abandoned(behindWorld);
+    const { chain } = behindWorld;
+    chain.landed.set(stuck.signature, { state: 'finalized', slot: 5n, failed: false });
+    chain.landed.set(behind.signature, { state: 'finalized', slot: 6n, failed: false });
+    // The stuck one's ledger entry is already final, which the database never lets happen twice.
+    await markLedgerFinalized(database.app, stuckWorld.user.id, stuck.signature, '4');
+    const { deps, log } = depsOver(chain);
+    await expect(settleSends(database.app, {}, deps)).rejects.toMatchObject({
+      name: 'DbError',
+      code: 'invalid_transition',
+    });
+    expect(await storedStatus(stuckWorld, stuck.id)).toBe('submitted');
+    expect(await storedStatus(behindWorld, behind.id)).toBe('finalized');
+    expect(log).toHaveBeenCalledWith('jobs.settle_failed', { failed: 1, settled: 1 });
   });
 
   it('starts no send past its time budget', async () => {

@@ -143,6 +143,9 @@ it('a Stop removes exactly the named roles and leaves the rest untouched', async
   expect(checkRootStop(before, padding, [1])).toEqual({ ok: false, reason: 'role_changed' });
   const rootKey = patchBytes(after, role0After.start + 16, addressBytes(one.device.address));
   expect(checkRootStop(before, rootKey, [1])).toEqual({ ok: false, reason: 'root_changed' });
+  // The owner's key is the same, but what it may do is not.
+  const rootRule = patchBytes(after, role0After.end - 8, Uint8Array.of(1));
+  expect(checkRootStop(before, rootRule, [1])).toEqual({ ok: false, reason: 'role_changed' });
   const bumped = patchBytes(after, 1, Uint8Array.of((after[1] ?? 0) ^ 1));
   expect(checkRootStop(before, bumped, [1])).toEqual({ ok: false, reason: 'header_changed' });
   const claimer = patchClaimer(after, addressBytes(one.device.address));

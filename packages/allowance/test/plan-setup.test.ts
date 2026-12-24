@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeSwigState, planSetup, WRAPPED_SOL_MINT } from '../src';
 import { DOLLAR, makeContacts, SOL } from './harness/allowance';
 import { betaInput, setUpBeta, type BetaOptions } from './harness/beta';
+import { expectPlanned } from './harness/plan';
 import { accountData, createSvm } from './harness/svm';
 import { ata, lamportsOf, tokenBalance, USDC, USDT } from './harness/tokens';
 
@@ -135,6 +136,18 @@ describe('planSetup', () => {
         ],
       }
     `);
+  });
+
+  it('wraps no SOL when none is to be set aside', async () => {
+    const [main, device] = [await generateKeyPairSigner(), await generateKeyPairSigner()];
+    const input = betaInput(main, device, []);
+    const kinds = async (wrapLamports: bigint) => {
+      const funding = { ...input.funding, wrapLamports };
+      const plan = expectPlanned(await planSetup({ ...input, funding }));
+      return plan.transactions.flatMap((tx) => tx.effects.map((effect) => effect.kind));
+    };
+    expect(await kinds(1n)).toContain('wrap_sol');
+    expect(await kinds(0n)).not.toContain('wrap_sol');
   });
 
   it('refuses inputs that do not add up', async () => {

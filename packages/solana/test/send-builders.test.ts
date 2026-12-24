@@ -120,6 +120,21 @@ describe('buildSolTransfer', () => {
     expect(send.networkFee).toBe(5_001n);
   });
 
+  it('quotes the fee the checker reads at the highest price it takes, and takes none above', async () => {
+    const svm = await chain();
+    const send = built(buildSolTransfer(request(svm, 1n, { computeUnitPrice: 10_000n })));
+    const decoded = await decodeTransaction(send.wire, NO_TABLES);
+    if (!decoded.ok) throw new Error(decoded.reason);
+    const allowed = checkInstructions(decoded.value, 'send');
+    if (!allowed.ok) throw new Error(allowed.reason);
+    expect(allowed.value.computeBudget.priorityFee).toBe(10n);
+    expect(send.networkFee).toBe(5_010n);
+    expect(buildSolTransfer(request(svm, 1n, { computeUnitPrice: 10_001n }))).toEqual({
+      ok: false,
+      reason: 'invalid_request',
+    });
+  });
+
   it('leaves out the price instruction when the price is zero', async () => {
     const svm = await chain();
     const send = built(buildSolTransfer(request(svm, 1n, { computeUnitPrice: 0n })));

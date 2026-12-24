@@ -71,8 +71,3 @@ export function buildSwapPreview(
     return null;
   }
 }
-
-/** Whether two previews would show and say the same thing. */
-export function samePreview(a: SwapPreview, b: SwapPreview): boolean {
-  return a.text === b.text && a.speech === b.speech;
-}

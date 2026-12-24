@@ -39,8 +39,9 @@ export function inFlight(open: readonly StoredSend[]): boolean {
 
 /**
  * Settles the user's submitted sends the chain has decided (status.ts), at
- * most MAX_SETTLED_PER_LIST. An RPC that gives no usable answer leaves a
- * send as it is, to be settled at a later read; a database failure throws.
+ * most MAX_SETTLED_PER_LIST. One that can't be settled now, for whatever
+ * reason, is logged and left for a later read: it never takes the list,
+ * which was already read, away from the user.
  */
 async function settleListed(
   deps: SendServerDeps,
@@ -53,8 +54,8 @@ async function settleListed(
     try {
       await settleSubmitted(deps, user.id, send, send.transactionSignature, user.wallet);
     } catch (error) {
-      if (!(error instanceof ChainFault)) throw error;
-      deps.log('send.settle_skipped', { step: 'open_sends', error: describeError(error.cause) });
+      const cause: unknown = error instanceof ChainFault ? error.cause : error;
+      deps.log('send.settle_skipped', { step: 'open_sends', error: describeError(cause) });
     }
   }
 }
