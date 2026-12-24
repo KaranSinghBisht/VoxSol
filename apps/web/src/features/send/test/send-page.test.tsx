@@ -76,7 +76,7 @@ describe('a payment', () => {
     const page = await toSheet({ to: 'Ravi', amount: '2' });
     await page.press(APPROVE);
     await page.reads('Sent, and final.');
-    await page.press('Activity');
+    await page.go('Activity');
     await page.reads('To Ravi');
     const words = page.words();
     const row = words.slice(words.indexOf('Sent To Ravi'));
@@ -155,7 +155,7 @@ describe('a payment that is not made', () => {
     expect(page.holds('Amount in')).toBe('Rupees (₹)');
     expect(person.node.sent).toEqual([]);
     expect(person.session.asked).toBe(0);
-    await page.press('Activity');
+    await page.go('Activity');
     await page.reads('Nothing here yet.');
   });
 

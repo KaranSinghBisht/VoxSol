@@ -15,6 +15,7 @@ import { postSolPrice, swigOnMainnet } from './lite-node';
 import { journalNow } from './offer-page';
 import {
   FIRST,
+  OPEN_SETUP,
   holdingOf,
   newcomer,
   openSetup,
@@ -64,7 +65,7 @@ describe('a figure that moved during the passkey', () => {
   it('is named, nothing is signed, and the new figures can be approved', async () => {
     const page = await openSetup(person);
     await toFirstApproval(person, page);
-    expect(page.words()).toContain('0.00649732 SOL set aside for rent');
+    expect(page.words()).toContain('Set aside for rent 0.00649732 SOL');
     // Someone opens the allowance's USDC account first, so its rent is not asked for again.
     meanwhile(async () => {
       const at = await findAllowanceTokenAccount(person.wallet, USDC);
@@ -74,7 +75,7 @@ describe('a figure that moved during the passkey', () => {
     await page.reads('Please check it again.');
     expect(page.words()).toMatch(/This changed: .*what leaves/);
     expect(person.node.sent).toHaveLength(0);
-    expect(page.words()).not.toContain('0.00649732 SOL set aside for rent');
+    expect(page.words()).not.toContain('Set aside for rent 0.00649732 SOL');
     await page.press('Continue');
     await page.reads('Approve this step');
     await page.press('Approve');
@@ -88,7 +89,7 @@ describe('Swig’s program replaced on Solana', () => {
     const page = await openSetup(person);
     await page.reads(CARD);
     replaceSwig();
-    await page.press('Continue');
+    await page.press(OPEN_SETUP);
     await page.reads(PAUSED);
     expect(page.words()).toContain('Nothing was sent from your wallet.');
     expect(page.buttons()).toEqual(['Close']);
@@ -215,8 +216,8 @@ describe('another person signing in on this browser', () => {
     const other = await newcomerAt(9n);
     await page.show(<SetupSheet userId="did:privy:ravi" wallet={other} />);
     await page.reads(CARD);
-    expect(page.buttons()).toEqual(['Continue']);
-    await page.press('Continue');
+    expect(page.buttons()).toEqual([OPEN_SETUP]);
+    await page.press(OPEN_SETUP);
     await page.press('Continue');
     expect(page.words()).not.toContain('Mummy');
   });
@@ -250,7 +251,7 @@ describe('in Hindi', () => {
   it('goes from the card to an allowance', async () => {
     const page = await openSetup(person, { locale: 'hi' });
     await page.reads('एक AI को आपकी सीमा में खर्च करने दें');
-    await page.press('आगे');
+    await page.press('इसे सेट करें');
     await page.press('आगे');
     await page.press(`Mummy ${person.mummy}`);
     await page.press('आगे');

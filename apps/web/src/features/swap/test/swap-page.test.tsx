@@ -149,7 +149,7 @@ describe('a swap', () => {
     expect(words).toContain('Network fee Paid by Jupiter');
     const moved = await changed(() => approve(page, '15 USDC to SOL.'));
     expect(moved).toEqual({ SOL: 99_960_004n, USDC: -15_000_000n, USDT: 0n });
-    await page.press('Activity');
+    await page.go('Activity');
     await page.reads('Swapped Out: 15 USDC · ₹1,350.00 then In: 0.099960004 SOL · ₹1,349.46');
     expect(page.words()).not.toContain('Network fee');
   });
@@ -157,7 +157,7 @@ describe('a swap', () => {
   it('is in Activity afterwards, once, with both sides and the fee', async () => {
     const page = await toSheet({ from: 'USDC', to: 'SOL', amount: '15' });
     await approve(page, '15 USDC to SOL.');
-    await page.press('Activity');
+    await page.go('Activity');
     await page.reads('Swapped Out');
     const words = page.words();
     expect(words.slice(words.indexOf('Swapped Out'))).toMatch(
@@ -247,7 +247,7 @@ describe('a swap that is not made', () => {
     expect(await form(page)).toEqual({ from: 'SOL', to: 'USDT', amount: '0.2' });
     expect(person.node.sent).toEqual([]);
     expect(person.session.asked).toBe(0);
-    await page.press('Activity');
+    await page.go('Activity');
     await page.reads('Nothing here yet.');
   });
 

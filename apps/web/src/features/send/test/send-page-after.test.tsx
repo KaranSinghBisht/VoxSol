@@ -153,7 +153,7 @@ describe('the network', () => {
       `${MUMMYS} The transaction failed on the Solana network. Only the network fee was taken from your wallet.`,
     );
     expect(await received()).toBe(0n);
-    await page.press('Activity');
+    await page.go('Activity');
     await comesTo(person, page, 'To Mummy');
     expect(page.words()).toContain(
       'then Network fee: 0.0000056 SOL The transaction failed on the Solana network. Only the network fee was taken from your wallet.',

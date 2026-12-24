@@ -96,10 +96,13 @@ export function openSetup(
   return withBook(person, <SetupSheet userId={ASHA} wallet={person.main.address} />, options);
 }
 
+/** The card's own button. */
+export const OPEN_SETUP = 'Set it up';
+
 /** From the card to the amounts, choosing Mummy, or everyone there is. */
 export async function toAmounts(person: Newcomer, page: Page, everyone = false): Promise<void> {
   await page.reads('Let an AI spend for you, within limits');
-  await page.press('Continue');
+  await page.press(OPEN_SETUP);
   await page.press('Continue');
   await page.reads(person.mummy);
   await page.press(`Mummy ${person.mummy}`);
@@ -127,9 +130,9 @@ export async function toFirstApproval(
 }
 
 /** What only the first step's sheet says: it leaves the AI its fee money. */
-export const FIRST = '0.01 SOL stays with the AI for fees.';
+export const FIRST = 'Stays with the AI for fees 0.01 SOL';
 /** What only the second step's sheet says: the rent of the permission to pay. */
-export const SECOND = '0.0042672 SOL set aside for rent';
+export const SECOND = 'Set aside for rent 0.0042672 SOL';
 
 /** What the wallet named holds of a token, or null when it has no account for it. */
 export async function holdingOf(

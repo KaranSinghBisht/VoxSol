@@ -15,6 +15,7 @@ import { journalNow } from './offer-page';
 import { leaveOpen } from './passkey-world';
 import {
   FIRST,
+  OPEN_SETUP,
   holdingOf,
   newcomer,
   openSetup,
@@ -53,14 +54,14 @@ describe('setting an allowance up', () => {
     await page.type('SOL', '0.03');
     await page.press('Continue');
     await page.reads('You will be asked to approve 2 times.');
-    expect(page.words()).toContain('USDC going in: 5 USDC in a day: 7.058822');
+    expect(page.words()).toContain('Goes in 5 USDC Most in a day 7.058822 USDC');
     expect(page.words()).toContain(`Mummy may be paid up to 3.137254 USDC a day ${person.mummy}`);
     expect(page.words()).not.toContain('Ravi');
     expect(person.passkey.asked).toBe(0);
     await page.press('Continue');
     await page.reads(FIRST);
     expect(page.words()).toContain('Network fee 0.000015 SOL');
-    expect(page.words()).toContain('5 USDC leaves');
+    expect(page.words()).toContain('Leaves your wallet 5 USDC');
     await page.press('Approve');
     await page.reads(SECOND);
     await page.press('Approve');
@@ -157,7 +158,7 @@ describe('the amounts', () => {
     person.node.accounts.set(address(PYTH_SOL_USD_ACCOUNT), null);
     const page = await openSetup(person);
     await page.reads('Let an AI spend for you, within limits');
-    await page.press('Continue');
+    await page.press(OPEN_SETUP);
     await page.press('Continue');
     await page.press('Nobody, only swaps');
     await page.reads("A rupee price isn't available, so this can't be set up.");
@@ -169,23 +170,23 @@ describe('changing one’s mind', () => {
   it('shows the new amounts, and never the old, after a Cancel at the approval', async () => {
     const page = await openSetup(person);
     await toFirstApproval(person, page);
-    expect(page.words()).toContain('5 USDC leaves');
+    expect(page.words()).toContain('Leaves your wallet 5 USDC');
     await page.press('Cancel');
-    await page.press('Continue');
+    await page.press(OPEN_SETUP);
     await page.press('Continue');
     await page.press('Nobody, only swaps');
     await page.reads('At most');
     await page.type('USDC', '2');
     await page.type('SOL', '');
     await page.press('Continue');
-    expect(page.words()).not.toContain('USDC going in: 5');
-    await page.reads('USDC going in: 2 ');
+    expect(page.words()).not.toContain('Goes in 5 USDC');
+    await page.reads('Goes in 2 USDC');
     expect(page.words()).toContain('Nobody. Only swaps.');
     await page.press('Continue');
     await page.reads(FIRST);
-    expect(page.words()).toContain('2 USDC leaves');
+    expect(page.words()).toContain('Leaves your wallet 2 USDC');
     await page.press('Approve');
-    await page.reads('0.00227584 SOL set aside for rent');
+    await page.reads('Set aside for rent 0.00227584 SOL');
     await page.press('Approve');
     await page.reads(DONE);
     expect(person.passkey.asked).toBe(2);
@@ -266,7 +267,7 @@ describe('a first step that does not go through', () => {
     await page.press('Continue');
     await page.reads(NOTHING_MOVED);
     await page.press('Cancel');
-    expect(page.words()).toBe('Let an AI spend for you, within limits Continue');
+    expect(page.words()).toMatch(/^Let an AI spend for you, within limits .* Set it up$/);
   });
 
   it('holds the button while Solana has not settled it, then says nothing moved', async () => {

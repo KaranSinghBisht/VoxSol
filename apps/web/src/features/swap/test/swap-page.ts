@@ -32,7 +32,7 @@ export function sheet(page: Page): Promise<void> {
 /** Opens VoxSol at Swap. */
 export async function openSwap(options?: Pick<PageOptions, 'locale'>): Promise<Page> {
   const page = await openApp(options);
-  await page.press(options?.locale === 'hi' ? 'स्वैप' : 'Swap');
+  await page.go(options?.locale === 'hi' ? 'स्वैप' : 'Swap');
   return page;
 }
 

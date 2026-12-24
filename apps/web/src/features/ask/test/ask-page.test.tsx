@@ -90,8 +90,8 @@ describe('a payment', () => {
     await page.press(APPROVE);
     await page.reads('2 USDC to Mummy. Sent, and final.');
     expect(await moneyOf(person, person.mummy, 'USDC')).toBe(2_000_000n);
-    await page.press('Home');
-    await page.press('Send');
+    await page.go('Home');
+    await page.go('Send');
     await page.reads('Sent, and final.');
     await page.press('Send another');
     expect((await form(page)).amount).toBe('');
@@ -104,10 +104,10 @@ describe('a payment', () => {
     await sheet(page);
     await page.press('Cancel');
     await page.reads('Cancelled');
-    await page.press('Home');
-    await page.press('Send');
-    await page.press('Contacts');
-    await page.press('Send');
+    await page.go('Home');
+    await page.go('Send');
+    await page.go('Contacts');
+    await page.go('Send');
     await page.until(() => person.wire.asking === 0);
     expect(page.buttons()).not.toContain(APPROVE);
     expect(plans()).toEqual(['POST /api/sends']);

@@ -73,7 +73,7 @@ async function ask(page: Page, words: string): Promise<void> {
 
 /** What Activity lists, newest first, each with its title and its amounts. */
 async function activity(page: Page): Promise<string> {
-  await page.press('Activity');
+  await page.go('Activity');
   await page.reads('Check on Solana Explorer');
   const words = page.words();
   return words.slice(words.indexOf('record of the network.'), words.indexOf('Refresh'));
@@ -82,7 +82,7 @@ async function activity(page: Page): Promise<string> {
 /** The server reuses balances for 15 seconds: later, Home shows them as they are now. */
 async function homeLater(page: Page): Promise<string> {
   vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 16_000 });
-  await page.press('Home');
+  await page.go('Home');
   await page.reads('Total value');
   return page.words();
 }
@@ -100,7 +100,7 @@ describe('an allowance', () => {
     expect(listed).toContain('Out: 0.04649732 SOL Out: 5 USDC');
     expect(listed).not.toContain('outside VoxSol');
     const home = await homeLater(page);
-    expect(home).toContain('₹1,52,748.15 Total value , SOL, USDC and USDT, with your AI allowance');
+    expect(home).toContain('SOL, USDC and USDT, with your AI allowance ₹1,52,748.15');
     expect(home).toContain('USDC USD Coin ₹8,550.00 95 USDC');
     expect(home).toContain('AI allowance Kept apart from your main wallet ₹883.87 0.03213868 SOL');
     expect(home).toContain('3.137254 USDC left today. It does not refill.');
@@ -132,7 +132,7 @@ describe('an allowance', () => {
 
   it('is offered above the main wallet in Send, and either one can pay', async () => {
     const page = await withAllowance();
-    await page.press('Send');
+    await page.go('Send');
     await page.reads('Check the transaction');
     await page.choose('To', 'Mummy');
     await page.choose('Token', 'USDC');
@@ -155,7 +155,7 @@ describe('an allowance', () => {
 
   it('is offered above the main wallet in Swap too', async () => {
     const page = await withAllowance();
-    await page.press('Swap');
+    await page.go('Swap');
     await page.reads('Check the swap');
     await page.choose('You give', 'USDC');
     await page.choose('You get', 'USDT');

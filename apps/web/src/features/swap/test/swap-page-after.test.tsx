@@ -190,7 +190,7 @@ describe('a price that moves after the quote', () => {
     expect(await purse()).toEqual({ ...UNTOUCHED, SOL: UNTOUCHED.SOL - 25_000n });
     await page.press('Start again');
     expect(await form(page)).toEqual(TRADE);
-    await page.press('Activity');
+    await page.go('Activity');
     await comesTo(person, page, 'Refresh');
     expect(page.words()).toContain(
       'Not swapped Out: 15 USDC · ₹1,350.00 then In: 0.09984007 SOL · ₹1,347.84 then Network fee: 0.000025 SOL The transaction failed on the Solana network. Only the network fee was taken from your wallet.',
@@ -341,7 +341,7 @@ describe('Activity, before the server has recorded the swap', () => {
     const page = await toSheet(TRADE);
     await page.press(APPROVE);
     await page.reads(`${WHAT} Swapped, and final.`);
-    await page.press('Activity');
+    await page.go('Activity');
     await page.reads('Swapped Out: 15 USDC In: 0.099960004 SOL');
     expect(page.words()).toContain('Swapped, and final.');
     expect(page.words()).not.toContain('Left your wallet');

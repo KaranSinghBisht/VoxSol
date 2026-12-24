@@ -40,11 +40,11 @@ export function PreviewSetup({ onReady }: { readonly onReady: () => void }) {
       noPrice={false}
       review={review}
       summary={samplePermit(state.approvalIndex)}
-      quiet={false}
-      exitArmed
+      note={null}
+      exits={{ stop: 'ready', home: 'ready' }}
       exitNote={false}
       left={null}
-      sending={false}
+      busy={null}
       onApprove={() => {
         const last = state.approvalIndex + 1 >= review.approvals;
         if (last) onReady();
@@ -53,6 +53,8 @@ export function PreviewSetup({ onReady }: { readonly onReady: () => void }) {
       onStop={onReady}
       onMoveHome={onReady}
       onConfirm={NOTHING}
+      onRetry={NOTHING}
+      onLookAgain={NOTHING}
       onScanAgain={NOTHING}
     />
   );

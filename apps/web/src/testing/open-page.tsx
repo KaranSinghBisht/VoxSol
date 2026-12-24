@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { onTestFinished, vi } from 'vitest';
-import { dispatch, PageDocument, PageElement } from './page-dom';
+import { dispatch, PageDocument, PageElement, PageNode } from './page-dom';
 import { createRoot } from './react-client';
 import { inLanguage, type TestLocale } from './render-screen';
 import { allowAct, settle, settledUntil } from './settle';
@@ -28,6 +28,12 @@ export interface Page {
   readonly button: (name: string) => Pressable;
   /** Presses the one button or link of that name, as a tap does. It may do nothing, if it says so. */
   readonly press: (name: string) => Promise<void>;
+  /** Opens a section from the page's bar, whatever else on the screen has the same name. */
+  readonly go: (section: string) => Promise<void>;
+  /** Moves the keyboard to the field labelled so, as tabbing to it does. */
+  readonly focus: (label: string) => Promise<void>;
+  /** Presses a key on whatever has the keyboard. */
+  readonly key: (key: string) => Promise<void>;
   /** Types into the field labelled so (or whose label holds the words), in place of what was there. */
   readonly type: (label: string, text: string) => Promise<void>;
   /** Picks an option by its words from the list whose label holds these words. */
@@ -52,6 +58,9 @@ export interface Page {
   readonly leave: () => Promise<void>;
 }
 
+/** VoxSol's own drop-down list, which is a button that opens one (ui/select). It is a field here. */
+const isList = (element: PageElement) => element.getAttribute('role') === 'combobox';
+
 const unread = (element: PageElement) =>
   element.getAttribute('aria-hidden') === 'true' || element.hasAttribute('hidden');
 
@@ -61,7 +70,8 @@ function nameOf(element: PageElement): string {
 
 function pressables(body: PageElement): PageElement[] {
   return body.all(
-    (at) => (at.tagName === 'BUTTON' || at.tagName === 'A') && at.around(unread) === null,
+    (at) =>
+      (at.tagName === 'BUTTON' || at.tagName === 'A') && !isList(at) && at.around(unread) === null,
   );
 }
 
@@ -73,7 +83,15 @@ function found(body: PageElement, name: string): PageElement {
   throw new Error(`${String(named.length)} buttons are named "${name}". There are: ${there}`);
 }
 
-const isField = (element: PageElement) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(element.tagName);
+/** The bar of sections, or whatever the page marks as its way around. */
+function bar(body: PageElement): PageElement {
+  const [only] = body.all((at) => at.tagName === 'NAV');
+  if (only === undefined) throw new Error('There is no bar of sections on this screen.');
+  return only;
+}
+
+const isField = (element: PageElement) =>
+  ['INPUT', 'SELECT', 'TEXTAREA'].includes(element.tagName) || isList(element);
 
 /** The labels that say exactly these words, or else those that hold them. */
 function labelled(body: PageElement, words: string): PageElement[] {
@@ -109,18 +127,54 @@ function tap(element: PageElement): void {
   if (form !== null) dispatch(form, 'submit');
 }
 
-function fill(field: PageElement, text: string): void {
+/** The keyboard moves to a field. */
+function enter(field: PageElement): void {
   field.focus();
   dispatch(field, 'focusin');
+}
+
+/** A key, and what Enter and Space do to a button that does not take them for itself. */
+function strike(held: PageElement, key: string): void {
+  if (!dispatch(held, 'keydown', key) || held.tagName !== 'BUTTON') return;
+  if (key === 'Enter' || key === ' ') dispatch(held, 'click');
+}
+
+function fill(field: PageElement, text: string): void {
+  enter(field);
   field.write(text);
   dispatch(field, 'input');
+}
+
+/** The choices of VoxSol's own list while it is open. It is drawn over the page, not beside its button. */
+function choices(body: PageElement, field: PageElement): PageElement[] {
+  const id = field.getAttribute('aria-controls');
+  const lists = body.all((at) => id !== null && at.getAttribute('id') === id);
+  return lists.flatMap((list) => list.all((at) => at.getAttribute('role') === 'option'));
+}
+
+/** Opens VoxSol's own list with a tap, and taps a choice. */
+async function pickFrom(body: PageElement, field: PageElement, words: string): Promise<void> {
+  await settle(() => {
+    tap(field);
+  });
+  const open = choices(body, field);
+  const option = open.find((at) => at.words(unread) === words);
+  if (option === undefined) {
+    const there = open.map((at) => at.words(unread)).join(' | ');
+    await settle(() => {
+      tap(field);
+    });
+    throw new Error(`There is no "${words}" in: ${there}`);
+  }
+  await settle(() => {
+    tap(option);
+  });
 }
 
 function pick(field: PageElement, words: string): void {
   const option = field.options.find((at) => at.words() === words);
   if (option === undefined) throw new Error(`There is no "${words}" in: ${field.words()}`);
-  field.focus();
-  dispatch(field, 'focusin');
+  enter(field);
   for (const other of field.options) other.selected = other === option;
   dispatch(field, 'change');
 }
@@ -136,6 +190,7 @@ function flip(field: PageElement): void {
 type Reading = Pick<Page, 'words' | 'buttons' | 'button' | 'ticked' | 'holds' | 'focused'>;
 
 function heldIn(field: PageElement): string {
+  if (isList(field)) return field.words(unread);
   if (field.tagName !== 'SELECT') return field.value;
   return field.options.find((at) => at.selected)?.words() ?? '';
 }
@@ -158,7 +213,7 @@ function readerOf(body: PageElement): Reading {
   };
 }
 
-type Using = Pick<Page, 'press' | 'type' | 'choose' | 'tick'>;
+type Using = Pick<Page, 'press' | 'go' | 'focus' | 'key' | 'type' | 'choose' | 'tick'>;
 
 /** What a person does to a screen. What they reach for is found before anything happens. */
 function handsOn(body: PageElement): Using {
@@ -168,16 +223,31 @@ function handsOn(body: PageElement): Using {
     });
   return {
     press: (name) => doing(found(body, name), tap),
+    go: (section) => doing(found(bar(body), section), tap),
+    focus: (label) => doing(fieldOf(body, label), enter),
+    key: (key) =>
+      doing(body.ownerDocument?.activeElement ?? body, (held) => {
+        strike(held, key);
+      }),
     type: (label, text) =>
       doing(fieldOf(body, label), (field) => {
         fill(field, text);
       }),
-    choose: (label, option) =>
-      doing(fieldOf(body, label), (field) => {
+    choose: (label, option) => {
+      const field = fieldOf(body, label);
+      if (isList(field)) return pickFrom(body, field, option);
+      return doing(field, () => {
         pick(field, option);
-      }),
+      });
+    },
     tick: (label) => doing(fieldOf(body, label), flip),
   };
+}
+
+/** Nothing on this page changes size or scrolls out of view. */
+class NothingMoves {
+  observe(): void {}
+  disconnect(): void {}
 }
 
 /**
@@ -191,6 +261,10 @@ export async function openPage(first: ReactNode, options: PageOptions = {}): Pro
   const { locale = 'en', around = (screen: ReactNode) => screen } = options;
   const document = new PageDocument();
   vi.stubGlobal('document', document);
+  vi.stubGlobal('Node', PageNode);
+  vi.stubGlobal('ResizeObserver', NothingMoves);
+  vi.stubGlobal('IntersectionObserver', NothingMoves);
+  vi.stubGlobal('HTMLElement', PageElement);
   const { body } = document;
   const root = createRoot(body as unknown as Element);
   const show = (screen: ReactNode) =>

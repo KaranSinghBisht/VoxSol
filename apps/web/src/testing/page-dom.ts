@@ -79,6 +79,12 @@ export class PageNode {
     this.ownerDocument?.forget(child);
   }
 
+  /** Whether a node is this one or somewhere under it. */
+  contains(node: PageNode | null): boolean {
+    for (let at = node; at !== null; at = at.parentNode) if (at === this) return true;
+    return false;
+  }
+
   set textContent(text: string) {
     for (const child of [...this.childNodes]) this.removeChild(child);
     const page = this.ownerDocument;
@@ -129,6 +135,11 @@ export class PageElement extends PageNode {
   readonly namespaceURI = HTML;
   readonly style = styleSheet();
   readonly attributes = new Map<string, string>();
+  /** Nothing has a size or a place here, so nothing ever scrolls. */
+  readonly offsetTop = 0;
+  readonly offsetHeight = 0;
+  readonly clientHeight = 0;
+  readonly scrollTop = 0;
   private written = '';
   defaultValue = '';
   checked = false;
@@ -198,6 +209,19 @@ export class PageElement extends PageNode {
 
   focus(): void {
     if (this.ownerDocument !== null) this.ownerDocument.activeElement = this;
+  }
+
+  /** Nothing to paint on, as in a browser that has turned canvases off. */
+  getContext(): null {
+    return null;
+  }
+
+  getBoundingClientRect() {
+    return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
+  }
+
+  get children(): PageElement[] {
+    return this.childNodes.filter((child) => child instanceof PageElement);
   }
 
   /** Every element under this one that fits, in the order they are read. */

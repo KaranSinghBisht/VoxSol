@@ -10,6 +10,7 @@ import {
   holdingOf,
   newcomer,
   openHome,
+  OPEN_SETUP,
   SECOND,
   setUp,
   toFirstApproval,
@@ -150,6 +151,6 @@ describe('a setup that stopped halfway', () => {
     await says(home, HOME);
     expect(mainLamports() - before).toBe(SOL / 100n - 5_000n);
     expect(home.words()).not.toContain('fee money');
-    expect(home.buttons()).toEqual(['Continue']);
+    expect(home.buttons()).toEqual([OPEN_SETUP]);
   });
 });

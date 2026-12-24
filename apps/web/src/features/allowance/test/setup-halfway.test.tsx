@@ -14,6 +14,7 @@ import {
   holdingOf,
   newcomer,
   openSetup,
+  OPEN_SETUP,
   SECOND,
   toFirstApproval,
   type Newcomer,
@@ -69,7 +70,7 @@ describe('a setup that stops halfway', () => {
     expect(page.words()).toContain(HALFWAY);
     expect(page.words()).toContain(AI_OFF);
     // The step that was cancelled is not what this button does.
-    expect(page.words()).not.toContain('set aside for rent');
+    expect(page.words()).not.toContain('Set aside for rent');
     expect(page.buttons()).toEqual(['Move home']);
     await page.press('Move home');
     await page.reads(HOME);
@@ -158,7 +159,7 @@ describe('a setup that stops halfway', () => {
       rescanLanding();
     });
     await page.reads(CARD);
-    expect(page.buttons()).toEqual(['Continue']);
+    expect(page.buttons()).toEqual([OPEN_SETUP]);
   });
 });
 

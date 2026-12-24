@@ -31,7 +31,7 @@ export function sheet(page: Page): Promise<void> {
 /** Opens VoxSol at Send. */
 export async function openSend(options?: Pick<PageOptions, 'locale'>): Promise<Page> {
   const page = await openApp(options);
-  await page.press(options?.locale === 'hi' ? 'भेजें' : 'Send');
+  await page.go(options?.locale === 'hi' ? 'भेजें' : 'Send');
   return page;
 }
 

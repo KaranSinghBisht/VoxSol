@@ -65,8 +65,8 @@ async function talking(options: PhoneOptions = { hasSession: true, speaksFor: 2 
   const it = phone(options);
   const page = await openApp();
   await page.reads('Total value');
-  await page.until(() => page.buttons().includes('Talk to VoxSol'));
-  await page.press('Talk to VoxSol');
+  await page.until(() => page.buttons().includes('Talk'));
+  await page.go('Talk');
   await page.until(() => page.buttons().includes(TALK));
   return { page, it };
 }
@@ -173,6 +173,6 @@ describe('voice that is off', () => {
     await page.reads('Total value');
     await page.until(() => person.wire.asking === 0);
     expect(person.wire.asked).toContain('GET /api/voice/status');
-    expect(page.buttons()).not.toContain('Talk to VoxSol');
+    expect(page.buttons()).not.toContain('Talk');
   });
 });

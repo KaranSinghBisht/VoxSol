@@ -87,6 +87,9 @@ const timers = {
 };
 
 /** A window that remembers what the page stores, and hears what the browser tells it. */
+/** A phone's window, for someone who asked for less motion. */
+const SCREEN = { innerWidth: 390, innerHeight: 844, matchMedia: () => ({ matches: true }) };
+
 function pageWindow(): EventTarget & { readonly localStorage: Storage } {
   const kept = new Map<string, string>();
   const localStorage = {
@@ -94,7 +97,7 @@ function pageWindow(): EventTarget & { readonly localStorage: Storage } {
     setItem: (key: string, value: string) => void kept.set(key, value),
     removeItem: (key: string) => void kept.delete(key),
   } as Storage;
-  return Object.assign(new EventTarget(), { localStorage }, timers);
+  return Object.assign(new EventTarget(), { localStorage }, SCREEN, timers);
 }
 
 /**

@@ -37,7 +37,7 @@ describe('home', () => {
     await page.reads('Total value');
     await page.reads('Let an AI spend for you, within limits');
     const words = page.words();
-    expect(words).toContain('₹1,53,000.00 Total value');
+    expect(words).toContain('SOL, USDC and USDT ₹1,53,000.00');
     expect(words).toContain('Up 2.0% in 24 hours');
     expect(words).toContain('SOL Solana ₹1,35,000.00 10 SOL');
     expect(words).toContain('USDC USD Coin ₹9,000.00 100 USDC');
@@ -51,7 +51,7 @@ describe('home', () => {
     const page = await openApp();
     await page.reads('Total value');
     await page.choose('Currency', 'USD · US Dollar');
-    await page.reads('$1,700.00 Total value');
+    await page.reads('SOL, USDC and USDT $1,700.00');
     expect(page.words()).toContain('SOL Solana $1,500.00 10 SOL');
   });
 
@@ -59,7 +59,7 @@ describe('home', () => {
     person.node.failing.add('getMultipleAccounts');
     const page = await openApp();
     await page.reads("Couldn't read your AI allowance just now, so the total leaves it out.");
-    expect(page.words()).toContain('₹1,53,000.00 Total value');
+    expect(page.words()).toContain('SOL, USDC and USDT ₹1,53,000.00');
     await page.reads('Your AI allowance could not be checked just now.');
     person.node.failing.clear();
     await page.press('Refresh');
