@@ -1,6 +1,7 @@
 import { getBase64Decoder, type Address } from '@solana/kit';
 import { chainVerdict, type ChainVerdict } from '@/features/send/send-follow-view';
 import { LIFE_LAG_BLOCKS } from '@/features/send/send-state';
+import type { ClaimHold } from '../claim-hold';
 import { markPresetJournaled, unmarkPresetJournaled, type PresetMark } from '../presets';
 import { postRemembered, rememberSignature, type BroadcastResult } from './broadcast';
 import { CLAIM_DEADLINE_MS, JOURNAL_WAIT_MS, SEND_WITHIN_MS } from './constants';
@@ -20,9 +21,6 @@ export type SubmitResult =
 
 /** A pay or a trade whose ask was not claimed. An exit never claims, so this stays off an exit sentence. */
 export type ClaimedSubmit = SubmitResult | { readonly ok: false; readonly code: 'request_gone' };
-
-/** `claimed` or `already` may be sent. `refused` is any other answer. `lost` means no answer came back. */
-export type ClaimHold = 'claimed' | 'already' | 'refused' | 'lost';
 
 export interface SubmitInput {
   readonly permit: AllowancePermit;

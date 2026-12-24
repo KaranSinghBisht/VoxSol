@@ -153,6 +153,7 @@ interface TapShot {
   readonly chain: BrowserChain | null;
   readonly stored: StoredAsk;
   readonly target: ClaimTarget | null;
+  readonly onClaim: Bag['onClaim'];
   readonly userId: string;
 }
 
@@ -165,6 +166,7 @@ function shotOf(held: Bag): TapShot | null {
     chain: held.chain,
     stored,
     target: pinnedTarget(held),
+    onClaim: held.onClaim,
     userId: held.userId,
   };
 }
@@ -279,6 +281,7 @@ async function broadcast(
   }
   const outcome = await sendSigned(shot.deps, chain, signed, shot.target, armed.signal, {
     deviceAddress: () => deviceKeyAddress(shot.userId),
+    onClaim: shot.onClaim,
     onPosted: () => {
       flight.posted = true;
       if (!current(held, armed.generation) || held.machine === null) return;

@@ -6,7 +6,7 @@ import { onboardingStateOf } from '@/features/onboarding/server/onboarding-state
 import type { ServerLog } from '@/observability/server-log';
 import { answerOk, KIT_ERRORS, refuse, type JsonBody } from '@/server/route-answers';
 import type { HandlerAnswer, UserCall } from '@/server/user-route';
-import { SEND_ERRORS } from '../contract';
+import { SEND_ERRORS, type SendErrorBody } from '../contract';
 import type { PricedSnapshot, SaveOutcome, SendServerDeps, SendUser, ServerChain } from './deps';
 import { dbSendStore, type SaveRunner } from './db-store';
 import { liveChain, livePrices, SEND_COMPUTE_UNIT_PRICE } from './live-deps';
@@ -68,11 +68,12 @@ export async function stepDeps(
   };
 }
 
-/** The figures beside a refusal's code (over_cap's valueInr, sol_reserve's maxSol), if any. */
-function figuresOf(body: { readonly valueInr?: string; readonly maxSol?: string }) {
+/** The figures beside a refusal's code (contract.ts, SendErrorBody), if any. */
+function figuresOf(body: SendErrorBody) {
   const figures: Record<string, string> = {};
   if (body.valueInr !== undefined) figures.valueInr = body.valueInr;
   if (body.maxSol !== undefined) figures.maxSol = body.maxSol;
+  if (body.minSol !== undefined) figures.minSol = body.minSol;
   return Object.keys(figures).length === 0 ? undefined : figures;
 }
 

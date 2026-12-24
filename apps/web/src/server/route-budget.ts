@@ -2,19 +2,21 @@ import 'server-only';
 import { createRequestBudget, type RequestBudget } from '@/security/request-budget';
 
 /**
- * Reads: 20 back to back, then 60 a minute. Opening the app asks /api/me
- * twice and the address book once; this leaves room for reloads and
- * retries, and stops a loop.
+ * Reads: 40 back to back, then 60 a minute. Opening the app asks for eight
+ * things, and coming back Home for four; this leaves room for looking
+ * through every section, reloads and retries, and stops a loop.
  */
-export const READ_LIMITS = { burst: 20, perMinute: 60 } as const;
+export const READ_LIMITS = { burst: 40, perMinute: 60 } as const;
 
 /**
- * Writes: 5 back to back, then 10 a minute. Every write the kit serves
- * today carries a signature the user made with a passkey tap, which no
- * person does more often; this also bounds the signature checks and
- * database writes one token can cause.
+ * Writes: 20 back to back, then 30 a minute. One payment is two or three
+ * (the plan, maybe a fresh copy, the signed transaction), a spoken one a
+ * few more, and pausing, declining or disconnecting an app one each. So
+ * nobody in a hurry meets it, and it still bounds the signature checks and
+ * database writes one token can cause. What costs money has tighter limits
+ * of its own (voice, the language model).
  */
-export const WRITE_LIMITS = { burst: 5, perMinute: 10 } as const;
+export const WRITE_LIMITS = { burst: 20, perMinute: 30 } as const;
 
 /** One budget for reads and a stricter one for writes, each per user (the Privy user ID). */
 export interface RouteBudgets {

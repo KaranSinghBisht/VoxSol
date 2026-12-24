@@ -126,6 +126,8 @@ function endpointFor(config: McpConfig, env: EnvSource): Live {
 /**
  * POST /mcp. A request without a token gets the 401 challenge even with no
  * database; the user's budget is the kit's read budget, by the token's user.
+ * That is our own user ID, and their page's requests are counted by Privy's,
+ * so an app that asks a lot never uses up what they need to answer it.
  */
 export const mcpRoute: Live = (request, env) =>
   served(request, env, (config) => endpointFor(config, env)(request, env));

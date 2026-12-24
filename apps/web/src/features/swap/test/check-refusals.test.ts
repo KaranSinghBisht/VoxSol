@@ -46,7 +46,7 @@ describe('checkOrder: the check’s refusals as the swap routes answer them', ()
       sol_reserve: 'sol_reserve',
       program_not_allowed: 'order_unsupported, another',
       instruction_not_allowed: 'order_unsupported, another',
-      fee_too_high: 'check_refused, another',
+      fee_too_high: 'network_fee_too_high, another',
     });
   });
 

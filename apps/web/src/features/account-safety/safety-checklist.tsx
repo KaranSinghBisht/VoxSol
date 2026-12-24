@@ -80,6 +80,7 @@ function MfaItem({ title, why, done }: MfaItemProps) {
   const t = useTranslations('Safety');
   const { showMfaEnrollmentModal } = useMfaEnrollment();
   const [failed, setFailed] = useState(false);
+  const label = done ? t('manage') : t('setUp');
 
   const open = () => {
     setFailed(false);
@@ -95,10 +96,12 @@ function MfaItem({ title, why, done }: MfaItemProps) {
           <button
             type="button"
             className={`${SECONDARY_BUTTON} self-start`}
+            // Two rows have the same button: heard alone, each says which it is.
+            aria-label={`${label}: ${title}`}
             aria-describedby={describedBy}
             onClick={open}
           >
-            {done ? t('manage') : t('setUp')}
+            {label}
           </button>
         )}
       </PrivyGuide>

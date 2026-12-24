@@ -10,6 +10,7 @@ import {
   type RouteBody as RouteBodyType,
 } from './route-schema';
 import type { SolPricePair } from './sol-amount';
+import type { ClaimHold } from '../claim-hold';
 import { CLAIM_DEADLINE_MS } from '../gate/constants';
 import type { RouteInstruction, TradeAsk } from '../gate/spend-types';
 
@@ -85,9 +86,6 @@ export function markPaid(signature: string, signal: AbortSignal): Promise<PaidOu
     signal,
   );
 }
-
-/** `claimed` or `already` may be sent. `refused` is an error answer. `lost` is no answer. */
-export type ClaimHold = 'claimed' | 'already' | 'refused' | 'lost';
 
 /** A 4xx with an error code is the server's answer. A 5xx or a dropped call is not. */
 function claimRefusal(status: number, body: unknown): ApiOutcome<'refused'> | null {

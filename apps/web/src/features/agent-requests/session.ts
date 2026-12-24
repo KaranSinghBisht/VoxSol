@@ -3,7 +3,6 @@ import { replaceDecision } from './fill-guard';
 import type { InboxState } from './inbox-rows';
 import {
   editReview,
-  expireReview,
   fieldSignature,
   fieldsMatch,
   noteKey,
@@ -61,6 +60,13 @@ type ReviewEvent = {
   readonly fields: AskFields;
 };
 
+type SettleEvent = {
+  readonly type: 'settle';
+  readonly settlement: Settlement;
+  /** The ask this is about, when it is known: another may be open by now. */
+  readonly requestId?: string | null;
+};
+
 export type SessionEvent =
   | { readonly type: 'sign-in'; readonly userId: string }
   | { readonly type: 'sign-out' }
@@ -68,9 +74,8 @@ export type SessionEvent =
   | { readonly type: 'confirm-replace' }
   | { readonly type: 'keep-mine' }
   | { readonly type: 'edit'; readonly fields: AskFields }
-  | { readonly type: 'expire' }
   | { readonly type: 'missing-contact' }
-  | { readonly type: 'settle'; readonly settlement: Settlement };
+  | SettleEvent;
 
 const QUIET: ReviewEffects = reviewEffects('edit');
 
@@ -93,11 +98,10 @@ export function reduceSession(session: Session, event: SessionEvent): SessionSte
       return step({ ...session, pending: null }, QUIET);
     case 'edit':
       return edit(session, event.fields);
-    case 'expire':
     case 'missing-contact':
-      return step(dropLink(session), reviewEffects('expire'));
+      return step(settle(session, { settlement: 'gone' }), reviewEffects('settle'));
     case 'settle':
-      return step(settle(session, event.settlement), reviewEffects('settle'));
+      return step(settle(session, event), reviewEffects('settle'));
   }
 }
 
@@ -173,14 +177,13 @@ function isDirty(link: ReviewLink | null, fields: AskFields): boolean {
   return !fieldsMatch(link.origin, fields);
 }
 
-function dropLink(session: Session): Session {
-  if (session.link === null) return session;
-  return { ...session, link: expireReview(session.link) };
-}
-
-function settle(session: Session, settlement: Settlement): Session {
-  if (session.link === null) return session;
-  return { ...session, link: settlePlan(session.link, settlement) };
+function settle(
+  session: Session,
+  { settlement, requestId = null }: Pick<SettleEvent, 'settlement' | 'requestId'>,
+): Session {
+  const { link } = session;
+  if (link === null || (requestId !== null && requestId !== link.requestId)) return session;
+  return { ...session, link: settlePlan(link, settlement) };
 }
 
 function draftOf(session: Session, kind: AskFields['kind']): Draft | null {
@@ -217,19 +220,34 @@ export function noteFor(
 }
 
 /**
- * The open ask has run out. A stale inbox (the page just became visible,
+ * What the form opens on, or null for an empty one. Once an ask was answered
+ * from it, coming back does not fill it with the same payment again.
+ */
+export function fieldsToShow(session: Session, kind: AskFields['kind']): AskFields | null {
+  const fields = draftOf(session, kind)?.fields ?? null;
+  const { link } = session;
+  if (fields === null || link?.standing !== 'spent') return fields;
+  return fieldsMatch(link.origin, fields) ? null : fields;
+}
+
+/**
+ * How the open ask ended while its form was open, or null while it stands. It
+ * ran out only when its time did, here on the screen. One that left the list
+ * sooner was paid, declined or taken back somewhere else, so the form must not
+ * invite paying it by hand. A stale inbox (the page just became visible,
  * before the fresh read) does not count: a slept phone keeps no time.
  */
-export function openAskExpired(
+export function openAskOver(
   session: Session,
   inbox: InboxState,
   now: number,
   userId: string | null,
-): boolean {
+): 'gone' | 'expired' | null {
   const link = reviewForUser(session.link, userId);
-  if (link === null || (link.standing !== 'asked' && link.standing !== 'changed')) return false;
-  if (!inbox.known || inbox.stale || inbox.declining.includes(link.requestId)) return false;
+  if (link === null || (link.standing !== 'asked' && link.standing !== 'changed')) return null;
+  if (!inbox.known || inbox.stale || inbox.declining.includes(link.requestId)) return null;
   const row = inbox.rows.find((each) => each.request.id === link.requestId);
-  if (row === undefined) return true;
-  return !stillWaiting({ secondsLeft: row.request.secondsLeft, receivedAt: row.receivedAt }, now);
+  if (row === undefined) return 'gone';
+  const timed = { secondsLeft: row.request.secondsLeft, receivedAt: row.receivedAt };
+  return stillWaiting(timed, now) ? null : 'expired';
 }

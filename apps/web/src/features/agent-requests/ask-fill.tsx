@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import type { ClaimHold } from '@/features/allowance/claim-hold';
 import type { SendChoice } from '@/features/send/approval';
 import type { AmountUnit } from '@/features/send/form-choice';
 import type { SendDraft } from '@/features/send/send-form';
@@ -8,10 +9,19 @@ import type { SwapChoice } from '@/features/swap/approval';
 import { askFromSend, askFromSwap, sendChoiceOf, swapChoiceOf } from './ask-choice';
 import type { InboxContextValue } from './inbox-context';
 import { useInbox } from './inbox-provider';
+import { claimSettlement } from './plan-settlement';
 import type { Settlement } from './review-link';
-import { noteFor, requestIdToSend } from './session';
+import { fieldsToShow, noteFor, requestIdToSend } from './session';
 
-export interface SendAsk {
+/** How the form tells what became of its ask, so Home does not go on listing it. */
+interface AskAnswered {
+  /** The main wallet's plan was answered. */
+  readonly onSettled: (settlement: Settlement) => void;
+  /** The AI allowance claimed an ask, or tried to. */
+  readonly onClaim: (requestId: string, hold: ClaimHold) => void;
+}
+
+export interface SendAsk extends AskAnswered {
   readonly generation: number;
   readonly filled: SendChoice | null;
   readonly pinnedUnit: AmountUnit | null;
@@ -19,17 +29,15 @@ export interface SendAsk {
   readonly onEdit: (draft: SendDraft) => void;
   readonly onMissingContact: () => void;
   readonly requestIdFor: (choice: SendChoice) => string | undefined;
-  readonly onSettled: (settlement: Settlement) => void;
 }
 
-export interface SwapAsk {
+export interface SwapAsk extends AskAnswered {
   readonly generation: number;
   readonly filled: SwapChoice | null;
   readonly pinnedUnit: SwapChoice['amount']['unit'] | null;
   readonly note: string | null;
   readonly onEdit: (choice: SwapChoice) => void;
   readonly requestIdFor: (choice: SwapChoice) => string | undefined;
-  readonly onSettled: (settlement: Settlement) => void;
 }
 
 /** The send form's prefill, or null when this user has nothing to restore. */
@@ -48,6 +56,17 @@ export function useSwapAsk(): SwapAsk | null {
   return swapAskOf(inbox, inbox.userId, t);
 }
 
+function answersOf(inbox: InboxContextValue): AskAnswered {
+  return {
+    onSettled: (settlement) => {
+      inbox.settle(settlement, null);
+    },
+    onClaim: (requestId, hold) => {
+      inbox.settle(claimSettlement(hold), requestId);
+    },
+  };
+}
+
 function sendAskOf(
   inbox: InboxContextValue,
   userId: string,
@@ -56,10 +75,11 @@ function sendAskOf(
   const draft = inbox.session.send;
   const key = noteFor(inbox.session, userId, 'send');
   if (draft === null && key === null) return null;
-  const fields = draft?.fields.kind === 'send' ? draft.fields : null;
+  const fields = fieldsToShow(inbox.session, 'send');
   return {
+    ...answersOf(inbox),
     generation: draft?.generation ?? 0,
-    filled: fields === null ? null : sendChoiceOf(fields),
+    filled: fields?.kind === 'send' ? sendChoiceOf(fields) : null,
     pinnedUnit: draft?.pinnedUnit ?? null,
     note: key === null ? null : t(key),
     onEdit: (next) => {
@@ -69,9 +89,6 @@ function sendAskOf(
       inbox.apply({ type: 'missing-contact' });
     },
     requestIdFor: (choice) => requestIdOf(inbox, userId, askFromSend(sendDraft(choice))),
-    onSettled: (settlement) => {
-      inbox.apply({ type: 'settle', settlement });
-    },
   };
 }
 
@@ -83,19 +100,17 @@ function swapAskOf(
   const draft = inbox.session.swap;
   const key = noteFor(inbox.session, userId, 'swap');
   if (draft === null && key === null) return null;
-  const fields = draft?.fields.kind === 'swap' ? draft.fields : null;
+  const fields = fieldsToShow(inbox.session, 'swap');
   return {
+    ...answersOf(inbox),
     generation: draft?.generation ?? 0,
-    filled: fields === null ? null : swapChoiceOf(fields),
+    filled: fields?.kind === 'swap' ? swapChoiceOf(fields) : null,
     pinnedUnit: draft?.pinnedUnit ?? null,
     note: key === null ? null : t(key),
     onEdit: (choice) => {
       inbox.apply({ type: 'edit', fields: askFromSwap(choice) });
     },
     requestIdFor: (choice) => requestIdOf(inbox, userId, askFromSwap(choice)),
-    onSettled: (settlement) => {
-      inbox.apply({ type: 'settle', settlement });
-    },
   };
 }
 

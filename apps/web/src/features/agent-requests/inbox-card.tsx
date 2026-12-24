@@ -79,11 +79,13 @@ function InboxList({
   const pause = homePause(inbox.inbox.paused);
   return (
     <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="wide text-xl leading-snug">
-        {t('label')}
-      </h2>
-      {pause !== null && (
+      {pause === null ? (
+        <h2 id={titleId} className="wide text-xl leading-snug">
+          {t('label')}
+        </h2>
+      ) : (
         <HomePause
+          id={titleId}
           label={t(pause)}
           working={inbox.pauseWorking}
           onTurnOn={() => {
@@ -118,6 +120,7 @@ function RequestRows({
   readonly openSwap: () => void;
 }) {
   const rows = shownRows(inbox.inbox, inbox.now);
+  if (rows.length === 0) return null;
   return (
     <ul className="flex flex-col gap-3">
       {rows.map((row) => (
@@ -139,11 +142,14 @@ function RequestRows({
   );
 }
 
+/** In place of the title: turning requests off also ends the ones that were waiting. */
 function HomePause({
+  id,
   label,
   working,
   onTurnOn,
 }: {
+  readonly id: string;
   readonly label: string;
   readonly working: boolean;
   readonly onTurnOn: () => void;
@@ -151,7 +157,7 @@ function HomePause({
   const t = useTranslations('AgentRequests');
   return (
     <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-      <span>{label}</span>
+      <span id={id}>{label}</span>
       <button type="button" className={TEXT_BUTTON} disabled={working} onClick={onTurnOn}>
         {t('turnOn')}
       </button>
@@ -233,34 +239,58 @@ function AskRow({
   readonly onDecline: () => void;
 }) {
   const t = useTranslations('AgentRequests');
+  const id = useId();
   const copy = rowCopy(row.request, book, receivedAt, now);
   if (copy === null) return null;
   const named = namesWho(copy.line.key);
   return (
     <li className="flex min-w-0 flex-col gap-2 border-t border-border pt-3">
-      <p className="font-bold">
+      <p id={id} className="font-bold">
         <AskHeadline copy={copy} />
       </p>
       {named && <p>{t(copy.who === 'claude' ? 'whoClaude' : 'whoApp')}</p>}
       <p>
         {t('reassurance')} <WaitText wait={copy.wait} />
       </p>
-      <div className="flex flex-wrap gap-2">
-        {copy.review && (
-          <button type="button" className={PRIMARY_BUTTON} onClick={onReview}>
-            {t('review')}
-          </button>
-        )}
-        <button type="button" className={TEXT_BUTTON} onClick={onDecline}>
-          {t('decline')}
-        </button>
-      </div>
+      <AskButtons about={id} review={copy.review} onReview={onReview} onDecline={onDecline} />
       {row.declineError && (
         <p role="alert" className="text-sm">
           {t('declineFailed')}
         </p>
       )}
     </li>
+  );
+}
+
+/** Several can wait at once: each button is read out with the request it answers. */
+function AskButtons({
+  about,
+  review,
+  onReview,
+  onDecline,
+}: {
+  /** The id of the request's own line. */
+  readonly about: string;
+  readonly review: boolean;
+  readonly onReview: () => void;
+  readonly onDecline: () => void;
+}) {
+  const t = useTranslations('AgentRequests');
+  const answers = (button: string) => ({
+    id: `${about}-${button}`,
+    'aria-labelledby': `${about}-${button} ${about}`,
+  });
+  return (
+    <div className="flex flex-wrap gap-2">
+      {review && (
+        <button type="button" className={PRIMARY_BUTTON} onClick={onReview} {...answers('review')}>
+          {t('review')}
+        </button>
+      )}
+      <button type="button" className={TEXT_BUTTON} onClick={onDecline} {...answers('decline')}>
+        {t('decline')}
+      </button>
+    </div>
   );
 }
 

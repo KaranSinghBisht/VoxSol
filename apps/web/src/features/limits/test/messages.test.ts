@@ -2,10 +2,13 @@ import { createTranslator } from 'next-intl';
 import { describe, expect, it } from 'vitest';
 import en from '../../../../messages/en.json';
 import hi from '../../../../messages/hi.json';
+import type { RefusalMessage } from '@/features/send/refusal-message';
 import type { CapMessage } from '../cap-message';
 import type { ReserveMessage } from '../sol-reserve';
 
-type LimitKey = CapMessage['key'] | ReserveMessage['key'];
+/** What a send alone is refused for: the network's own limit on opening a wallet. */
+type SendLimit = Extract<RefusalMessage, { readonly namespace: 'Limits' }>['key'];
+type LimitKey = CapMessage['key'] | ReserveMessage['key'] | SendLimit;
 
 /** Every key a limit refusal can produce; the compiler checks the list against the types. */
 const KEYS = {
@@ -16,6 +19,7 @@ const KEYS = {
   sol_reserve_empty: true,
   fee_over_cap: true,
   fee_short: true,
+  new_wallet_minimum: true,
 } satisfies Record<LimitKey, true>;
 
 const translators = {
@@ -29,6 +33,7 @@ const VALUES = {
   capLocal: '€92.97',
   valueLocal: '€172.00',
   max: '0.994995',
+  min: '0.0003296',
 };
 
 describe('the Limits messages', () => {
@@ -65,6 +70,15 @@ describe('the Limits messages', () => {
     );
     expect(translators.hi('sol_reserve', VALUES)).toBe(
       'VoxSol फ़ीस भरने के लिए आपके वॉलेट में हमेशा 0.005 SOL छोड़ देता है। यहाँ आप ज़्यादा से ज़्यादा 0.994995 SOL इस्तेमाल कर सकते हैं।',
+    );
+  });
+
+  it('says how much a wallet nobody has used must be sent, and that nothing went', () => {
+    expect(translators.en('new_wallet_minimum', VALUES)).toBe(
+      "This contact's wallet is new on Solana, and the network won't open it with less than 0.0003296 SOL, so nothing was sent. Send at least 0.0003296 SOL.",
+    );
+    expect(translators.hi('new_wallet_minimum', VALUES)).toBe(
+      'इस कॉन्टैक्ट का वॉलेट Solana पर नया है, और नेटवर्क उसे 0.0003296 SOL से कम में नहीं खोलता, इसलिए कुछ नहीं भेजा गया। कम से कम 0.0003296 SOL भेजें।',
     );
   });
 

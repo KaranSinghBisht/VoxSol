@@ -229,6 +229,7 @@ function AllowanceUnderSwap({
       pay={null}
       trade={tradeOffer(choice)}
       onStatus={onStatus}
+      onClaim={ask?.onClaim}
     />
   );
 }

@@ -132,12 +132,12 @@ export function canLeave(model: Extract<OfferModel, { kind: 'sheet' }>): boolean
   return phase !== 'signing' && phase !== 'following';
 }
 
-export function offerKey(props: OfferProps): string {
+/** Everything the form says. The ask it was filled from is not part of it: that ends on its own. */
+export function formKey(props: OfferProps): string {
   const pay = props.pay;
   const trade = props.trade;
   return [
     props.userId,
-    props.requestId ?? '',
     pay?.contact ?? '',
     pay?.name ?? '',
     pay?.token ?? '',

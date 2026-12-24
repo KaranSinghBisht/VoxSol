@@ -75,6 +75,7 @@ export type RefusalMessage =
       readonly key: 'value_unknown' | 'sol_reserve_empty' | 'fee_short';
     }
   | { readonly namespace: 'Limits'; readonly key: 'sol_reserve'; readonly max: string }
+  | { readonly namespace: 'Limits'; readonly key: 'new_wallet_minimum'; readonly min: string }
   /** `value` in rupees, for the screen to format. */
   | { readonly namespace: 'Limits'; readonly key: 'over_cap'; readonly value: number | null }
   | { readonly namespace: 'Auth'; readonly key: 'sessionEnded' | 'serverError' }
@@ -99,6 +100,11 @@ function serverMessage(body: SendErrorBody): RefusalMessage {
       return body.maxSol === undefined
         ? { namespace: 'Limits', key: 'sol_reserve_empty' }
         : { namespace: 'Limits', key: 'sol_reserve', max: body.maxSol };
+    case 'new_wallet_minimum':
+      // Without its figure, the words for what the network would have said.
+      return body.minSol === undefined
+        ? { namespace: 'SendErrors', key: 'simulation_failed' }
+        : { namespace: 'Limits', key: 'new_wallet_minimum', min: body.minSol };
     default:
       return { namespace: 'SendErrors', key: error };
   }

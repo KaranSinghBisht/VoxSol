@@ -65,6 +65,7 @@ function refusalBody(reason: RefusalReason): SwapErrorBody {
     return { error: 'simulation_failed' };
   }
   if (reason === 'sol_reserve') return { error: 'sol_reserve' };
+  if (reason === 'fee_too_high') return { error: 'network_fee_too_high' };
   if (reason === 'program_not_allowed' || reason === 'instruction_not_allowed') {
     return { error: 'order_unsupported' };
   }

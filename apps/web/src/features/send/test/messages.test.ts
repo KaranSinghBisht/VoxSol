@@ -45,8 +45,9 @@ function lookup(catalog: typeof en, message: RefusalMessage): unknown {
 
 function everyRefusal(): SendRefusal[] {
   const server = SEND_ERROR_CODES.flatMap((error): SendRefusal[] => {
-    const bodies: SendErrorBody[] =
-      error === 'sol_reserve' ? [{ error }, { error, maxSol: '0.5' }] : [{ error }];
+    const bodies: SendErrorBody[] = [{ error }];
+    if (error === 'sol_reserve') bodies.push({ error, maxSol: '0.5' });
+    if (error === 'new_wallet_minimum') bodies.push({ error, minSol: '0.0003296' });
     return bodies.map((body) => ({ kind: 'server', error: body }));
   });
   return [
@@ -99,6 +100,11 @@ describe('the send messages', () => {
       namespace: 'Limits',
       key: 'sol_reserve',
       max: '0.095',
+    });
+    expect(server({ error: 'new_wallet_minimum', minSol: '0.0003296' })).toEqual({
+      namespace: 'Limits',
+      key: 'new_wallet_minimum',
+      min: '0.0003296',
     });
     expect(server({ error: 'screening_unavailable' })).toEqual({
       namespace: 'Screening',

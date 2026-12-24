@@ -2,7 +2,7 @@ import 'server-only';
 import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
 import { TOKENS, tokenForMint } from '@voxsol/intents/tokens';
 import { z } from 'zod';
-import { ACTIVITY_NONE, UNREADABLE } from './ask-words';
+import { ACTIVITY_LATEST, ACTIVITY_NONE, UNREADABLE } from './ask-words';
 import {
   READ_ONLY,
   answered,
@@ -66,12 +66,12 @@ async function readActivity(context: ToolContext) {
   const activity = rows.map(rowOf);
   return structured({
     activity,
-    summary: activity.length === 0 ? ACTIVITY_NONE : "The user's latest sends and swaps.",
+    summary: activity.length === 0 ? ACTIVITY_NONE : ACTIVITY_LATEST,
   });
 }
 
 /**
- * `get_activity`: the user's own last sends and swaps. Mints become our
+ * `get_activity`: the last sends and swaps from the main wallet. Mints become our
  * symbols. An unknown mint is left out, so its address never reaches the model.
  */
 export const GET_ACTIVITY: ToolDefinition = {
@@ -83,7 +83,7 @@ export const GET_ACTIVITY: ToolDefinition = {
       {
         title: 'Recent payments',
         description:
-          "The user's latest sends and swaps: what moved, and whether it is on its way, done or failed. Contacts are the last four characters of a saved address.",
+          "The user's latest sends and swaps from their main wallet: what moved, and whether it is on its way, done or failed. Contacts are the last four characters of a saved address. Payments from the AI allowance are not listed; get_approval_status says which requests were paid from it.",
         inputSchema: z.strictObject({}),
         outputSchema: ActivityOutput,
         annotations: READ_ONLY,

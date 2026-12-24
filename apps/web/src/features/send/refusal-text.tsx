@@ -55,6 +55,9 @@ function limitsWords(
   locale: 'en' | 'hi',
 ) {
   if (message.key === 'sol_reserve') return t.limits('sol_reserve', { max: message.max });
+  if (message.key === 'new_wallet_minimum') {
+    return t.limits('new_wallet_minimum', { min: message.min });
+  }
   if (message.key !== 'over_cap') return t.limits(message.key);
   // A refusal without the server's figure can't say what the send is worth.
   if (message.value === null) return t.limits('value_unknown');

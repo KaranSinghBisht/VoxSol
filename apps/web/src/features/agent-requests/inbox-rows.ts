@@ -17,6 +17,8 @@ export interface InboxState {
   readonly rows: readonly LiveRequest[];
   readonly declining: readonly string[];
   readonly heldBack: readonly LiveRequest[];
+  /** Asks answered from this page. None of them waits again. */
+  readonly answered: readonly string[];
 }
 
 export const EMPTY_INBOX: InboxState = {
@@ -28,6 +30,7 @@ export const EMPTY_INBOX: InboxState = {
   rows: [],
   declining: [],
   heldBack: [],
+  answered: [],
 };
 
 export type DeclineResult = 'declined' | 'gone' | 'failed';
@@ -37,6 +40,7 @@ export type InboxEvent =
   | { readonly type: 'sign-out' }
   | { readonly type: 'stale' }
   | { readonly type: 'answer'; readonly body: InboxBody; readonly now: number }
+  | { readonly type: 'answered'; readonly id: string }
   | { readonly type: 'decline-start'; readonly id: string }
   | { readonly type: 'decline-end'; readonly id: string; readonly result: DeclineResult };
 
@@ -51,6 +55,8 @@ export function reduceInbox(state: InboxState, event: InboxEvent): InboxState {
       return { ...state, stale: true };
     case 'answer':
       return state.userId === null ? state : applyAnswer(state, event.body, event.now);
+    case 'answered':
+      return dropAnswered(state, event.id);
     case 'decline-start':
       return startDecline(state, event.id);
     case 'decline-end':
@@ -60,7 +66,7 @@ export function reduceInbox(state: InboxState, event: InboxEvent): InboxState {
 
 function applyAnswer(state: InboxState, body: InboxBody, now: number): InboxState {
   const rows = newest(body.requests)
-    .filter((request) => !state.declining.includes(request.id))
+    .filter(({ id }) => !state.declining.includes(id) && !state.answered.includes(id))
     .map((request) => ({ request, receivedAt: now, declineError: false }));
   return {
     ...state,
@@ -70,6 +76,12 @@ function applyAnswer(state: InboxState, body: InboxBody, now: number): InboxStat
     stale: false,
     rows,
   };
+}
+
+/** It leaves now, and a read that was already on its way cannot put it back. */
+function dropAnswered(state: InboxState, id: string): InboxState {
+  const rows = state.rows.filter((each) => each.request.id !== id);
+  return { ...state, rows, answered: [...state.answered, id] };
 }
 
 function startDecline(state: InboxState, id: string): InboxState {
@@ -125,12 +137,13 @@ export function shownRows(state: InboxState, now: number): readonly LiveRequest[
 }
 
 /**
- * The home card: a pending ask, or a pause the user or Claude set.
- * The app's own pause does not add a card. A stale page shows no ask.
+ * The home card: a pending ask, or the user's own pause while an app that may
+ * ask is connected. The app's own pause does not add a card. A stale page
+ * shows no ask.
  */
 export function inboxCardShows(state: InboxState, now: number): boolean {
   if (!state.known || state.userId === null) return false;
-  if (state.paused === 'user') return true;
+  if (state.paused === 'user') return state.canAsk === true;
   if (state.stale) return false;
   return shownRows(state, now).length > 0;
 }

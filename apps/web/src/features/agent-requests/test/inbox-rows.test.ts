@@ -63,6 +63,17 @@ describe('the rows on the card', () => {
     expect(shownRows(again, NOW).map((row) => row.request.id)).toEqual([ID]);
   });
 
+  it('takes an answered row away for good, though a read already on its way still lists it', () => {
+    const answered = reduceInbox(loaded(), { type: 'answered', id: ID_2 });
+    expect(shownRows(answered, NOW).map((row) => row.request.id)).toEqual([ID]);
+    const late = reduceInbox(answered, {
+      type: 'answer',
+      body: inbox([swapRequest({ id: ID }), sendRequest({ id: ID_2 })]),
+      now: NOW,
+    });
+    expect(shownRows(late, NOW).map((row) => row.request.id)).toEqual([ID]);
+  });
+
   it('does not restore a failed decline after sign-out', () => {
     const started = reduceInbox(loaded(), { type: 'decline-start', id: ID_2 });
     const signedOut = reduceInbox(started, { type: 'sign-out' });
@@ -95,6 +106,13 @@ describe('the rows on the card', () => {
       { type: 'answer', body: inbox([], 'user'), now: NOW },
     );
     expect(inboxCardShows(userPaused, NOW)).toBe(true);
+    // With no app left that may ask, there is nothing to say about it on Home.
+    const nobodyAsks = reduceInbox(userPaused, {
+      type: 'answer',
+      body: { ...inbox([], 'user'), canAsk: false },
+      now: NOW,
+    });
+    expect(inboxCardShows(nobodyAsks, NOW)).toBe(false);
     const clientPaused = reduceInbox(userPaused, {
       type: 'answer',
       body: inbox([], 'client'),

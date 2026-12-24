@@ -95,7 +95,7 @@
     "exchangeSol": "Bring at least 0.05 SOL along with any USDC. Every transaction needs a little SOL.",
     "exchangeWait": "A first withdrawal can take a while, and the exchange may charge a fee.",
     "exchangeFinal": "VoxSol cannot reverse a transfer.",
-    "feeNote": "Why 0.05 SOL? Each transaction you make pays a small fee in SOL, usually far less than 0.001 SOL. And when your transaction creates a token account (the first time you swap into a token, or send one to someone who has never held it), about 0.0015 SOL is set aside for it. So 0.05 SOL lasts a long time.",
+    "feeNote": "Why 0.05 SOL? Each transaction you make pays a small fee in SOL, usually far less than 0.001 SOL. And when your transaction creates a token account (the first time you swap into a token, or send one to someone who has never held it), less than 0.002 SOL is set aside for it. So 0.05 SOL lasts a long time.",
     "exchangeNote": "Sending USDC from an exchange? Send at least 0.05 SOL with it."
   },
   "Safety": {
@@ -217,6 +217,7 @@
     "value_unknown": "Prices are unavailable right now, so this can't be checked against the beta limit. Please try again in a minute.",
     "sol_reserve": "VoxSol always leaves 0.005 SOL in your wallet to pay fees. You can use up to {max} SOL here.",
     "sol_reserve_empty": "VoxSol always leaves 0.005 SOL in your wallet to pay fees, and there isn't enough SOL above that for this. Add a little SOL first.",
+    "new_wallet_minimum": "This contact's wallet is new on Solana, and the network won't open it with less than {min} SOL, so nothing was sent. Send at least {min} SOL.",
     "fee_over_cap": "The network fee is unusually high right now, so nothing was sent or swapped. Please try again in a minute.",
     "fee_short": "There isn't enough SOL in your wallet to pay the network fee for this. Add a little SOL first."
   },
@@ -312,7 +313,7 @@
     "noteGone": "This request no longer stands.",
     "noteAnswered": "This request was already answered. Paying it again would pay twice.",
     "noteRanOut": "This request ran out. You can carry on with it yourself.",
-    "pauseHomeUser": "You turned asks off.",
+    "pauseHomeUser": "You turned off requests from connected apps.",
     "turnOn": "Turn back on",
     "switchLabel": "Let connected apps ask",
     "switchOn": "When this is on, Claude can ask you to check a payment. Nothing moves until you approve it.",
@@ -607,6 +608,7 @@
       "no_route": "Jupiter found no way to make this swap for your wallet right now. Nothing was swapped.",
       "simulation_failed": "The Solana network says this swap would fail, so nothing was swapped. Check your balance and try again.",
       "check_refused": "VoxSol's own check refused this swap, so nothing was swapped. Please try again, or write to support@voxsol.app.",
+      "network_fee_too_high": "Jupiter wanted a network fee above the 0.001 SOL VoxSol allows for one swap, so nothing was swapped. Please try again in a minute, or with a different amount.",
       "transaction_mismatch": "VoxSol's server didn't recognise the signed swap, so it wasn't sent. Please start again.",
       "request_gone": "That request is no longer waiting, so nothing was swapped. Please start again.",
       "request_answered": "This request was already answered, so nothing was swapped. Do not pay it again.",

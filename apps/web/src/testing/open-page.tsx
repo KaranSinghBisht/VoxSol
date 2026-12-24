@@ -66,7 +66,12 @@ const isList = (element: PageElement) => element.getAttribute('role') === 'combo
 const unread = (element: PageElement) =>
   element.getAttribute('aria-hidden') === 'true' || element.hasAttribute('hidden');
 
+/** As a screen reader names it: by the pieces it points at, else its own label, else its words. */
 function nameOf(element: PageElement): string {
+  const pieces = element.getAttribute('aria-labelledby')?.split(' ') ?? [];
+  const body = element.ownerDocument?.body;
+  const named = pieces.flatMap((id) => body?.all((at) => at.getAttribute('id') === id) ?? []);
+  if (named.length > 0) return named.map((at) => at.words(unread)).join(' ');
   return element.getAttribute('aria-label') ?? element.words(unread);
 }
 
@@ -253,6 +258,9 @@ class NothingMoves {
   disconnect(): void {}
 }
 
+/** Next's links fetch the page they lead to when the browser has nothing to do. Here it never has. */
+const NEVER_IDLE = { setTimeout: () => 0 };
+
 /**
  * For tests: opens a screen as a person has it, drawn by React's own client
  * with its effects, and lets the test press and type. A tap goes the way a
@@ -268,6 +276,7 @@ export async function openPage(first: ReactNode, options: PageOptions = {}): Pro
   vi.stubGlobal('ResizeObserver', NothingMoves);
   vi.stubGlobal('IntersectionObserver', NothingMoves);
   vi.stubGlobal('HTMLElement', PageElement);
+  vi.stubGlobal('self', NEVER_IDLE);
   const { body } = document;
   const root = createRoot(body as unknown as Element);
   const show = (screen: ReactNode) =>

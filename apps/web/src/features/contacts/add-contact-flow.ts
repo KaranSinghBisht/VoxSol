@@ -44,6 +44,8 @@ export type AddContactEvent =
   | { readonly type: 'review'; readonly check: NewContactCheck }
   | { readonly type: 'prepared'; readonly prepared: PreparedChange | null }
   | { readonly type: 'back' }
+  /** The book changed and the contact can't be added any more: because it holds it, or its name. */
+  | { readonly type: 'overtaken'; readonly held: boolean }
   | { readonly type: 'start' }
   | { readonly type: 'signed' }
   | { readonly type: 'failed'; readonly failure: ChangeFailure }
@@ -87,6 +89,10 @@ function whileReviewing(state: AddContactState, event: AddContactEvent): AddCont
       return { ...state, prepared: event.prepared };
     case 'back':
       return editing(state.contact);
+    case 'overtaken':
+      return event.held
+        ? { phase: 'closed', saved: state.contact.name }
+        : editing(state.contact, 'taken');
     case 'start':
       return state.prepared === null ? state : { phase: 'signing', contact: state.contact };
     default:
@@ -106,6 +112,7 @@ export function addContactAfter(state: AddContactState, event: AddContactEvent):
       return whileEditing(state, event);
     case 'prepared':
     case 'back':
+    case 'overtaken':
     case 'start':
       return whileReviewing(state, event);
     case 'signed':

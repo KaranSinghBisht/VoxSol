@@ -14,6 +14,7 @@ import {
 import { aiPausedByApp } from '@/features/agent-requests/server/ai-paused';
 import { settleUserClaims } from '@/features/allowance/server/settle-claims';
 import type { EnvSource } from '@/features/auth/public-env';
+import { settleOwnPayments } from './settle-own';
 import type {
   AgentActivityRow,
   AgentDeps,
@@ -126,7 +127,10 @@ function createSend(
   );
 }
 
-/** The ask tools against @voxsol/db. The app pause is read when a tool runs. */
+/**
+ * The ask tools against @voxsol/db. The app pause is read when a tool runs.
+ * Where something stands is told after asking the chain (settle-own.ts).
+ */
 export function liveAgent(db: Db, env: EnvSource): AgentDeps {
   return {
     appPaused: () => aiPausedByApp(env),
@@ -137,9 +141,13 @@ export function liveAgent(db: Db, env: EnvSource): AgentDeps {
     cancel: (userId, grantId, requestId) => cancelAgentRequest(db, userId, grantId, requestId),
     pause: (userId) => pauseAgentRequests(db, userId, 'client'),
     list: async (userId, grantId) => {
+      await settleOwnPayments(db, userId, env);
       await settleUserClaims(db, userId, env);
       return (await listGrantAgentRequests(db, userId, grantId)).map(statusOf);
     },
-    activity: async (userId) => (await listSendSwapActivity(db, userId)).map(activityOf),
+    activity: async (userId) => {
+      await settleOwnPayments(db, userId, env);
+      return (await listSendSwapActivity(db, userId)).map(activityOf);
+    },
   };
 }

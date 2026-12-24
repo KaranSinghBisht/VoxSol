@@ -6,7 +6,7 @@ import type { SpendDeps } from '../gate/spend-types';
 import type { SpendMachine } from './machine';
 import type { ButtonLook } from './offer-look';
 import type { Sentence, SheetLabel } from './offer-model';
-import type { PayOffer, TradeOffer } from './offer-props';
+import type { OfferProps, PayOffer, TradeOffer } from './offer-props';
 import type { StoredAsk } from './offer-run';
 
 /** The offer's memory. The ref is the source of truth; React state is what is drawn. */
@@ -23,6 +23,7 @@ export interface Bag {
   pay: PayOffer | null;
   trade: TradeOffer | null;
   requestId: string | null;
+  onClaim: OfferProps['onClaim'];
   userId: string;
   chain: BrowserChain | null;
   holdings: Holdings | null;
@@ -45,6 +46,7 @@ export function createBag(): Bag {
     pay: null,
     trade: null,
     requestId: null,
+    onClaim: undefined,
     userId: '',
     chain: null,
     holdings: null,

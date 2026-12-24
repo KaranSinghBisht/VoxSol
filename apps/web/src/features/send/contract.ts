@@ -273,6 +273,11 @@ export const SEND_ERRORS = {
   fee_short: 422,
   /** Not enough of the token. */
   insufficient_balance: 422,
+  /**
+   * SOL to an address nobody has used, less than the network opens an account
+   * with. The body carries `minSol`.
+   */
+  new_wallet_minimum: 422,
   /** The server's simulation of the transaction failed. */
   simulation_failed: 422,
   /** The server's own check refused the transaction it built. */
@@ -308,10 +313,14 @@ export type SendError = keyof typeof SEND_ERRORS;
 
 export const SEND_ERROR_CODES = Object.keys(SEND_ERRORS) as [SendError, ...SendError[]];
 
-/** An error answer. `valueInr` only with over_cap; `maxSol` only with sol_reserve. */
+/**
+ * An error answer. `valueInr` only with over_cap; `maxSol` only with
+ * sol_reserve; `minSol` always with new_wallet_minimum.
+ */
 export const SendErrorBody = z.object({
   error: z.enum(SEND_ERROR_CODES),
   valueInr: DecimalFigure.optional(),
   maxSol: DecimalFigure.optional(),
+  minSol: DecimalFigure.optional(),
 });
 export type SendErrorBody = z.infer<typeof SendErrorBody>;

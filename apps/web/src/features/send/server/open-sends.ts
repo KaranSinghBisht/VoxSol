@@ -4,7 +4,7 @@ import { MAX_OPEN_SENDS, type OpenSendJson, type OpenSendsJson } from '../contra
 import type { SendServerDeps, SendUser, StoredSend } from './deps';
 import { statusOf } from './proposal-status';
 import { answer, ChainFault, guarded, type SendResult } from './result';
-import { settleSubmitted } from './status';
+import { settleSubmitted, type SettleDeps } from './status';
 
 /**
  * At most this many submitted sends are settled by one GET /api/sends: a
@@ -44,10 +44,10 @@ function inFlight(open: readonly StoredSend[]): boolean {
  * which was already read, away from the user.
  */
 async function settleListed(
-  deps: SendServerDeps,
-  user: SendUser,
+  deps: SettleDeps,
+  user: Pick<SendUser, 'id' | 'wallet'>,
   open: readonly StoredSend[],
-  step: 'open_sends' | 'send_plan',
+  step: 'open_sends' | 'send_plan' | 'agent_status',
 ): Promise<void> {
   const submitted = open.filter((send) => send.status === 'submitted');
   for (const send of submitted.slice(0, MAX_SETTLED_PER_LIST)) {
@@ -74,6 +74,17 @@ export async function stillInFlight(deps: SendServerDeps, user: SendUser): Promi
   if (!inFlight(open)) return false;
   await settleListed(deps, user, open, 'send_plan');
   return inFlight(await deps.store.openSends(user.id));
+}
+
+/**
+ * The same for someone who isn't on the page: they closed it right after
+ * approving, and a connected app asks where the payment stands.
+ */
+export async function settleOpenSends(
+  deps: SettleDeps,
+  user: Pick<SendUser, 'id' | 'wallet'>,
+): Promise<void> {
+  await settleListed(deps, user, await deps.store.openSends(user.id), 'agent_status');
 }
 
 async function openSends(user: SendUser, deps: SendServerDeps): Promise<SendResult<OpenSendsJson>> {

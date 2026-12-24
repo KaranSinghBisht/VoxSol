@@ -69,7 +69,7 @@ export interface SharedBudgetOptions {
  *
  * Charging memory on every request, not only during an outage, keeps it
  * current: otherwise the first failures after a busy stretch would find it
- * full and hand out an extra burst of 10 per instance.
+ * full and hand out an extra burst per instance.
  *
  * The price is that memory is sometimes slightly stricter than the store.
  * An instance's bucket sees only part of a user's traffic and has the same

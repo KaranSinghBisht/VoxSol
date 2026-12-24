@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { EMPTY_INBOX } from '../inbox-rows';
-import { EMPTY_SESSION, noteFor, openAskExpired, reduceSession, requestIdToSend } from '../session';
+import {
+  EMPTY_SESSION,
+  fieldsToShow,
+  noteFor,
+  openAskOver,
+  reduceSession,
+  requestIdToSend,
+} from '../session';
 import { ID, ID_2, SEND_FIELDS, SWAP_FIELDS, USER, swapRequest } from './fixtures';
 
 const review = {
@@ -99,8 +106,39 @@ describe('an ask of the other kind', () => {
   });
 });
 
-describe('an ask that expires while the form is open', () => {
-  it('drops the id when the row is gone or its seconds hit zero, and not while the page is stale', () => {
+describe('an ask that was paid from its form', () => {
+  const opened = reduceSession(EMPTY_SESSION, review).session;
+  const paid = { type: 'settle', settlement: 'linked', requestId: ID } as const;
+
+  it('is not filled in again, and says nothing about it', () => {
+    expect(fieldsToShow(opened, 'send')).toEqual(SEND_FIELDS);
+    const { session } = reduceSession(opened, paid);
+    expect(fieldsToShow(session, 'send')).toBeNull();
+    expect(noteFor(session, USER, 'send')).toBeNull();
+    expect(requestIdToSend(session, USER, SEND_FIELDS)).toBeNull();
+    // The form that is still open keeps its place: only the next one starts empty.
+    expect(session.send?.generation).toBe(opened.send?.generation);
+  });
+
+  it('keeps what they typed for another payment', () => {
+    const another = { ...SEND_FIELDS, amount: '3' };
+    const { session } = reduceSession(opened, paid);
+    const typed = reduceSession(session, { type: 'edit', fields: another }).session;
+    expect(fieldsToShow(typed, 'send')).toEqual(another);
+  });
+
+  it('leaves another ask alone, opened before the answer came', () => {
+    const second = { ...review, requestId: ID_2, fields: { ...SEND_FIELDS, amount: '4' } };
+    const { session } = reduceSession(opened, second);
+    expect(reduceSession(session, paid).session).toBe(session);
+    expect(reduceSession(session, { ...paid, requestId: ID_2 }).session.link?.standing).toBe(
+      'spent',
+    );
+  });
+});
+
+describe('an ask that ends while its form is open', () => {
+  it('ran out when its time did, was ended elsewhere when it left sooner, and stands while the page is stale', () => {
     const opened = reduceSession(EMPTY_SESSION, review).session;
     const live = {
       ...EMPTY_INBOX,
@@ -110,15 +148,15 @@ describe('an ask that expires while the form is open', () => {
         { request: swapRequest({ id: ID, secondsLeft: 30 }), receivedAt: 0, declineError: false },
       ],
     };
-    expect(openAskExpired(opened, live, 0, USER)).toBe(false);
-    expect(openAskExpired(opened, live, 30_000, USER)).toBe(true);
-    expect(openAskExpired(opened, { ...live, rows: [] }, 0, USER)).toBe(true);
-    expect(openAskExpired(opened, { ...live, stale: true, rows: [] }, 0, USER)).toBe(false);
-    expect(openAskExpired(opened, { ...live, declining: [ID] }, 0, USER)).toBe(false);
-    expect(openAskExpired(opened, live, 0, null)).toBe(false);
+    expect(openAskOver(opened, live, 0, USER)).toBeNull();
+    expect(openAskOver(opened, live, 30_000, USER)).toBe('expired');
+    expect(openAskOver(opened, { ...live, rows: [] }, 0, USER)).toBe('gone');
+    expect(openAskOver(opened, { ...live, stale: true, rows: [] }, 0, USER)).toBeNull();
+    expect(openAskOver(opened, { ...live, declining: [ID] }, 0, USER)).toBeNull();
+    expect(openAskOver(opened, live, 0, null)).toBeNull();
   });
 
-  it('does not expire an ask that was already answered or already expired', () => {
+  it('ends once: not again when it was already answered or had run out', () => {
     const opened = reduceSession(EMPTY_SESSION, review).session;
     if (opened.link === null) throw new Error('setup');
     const live = {
@@ -131,8 +169,8 @@ describe('an ask that expires while the form is open', () => {
     };
     const answered = { ...opened, link: { ...opened.link, standing: 'answered' as const } };
     const expired = { ...opened, link: { ...opened.link, standing: 'expired' as const } };
-    expect(openAskExpired(answered, live, 30_000, USER)).toBe(false);
-    expect(openAskExpired(expired, live, 30_000, USER)).toBe(false);
+    expect(openAskOver(answered, live, 30_000, USER)).toBeNull();
+    expect(openAskOver(expired, live, 30_000, USER)).toBeNull();
     expect(noteFor(answered, USER, 'send')).toBe('noteAnswered');
     expect(noteFor(expired, USER, 'send')).toBe('noteRanOut');
   });

@@ -8,7 +8,7 @@ import {
 } from '../contract';
 import type { StoredSwap, SwapServerDeps, SwapUser } from './deps';
 import { answer, ChainFault, guarded, refuse, type SwapResult } from './result';
-import { settleSubmitted } from './status';
+import { settleSubmitted, type SettleDeps } from './status';
 import { statusOf } from './stored-swap';
 
 /** At most this many submitted swaps are settled by one GET /api/swaps. */
@@ -39,10 +39,10 @@ export function openSwapOf(swap: StoredSwap, now: number): OpenSwapJson | null {
  * never takes the list, which was already read, away from the user.
  */
 async function settleListed(
-  deps: SwapServerDeps,
+  deps: SettleDeps,
   user: { id: string; wallet: string },
   open: readonly StoredSwap[],
-  step: 'open_swaps' | 'swap_plan',
+  step: 'open_swaps' | 'swap_plan' | 'agent_status',
 ): Promise<void> {
   const submitted = open.filter((swap) => swap.status === 'submitted');
   for (const swap of submitted.slice(0, MAX_SETTLED_PER_LIST)) {
@@ -70,6 +70,17 @@ export async function stillInFlight(
   if (!(await deps.store.actionInFlight(user.id, finalizedHeight))) return false;
   await settleListed(deps, user, await deps.store.openSwaps(user.id), 'swap_plan');
   return deps.store.actionInFlight(user.id, finalizedHeight);
+}
+
+/**
+ * The same for someone who isn't on the page: they closed it right after
+ * approving, and a connected app asks where the swap stands.
+ */
+export async function settleOpenSwaps(
+  deps: SettleDeps,
+  user: { id: string; wallet: string },
+): Promise<void> {
+  await settleListed(deps, user, await deps.store.openSwaps(user.id), 'agent_status');
 }
 
 async function openSwaps(user: SwapUser, deps: SwapServerDeps): Promise<SwapResult<OpenSwapsJson>> {

@@ -14,6 +14,9 @@ export interface AgentRequests {
   readonly inbox: InboxState;
   readonly now: number;
   readonly decline: (id: string) => void;
+  /** This ask was answered from this page: it is not listed any more. */
+  readonly answered: (id: string) => void;
+  /** Reads what is waiting again now, instead of at the next look. */
   readonly refresh: () => void;
   readonly turnPause: (action: 'pause' | 'resume') => void;
   readonly pauseWorking: boolean;
@@ -70,6 +73,13 @@ export function useAgentRequests(userId: string | null): AgentRequests {
     armRef.current();
   }, []);
 
+  const answered = useCallback(
+    (id: string) => {
+      publish(reduceInbox(inboxRef.current, { type: 'answered', id }));
+    },
+    [publish],
+  );
+
   const decline = useCallback(
     (id: string) => {
       declineId(id, pollRef, inboxRef, publish);
@@ -84,7 +94,7 @@ export function useAgentRequests(userId: string | null): AgentRequests {
     [refresh],
   );
 
-  return { inbox, now, decline, refresh, turnPause, pauseWorking, pauseFailed };
+  return { inbox, now, decline, answered, refresh, turnPause, pauseWorking, pauseFailed };
 }
 
 function runLoop(

@@ -241,6 +241,8 @@ export const SWAP_ERRORS = {
   no_route: 422,
   simulation_failed: 422,
   check_refused: 422,
+  /** Jupiter's order pays more in network fees than VoxSol allows for one swap. */
+  network_fee_too_high: 422,
   transaction_mismatch: 422,
   /** The named ask is not this user's, or it is no longer waiting. */
   request_gone: 409,

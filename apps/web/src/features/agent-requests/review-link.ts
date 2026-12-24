@@ -35,7 +35,7 @@ export interface ReviewLink {
 
 export type Settlement = 'linked' | 'gone' | 'retry' | 'answered' | 'expired';
 
-export type ReviewAction = 'open' | 'edit' | 'expire' | 'press' | 'settle';
+export type ReviewAction = 'open' | 'edit' | 'press' | 'settle';
 
 export interface ReviewEffects {
   readonly plan: boolean;
@@ -132,17 +132,14 @@ export function requestIdFor(link: ReviewLink | null, fields: AskFields): string
   return link.requestId;
 }
 
-/** A linked plan is forgotten. Answered, expired and gone stay on the form, with no id. */
+/**
+ * A linked plan is forgotten, and nothing later brings it back. Answered,
+ * expired and gone stay on the form, with no id.
+ */
 export function settlePlan(link: ReviewLink, settlement: Settlement): ReviewLink {
   if (settlement === 'linked') return { ...link, standing: 'spent' };
-  if (settlement === 'retry') return link;
+  if (settlement === 'retry' || link.standing === 'spent') return link;
   return { ...link, standing: settlement };
-}
-
-/** The ask ran out while the form was open. The fields stay so the user can continue by hand. */
-export function expireReview(link: ReviewLink): ReviewLink {
-  if (link.standing === 'spent') return link;
-  return { ...link, standing: 'expired' };
 }
 
 export type NoteKey =
@@ -159,7 +156,7 @@ export function noteKey(link: ReviewLink | null): NoteKey | null {
 }
 
 /**
- * Opening, editing, expiring, or settling a review does not plan, quote, or
+ * Opening, editing or settling a review does not plan, quote, or
  * open the sheet. Only the form's own button does, and even that only plans:
  * the sheet is the existing flow, after the plan returns.
  */

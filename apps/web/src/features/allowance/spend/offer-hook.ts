@@ -11,13 +11,7 @@ import { acknowledge, type SpendMachine } from './machine';
 import { begin, cancelSheet, lookInput, resume, sheetLocked, tap } from './offer-actions';
 import { createBag, type Bag, type OfferSets } from './offer-bag';
 import { buttonLook, type ButtonLook } from './offer-look';
-import {
-  offerKey,
-  offerView,
-  type OfferModel,
-  type Sentence,
-  type SheetLabel,
-} from './offer-model';
+import { formKey, offerView, type OfferModel, type Sentence, type SheetLabel } from './offer-model';
 import type { OfferProps } from './offer-props';
 
 function holdingsOf(view: PortfolioView): Holdings | null {
@@ -46,6 +40,35 @@ function copyProps(
   held.pay = props.pay;
   held.trade = props.trade;
   held.requestId = props.requestId;
+  held.onClaim = props.onClaim;
+}
+
+/** Another form. A sheet, or a word about the old one, is not shown for it. */
+function formChanged(held: Bag, sets: OfferSets): void {
+  // A sheet still being prepared is for the old form: nobody is shown it.
+  held.work?.abort();
+  const keep = held.sentence === 'cannotTellPay' || held.sentence === 'cannotTellTrade';
+  sets.machine(null);
+  sets.label(null);
+  if (!keep) sets.sentence(null);
+}
+
+/**
+ * The same form, and the ask it was filled from is over: paid from here, run
+ * out, or taken back. A sheet nobody approved was for that ask, and closes.
+ * How a payment ended stays, or the same payment would be offered again.
+ */
+function askChanged(held: Bag, sets: OfferSets): void {
+  held.work?.abort();
+  if (held.machine?.phase === 'following') return;
+  sets.machine(null);
+  sets.label(null);
+}
+
+/** What the offer was last drawn for. */
+interface Seen {
+  readonly form: string;
+  readonly requestId: string | null;
 }
 
 function useOfferLook(
@@ -53,23 +76,18 @@ function useOfferLook(
   sets: OfferSets,
   machine: SpendMachine | null,
   sentence: Sentence | null,
-  key: string,
+  { form, requestId }: Seen,
   stamp: string,
 ): void {
-  const seen = useRef<string | null>(null);
+  const seen = useRef<Seen | null>(null);
   const locked = sheetLocked(machine, sentence, bag.current.busy);
   useEffect(() => {
     if (locked) return;
     const held = bag.current;
-    if (seen.current !== key) {
-      seen.current = key;
-      // A sheet still being prepared is for the old form: nobody is shown it.
-      held.work?.abort();
-      const keep = held.sentence === 'cannotTellPay' || held.sentence === 'cannotTellTrade';
-      sets.machine(null);
-      sets.label(null);
-      if (!keep) sets.sentence(null);
-    }
+    const before = seen.current;
+    seen.current = { form, requestId };
+    if (before?.form !== form) formChanged(held, sets);
+    else if (before.requestId !== requestId) askChanged(held, sets);
     const controller = new AbortController();
     let live = true;
     const input = lookInput(held, controller.signal);
@@ -86,7 +104,7 @@ function useOfferLook(
       live = false;
       controller.abort();
     };
-  }, [bag, sets, key, stamp, locked]);
+  }, [bag, sets, form, requestId, stamp, locked]);
 }
 
 function ackOffer(held: Bag, sets: OfferSets): void {
@@ -182,7 +200,7 @@ export function useAllowanceOffer(props: OfferProps): OfferModel {
     held.sets,
     held.machine,
     held.sentence,
-    offerKey(props),
+    { form: formKey(props), requestId: props.requestId },
     holdingsStamp(holdings),
   );
   const actions = useBoundActions(held.bag, held.sets, held.setOpening);

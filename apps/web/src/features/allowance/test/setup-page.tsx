@@ -40,10 +40,10 @@ export interface Newcomer extends Browser {
   readonly wallet: Address;
 }
 
-export async function newcomer(keeps = true): Promise<Newcomer> {
+export async function newcomer(keeps = true, key?: KeyPairSigner): Promise<Newcomer> {
   const svm = createSvm();
   setAllMints(svm);
-  const main = await generateKeyPairSigner();
+  const main = key ?? (await generateKeyPairSigner());
   svm.airdrop(main.address, lamports(10n * SOL));
   await fundAta(svm, main.address, USDC, 100n * DOLLAR);
   await fundAta(svm, main.address, USDT, 100n * DOLLAR);

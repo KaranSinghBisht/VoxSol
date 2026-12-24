@@ -50,7 +50,7 @@ function WhoAsks({
   const client = screen.client.name;
   return (
     <>
-      <h1 id={titleId} className="text-2xl font-bold tracking-tight">
+      <h1 id={titleId} className="wide text-2xl leading-snug">
         {t('title', { client })}
       </h1>
       <p className="text-muted-foreground">

@@ -236,6 +236,7 @@ function AllowanceUnderSend({
       pay={payOffer(draft)}
       trade={null}
       onStatus={onStatus}
+      onClaim={ask?.onClaim}
     />
   );
 }

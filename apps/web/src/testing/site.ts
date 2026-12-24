@@ -4,6 +4,9 @@ import { APP_ID } from '@/server/test/support/route-requests';
 
 export const ORIGIN = 'https://voxsol.app';
 
+/** What the daily jobs answer to on this site. */
+export const CRON_SECRET = 'made-up-cron-secret-of-forty-characters-0';
+
 /** What the deployment sets, with made-up keys. The database is the test's own. */
 const PRODUCTION = {
   VERCEL_ENV: 'production',
@@ -13,6 +16,8 @@ const PRODUCTION = {
   HELIUS_API_KEY: '00000000-0000-4000-8000-000000000000',
   JUPITER_API_KEY: 'made-up-jupiter-key',
   DATABASE_URL: 'postgres://app:made-up@db.example.invalid:6543/postgres',
+  CRON_SECRET,
+  MCP_ENABLED: '1',
 } as const;
 
 type Handler = (
@@ -20,7 +25,7 @@ type Handler = (
   context: { readonly params: Promise<unknown> },
 ) => Response | Promise<Response>;
 
-/** Every route file a signed-in page asks, by its folder under src/app/api, as Next.js finds them. */
+/** Every route file a signed-in page asks, and the daily job, by its folder under src/app/api, as Next.js finds them. */
 const FILES: Readonly<Record<string, () => Promise<unknown>>> = {
   activity: () => import('@/app/api/activity/route'),
   agent: () => import('@/app/api/agent/route'),
@@ -34,7 +39,10 @@ const FILES: Readonly<Record<string, () => Promise<unknown>>> = {
   'ask/read': () => import('@/app/api/ask/read/route'),
   contacts: () => import('@/app/api/contacts/route'),
   'contacts/changes': () => import('@/app/api/contacts/changes/route'),
+  'jobs/housekeeping': () => import('@/app/api/jobs/housekeeping/route'),
   'mcp/apps': () => import('@/app/api/mcp/apps/route'),
+  'mcp/consent': () => import('@/app/api/mcp/consent/route'),
+  'mcp/consent/open': () => import('@/app/api/mcp/consent/open/route'),
   me: () => import('@/app/api/me/route'),
   'me/deletion': () => import('@/app/api/me/deletion/route'),
   onboarding: () => import('@/app/api/onboarding/route'),
@@ -54,8 +62,17 @@ const FILES: Readonly<Record<string, () => Promise<unknown>>> = {
   'voice/transcribe': () => import('@/app/api/voice/transcribe/route'),
 };
 
+/** The route files Claude asks, by path: its servers for the last two, the person's browser for the first. */
+const FOR_CLAUDE: Readonly<Record<string, (() => Promise<unknown>) | undefined>> = {
+  '/oauth/authorize': () => import('@/app/oauth/authorize/route'),
+  '/oauth/token': () => import('@/app/oauth/token/route'),
+  '/mcp': () => import('@/app/mcp/route'),
+};
+
 /** The file a path belongs to, and the id in the path when the file's folder has one. */
 function fileOf(path: string): readonly [() => Promise<unknown>, string | null] {
+  const claudes = FOR_CLAUDE[path];
+  if (claudes !== undefined) return [claudes, null];
   const asked = path.replace('/api/', '').split('/');
   for (const [folder, load] of Object.entries(FILES)) {
     const parts = folder.split('/');
@@ -66,10 +83,11 @@ function fileOf(path: string): readonly [() => Promise<unknown>, string | null] 
   throw new Error(`The site has no ${path}.`);
 }
 
-/** One request as it reaches the server: the browser adds the origin, and Vercel the country. */
+/** One request as it reaches the server: a browser adds the page's origin, and Vercel the country. */
 function arriving(path: string, init: RequestInit): Request {
   const request = new Request(ORIGIN + path, init);
-  if (request.method !== 'GET') request.headers.set('origin', ORIGIN);
+  const fromPage = path.startsWith('/api/') && request.method !== 'GET';
+  if (fromPage) request.headers.set('origin', ORIGIN);
   request.headers.set(COUNTRY_HEADER, 'IN');
   return request;
 }

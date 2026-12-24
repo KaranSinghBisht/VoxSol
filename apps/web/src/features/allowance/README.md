@@ -230,6 +230,18 @@ A figure on the sheet comes from the permit's simulation or from a chain read. T
 
 A corrupt journal row is not offered a dismiss. The journal keeps that row, and reports the signature when it can still read one. The screen does not follow that signature, so dismiss stays unreachable. A follow removes the row only once the chain shows it settled. A good row beside it stays, and still blocks a later pay. An operation this version does not know is kept as well: it is not damage, an exit still proceeds, and a later pay stays blocked.
 
+## Paying what Claude asked for
+
+A payment or swap opened from a request (`requestId` in `spend/offer-props.ts`) claims that request before it is sent. The phone signs, writes its journal row, and posts the signature and the exact amount to `POST /api/allowance/claim`. What happens next depends on the answer (`claimAsk`):
+
+- **claimed**, or already claimed by the same signature: the payment is sent. The form and Home hear of it at once (`onClaim`), so neither offers the request again.
+- **refused** (taken back, run out, answered elsewhere, another amount, or the operator's pause): nothing is sent, and the row goes.
+- **lost** (no answer): nothing is ever sent, because the server may have stored the claim. The row stays until the transaction can no longer land, and the screen then says that nothing left the allowance.
+
+The server never takes the phone's word that a request was paid: it reads the finalized transaction and compares it with what was claimed (`server/landed-read.ts`), when the phone says so, when the inbox or Claude's tools are read, and in the daily job. A claim that never landed is let go after ten minutes.
+
+`test/claim-page.test.tsx` presses all of this through: the whole app, Claude's own route, a real Postgres and the real Swig program.
+
 ## What LiteSVM has shown
 
 A payment lands on the real Swig program in LiteSVM, through this app's gate. A swap through the gate, on a copy of the pools and programs a real Jupiter route touches, is `apps/web/live/allowance-all.live.ts`. It runs setup, a pay, a SOL to USDC swap, Stop, the fee float home, and Move home, through this same gate, and it signs nothing on mainnet.

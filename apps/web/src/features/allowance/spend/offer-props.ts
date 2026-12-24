@@ -1,5 +1,6 @@
 import type { TokenSymbol } from '@voxsol/intents/tokens';
 import type { AmountUnit } from '@/features/send/form-choice';
+import type { ClaimHold } from '../claim-hold';
 
 export interface PayOffer {
   readonly contact: string;
@@ -40,4 +41,9 @@ export interface OfferProps {
    */
   readonly opensItself?: boolean;
   readonly onStatus?: (status: OfferStatus) => void;
+  /**
+   * What the server said when a payment from here claimed its ask, so that
+   * neither the form nor Home goes on offering a request that has been paid.
+   */
+  readonly onClaim?: (requestId: string, hold: ClaimHold) => void;
 }

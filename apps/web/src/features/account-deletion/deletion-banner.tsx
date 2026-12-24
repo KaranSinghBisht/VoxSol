@@ -15,23 +15,29 @@ import {
   subscribeDeletion,
 } from './deletion-store';
 
+type Keeping = 'idle' | 'busy' | 'failed' | 'gone';
+
 /**
  * One tap to keep the account. A slow answer must not clear a newer
  * sign-in's date. When the server says this row was just made, the account
- * is already gone: say so, instead of hiding the line as if it had been kept.
+ * is already gone: say so, instead of hiding the line as if it had been
+ * kept. An answer that never came is said too: the deletion may still stand.
  */
-function keep(setBusy: (next: boolean) => void, setGone: (next: boolean) => void): Promise<void> {
+function keep(setKeeping: (next: Keeping) => void): Promise<void> {
   const seen = noteLoadStarted();
-  setBusy(true);
+  setKeeping('busy');
   return keepDeletion(new AbortController().signal, DELETION_API).then(
     (outcome) => {
-      setBusy(false);
-      if (outcome.kind !== 'ok') return;
-      if (bannerAfterKeep(outcome.value) === 'gone') setGone(true);
-      else publishDeletionIfCurrent(seen, null);
+      if (outcome.kind !== 'ok') {
+        setKeeping('failed');
+        return;
+      }
+      const gone = bannerAfterKeep(outcome.value) === 'gone';
+      setKeeping(gone ? 'gone' : 'idle');
+      if (!gone) publishDeletionIfCurrent(seen, null);
     },
     () => {
-      setBusy(false);
+      setKeeping('failed');
     },
   );
 }
@@ -45,8 +51,7 @@ export function DeletionBanner({ userId }: { readonly userId: string }) {
   const t = useTranslations('Deletion');
   const locale = useLocale();
   const due = useSyncExternalStore(subscribeDeletion, deletionSnapshot, deletionServerSnapshot);
-  const [busy, setBusy] = useState(false);
-  const [gone, setGone] = useState(false);
+  const [keeping, setKeeping] = useState<Keeping>('idle');
   useEffect(() => {
     const controller = new AbortController();
     const seen = noteLoadStarted();
@@ -59,7 +64,7 @@ export function DeletionBanner({ userId }: { readonly userId: string }) {
     };
   }, [userId]);
   if (due === null) return null;
-  if (gone) {
+  if (keeping === 'gone') {
     return (
       <div role="status" className={`${ON_FIELD} gap-2 py-3`}>
         <p>{t('alreadyDeleted')}</p>
@@ -72,13 +77,14 @@ export function DeletionBanner({ userId }: { readonly userId: string }) {
       <button
         type="button"
         className={`${TEXT_BUTTON} self-start`}
-        disabled={busy}
+        disabled={keeping === 'busy'}
         onClick={() => {
-          if (!busy) void keep(setBusy, setGone);
+          if (keeping !== 'busy') void keep(setKeeping);
         }}
       >
         {t('keep')}
       </button>
+      {keeping === 'failed' && <p>{t('failed')}</p>}
     </div>
   );
 }

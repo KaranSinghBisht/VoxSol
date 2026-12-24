@@ -8,10 +8,13 @@ import { createSharedBudget, STORE_TIMEOUT_MS, type BudgetStore } from './shared
 import { connectUpstash, createUpstashStore } from './upstash-store';
 
 /**
- * Each signed-in user may make 10 requests back to back, then 30 a minute:
- * far more than loading, refreshing and switching currency need.
+ * Each signed-in user may make 40 requests back to back, then 30 a minute:
+ * more than anyone needs who taps through the sections as fast as they can.
+ * Each of them asks for the balances, and so does the AI allowance's card in
+ * most. None of it reaches Helius or Jupiter while the last answer is fresh
+ * (sources.ts).
  */
-export const PORTFOLIO_LIMITS = { burst: 10, perMinute: 30 } as const;
+export const PORTFOLIO_LIMITS = { burst: 40, perMinute: 30 } as const;
 
 export interface BudgetSelectorDeps {
   /** This server instance's own budget. */

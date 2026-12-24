@@ -32,8 +32,8 @@ interface Held {
 interface Landed {
   readonly signature: string;
   readonly transaction: Transaction;
+  readonly message: Message;
   readonly accounts: readonly Address[];
-  readonly signers: number;
   readonly fee: bigint;
   readonly slot: bigint;
   readonly blockTime: bigint;
@@ -75,13 +75,34 @@ function feeOf(message: Message): bigint {
   return LAMPORTS_PER_SIGNATURE * signatures + (limit * price + MICRO - 1n) / MICRO;
 }
 
+/** The message as a node writes it out at encoding `json`. */
+function messageJson(message: Message) {
+  const { header, staticAccounts: accountKeys } = message;
+  const instructions = 'instructions' in message ? message.instructions : [];
+  return {
+    accountKeys,
+    header: {
+      numRequiredSignatures: header.numSignerAccounts,
+      numReadonlySignedAccounts: header.numReadonlySignerAccounts,
+      numReadonlyUnsignedAccounts: header.numReadonlyNonSignerAccounts,
+    },
+    recentBlockhash: message.lifetimeToken,
+    instructions: instructions.map(({ programAddressIndex, accountIndices, data }) => ({
+      programIdIndex: programAddressIndex,
+      accounts: accountIndices ?? [],
+      data: base58.decode(data ?? new Uint8Array()),
+      stackHeight: 1,
+    })),
+    addressTableLookups: [],
+  };
+}
+
 /** getTransaction's answer, in the encoding asked for. */
 function transactionJson(landed: Landed, encoding: unknown) {
-  const { transaction, accounts, before, after } = landed;
+  const { transaction, message, accounts, before, after } = landed;
   const wire = getBase64Decoder().decode(getTransactionEncoder().encode(transaction));
-  const header = { numRequiredSignatures: landed.signers };
   const signatures = accounts
-    .slice(0, landed.signers)
+    .slice(0, message.header.numSignerAccounts)
     .map((signer) => base58.decode(transaction.signatures[signer] ?? new Uint8Array(64)));
   return {
     slot: landed.slot,
@@ -97,9 +118,7 @@ function transactionJson(landed: Landed, encoding: unknown) {
       loadedAddresses: { writable: [], readonly: [] },
     },
     transaction:
-      encoding === 'base64'
-        ? [wire, 'base64']
-        : { signatures, message: { accountKeys: accounts, header } },
+      encoding === 'base64' ? [wire, 'base64'] : { signatures, message: messageJson(message) },
   };
 }
 
@@ -123,8 +142,8 @@ export function liteHistory(svm: LiteSVM) {
       landed.unshift({
         signature: getSignatureFromTransaction(transaction),
         transaction,
+        message,
         accounts,
-        signers: message.header.numSignerAccounts,
         fee: feeOf(message),
         slot,
         blockTime: unixTimestamp,

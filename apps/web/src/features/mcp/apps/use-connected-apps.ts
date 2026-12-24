@@ -26,9 +26,10 @@ export interface ConnectedApps {
 /**
  * The signed-in user's connected apps. Disconnecting asks the server,
  * which ends the connection before it answers; the list then reloads, so
- * what shows is what the server holds.
+ * what shows is what the server holds. `onEnded` hears of it too: what the
+ * app was waiting for ended with it.
  */
-export function useConnectedApps(): ConnectedApps {
+export function useConnectedApps(onEnded?: () => void): ConnectedApps {
   const [attempt, setAttempt] = useState(0);
   const [view, setView] = useState<AppsView>({ state: 'loading' });
   const [disconnecting, setDisconnecting] = useState<DisconnectState>({ phase: 'idle' });
@@ -56,10 +57,12 @@ export function useConnectedApps(): ConnectedApps {
       void disconnectApp(grantId, new AbortController().signal, API).then((outcome) => {
         const done = outcome.kind === 'ok' && outcome.value;
         setDisconnecting({ phase: done ? 'done' : 'failed', grantId });
-        if (done) reload();
+        if (!done) return;
+        reload();
+        onEnded?.();
       });
     },
-    [reload],
+    [onEnded, reload],
   );
 
   return { view, disconnecting, disconnect, reload };

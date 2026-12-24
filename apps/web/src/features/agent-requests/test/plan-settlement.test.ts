@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { openReview, requestIdFor, settlePlan } from '../review-link';
-import { serverErrorCode, settlementOf, watchSettlement, WATCH_IDLE } from '../plan-settlement';
+import {
+  claimSettlement,
+  serverErrorCode,
+  settlementOf,
+  watchSettlement,
+  WATCH_IDLE,
+} from '../plan-settlement';
 import { ID, SEND_FIELDS, USER } from './fixtures';
 
 describe('what a plan did with the request id', () => {
@@ -30,6 +36,13 @@ describe('what a plan did with the request id', () => {
         refusal: { kind: 'server', error: { error: 'request_gone' } },
       }),
     ).toBe('request_gone');
+  });
+
+  it('spends the id when the AI allowance claimed it, and leaves the rest to the inbox', () => {
+    expect(claimSettlement('claimed')).toBe('linked');
+    expect(claimSettlement('already')).toBe('linked');
+    expect(claimSettlement('refused')).toBe('retry');
+    expect(claimSettlement('lost')).toBe('retry');
   });
 
   it('ignores a refusal that was already on screen until this tap has entered planning', () => {

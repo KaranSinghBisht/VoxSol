@@ -21,6 +21,9 @@ export interface AddContact {
   readonly save: () => void;
 }
 
+const holds = (entries: readonly BookEntry[], { name, address }: NewContact) =>
+  entries.some((entry) => entry.name === name && entry.address === address);
+
 /** The verified book a change is made to. */
 export interface UsableBook {
   readonly entries: readonly BookEntry[];
@@ -29,8 +32,9 @@ export interface UsableBook {
 
 /**
  * Prepares the change for the contact under review, and again whenever the
- * book it applies to changes. A contact that no longer applies (its name
- * taken in the meantime) goes back to the form, where Review says why.
+ * book it applies to changes. One the book holds by then is saved: its
+ * answer was lost, or it was added on another device. One whose name was
+ * taken in the meantime goes back to the form, which says so.
  */
 function usePreparedAdd(
   state: AddContactState,
@@ -44,7 +48,12 @@ function usePreparedAdd(
     if (!stale || contact === null) return;
     let current = true;
     void prepareChange(book, { action: 'add', ...contact }).then((prepared) => {
-      if (current) dispatch(prepared === null ? { type: 'back' } : { type: 'prepared', prepared });
+      if (!current) return;
+      dispatch(
+        prepared === null
+          ? { type: 'overtaken', held: holds(book.entries, contact) }
+          : { type: 'prepared', prepared },
+      );
     });
     return () => {
       current = false;

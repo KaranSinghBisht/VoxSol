@@ -1,9 +1,9 @@
-import type { Address } from '@solana/kit';
+import type { Address, KeyPairSigner } from '@solana/kit';
 import { findAllowanceTokenAccount } from '@voxsol/allowance';
 import { applyContactChange, verifiedContactChange, type Db, type User } from '@voxsol/db';
 import { TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
-import type { BookContact } from '@voxsol/solana/message';
-import { onTestFinished, vi } from 'vitest';
+import { addressBookHash, type BookContact } from '@voxsol/solana/message';
+import { expect, onTestFinished, vi } from 'vitest';
 import { NODE_URL } from '@/features/allowance/test/lite-node';
 import { newcomer, type Newcomer } from '@/features/allowance/test/setup-page';
 import { accountAt } from '@/features/allowance/test/spend-chain';
@@ -88,6 +88,12 @@ export interface Wire {
   asking: number;
   /** Every request to VoxSol's own server, such as "POST /api/sends". */
   readonly asked: string[];
+  /**
+   * Requests it refused as asked too often. Its limits are there to stop a
+   * loop, never a person, so any left here fails the test: a test about the
+   * limits themselves empties it.
+   */
+  tooOften: string[];
   /** Changes what VoxSol's server tells the page, as a server that lies would. */
   lie: ((asked: string, said: Said) => Said | Promise<Said>) | null;
   /** What went wrong in the lie itself, which the page would only take for a lost connection. */
@@ -102,25 +108,38 @@ export interface Wire {
   service: ((url: string, init?: RequestInit) => Response | null) | null;
 }
 
-/** Someone who uses VoxSol: past first use, with money, and Mummy, Ravi and Didi saved. */
-export interface Member extends Newcomer {
-  readonly user: User;
+/** Someone who has just signed in to VoxSol for the first time. Their wallet has money in it. */
+export interface Arrival extends Newcomer {
   readonly session: PrivySession;
   readonly wire: Wire;
   readonly jupiter: Jupiter;
+}
+
+/** Someone who uses VoxSol: past first use, and with Mummy, Ravi and Didi saved. */
+export interface Member extends Arrival {
+  readonly user: User;
   /** Changes their contacts from another device, signed by them as the app does it. */
   readonly contacts: (action: 'add' | 'remove', name: string, address: Address) => Promise<void>;
 }
 
-/** Puts signed changes straight into the book, so a test spends none of the person's requests. */
+/**
+ * Puts signed changes straight into the book, so a test spends none of the
+ * person's requests. What is signed is the book each one leaves, even one
+ * today's rules for names refuse: an older version of the app may have made it.
+ */
 function bookOf(db: Db, user: User, signer: { keys: CryptoKeyPair; address: Address }) {
   let book: readonly BookContact[] = [];
   let changes = 0;
   return async (action: 'add' | 'remove', name: string, address: Address): Promise<void> => {
     const signedAt = new Date().toISOString();
+    const others = book.filter((each) => each.name !== name);
+    const after = action === 'add' ? [...others, { name, address }] : others;
+    const bookAfter = await addressBookHash(after);
+    if (bookAfter === null) throw new Error(`No book can hold "${name}".`);
     changes += 1;
     const signed = await signedChange(signer, book, { action, name, address }, changes, {
       signedAt,
+      bookAfter,
     });
     const row = {
       action,
@@ -133,8 +152,7 @@ function bookOf(db: Db, user: User, signer: { keys: CryptoKeyPair; address: Addr
       signedAt: new Date(signedAt),
     };
     await applyContactChange(db, user.id, verifiedContactChange(row));
-    const others = book.filter((each) => each.name !== name);
-    book = action === 'add' ? [...others, { name, address }] : others;
+    book = after;
   };
 }
 
@@ -147,6 +165,7 @@ async function signIn(person: Newcomer, { privy }: Deployment): Promise<PrivySes
     keys: keyPair,
     accessToken: await privy.tokenFor(userId),
     identityToken: await privy.identityTokenFor(userId, [embeddedSolana(address)]),
+    enrolled: true,
     asked: 0,
     passkey: () => Promise.resolve(),
     beforeSigning: null,
@@ -162,8 +181,10 @@ function heard(wire: Wire): (path: string, init?: RequestInit) => Promise<Respon
     const lost = wire.loses?.(asked) ?? null;
     if (lost === 'question') throw new TypeError('Failed to fetch');
     const answer = await site(path, init);
+    if (answer.status === 429) wire.tooOften.push(asked);
     if (lost === 'answer') throw new TypeError('Failed to fetch');
-    if (wire.lie === null || !answer.ok) return answer;
+    // It lies to the person's page. What it tells Claude is not the page's to check.
+    if (wire.lie === null || !answer.ok || !path.startsWith('/api/')) return answer;
     const said = (await answer.json()) as Said;
     try {
       return Response.json(await wire.lie(asked, said), { status: answer.status });
@@ -176,7 +197,15 @@ function heard(wire: Wire): (path: string, init?: RequestInit) => Promise<Respon
 
 /** One `fetch` for the page and the server both, as each reaches the world. */
 function connect(person: Newcomer, deployment: Deployment, jupiter: Jupiter): Wire {
-  const wire: Wire = { asking: 0, asked: [], lie: null, broken: null, loses: null, service: null };
+  const wire: Wire = {
+    asking: 0,
+    asked: [],
+    tooOften: [],
+    lie: null,
+    broken: null,
+    loses: null,
+    service: null,
+  };
   const site = heard(wire);
   const solana = [NODE_URL, 'https://mainnet.helius-rpc.com/'];
   const reach = (url: string, init?: RequestInit) => {
@@ -201,29 +230,40 @@ function connect(person: Newcomer, deployment: Deployment, jupiter: Jupiter): Wi
     );
     vi.unstubAllEnvs();
     if (wire.broken !== null) throw wire.broken;
+    expect(wire.tooOften).toEqual([]);
   });
   return wire;
 }
 
-/** For tests: someone who has used VoxSol before, signed in on this phone. */
-export async function member(held: HeldApp, deployment: Deployment): Promise<Member> {
-  const person = await newcomer();
+/** For tests: someone who has just signed in for the first time, on this phone, maybe with a wallet the test knows. */
+export async function arrival(
+  held: HeldApp,
+  deployment: Deployment,
+  key?: KeyPairSigner,
+): Promise<Arrival> {
+  const person = await newcomer(true, key);
   const session = await signIn(person, deployment);
   held.privy = session;
   const jupiter = await openJupiter(person.node);
-  const wire = connect(person, deployment, jupiter);
+  return { ...person, session, jupiter, wire: connect(person, deployment, jupiter) };
+}
+
+/** For tests: someone who has used VoxSol before, signed in on this phone. */
+export async function member(held: HeldApp, deployment: Deployment): Promise<Member> {
+  const person = await arrival(held, deployment);
+  const { session, main } = person;
   const { app } = deployment.database;
-  const user = await onboardedUser(app, session.userId, person.main.address);
-  const contacts = bookOf(app, user, { keys: session.keys, address: person.main.address });
+  const user = await onboardedUser(app, session.userId, main.address);
+  const contacts = bookOf(app, user, { keys: session.keys, address: main.address });
   await contacts('add', 'Mummy', person.mummy);
   await contacts('add', 'Ravi', person.ravi);
   await contacts('add', 'Didi', person.didi);
-  return { ...person, user, session, wire, jupiter, contacts };
+  return { ...person, user, contacts };
 }
 
 /** What an address has of a token on the chain, in base units: lamports, for SOL. */
 export async function moneyOf(
-  { node: { svm } }: Member,
+  { node: { svm } }: Arrival,
   owner: Address,
   token: TokenSymbol,
 ): Promise<bigint> {
@@ -239,12 +279,12 @@ export async function moneyOf(
  * After `fakeWaits`: the page's own waits go by quickly, but about as fast as
  * they really would while anything is being asked, so no answer comes late.
  */
-export function goesOn({ wire }: Member, page: Page, ready: () => boolean): Promise<void> {
+export function goesOn({ wire }: Arrival, page: Page, ready: () => boolean): Promise<void> {
   return inTime(page, ready, () => (wire.asking > 0 ? 5 : 500));
 }
 
 /** The same, until the screen says this. */
-export function comesTo(person: Member, page: Page, words: string): Promise<void> {
+export function comesTo(person: Arrival, page: Page, words: string): Promise<void> {
   return goesOn(person, page, () => page.words().includes(words));
 }
 

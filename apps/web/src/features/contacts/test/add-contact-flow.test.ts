@@ -113,6 +113,18 @@ describe('the add-contact flow', () => {
     });
   });
 
+  it('ends as saved when the book turns out to hold the contact, and says when only its name is taken', () => {
+    const overtaken = (held: boolean) => after(...reviewed, { type: 'overtaken', held });
+    expect(overtaken(true)).toEqual({ phase: 'closed', saved: 'Mummy' });
+    expect(overtaken(false)).toEqual({
+      phase: 'editing',
+      draft: CONTACT,
+      nameProblem: 'taken',
+      addressProblem: null,
+    });
+    expect(after({ type: 'overtaken', held: true })).toEqual(ADD_CONTACT_START);
+  });
+
   it('goes back from the review to the form with the values, and closes from either', () => {
     expect(after(...reviewed, { type: 'back' })).toMatchObject({
       phase: 'editing',

@@ -367,6 +367,8 @@ describe('Jupiter saying no', () => {
     person.jupiter.refuses = refuses;
     const page = await refusedWith(says);
     person.jupiter.refuses = null;
+    // Jupiter's own limit, passed on.
+    person.wire.tooOften = [];
     await page.press('Check the swap');
     await sheet(page);
   });

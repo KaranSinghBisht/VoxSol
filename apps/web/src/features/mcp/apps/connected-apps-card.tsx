@@ -31,8 +31,8 @@ export function ConnectedAppsCard() {
   const t = useTranslations('ConnectedApps');
   const auth = useTranslations('Auth');
   const titleId = useId();
-  const { view, disconnecting, disconnect, reload } = useConnectedApps();
   const inbox = useInbox();
+  const { view, disconnecting, disconnect, reload } = useConnectedApps(inbox?.refresh);
   const pause =
     inbox === null ? null : pauseView(hasApp(view), inbox.inbox.paused, inbox.inbox.known);
   if (!showsCard(view, pause)) return null;

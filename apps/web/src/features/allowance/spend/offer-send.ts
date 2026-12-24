@@ -1,6 +1,7 @@
 import type { Address } from '@solana/kit';
 import type { BrowserChain } from '@/features/chain/browser-chain';
 import type { ChainVerdict } from '@/features/send/send-follow-view';
+import type { ClaimHold } from '../claim-hold';
 import { followAllowance } from '../gate/follow';
 import type { Journal } from '../gate/journal';
 import { journalAnswer } from '../gate/journal-wait';
@@ -26,7 +27,7 @@ type ClaimFn = (
   baseUnits: string,
   sol: SolPricePair | null,
   signal: AbortSignal,
-) => Promise<'claimed' | 'already' | 'refused' | 'lost'>;
+) => Promise<ClaimHold>;
 
 /** The ask the sheet opened for. A null id is a payment that was not an ask. */
 export interface ClaimTarget {
@@ -50,6 +51,8 @@ export interface SendHooks {
   readonly readSignature?: ReadFn;
   /** The device key loaded for this user. submitSpend compares it with the permit. */
   readonly deviceAddress?: () => Promise<Address | null>;
+  /** Told what the server answered for the ask, whatever then becomes of the payment. */
+  readonly onClaim?: (requestId: string, hold: ClaimHold) => void;
   /** Set once the signature is being followed, before the follow. */
   readonly onPosted?: () => void;
 }
@@ -156,13 +159,20 @@ export async function settleSignature(
 function claimFor(
   target: ClaimTarget | null,
   signal: AbortSignal,
-  claim: ClaimFn,
-): ((signature: string) => Promise<'claimed' | 'already' | 'refused' | 'lost'>) | undefined {
+  { claim = claimAsk, onClaim }: SendHooks,
+): ((signature: string) => Promise<ClaimHold>) | undefined {
   if (target === null || target.requestId === null || target.baseUnits === null) return undefined;
   const requestId = target.requestId;
   const units = target.baseUnits.toString();
   const sol = target.sol;
-  return (signature) => claim(requestId, signature, units, sol, signal);
+  return async (signature) => {
+    const hold = await claim(requestId, signature, units, sol, signal);
+    // Only words depend on this, so it can neither fail the payment nor hold it up.
+    queueMicrotask(() => {
+      onClaim?.(requestId, hold);
+    });
+    return hold;
+  };
 }
 
 async function posted(
@@ -183,7 +193,7 @@ async function posted(
       chain: deps.chain,
       journal: deps.journal,
       deviceAddress: hooks.deviceAddress,
-      claim: claimFor(target, signal, hooks.claim ?? claimAsk),
+      claim: claimFor(target, signal, hooks),
     });
     if (signal.aborted) return 'left';
     if (!sent.ok) return 'not_sent';

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   editReview,
-  expireReview,
   noteKey,
   openReview,
   requestIdFor,
@@ -53,8 +52,8 @@ describe('the request id on the form', () => {
     expect(requestIdFor(editReview(swapped, SWAP_FIELDS), SWAP_FIELDS)).toBeNull();
   });
 
-  it('does nothing but record a tap: opening, editing, expiring and settling do not plan', () => {
-    const actions: ReviewAction[] = ['open', 'edit', 'expire', 'settle', 'press'];
+  it('does nothing but record a tap: opening, editing and settling do not plan', () => {
+    const actions: ReviewAction[] = ['open', 'edit', 'settle', 'press'];
     for (const action of actions) {
       expect(reviewEffects(action)).toEqual({
         plan: action === 'press',
@@ -77,8 +76,8 @@ describe('the request id on the form', () => {
     });
     expect(edited.effects.plan).toBe(false);
     expect(edited.effects.openSheet).toBe(false);
-    const expired = reduceSession(review.session, { type: 'expire' });
-    expect(expired.effects).toEqual(reviewEffects('expire'));
+    const expired = reduceSession(review.session, { type: 'settle', settlement: 'expired' });
+    expect(expired.effects).toEqual(reviewEffects('settle'));
     expect(expired.session.link?.standing).toBe('expired');
     expect(noteKey(expired.session.link)).toBe('noteRanOut');
     expect(expired.session.link?.current).toEqual(SEND_FIELDS);
@@ -93,7 +92,8 @@ describe('the request id on the form', () => {
     expect(spent.current).toEqual(SEND_FIELDS);
     expect(requestIdFor(spent, SEND_FIELDS)).toBeNull();
     expect(noteKey(spent)).toBeNull();
-    expect(expireReview(spent).standing).toBe('spent');
+    expect(settlePlan(spent, 'expired').standing).toBe('spent');
+    expect(settlePlan(spent, 'gone').standing).toBe('spent');
     const gone = settlePlan(link, 'gone');
     expect(gone.standing).toBe('gone');
     expect(gone.current).toEqual(SEND_FIELDS);

@@ -1,3 +1,4 @@
+import type { ClaimHold } from '@/features/allowance/claim-hold';
 import type { Settlement } from './review-link';
 
 /**
@@ -38,6 +39,14 @@ function refusalOf(serverError: string | null): Settlement {
   if (serverError === 'request_expired') return 'expired';
   if (serverError === 'request_gone' || serverError === 'request_mismatch') return 'gone';
   return 'retry';
+}
+
+/**
+ * What the AI allowance's claim on an ask means for it. Refused, or no answer,
+ * says nothing certain about the ask itself: the inbox is read again for that.
+ */
+export function claimSettlement(hold: ClaimHold): Settlement {
+  return hold === 'claimed' || hold === 'already' ? 'linked' : 'retry';
 }
 
 /** The server code on a refusal, if this phase is one. Other phases have none. */

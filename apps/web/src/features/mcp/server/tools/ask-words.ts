@@ -31,7 +31,10 @@ export const NOT_CANCELLED =
   'That request could not be cancelled just now. The user can decline it in the VoxSol app.';
 export const NOT_PAUSED =
   'AI requests could not be paused just now. The user can pause them in the VoxSol app.';
-export const ACTIVITY_NONE = 'No sends or swaps yet.';
+/** The allowance signs on the phone and pays by itself, so its payments are not in this list. */
+const MAIN_WALLET_ONLY = 'Payments from the AI allowance are not listed here.';
+export const ACTIVITY_NONE = `No sends or swaps from the main wallet yet. ${MAIN_WALLET_ONLY}`;
+export const ACTIVITY_LATEST = `The user's latest sends and swaps from the main wallet. ${MAIN_WALLET_ONLY}`;
 export const UNREADABLE = 'That is not available right now. Try again in a minute.';
 
 /** A propose tool changes nothing until the user approves it in the app. */

@@ -37,8 +37,8 @@ describe('createBudgetSelector', () => {
     const { deps, select } = setup();
     const budget = select(env);
     expect(budget).toBe(deps.memory);
-    expect(Array.from({ length: 11 }, () => budget(USER_ID))).toEqual([
-      ...Array<{ ok: true }>(10).fill({ ok: true }),
+    expect(Array.from({ length: 41 }, () => budget(USER_ID))).toEqual([
+      ...Array<{ ok: true }>(40).fill({ ok: true }),
       { ok: false, retryAfterSeconds: 2 },
     ]);
     expect(deps.connect).not.toHaveBeenCalled();
@@ -97,7 +97,7 @@ describe('handlePortfolioRequest without Upstash configured', () => {
     vi.useRealTimers();
   });
 
-  it("spends this instance's own budget: 10 back to back, then 429", async () => {
+  it("spends this instance's own budget: 40 back to back, then 429", async () => {
     // Only Date is faked: the clock stands still until the test moves it.
     vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-04T10:00:00.000Z') });
     const sources: PortfolioSources = {
@@ -129,10 +129,10 @@ describe('handlePortfolioRequest without Upstash configured', () => {
         headers: { authorization: 'Bearer token-1' },
       });
     const statuses: number[] = [];
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 40; i += 1) {
       statuses.push((await handlePortfolioRequest(request(), deps)).status);
     }
-    expect(statuses).toEqual(Array<number>(10).fill(200));
+    expect(statuses).toEqual(Array<number>(40).fill(200));
 
     const refused = await handlePortfolioRequest(request(), deps);
     expect(refused.status).toBe(429);

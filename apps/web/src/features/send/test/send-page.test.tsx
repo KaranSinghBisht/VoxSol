@@ -4,6 +4,7 @@
 
 import { generateKeyPairSigner, lamports } from '@solana/kit';
 import { SOL } from '@voxsol/allowance/testing';
+import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { idOf } from '@/features/allowance/test/lite-node';
 import {
@@ -129,6 +130,31 @@ describe('a payment', () => {
     // What was said is what it cost: the fee, and opening the account.
     const after = await moneyOf(person, person.main.address, 'SOL');
     expect(before - after).toBe(5_600n + 1_488_440n);
+  });
+});
+
+describe('SOL to a wallet nobody has used', () => {
+  const inSol = (amount: bigint) => baseUnitsToDecimal(amount, 9);
+
+  it('says what the network asks for when it is too little, and then sends that', async () => {
+    const papa = (await generateKeyPairSigner()).address;
+    await person.contacts('add', 'Papa', papa);
+    const minimum = person.node.svm.minimumBalanceForRentExemption(0n);
+    const least = inSol(minimum);
+    const page = await openSend();
+    await check(page, { to: 'Papa', token: 'SOL', amount: inSol(minimum - 1n) });
+    await page.reads(
+      `This contact's wallet is new on Solana, and the network won't open it with less than ${least} SOL, so nothing was sent. Send at least ${least} SOL.`,
+    );
+    expect(await form(page)).toEqual({ to: 'Papa', token: 'SOL', amount: inSol(minimum - 1n) });
+    await check(page, { to: 'Papa', token: 'SOL', amount: least });
+    await sheet(page);
+    await page.press(APPROVE);
+    await page.reads(`${least} SOL to Papa. Sent, and final.`);
+    expect(await moneyOf(person, papa, 'SOL')).toBe(minimum);
+    await page.press('Send another');
+    await check(page, { to: 'Papa', token: 'SOL', amount: '0.0001' });
+    await sheet(page);
   });
 });
 
