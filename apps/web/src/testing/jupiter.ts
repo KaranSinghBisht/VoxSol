@@ -20,6 +20,7 @@ import {
 import { tokenForMint } from '@voxsol/intents/tokens';
 import { NODE_URL, type LiteNode } from '@/features/allowance/test/lite-node';
 import { GAS_SPONSOR } from '@/features/swap/test/swap-fixtures';
+import { buildAskedBy, buildJson, type BuildAsked, type Exchange } from './jupiter-build';
 import { mintOf, orderFor, orderJson, type Asked, type Order, type Terms } from './jupiter-order';
 
 type Settable<T> = { -readonly [Key in keyof T]: T[Key] };
@@ -38,6 +39,10 @@ export interface Jupiter extends Settable<Terms> {
   readonly orders: Order[];
   /** Every signed swap handed over, in base64. */
   readonly executed: string[];
+  /** Every route asked for as instructions, for the AI allowance, oldest first. */
+  readonly builds: BuildAsked[];
+  /** What those go through: the first that was not left out. */
+  exchanges: readonly Exchange[];
   /** Answers every order with this HTTP status, or as one it could not build for this reason. */
   refuses: { readonly status: number } | { readonly errorCode: number } | null;
   /** Lands a signed swap and says so; lands it and never answers; or loses it and never answers. */
@@ -112,6 +117,20 @@ async function order(
   return Response.json(said);
 }
 
+/** GET /build: a route's own instructions, for VoxSol to put in a transaction of its own. */
+async function build(node: LiteNode, pool: Pool, jupiter: Jupiter, url: string): Promise<Response> {
+  const { refuses, builds, exchanges } = jupiter;
+  if (refuses !== null && 'status' in refuses) {
+    return Response.json({ error: 'refused' }, { status: refuses.status });
+  }
+  const asked = buildAskedBy(url);
+  builds.push(asked);
+  const made = await buildJson(node, pool, asked, jupiter, exchanges);
+  return made === null
+    ? Response.json({ error: 'No routes found' }, { status: 400 })
+    : Response.json(made);
+}
+
 /** POST /execute: takes a signed order back, and lands it. */
 async function execute(node: LiteNode, jupiter: Jupiter, init?: RequestInit): Promise<Response> {
   const sent = JSON.parse(init?.body as string) as { signedTransaction: string; requestId: string };
@@ -150,12 +169,15 @@ export async function openJupiter(node: LiteNode): Promise<Jupiter> {
     handling: 'lands',
     orders: [],
     executed: [],
+    builds: [],
+    exchanges: [{ name: 'Test Pool' }],
     market: (worseBps) => {
       moveMarket(node.svm, pool, worseBps);
     },
     fetch: async (url, init) => {
       if (!new Headers(init?.headers).has('x-api-key')) return new Response('{}', { status: 401 });
       if (url.includes('/execute')) return execute(node, jupiter, init);
+      if (url.includes('/build')) return build(node, pool, jupiter, url);
       return order(node, pool, jupiter, askedBy(url));
     },
   };

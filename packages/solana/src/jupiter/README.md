@@ -149,7 +149,7 @@ Every signer must be the taker, Jupiter's gas sponsor, or, on a JupiterZ route o
 
 ## Slippage
 
-Jupiter's estimator sets the slippage on `/order`. An order whose guaranteed minimum is more than `MAX_SLIPPAGE_BPS` (300 bps, 3%) below the quoted output is refused (`slippage_too_high`), computed in integers. `/build` accepts a fixed slippage only up to the same cap.
+Jupiter's estimator sets the slippage on `/order`. An order whose guaranteed minimum is more than `MAX_SLIPPAGE_BPS` (300 bps, 3%) below the quoted output is refused (`slippage_too_high`), computed in integers. `/build` accepts a fixed slippage only up to the same cap. Left out, Jupiter takes 50 bps, whatever the pair: more than the browser allows between USDC and USDT, so the allowance always names its own (`apps/web/src/features/allowance/spend/route-ask.ts`).
 
 ## Rate limits
 

@@ -1,11 +1,32 @@
 import type { Address } from '@solana/kit';
+import { ALLOWANCE_REFUSALS } from '@voxsol/allowance';
 import type { TokenSymbol } from '@voxsol/intents/tokens';
+import type { GateCode } from '../gate/constants';
 import type { PriceBook } from '../prices';
 import type { SpendMachine } from './machine';
 import type { ButtonLook, OfferNote } from './offer-look';
 import type { OfferProps, OfferStatus } from './offer-props';
 
-export type Sentence = 'confirmed' | 'failed' | 'notSent' | 'cannotTellPay' | 'cannotTellTrade';
+/** Nothing was sent, and why, where there is more to say than that. */
+type NotSent = 'notSent' | 'badPrice' | 'notReady' | 'wouldFail' | 'checkRefused';
+
+export type Sentence = 'confirmed' | 'failed' | NotSent | 'cannotTellPay' | 'cannotTellTrade';
+
+const WHY: Partial<Record<GateCode, NotSent>> = {
+  ...Object.fromEntries(ALLOWANCE_REFUSALS.map((code) => [code, 'checkRefused'])),
+  rate_bound: 'badPrice',
+  chain_unavailable: 'notReady',
+  observation_incomplete: 'notReady',
+  oracle_needed: 'notReady',
+  prices_disagree: 'notReady',
+  simulation_unavailable: 'notReady',
+  simulation_failed: 'wouldFail',
+};
+
+/** Why a payment or a swap was stopped, in the words for a person. */
+export function notSentWords(code: GateCode | null): NotSent {
+  return (code === null ? undefined : WHY[code]) ?? 'notSent';
+}
 
 /** Exactly what the sheet was opened for: what leaves, and what a swap is for. */
 export interface AskedFor {
@@ -14,7 +35,7 @@ export interface AskedFor {
   readonly outputMint: Address | null;
 }
 
-/** What the open sheet says besides its permit: who is paid, how much, and the prices when it opened. */
+/** What the open sheet says besides its permit: who is paid, how much, and the first prices it had. */
 export interface SheetLabel {
   readonly name: string | null;
   readonly prices: PriceBook | null;
@@ -46,7 +67,7 @@ export type OfferModel =
       readonly name: string | null;
       /** For the words once it is confirmed. Null for a payment picked up after a reload. */
       readonly asked: AskedFor | null;
-      /** For the worths on the sheet, as they were when it opened. */
+      /** For the worths on the sheet. They do not move while it is open. */
       readonly prices: PriceBook | null;
       readonly sentence: Sentence | null;
       readonly onApprove: () => void;
@@ -83,9 +104,7 @@ export function offerView(state: ViewState): OfferModel {
     return { kind: 'note', note: state.look.note, sentence: state.sentence };
   }
   if (state.look.kind === 'ready') return buttonOf(state, state.look);
-  if (state.sentence === 'failed' || state.sentence === 'notSent') {
-    return { kind: 'sentence', sentence: state.sentence };
-  }
+  if (state.sentence !== null) return { kind: 'sentence', sentence: state.sentence };
   if (!state.settled) return { kind: 'looking' };
   return { kind: 'hidden' };
 }

@@ -14,7 +14,7 @@ import type { SpendMachine } from './machine';
 import type { Armed, Bag, OfferSets } from './offer-bag';
 import type { LookInput, Prepared } from './offer-look';
 import { prepareSpend } from './offer-look';
-import type { Sentence } from './offer-model';
+import { notSentWords, type Sentence } from './offer-model';
 import { fetchScreen } from './offer-post';
 import { gateStored, openTrade, type StoredAsk } from './offer-run';
 import {
@@ -92,7 +92,7 @@ function noteOrSent(code: GateCode, sets: OfferSets): void {
     sets.look({ kind: 'note', note: code });
     return;
   }
-  sets.sentence('notSent');
+  sets.sentence(notSentWords(code));
 }
 
 function failClosed(held: Bag, sets: OfferSets): void {

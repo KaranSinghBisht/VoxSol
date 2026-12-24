@@ -14,6 +14,7 @@ export {
   SOL,
 } from './allowance';
 export { betaInput, setUpBeta, type Beta } from './beta';
+export { setLookupTable } from './lookup';
 export { sendAll, sendPlanned } from './plan';
 export { planBeta } from './root';
 export { defaultRoute, route, type RouteFields } from './route';

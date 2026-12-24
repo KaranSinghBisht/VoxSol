@@ -33,7 +33,7 @@ const ORDER_LIFE = 150n;
 export const mintOf = (token: TokenSymbol) => TOKENS[token].mint as Address;
 
 /** `amount` less `bps` of it, rounded down as the program does it. */
-const less = (amount: bigint, bps: number) => (amount * (BPS - BigInt(bps))) / BPS;
+export const less = (amount: bigint, bps: number) => (amount * (BPS - BigInt(bps))) / BPS;
 
 /** The swap VoxSol asks for. */
 export interface Asked {
@@ -62,14 +62,15 @@ export interface Order extends Asked {
   readonly wire: string;
 }
 
-function quoteOf({ from, to, amount }: Asked, below: number, feeBps: number): bigint {
+/** What Jupiter quotes: the market's price, less how far it sits below it and its own fee. */
+export function quoteOf({ from, to, amount }: Asked, below: number, feeBps: number): bigint {
   const worth = amount * CENTS[from] * 10n ** BigInt(TOKENS[to].decimals);
   const market = worth / (CENTS[to] * 10n ** BigInt(TOKENS[from].decimals));
   return less(less(market, below), feeBps);
 }
 
 /** Opens the wallet's own account for a token, unless it is open. */
-async function open({ wallet }: Asked, token: TokenSymbol): Promise<Instruction> {
+export async function opening({ wallet }: Asked, token: TokenSymbol): Promise<Instruction> {
   const mint = mintOf(token);
   const at = await ata(wallet, mint);
   return getCreateAssociatedTokenIdempotentInstruction({
@@ -80,7 +81,8 @@ async function open({ wallet }: Asked, token: TokenSymbol): Promise<Instruction>
   });
 }
 
-async function routed(
+/** The route itself: Jupiter's route_v2, through the pool. */
+export async function routed(
   asked: Asked,
   pool: Pool,
   figures: Pick<Order, 'quoted' | 'feeBps'> & Pick<Terms, 'slippageBps'>,
@@ -104,7 +106,7 @@ async function around(node: LiteNode, asked: Asked, swap: Instruction): Promise<
   const owner = createNoopSigner(wallet);
   const wrapped = await ata(wallet, mintOf('SOL'));
   const wrap = [
-    await open(asked, 'SOL'),
+    await opening(asked, 'SOL'),
     getTransferSolInstruction({ source: owner, destination: wrapped, amount }),
     getSyncNativeInstruction({ account: wrapped }),
   ];
@@ -112,7 +114,7 @@ async function around(node: LiteNode, asked: Asked, swap: Instruction): Promise<
   const unwrap = getCloseAccountInstruction({ account: wrapped, destination: wallet, owner });
   return [
     ...(from === 'SOL' ? wrap : []),
-    ...(opened ? [] : [await open(asked, to)]),
+    ...(opened ? [] : [await opening(asked, to)]),
     swap,
     ...(from === 'SOL' || to === 'SOL' ? [unwrap] : []),
   ];

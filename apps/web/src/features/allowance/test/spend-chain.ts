@@ -16,6 +16,7 @@ import {
 } from '@voxsol/solana/observe';
 import { FailedTransactionMetadata, type LiteSVM } from 'litesvm';
 import type { SpendChain } from '../gate/spend-types';
+import { tablesOn } from './lite-tables';
 
 function rawEncoded(account: EncodedAccount): RawAccount {
   return {
@@ -138,11 +139,7 @@ export function spendChainOf(svm: LiteSVM): SpendLite {
       return Promise.resolve(state.oracle);
     },
     check: {
-      loadLookupTables: (tables) => {
-        const loaded: Record<Address, readonly Address[]> = {};
-        for (const table of tables) loaded[table] = [];
-        return Promise.resolve(loaded);
-      },
+      loadLookupTables: tablesOn(svm),
     },
     sendTransaction: (encoded) => {
       const transaction = getTransactionDecoder().decode(getBase64Encoder().encode(encoded));
@@ -164,11 +161,7 @@ export function spendChainOf(svm: LiteSVM): SpendLite {
         return null;
       }
       if (state.craft !== null) return { slot, answer: state.craft(addresses) };
-      const decoded = await decodeTransaction(wire, (tables) => {
-        const loaded: Record<Address, readonly Address[]> = {};
-        for (const table of tables) loaded[table] = [];
-        return Promise.resolve(loaded);
-      });
+      const decoded = await decodeTransaction(wire, tablesOn(svm));
       if (!decoded.ok) {
         state.failure = 'decode';
         return { slot, answer: UNREAD };

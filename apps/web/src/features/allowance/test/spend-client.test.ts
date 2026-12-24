@@ -3,10 +3,11 @@ import type { AllowanceView, TokenView } from '@voxsol/allowance';
 import { TOKENS } from '@voxsol/intents/tokens';
 import { describe, expect, it } from 'vitest';
 import { TRADE_EXCLUDED_DEXES, TRADE_MAX_ACCOUNTS } from '@voxsol/allowance';
+import { SOL_RATE_MARGIN_BPS, STABLE_RATE_MARGIN_BPS } from '@/features/swap/bounds';
 import { spendBaseUnits } from '../spend/amounts';
 import { spendLeft } from '../spend/left-lines';
 import { excludedNext } from '../spend/retry';
-import { routeAsk } from '../spend/route-ask';
+import { DOLLAR_SLIPPAGE_BPS, routeAsk, SOL_SLIPPAGE_BPS } from '../spend/route-ask';
 import { RouteRequest } from '../spend/route-schema';
 
 const USDC = address(TOKENS.USDC.mint);
@@ -50,6 +51,18 @@ describe('a route request', () => {
     expect(built).not.toHaveProperty('platformFeeBps');
     expect(built).not.toHaveProperty('payer');
     expect(built).not.toHaveProperty('tipAmount');
+  });
+
+  it('names its slippage, well inside what the browser allows a price to be off by', () => {
+    const slippage = (inputMint: string, outputMint: string) =>
+      routeAsk(RouteRequest.parse({ ...ASK, inputMint, outputMint })).slippageBps;
+    expect(slippage(USDC, SOL)).toBe(50);
+    expect(slippage(SOL, USDC)).toBe(50);
+    expect(slippage(USDC, TOKENS.USDT.mint)).toBe(10);
+    expect(slippage(TOKENS.USDT.mint, USDC)).toBe(10);
+    // Honest quotes sit up to 20 below the market themselves.
+    expect(DOLLAR_SLIPPAGE_BPS + 20).toBeLessThanOrEqual(Number(STABLE_RATE_MARGIN_BPS));
+    expect(SOL_SLIPPAGE_BPS + 50).toBeLessThanOrEqual(Number(SOL_RATE_MARGIN_BPS));
   });
 
   it('retries a failed simulation twice and then stops', () => {

@@ -1129,7 +1129,11 @@
       "sent": "Sent. Waiting for Solana to confirm…",
       "confirmed": "Solana has confirmed it.",
       "failed": "That did not go through. Nothing was sent from the allowance.",
-      "notSent": "Nothing was sent."
+      "notSent": "Nothing was sent.",
+      "badPrice": "The best price found was too far below the market's, so nothing was swapped. Please try again in a minute.",
+      "notReady": "VoxSol couldn't get this ready just now. Nothing was sent. Please try again in a minute.",
+      "wouldFail": "The Solana network says this would fail right now, so nothing was sent. Please try again in a minute.",
+      "checkRefused": "VoxSol's own check refused this, so nothing was sent. Please try again, or write to support@voxsol.app."
     },
     "limit": {
       "reached": "{amount} left today. It has refilled.",

@@ -1,8 +1,8 @@
 // The check before the device signs a swap: a Jupiter route_v2 wrapped by
 // planTrade passes, with its pools read through a lookup table; then every
 // single-field change is refused with its own reason. Swig cannot bind where
-// a swap's output goes; this check must. The route is laid out as Jupiter's
-// IDL lays it out but never runs: LiteSVM has no Jupiter (README).
+// a swap's output goes; this check must. The routes here are only judged: one
+// that also runs is in checked-trade.test.ts.
 
 import { address, generateKeyPairSigner, type Address, type Instruction } from '@solana/kit';
 import { getTransferCheckedInstruction } from '@solana-program/token';

@@ -9,6 +9,7 @@ import {
 } from '@solana/kit';
 import { LAMPORTS_PER_SIGNATURE, parseTokenAccount } from '@voxsol/solana/observe';
 import type { LiteSVM } from 'litesvm';
+import { loadedBy } from './lite-tables';
 import { accountAt } from './spend-chain';
 
 const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111';
@@ -33,6 +34,8 @@ interface Landed {
   readonly signature: string;
   readonly transaction: Transaction;
   readonly message: Message;
+  /** What it takes from lookup tables, which come after its own accounts. */
+  readonly loaded: ReturnType<typeof loadedBy>;
   readonly accounts: readonly Address[];
   readonly fee: bigint;
   readonly slot: bigint;
@@ -93,7 +96,13 @@ function messageJson(message: Message) {
       data: base58.decode(data ?? new Uint8Array()),
       stackHeight: 1,
     })),
-    addressTableLookups: [],
+    addressTableLookups: (message.version === 0 ? (message.addressTableLookups ?? []) : []).map(
+      ({ lookupTableAddress, writableIndexes, readonlyIndexes }) => ({
+        accountKey: lookupTableAddress,
+        writableIndexes,
+        readonlyIndexes,
+      }),
+    ),
   };
 }
 
@@ -115,7 +124,7 @@ function transactionJson(landed: Landed, encoding: unknown) {
       postBalances: after.lamports,
       preTokenBalances: before.tokens,
       postTokenBalances: after.tokens,
-      loadedAddresses: { writable: [], readonly: [] },
+      loadedAddresses: landed.loaded,
     },
     transaction:
       encoding === 'base64' ? [wire, 'base64'] : { signatures, message: messageJson(message) },
@@ -127,7 +136,6 @@ type Config = Readonly<Record<string, unknown>>;
 /**
  * For tests: what a node remembers of the transactions that ran, with every
  * account's balances around each, so the app can read them back as history.
- * Accounts a lookup table names are left out.
  */
 export function liteHistory(svm: LiteSVM) {
   const landed: Landed[] = [];
@@ -135,7 +143,8 @@ export function liteHistory(svm: LiteSVM) {
     /** Runs one, and keeps what it changed. `work` says whether it succeeded. */
     around: (transaction: Transaction, work: () => boolean): void => {
       const message = getCompiledTransactionMessageDecoder().decode(transaction.messageBytes);
-      const accounts = message.staticAccounts;
+      const loaded = loadedBy(svm, message);
+      const accounts = [...message.staticAccounts, ...loaded.writable, ...loaded.readonly];
       const { slot, unixTimestamp } = svm.getClock();
       const before = heldBy(svm, accounts);
       const failed = !work();
@@ -143,6 +152,7 @@ export function liteHistory(svm: LiteSVM) {
         signature: getSignatureFromTransaction(transaction),
         transaction,
         message,
+        loaded,
         accounts,
         fee: feeOf(message),
         slot,

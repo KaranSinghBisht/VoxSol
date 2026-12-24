@@ -15,7 +15,7 @@ import { amountText } from './amount-text';
 import type { ScreenOutcome } from './machine';
 import { useAllowanceOffer } from './offer-hook';
 import type { OfferNote } from './offer-look';
-import { canLeave, statusOf, type OfferModel, type Sentence } from './offer-model';
+import { canLeave, notSentWords, statusOf, type OfferModel, type Sentence } from './offer-model';
 import type { OfferProps, OfferStatus } from './offer-props';
 import { spendPreview } from './sheet-words';
 
@@ -204,7 +204,7 @@ function CheckedSheet({
         preview={preview}
         details={<SheetDetails model={model} spend={spend} />}
         warnings={warningsOf(model.machine.screen, t)}
-        notice={model.machine.phase === 'refused' ? t('notSent') : null}
+        notice={model.machine.phase === 'refused' ? t(notSentWords(model.machine.code)) : null}
         busy={busyOf(model, t)}
         canApprove={model.machine.canApprove && model.machine.phase === 'sheet'}
         onApprove={model.onApprove}

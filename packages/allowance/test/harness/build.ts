@@ -1,8 +1,8 @@
 // A Jupiter /build answer in the shape @voxsol/solana's client returns
 // (Build.instructions and Build.addressLookupTables), made from the swap
-// stand-in so it runs in LiteSVM. The stand-in is not Jupiter: its data is
-// its own, not a v2 route, so the browser's check refuses it (as it should);
-// the checker's tests use route-shaped instructions instead.
+// stand-in's own plain instruction, for what Swig allows. That is not a v2
+// route, so the browser's check refuses it (as it should): where the check
+// matters too, the tests use `route` (route.ts) over the stand-in's pool.
 
 import { AccountRole, address, type Address, type Instruction } from '@solana/kit';
 import type { LiteSVM } from 'litesvm';

@@ -7,6 +7,7 @@ import type { Holdings } from '@/features/portfolio/holdings';
 import type { PortfolioView } from '@/features/portfolio/portfolio-view';
 import { useCurrency } from '@/features/portfolio/use-currency';
 import { usePortfolio } from '@/features/portfolio/use-portfolio';
+import { bookOf } from '../prices';
 import { acknowledge, type SpendMachine } from './machine';
 import { begin, cancelSheet, lookInput, resume, sheetLocked, tap } from './offer-actions';
 import { createBag, type Bag, type OfferSets } from './offer-bag';
@@ -185,6 +186,11 @@ export function useAllowanceOffer(props: OfferProps): OfferModel {
   const portfolio = usePortfolio(props.userId, props.wallet, currency);
   const held = useSpendBag();
   const holdings = holdingsOf(portfolio.view);
+  const { label } = held;
+  // A sheet that opened before any price had come takes the first that do. Then its worths stand still.
+  if (label?.prices === null && holdings !== null) {
+    held.sets.label({ ...label, prices: bookOf(holdings) });
+  }
   useEffect(() => {
     copyProps(held.bag.current, props, chain, holdings);
   }, [held.bag, props, chain, holdings]);
@@ -210,7 +216,7 @@ export function useAllowanceOffer(props: OfferProps): OfferModel {
     look: held.look,
     settled: held.settled,
     opening: held.opening,
-    label: held.label,
+    label,
     ...actions,
   });
 }

@@ -1,7 +1,8 @@
 /**
- * One run of the allowance on a copy of mainnet: setup, a payment, a swap
- * of SOL to USDC, Stop, the fee float home, then Move home. It uses the
- * gate functions the screens call. It reads mainnet and signs nothing there.
+ * One run of the allowance on a copy of mainnet: setup, a payment, swaps of
+ * SOL to USDC, of USDC to USDT and back, Stop, the fee float home, then Move
+ * home. It uses the gate functions the screens call, on Jupiter's own quotes.
+ * It reads mainnet and signs nothing there.
  */
 import {
   address,
@@ -18,7 +19,16 @@ import {
   type KeyPairSigner,
 } from '@solana/kit';
 import { readAllowance } from '@voxsol/allowance';
-import { createSvm, fundAta, setAllMints, SOL, USDC, USDT, WSOL } from '@voxsol/allowance/testing';
+import {
+  createSvm,
+  DOLLAR,
+  fundAta,
+  setAllMints,
+  SOL,
+  USDC,
+  USDT,
+  WSOL,
+} from '@voxsol/allowance/testing';
 import { identifyInstruction } from '@voxsol/solana/check';
 import { decodeTransaction, type DecodedTransaction } from '@voxsol/solana/decode';
 import {
@@ -131,6 +141,13 @@ interface World {
   readonly amounts: Amounts;
   readonly oracle: { price: SolUsdPrice | null };
   readonly failure: { text: string };
+}
+
+/** What one swap gives, and for what. */
+interface Swap {
+  readonly from: Address;
+  readonly to: Address;
+  readonly amount: bigint;
 }
 
 function keysPresent(): boolean {
@@ -631,7 +648,7 @@ function instructionOf(ix: BuildInstruction): TradeAsk['instructions']['swap'] {
   };
 }
 
-function askOf(build: Build, amount: bigint): TradeAsk {
+function askOf(build: Build, { from, to, amount }: Swap): TradeAsk {
   const tables: Record<string, Address[]> = {};
   for (const [at, held] of Object.entries(build.addressLookupTables)) {
     if (!isAddress(at)) throw new Error('invalid_input');
@@ -639,8 +656,8 @@ function askOf(build: Build, amount: bigint): TradeAsk {
   }
   const { setup, swap, cleanup, other } = build.instructions;
   return {
-    inputMint: WSOL,
-    outputMint: USDC,
+    inputMint: from,
+    outputMint: to,
     amount,
     minimum: build.output.minimum,
     instructions: {
@@ -653,11 +670,11 @@ function askOf(build: Build, amount: bigint): TradeAsk {
   };
 }
 
-function quoteRequest(taker: Address, amount: bigint, exclude: readonly string[]) {
+function quoteRequest(taker: Address, { from, to, amount }: Swap, exclude: readonly string[]) {
   return routeAsk(
     RouteRequest.parse({
-      inputMint: WSOL,
-      outputMint: USDC,
+      inputMint: from,
+      outputMint: to,
       amount: amount.toString(),
       taker,
       ...(exclude.length === 0 ? {} : { exclude: [...exclude] }),
@@ -669,13 +686,13 @@ async function quoted(
   client: JupiterClient,
   svm: LiteSVM,
   taker: Address,
-  amount: bigint,
+  swap: Swap,
   exclude: readonly string[],
 ): Promise<Build> {
   for (let asked = 0; asked < QUOTES; asked += 1) {
     let build: Build;
     try {
-      build = await client.build(quoteRequest(taker, amount, exclude));
+      build = await client.build(quoteRequest(taker, swap, exclude));
     } catch (error) {
       if (!(error instanceof JupiterError)) throw error;
       say(`A quote was refused (${error.code}).`);
@@ -712,7 +729,7 @@ async function priceOf(): Promise<SolUsdPrice> {
   return reading.price;
 }
 
-async function swapped(world: World): Promise<void> {
+async function swapped(world: World, swap: Swap): Promise<void> {
   world.oracle.price = await priceOf();
   const client = jupiterClient();
   const taker = world.drafted.plan.accounts.wallet;
@@ -720,9 +737,9 @@ async function swapped(world: World): Promise<void> {
   let excluded: readonly string[] = [];
   let last = 'simulation_unavailable';
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const build = await quoted(client, world.svm, taker, world.amounts.swap, excluded);
+    const build = await quoted(client, world.svm, taker, swap, excluded);
     rememberTables(build);
-    const result = await gateTrade(deps, askOf(build, world.amounts.swap));
+    const result = await gateTrade(deps, askOf(build, swap));
     if (result.ok) {
       await postPermit(world, result.permit, await signWithDevice(world, result.permit), true);
       expectBalances(world.svm, result.permit.summary.observed);
@@ -804,12 +821,14 @@ async function rehearsal(): Promise<void> {
   const world = await prepared();
   await setupAll(world);
   await paid(world);
-  await swapped(world);
+  await swapped(world, { from: WSOL, to: USDC, amount: world.amounts.swap });
+  await swapped(world, { from: USDC, to: USDT, amount: DOLLAR });
+  await swapped(world, { from: USDT, to: USDC, amount: DOLLAR });
   await stopped(world);
   await swept(world);
   await broughtHome(world);
   say(
-    'Setup, the payment, the swap, Stop, the fee float, and Move home all matched their simulations.',
+    'Setup, the payment, the swaps, Stop, the fee float, and Move home all matched their simulations.',
   );
 }
 

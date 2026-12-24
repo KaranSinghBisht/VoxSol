@@ -7,6 +7,7 @@ import { getBase64Decoder, type Address } from '@solana/kit';
 import { findAllowanceTokenAccount } from '@voxsol/allowance';
 import { DOLLAR, USDC, USDT, WSOL } from '@voxsol/allowance/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Sentence } from '../spend/offer-model';
 import type { TradeOffer } from '../spend/offer-props';
 import { allowanceBrowser, type AllowanceBrowser } from './browser-world';
 import {
@@ -211,8 +212,8 @@ describe('a route that does not work', () => {
     const answers = [routed(), routed({ venues: ['Orca V2'] }), routed({ venues: ['Raydium'] })];
     const [, , third] = await opened(page, answers);
     expect(third).toMatchObject({ exclude: ['Meteora DLMM', 'Orca V2'] });
-    await page.says('notSent');
-    expect(await page.button()).toMatchObject({ sentence: 'notSent' });
+    await page.says('wouldFail');
+    expect(await page.button()).toMatchObject({ sentence: 'wouldFail' });
     expect(routesAsked()).toBe(3);
   });
 
@@ -220,7 +221,7 @@ describe('a route that does not work', () => {
     browser.node.setCraft(() => SIMULATION_FAILED);
     const page = await show();
     await opened(page, [routed(), routed()]);
-    await page.says('notSent');
+    await page.says('wouldFail');
     expect(routesAsked()).toBe(2);
   });
 
@@ -228,27 +229,28 @@ describe('a route that does not work', () => {
     browser.node.setCraft(moved(browser.beta.svm, DOLLARS()));
     const page = await show();
     await opened(page, [routed({}, browser.friend)]);
-    await page.says('notSent');
+    await page.says('checkRefused');
     expect(routesAsked()).toBe(1);
     expect(browser.node.calls).not.toContain('simulateTransaction');
   });
 
-  it.each<[string, () => unknown]>([
-    ['another token sold', () => routed({ inputMint: WSOL })],
-    ['another token bought', () => routed({ outputMint: WSOL })],
-    ['another amount', () => routed({ inAmount: '1000001' })],
-    ['a swap that cannot be read', () => routed({ swap: { ...routed().swap, data: '*' } })],
-    ['an extra field', () => routed({ feeAccount: wallet })],
-    ['nothing', () => ({})],
-  ])('is not used when the answer has %s', async (_what, body) => {
+  // An answer that is not a route at all is as good as none, and worth another try.
+  it.each<[string, Sentence, () => unknown]>([
+    ['another token sold', 'notSent', () => routed({ inputMint: WSOL })],
+    ['another token bought', 'notSent', () => routed({ outputMint: WSOL })],
+    ['another amount', 'notSent', () => routed({ inAmount: '1000001' })],
+    ['an unreadable swap', 'notSent', () => routed({ swap: { ...routed().swap, data: '*' } })],
+    ['an extra field', 'notReady', () => routed({ feeAccount: wallet })],
+    ['nothing', 'notReady', () => ({})],
+  ])('is not used when the answer has %s', async (_what, sentence, body) => {
     const page = await show();
     await opened(page, [body()]);
-    await page.says('notSent');
+    await page.says(sentence);
     expect(routesAsked()).toBe(1);
     expect(browser.node.calls).not.toContain('simulateTransaction');
   });
 
-  it('says nothing was sent when the server has none', async () => {
+  it('is worth another try when the server has none just now', async () => {
     const page = await show();
     const { onOpen } = await page.button();
     await page.hook.act(onOpen);
@@ -256,7 +258,8 @@ describe('a route that does not work', () => {
     await page.hook.act(() => {
       asked.answer(502, { error: 'no_route' });
     });
-    await page.says('notSent');
+    await page.says('notReady');
+    expect(await page.button()).toMatchObject({ sentence: 'notReady' });
     expect(routesAsked()).toBe(1);
   });
 

@@ -242,6 +242,12 @@ The server never takes the phone's word that a request was paid: it reads the fi
 
 `test/claim-page.test.tsx` presses all of this through: the whole app, Claude's own route, a real Postgres and the real Swig program.
 
+## A swap's price
+
+The gate holds what a route is sure to give to the bound the main wallet's swaps have (`gate/spend-finish.ts`, `swap/rate-bound.ts`): at most 100 basis points under the market plus the feed's confidence with SOL, 30 between USDC and USDT, and no Jupiter fee to explain any of it. What a route is sure of is its quote less its slippage, so the slippage is named in the ask (`spend/route-ask.ts`): 50 with SOL, 10 between the two dollar tokens. Left to Jupiter's default of 50, every swap between those two was refused until 24 Dec 2026, which only a real quote could show. Measured that day: 3 and 18 basis points under the market between them, 37 to 65 with SOL.
+
+A route whose simulation fails is asked for again without its exchanges, three builds at most. Any other refusal ends there, with its reason in words (`notSentWords` in `spend/offer-model.ts`).
+
 ## What LiteSVM has shown
 
-A payment lands on the real Swig program in LiteSVM, through this app's gate. A swap through the gate, on a copy of the pools and programs a real Jupiter route touches, is `apps/web/live/allowance-all.live.ts`. It runs setup, a pay, a SOL to USDC swap, Stop, the fee float home, and Move home, through this same gate, and it signs nothing on mainnet.
+A payment lands on the real Swig program in LiteSVM, through this app's gate. So does a swap, over a stand-in for Jupiter's program that runs its `route_v2` (`test/trade-page.test.tsx`, pressed through from the form to Activity, with routes that steal, fail or pay too little). `apps/web/live/allowance-all.live.ts` does it with Jupiter's own quotes, on a copy of the pools and programs those routes touch: setup, a pay, swaps of SOL to USDC and of USDC to USDT and back, Stop, the fee float home, and Move home, through this same gate. It signs nothing on mainnet.
