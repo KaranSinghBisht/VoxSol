@@ -64,32 +64,34 @@ function SwapDetails({ swap }: { readonly swap: PreparedSwap }) {
   const deposit = preview.diff.accountDeposit;
   const solInvolved = approval.input.token === 'SOL' || approval.output.token === 'SOL';
   return (
-    <dl className="facts">
-      <Row label={t('givesExactly')}>
-        {formatTokenAmount({ mint: inMint, baseUnits: approval.input.maxAmount })}
-      </Row>
-      <Row label={t('getsAtLeast')}>
-        {formatTokenAmount({ mint: outMint, baseUnits: approval.output.minAmount })}
-      </Row>
-      <Row label={t('quoted')}>
-        {formatTokenAmount({ mint: outMint, baseUnits: BigInt(facts.quoted) })}
-      </Row>
-      <FeeRow swap={swap} />
-      <Row label={t('networkFee')}>
-        {swap.walletPays ? solText(preview.diff.networkFee.lamports) : t('networkFeeSponsored')}
-      </Row>
-      {deposit !== undefined && (
-        <Row label={t('deposit', { token: approval.output.token })}>
-          {solText(deposit.lamports)}
+    <div className="flex flex-col gap-4">
+      <dl className="facts">
+        <Row label={t('givesExactly')}>
+          {formatTokenAmount({ mint: inMint, baseUnits: approval.input.maxAmount })}
         </Row>
-      )}
-      <Row label={t('engine')}>{SWAP_ENGINE}</Row>
+        <Row label={t('getsAtLeast')}>
+          {formatTokenAmount({ mint: outMint, baseUnits: approval.output.minAmount })}
+        </Row>
+        <Row label={t('quoted')}>
+          {formatTokenAmount({ mint: outMint, baseUnits: BigInt(facts.quoted) })}
+        </Row>
+        <FeeRow swap={swap} />
+        <Row label={t('networkFee')}>
+          {swap.walletPays ? solText(preview.diff.networkFee.lamports) : t('networkFeeSponsored')}
+        </Row>
+        {deposit !== undefined && (
+          <Row label={t('deposit', { token: approval.output.token })}>
+            {solText(deposit.lamports)}
+          </Row>
+        )}
+        <Row label={t('engine')}>{SWAP_ENGINE}</Row>
+      </dl>
       <GapNote gapBps={swap.oracleGapBps} />
       <p className="text-sm text-muted-foreground">
         {t(solInvolved ? 'rateChecked' : 'rateCheckedStable')}
       </p>
       <p className="text-sm text-muted-foreground">{t('estimateNote')}</p>
-    </dl>
+    </div>
   );
 }
 

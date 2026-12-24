@@ -17,6 +17,8 @@ export interface Pressable {
   readonly off: boolean;
   /** Whether it is the chosen one of a set. */
   readonly chosen: boolean;
+  /** Where a link leads. Null for a button. */
+  readonly leads: string | null;
 }
 
 /** A screen a person can use: read it, press what is on it, type into it. */
@@ -204,7 +206,8 @@ function readerOf(body: PageElement): Reading {
     button: (name) => {
       const it = found(body, name);
       const off = it.hasAttribute('disabled') || it.getAttribute('aria-disabled') === 'true';
-      return { off, chosen: it.getAttribute('aria-pressed') === 'true' };
+      const chosen = it.getAttribute('aria-pressed') === 'true';
+      return { off, chosen, leads: it.getAttribute('href') };
     },
     focused: () => {
       const at = body.ownerDocument?.activeElement ?? body;

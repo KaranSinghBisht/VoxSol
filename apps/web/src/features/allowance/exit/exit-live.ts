@@ -11,6 +11,7 @@ import { ALLOWANCE_ENABLED } from '../enabled';
 import { allowanceConnection, PRESET_STORE } from '../database';
 import { deleteDeviceKey, loadDeviceSigner } from '../device/key';
 import { openDeviceKeyStore } from '../device/store';
+import { noteFeesHome } from '../fees-home';
 import { bookOf, type PriceBook } from '../prices';
 import { startedHere } from '../started-here';
 import { stopSlotOf } from './stop-slot';
@@ -230,6 +231,7 @@ export function liveExitDeps(input: LiveExitInput): ExitMachineDeps {
       submitAllowance({ permit, signed, userId: input.userId, chain, journal }),
     follow: async (sent) => {
       const look = await followAllowance(chain, sent, journal);
+      if (sent.operation === 'sweep' && look.verdict === 'final') noteFeesHome(sent.signature);
       return { ...look, slot: await stopSlotOf(chain, sent, look.verdict) };
     },
     resend: (sent) => resendAllowance(chain, sent),

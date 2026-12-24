@@ -448,7 +448,8 @@ async function openSheet(held: Bag, sets: OfferSets, signal: AbortSignal): Promi
   }
   assignSheet(held, opened.stored, requestId, prepared.sol);
   const prices = form.holdings === null ? null : bookOf(form.holdings);
-  sets.label({ name: prepared.name, prices });
+  const { amount, mint, outputMint } = prepared;
+  sets.label({ name: prepared.name, prices, asked: { amount, mint, outputMint } });
   await present(held, opened.result, sets, signal);
 }
 

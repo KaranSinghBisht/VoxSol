@@ -1,3 +1,4 @@
+import type { Address } from '@solana/kit';
 import type { TokenSymbol } from '@voxsol/intents/tokens';
 import type { PriceBook } from '../prices';
 import type { SpendMachine } from './machine';
@@ -6,10 +7,18 @@ import type { OfferProps, OfferStatus } from './offer-props';
 
 export type Sentence = 'confirmed' | 'failed' | 'notSent' | 'cannotTellPay' | 'cannotTellTrade';
 
-/** What the open sheet says besides its permit: who is paid, and the prices when it opened. */
+/** Exactly what the sheet was opened for: what leaves, and what a swap is for. */
+export interface AskedFor {
+  readonly amount: bigint;
+  readonly mint: Address;
+  readonly outputMint: Address | null;
+}
+
+/** What the open sheet says besides its permit: who is paid, how much, and the prices when it opened. */
 export interface SheetLabel {
   readonly name: string | null;
   readonly prices: PriceBook | null;
+  readonly asked: AskedFor;
 }
 
 export type OfferModel =
@@ -35,6 +44,8 @@ export type OfferModel =
       readonly kind: 'sheet';
       readonly machine: SpendMachine;
       readonly name: string | null;
+      /** For the words once it is confirmed. Null for a payment picked up after a reload. */
+      readonly asked: AskedFor | null;
       /** For the worths on the sheet, as they were when it opened. */
       readonly prices: PriceBook | null;
       readonly sentence: Sentence | null;
@@ -93,6 +104,7 @@ function sheetOf(state: ViewState, machine: SpendMachine): OfferModel {
     kind: 'sheet',
     machine,
     name: state.label?.name ?? null,
+    asked: state.label?.asked ?? null,
     prices: state.label?.prices ?? null,
     sentence: state.sentence,
     onApprove: state.onApprove,

@@ -365,6 +365,23 @@
     overflow-wrap: anywhere;
   }
 
+  /* The tick of an ending, drawn once as it appears. */
+  .tick-draw {
+    stroke-dasharray: 36;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .tick-draw {
+      animation: tick-draw 420ms 140ms ease-out backwards;
+    }
+
+    @keyframes tick-draw {
+      from {
+        stroke-dashoffset: 36;
+      }
+    }
+  }
+
   /*
    * The dotted line VoxSol's words hang from: straight when it is quiet, a
    * wave while it speaks.

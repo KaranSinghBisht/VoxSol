@@ -86,10 +86,10 @@ const timers = {
   },
 };
 
-/** A window that remembers what the page stores, and hears what the browser tells it. */
 /** A phone's window, for someone who asked for less motion. */
 const SCREEN = { innerWidth: 390, innerHeight: 844, matchMedia: () => ({ matches: true }) };
 
+/** A window that remembers what the page stores, and hears what the browser tells it. */
 function pageWindow(): EventTarget & { readonly localStorage: Storage } {
   const kept = new Map<string, string>();
   const localStorage = {
@@ -101,10 +101,24 @@ function pageWindow(): EventTarget & { readonly localStorage: Storage } {
 }
 
 /**
+ * For tests: the page is on a device nobody has used yet, with nothing
+ * stored and no key. `keeps` is whether the browser promises never to clear
+ * what the page stores.
+ */
+export function newDevice(keeps = true) {
+  const database = memoryDatabase();
+  const promised = () => Promise.resolve(keeps);
+  const storage = { persist: promised, persisted: promised };
+  vi.stubGlobal('indexedDB', database.factory);
+  vi.stubGlobal('navigator', { locks: memoryLocks(), storage, languages: ['en-IN'] });
+  vi.stubGlobal('window', pageWindow());
+  return database;
+}
+
+/**
  * For tests: a browser on a chain. Its storage, locks and server are in
  * memory, its RPC reaches the real Swig program (lite-node.ts), and the app's
- * own code runs on top of them. It is gone when the test ends. `keeps` is
- * whether the browser promises never to clear what the page stores.
+ * own code runs on top of them. It is gone when the test ends.
  */
 export function openBrowser(svm: LiteSVM, keeps = true): Browser {
   onTestFinished(() => {
@@ -112,12 +126,7 @@ export function openBrowser(svm: LiteSVM, keeps = true): Browser {
     vi.unstubAllGlobals();
   });
   const node = liteNode(svm);
-  const database = memoryDatabase();
-  const promised = () => Promise.resolve(keeps);
-  const storage = { persist: promised, persisted: promised };
-  vi.stubGlobal('indexedDB', database.factory);
-  vi.stubGlobal('navigator', { locks: memoryLocks(), storage, languages: ['en-IN'] });
-  vi.stubGlobal('window', pageWindow());
+  const database = newDevice(keeps);
   const rupees = { ...RUPEES };
   return {
     node,

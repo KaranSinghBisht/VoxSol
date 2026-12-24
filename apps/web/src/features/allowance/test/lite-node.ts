@@ -280,12 +280,16 @@ async function simulated(node: LiteNode, spend: ReturnType<typeof spendChainOf>,
   };
 }
 
+const decode = (wire: string) => getTransactionDecoder().decode(getBase64Encoder().encode(wire));
+
+/** A transaction's ID, as an explorer names it: its first signature. */
+export const idOf = (wire: string) => getSignatureFromTransaction(decode(wire));
+
 function sender(node: LiteNode) {
   const waiting: string[] = [];
   const decided = new Map<string, boolean>();
   const forgotten = new Set<string>();
   const history = liteHistory(node.svm);
-  const decode = (wire: string) => getTransactionDecoder().decode(getBase64Encoder().encode(wire));
   /** Whether the chain takes it: as a rehearsal, or for good. */
   const works = (transaction: Transaction, how: 'simulateTransaction' | 'sendTransaction') => {
     // Only Jupiter can sign for its sponsor. Its stand-in has checked the person's own signature.

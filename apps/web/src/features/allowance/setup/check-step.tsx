@@ -55,9 +55,12 @@ function Limits({ lines }: { readonly lines: readonly ReviewLine[] }) {
       <h3 className="font-semibold">{t('check.limits')}</h3>
       <ul className="flex flex-col divide-y divide-dashed divide-border">
         {lines.filter(takesPart).map((line) => (
-          <li key={line.symbol} className="flex gap-3 py-4 first:pt-0 last:pb-0">
-            <TokenLogo symbol={line.symbol} className="size-8" />
-            <dl className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <li key={line.symbol} className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0">
+            <p className="flex items-center gap-2.5 font-semibold">
+              <TokenLogo symbol={line.symbol} className="size-7" />
+              {line.symbol}
+            </p>
+            <dl className="flex flex-col gap-1.5">
               <Limit label={t('check.goesIn')} amount={line.goesIn} symbol={line.symbol} />
               <Limit label={t('check.day')} amount={line.day} symbol={line.symbol} />
               <Limit label={t('check.all')} amount={line.all} symbol={line.symbol} />

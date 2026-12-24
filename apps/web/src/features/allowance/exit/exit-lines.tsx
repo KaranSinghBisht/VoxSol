@@ -1,7 +1,8 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import { Ticked } from '@/ui/ticked';
 import { exitCodeKey, isExitCode } from './exit-sentences';
 import { unfinishedKey, type ExitStatus, type UnfinishedView } from './exit-view';
 
@@ -26,6 +27,9 @@ const ALERTS: ReadonlySet<ExitStatus['key']> = new Set([
   'signingFailure',
 ]);
 
+/** It went through, and it is final. */
+const DONE: ReadonlySet<ExitStatus['key']> = new Set(['doneStop', 'donePermission', 'doneHome']);
+
 const RETRY: ReadonlySet<ExitStatus['key']> = new Set([
   'chain',
   'wouldFail',
@@ -40,14 +44,14 @@ export function wantsRetry(statuses: readonly ExitStatus[]): boolean {
   });
 }
 
-function Focused({ text, alert }: { readonly text: string; readonly alert: boolean }) {
+function Focused({ alert, children }: { readonly alert: boolean; readonly children: ReactNode }) {
   const line = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     line.current?.focus();
   }, []);
   return (
-    <p role={alert ? 'alert' : 'status'} ref={line} tabIndex={-1}>
-      {text}
+    <p role={alert ? 'alert' : 'status'} ref={line} tabIndex={-1} className="outline-none">
+      {children}
     </p>
   );
 }
@@ -103,9 +107,10 @@ function StatusRow({ status, focus }: { readonly status: ExitStatus; readonly fo
   const t = useTranslations('Allowance.exit');
   const signing = useTranslations('SigningFailure');
   const text = statusText(status, t, signing);
+  const words = DONE.has(status.key) ? <Ticked>{text}</Ticked> : text;
   const alert = ALERTS.has(status.key);
-  if (!focus) return <p role={alert ? 'alert' : 'status'}>{text}</p>;
-  return <Focused text={text} alert={alert} />;
+  if (!focus) return <p role={alert ? 'alert' : 'status'}>{words}</p>;
+  return <Focused alert={alert}>{words}</Focused>;
 }
 
 export function StatusList({ statuses }: { readonly statuses: readonly ExitStatus[] }) {

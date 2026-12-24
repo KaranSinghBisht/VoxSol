@@ -106,6 +106,20 @@ describe('an allowance', () => {
     expect(home).toContain('3.137254 USDC left today. It does not refill.');
   });
 
+  it('is on Home right after Ask, with its way out, before the wallet and its safety', async () => {
+    const page = await withAllowance();
+    await homeLater(page);
+    await page.reads('In it now');
+    const words = page.words();
+    const order = ['Total value', 'Ask VoxSol', 'In it now', 'Keep your wallet safe'];
+    const places = order.map((each) => words.indexOf(each));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    const stop = page.buttons().indexOf('Stop the AI and bring my money home');
+    expect(stop).toBeGreaterThan(page.buttons().indexOf('Ask'));
+    expect(stop).toBeLessThan(page.buttons().indexOf('Sign out'));
+  });
+
   it('pays from Ask with one tap and no passkey, and the main wallet is untouched', async () => {
     const page = await withAllowance();
     await ask(page, 'send 1 usdc to mummy');
@@ -114,7 +128,7 @@ describe('an allowance', () => {
     expect(page.buttons()).not.toContain('Pay from my main wallet');
     expect(await dollars(person.mummy)).toBe(0n);
     await tap(page, 'Approve');
-    await page.reads('Solana has confirmed it.');
+    await page.reads('1 USDC to Mummy. Solana has confirmed it.');
     expect(await dollars(person.mummy)).toBe(1_000_000n);
     expect(await dollars(person.main.address)).toBe(95_000_000n);
     expect(person.session.asked).toBe(2);
@@ -193,6 +207,8 @@ describe('an allowance', () => {
     await page.reads('You receive at least 0.03873252 SOL (about ₹523) and 5 USDC (about ₹450).');
     await tap(page, 'Confirm with passkey');
     await page.reads('Your money is back in your main wallet.');
+    // Its own look at the chain follows the exit's: the two never go on contradicting each other.
+    await page.until(() => !page.words().includes('The allowance is set up.'));
     expect(page.words()).not.toContain('left today');
     expect(person.session.asked).toBe(3);
     expect(await dollars(person.main.address)).toBe(100_000_000n);
@@ -205,6 +221,8 @@ describe('an allowance', () => {
     expect(listed).toContain(
       'Back from your AI allowance (not a sale) In: 0.03873252 SOL In: 5 USDC',
     );
+    expect(listed).toContain('What your AI had left for network fees. In: 0.009995 SOL');
+    expect(listed).not.toContain('not in your contacts');
     expect(listed).not.toContain('outside VoxSol');
   });
 });

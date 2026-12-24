@@ -2,17 +2,27 @@
 export const FOCUS =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 
-/** Buttons are at least 48 px tall, with a visible keyboard focus ring. */
-const BUTTON = `inline-flex min-h-12 items-center justify-center gap-2.5 rounded-md px-5 font-medium transition-[background-color,transform] active:scale-[0.98] ${FOCUS}`;
+/** What every button does under a finger, and the ring keyboard focus shows on it. */
+const PRESS = `rounded-md font-medium transition-[background-color,transform] active:scale-[0.98] ${FOCUS}`;
+/**
+ * Buttons are at least 48 px tall. Words too long for one line, on a small
+ * phone or in large type, break evenly and keep clear of the edges.
+ */
+const ROW = `inline-flex min-h-12 items-center justify-center gap-2.5 py-2.5 text-balance ${PRESS}`;
+const BUTTON = `${ROW} px-5 text-center`;
 
-/** The small orange dot a main button carries before its words. Decoration. */
+/**
+ * The small orange dot a main button carries before its first word, and
+ * keeps there when the words take two lines. It is an empty inline box, 6 px
+ * of padding across, because a line can break after an inline-block.
+ */
 const DOT =
-  "before:size-1.5 before:shrink-0 before:rounded-full before:bg-orange before:content-['']";
+  "before:me-2.5 before:rounded-full before:bg-orange before:p-[3px] before:align-middle before:text-[0px] before:leading-[0] before:content-['']";
 
-const PRIMARY_LOOK = `${DOT} bg-primary text-primary-foreground hover:bg-primary/85`;
-export const PRIMARY_BUTTON = `${BUTTON} ${PRIMARY_LOOK}`;
+const PRIMARY_LOOK = `inline-block content-center py-3 text-center text-balance ${PRESS} ${DOT} bg-primary text-primary-foreground hover:bg-primary/85`;
+export const PRIMARY_BUTTON = `${PRIMARY_LOOK} min-h-12 px-5`;
 /** The main button in a header: 44 px tall, smaller words. */
-export const SMALL_PRIMARY_BUTTON = `inline-flex min-h-11 items-center justify-center gap-2 rounded-md px-4 text-sm font-medium transition-[background-color,transform] active:scale-[0.98] ${FOCUS} ${PRIMARY_LOOK}`;
+export const SMALL_PRIMARY_BUTTON = `${PRIMARY_LOOK} min-h-11 px-4 text-sm`;
 export const SECONDARY_BUTTON = `${BUTTON} border border-border bg-card hover:bg-muted`;
 /**
  * A button that stays chosen, marked with aria-pressed. Chosen shows by its
@@ -20,10 +30,10 @@ export const SECONDARY_BUTTON = `${BUTTON} border border-border bg-card hover:bg
  * in the allowance's setup changed nothing anyone could see.
  */
 export const CHOICE_BUTTON = `${BUTTON} border border-border bg-card hover:bg-muted aria-pressed:border-2 aria-pressed:border-primary aria-pressed:bg-primary/15`;
-/** Anything that speaks or listens, and nothing else. */
-export const VOICE_BUTTON = `${BUTTON} bg-voice text-voice-foreground hover:bg-voice/90`;
-/** The one tap that lets money move for good: Approve. */
-export const GO_BUTTON = `${BUTTON} bg-go font-semibold text-go-foreground hover:bg-go/90`;
+/** Anything that speaks or listens, and nothing else: its icon, then its words. */
+export const VOICE_BUTTON = `${ROW} px-5 text-start bg-voice text-voice-foreground hover:bg-voice/90`;
+/** The one tap that lets money move for good: Approve. As wide as its sheet, so the sides can be narrow. */
+export const GO_BUTTON = `${ROW} px-3 text-center bg-go font-semibold text-go-foreground hover:bg-go/90`;
 /** A plain underlined button, for something small beside other words. */
 export const TEXT_BUTTON = `min-h-11 rounded-md font-medium underline decoration-muted-foreground/60 underline-offset-4 hover:decoration-current ${FOCUS}`;
 
@@ -43,3 +53,5 @@ export const CARD =
 
 /** A black panel (globals.css): the check, the landing's first screen, the wallet's sign-in. */
 export const ON_FIELD = 'on-dark flex flex-col rounded-xl px-5';
+/** The same inside a card. On a phone it takes back most of the card's margin, for its own words. */
+export const CARD_FIELD = `${ON_FIELD} max-sm:-mx-3`;

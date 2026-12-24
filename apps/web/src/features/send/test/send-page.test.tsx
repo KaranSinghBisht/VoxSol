@@ -5,6 +5,7 @@
 import { generateKeyPairSigner, lamports } from '@solana/kit';
 import { SOL } from '@voxsol/allowance/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { idOf } from '@/features/allowance/test/lite-node';
 import {
   deploy,
   member,
@@ -65,9 +66,13 @@ describe('a payment', () => {
     );
     expect(person.session.asked).toBe(0);
     await page.press(APPROVE);
-    await page.reads('Sent, and final.');
+    await page.reads('1.5 USDC to Mummy. Sent, and final.');
+    expect(page.focused()).toBe('1.5 USDC to Mummy. Sent, and final.');
     expect(person.session.asked).toBe(1);
     expect(person.node.sent).toHaveLength(1);
+    expect(page.button('Check on Solana Explorer').leads).toBe(
+      `https://explorer.solana.com/tx/${idOf(person.node.sent[0] ?? '')}`,
+    );
     expect(await moneyOf(person, mummy, 'USDC')).toBe(1_500_000n);
     expect(await moneyOf(person, person.main.address, 'USDC')).toBe(98_500_000n);
   });
@@ -124,6 +129,29 @@ describe('a payment', () => {
     // What was said is what it cost: the fee, and opening the account.
     const after = await moneyOf(person, person.main.address, 'SOL');
     expect(before - after).toBe(5_600n + 1_488_440n);
+  });
+});
+
+describe('who is paid', () => {
+  it('is nobody until someone is chosen, when there are several to pay', async () => {
+    const page = await openSend();
+    expect(await form(page)).toEqual({ to: 'Choose a contact', token: 'USDC', amount: '' });
+    await page.type('Amount', '1.5');
+    const asked = person.wire.asked.length;
+    await page.press('Check the transaction');
+    await page.reads('Choose who to pay.');
+    expect(person.wire.asked).toHaveLength(asked);
+    await page.choose('To', 'Ravi');
+    await page.press('Check the transaction');
+    await sheet(page);
+    expect(sheetWords(page)).toContain('You send 1.5 USDC (about ₹135) to Ravi');
+  });
+
+  it('is the only one there is, when there is one', async () => {
+    await person.contacts('remove', 'Ravi', person.ravi);
+    await person.contacts('remove', 'Didi', person.didi);
+    const page = await openSend();
+    expect(await form(page)).toMatchObject({ to: 'Mummy' });
   });
 });
 

@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { SECONDARY_BUTTON } from '@/ui/styles';
+import { Ticked } from '@/ui/ticked';
 import { AddContactForm } from './add-contact-form';
 import { AddContactReview } from './add-contact-review';
 import { useAddContact, type UsableBook } from './use-add-contact';
@@ -24,7 +25,11 @@ export function AddContactPanel({ book, change }: AddContactPanelProps) {
     case 'closed':
       return (
         <>
-          {state.saved !== null && <p role="status">{t('saved', { name: state.saved })}</p>}
+          {state.saved !== null && (
+            <p role="status">
+              <Ticked>{t('saved', { name: state.saved })}</Ticked>
+            </p>
+          )}
           <button
             type="button"
             className={`${SECONDARY_BUTTON} self-start`}

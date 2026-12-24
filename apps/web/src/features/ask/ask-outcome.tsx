@@ -11,6 +11,7 @@ import {
 } from '@/features/portfolio/loaded-holdings';
 import type { PayableContact } from '@/features/send/command';
 import type { CommandHandoff } from '@/features/voice/command-handoff';
+import { TokenLogo } from '@/ui/token-logo';
 import { AskAction } from './ask-action';
 import { DidYouMean } from './did-you-mean';
 import { handoffOf, type AskReading } from './read-ask';
@@ -152,16 +153,27 @@ function SpotLines({ spot }: { readonly spot: SpotAnswer }) {
   if (spot.kind === 'not-loaded') return <p>{t('portfolioNotLoaded')}</p>;
   if (spot.kind === 'balance') return <BalanceLines lines={spot.lines} />;
   if (spot.price === null) return <p>{t('priceMissing', { symbol: spot.symbol })}</p>;
-  return <p>{formatMoney(spot.price, spot.currency, locale)}</p>;
+  return (
+    <p className="flex items-center gap-3">
+      <TokenLogo symbol={spot.symbol} />
+      <span className="wide text-3xl leading-snug">
+        {formatMoney(spot.price, spot.currency, locale)}
+      </span>
+    </p>
+  );
 }
 
 function BalanceLines({ lines }: { readonly lines: readonly BalanceLine[] }) {
   const t = useTranslations('Ask');
   const locale = useLocale();
   return (
-    <ul className="flex flex-col gap-1">
+    <ul className="flex flex-col divide-y divide-dashed divide-border">
       {lines.map((line) => (
-        <li key={`${line.symbol} ${String(line.inAllowance)}`}>
+        <li
+          key={`${line.symbol} ${String(line.inAllowance)}`}
+          className="flex items-center gap-3 py-2.5 text-lg font-semibold tabular-nums"
+        >
+          <TokenLogo symbol={line.symbol} className="size-8" />
           {t(line.inAllowance ? 'balanceInAllowance' : 'balanceLine', {
             amount: formatTokenAmount(line.amount, line.symbol, locale),
             symbol: line.symbol,

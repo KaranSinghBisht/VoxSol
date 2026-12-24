@@ -4,9 +4,9 @@ import type { Address } from '@solana/kit';
 import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
 import { TOKENS } from '@voxsol/intents/tokens';
 import { useLocale, useTranslations } from 'next-intl';
+import { StatusLine } from '@/features/approval/status-line';
 import { useAddressBook } from '@/features/contacts/use-address-book';
 import type { SendController } from './send-controller';
-import { Line } from './send-progress';
 import type { WaitingSend } from './send-state';
 
 interface WaitingOfferProps {
@@ -35,11 +35,11 @@ export function WaitingOffer({ userId, wallet, waiting, controller }: WaitingOff
   const amount = baseUnitsToDecimal(waiting.amount, TOKENS[waiting.token].decimals);
   if (!waiting.plannedHere) {
     const text = t('waitingElsewhere', { amount, token: waiting.token });
-    return <Line text={text} actions={[cancel]} />;
+    return <StatusLine text={text} actions={[cancel]} />;
   }
   if (entry === undefined) {
     const text = t('waitingUnknown', { amount, token: waiting.token });
-    return <Line text={text} actions={[cancel]} />;
+    return <StatusLine text={text} actions={[cancel]} />;
   }
   const contact = { name: entry.name, address: entry.address };
   const review = {
@@ -49,5 +49,5 @@ export function WaitingOffer({ userId, wallet, waiting, controller }: WaitingOff
     },
   };
   const text = t('waiting', { amount, token: waiting.token, name: entry.name });
-  return <Line text={text} actions={[review, cancel]} />;
+  return <StatusLine text={text} actions={[review, cancel]} />;
 }

@@ -133,15 +133,21 @@ it('gives a button that is off no tap, and one that only says so its own', async
   const pressed: string[] = [];
   const page = await openPage(<Switches onPress={(name) => pressed.push(name)} />);
   expect(page.buttons()).toEqual(['Off', 'Quiet', 'Alone', 'Copy the address']);
-  expect(page.button('Off')).toEqual({ off: true, chosen: false });
-  expect(page.button('Quiet')).toEqual({ off: true, chosen: true });
-  expect(page.button('Alone')).toEqual({ off: false, chosen: false });
+  expect(page.button('Off')).toEqual({ off: true, chosen: false, leads: null });
+  expect(page.button('Quiet')).toEqual({ off: true, chosen: true, leads: null });
+  expect(page.button('Alone')).toEqual({ off: false, chosen: false, leads: null });
   await page.press('Off');
   expect(pressed).toEqual([]);
   await page.press('Quiet');
   await page.press('Alone');
   await page.press('Copy the address');
   expect(pressed).toEqual(['quiet', 'around', 'alone', 'copy', 'around']);
+});
+
+it('says where a link leads', async () => {
+  const page = await openPage(<a href="https://explorer.solana.com/tx/1">Check it</a>);
+  expect(page.buttons()).toEqual(['Check it']);
+  expect(page.button('Check it').leads).toBe('https://explorer.solana.com/tx/1');
 });
 
 it('finds nothing that is not there, and says what is', async () => {

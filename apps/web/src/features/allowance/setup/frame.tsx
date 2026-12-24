@@ -3,8 +3,8 @@
 import { useTranslations } from 'next-intl';
 import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { BookEntry } from '@/features/contacts/verify-book';
-import { CheckedIcon } from '@/ui/icons';
 import { CARD, GO_BUTTON, ON_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { Ticked } from '@/ui/ticked';
 import type { PermitSummary } from '../gate/summary';
 import { SheetActions } from '../sheet-parts';
 import { fitsFields, hasAmount, parsedAmounts, type AmountField, type AmountText } from './amounts';
@@ -134,9 +134,8 @@ function Unread(props: { readonly onAgain: () => void }) {
 /** One sentence about how it ended, or what is being waited for. */
 function Said(props: { readonly done?: boolean; readonly children: ReactNode }) {
   return (
-    <p role="status" className="flex items-start gap-3 font-medium">
-      {props.done === true && <CheckedIcon />}
-      <span>{props.children}</span>
+    <p role="status" className="font-medium">
+      {props.done === true ? <Ticked>{props.children}</Ticked> : props.children}
     </p>
   );
 }

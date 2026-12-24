@@ -8,6 +8,7 @@ import { lamports, type Address } from '@solana/kit';
 import { findAllowanceTokenAccount } from '@voxsol/allowance';
 import { TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { idOf } from '@/features/allowance/test/lite-node';
 import type { Page } from '@/testing/open-page';
 import {
   deploy,
@@ -93,8 +94,12 @@ describe('a swap', () => {
     );
     expect(person.session.asked).toBe(0);
     const moved = await changed(() => approve(page, '15 USDC to SOL.'));
+    expect(page.focused()).toBe('15 USDC to SOL. Swapped, and final.');
     expect(person.session.asked).toBe(1);
     expect(person.node.sent).toHaveLength(1);
+    expect(page.button('Check on Solana Explorer').leads).toBe(
+      `https://explorer.solana.com/tx/${idOf(person.node.sent[0] ?? '')}`,
+    );
     // The quote arrived, and the fee was what the sheet said.
     expect(moved).toEqual({ SOL: 99_960_004n - 25_000n, USDC: -15_000_000n, USDT: 0n });
   });

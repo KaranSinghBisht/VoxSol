@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeChange, formatReadTime, formatTokenAmount } from '../display';
+import { describeChange, formatReadTime, formatTokenAmount, wideEms } from '../display';
 
 describe('formatReadTime', () => {
   const noon = new Date(2026, 11, 3, 12, 0).getTime();
@@ -39,6 +39,24 @@ describe('formatTokenAmount', () => {
 
   it('shows zero as 0', () => {
     expect(formatTokenAmount('0', 'SOL', 'en')).toBe('0');
+  });
+});
+
+describe('wideEms', () => {
+  // As Chromium set them in the wide face at 100 px, on 24 Dec 2026.
+  it.each([
+    ['₹1,53,000', 6.68],
+    ['$1,700', 5.0],
+    ['₹4,44,44,44,444', 11.3],
+  ])('is never less than %s takes, and not much more', (figure, measured) => {
+    expect(wideEms(figure)).toBeGreaterThan(measured);
+    expect(wideEms(figure)).toBeLessThan(measured * 1.25);
+  });
+
+  it('counts every character, in any currency', () => {
+    expect(wideEms('')).toBe(0);
+    expect(wideEms('444')).toBe(3);
+    expect(wideEms('IDR\u00a04,444')).toBeCloseTo(3 * 1.35 + 0.3 + 4 + 0.25);
   });
 });
 

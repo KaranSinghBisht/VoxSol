@@ -59,8 +59,9 @@ interface Fields {
   readonly unit: AmountUnit;
 }
 
+/** Who the form opens on: nobody, when there is more than one to pay, so nobody is paid by default. */
 function contactIndex(contacts: readonly PayableContact[], filled: SendChoice | null): number {
-  if (filled === null) return 0;
+  if (filled === null) return contacts.length === 1 ? 0 : -1;
   return contacts.findIndex(
     (each) => each.name === filled.contact.name && each.address === filled.contact.address,
   );
@@ -150,7 +151,7 @@ function ContactSelect({ form, contacts }: ContactSelectProps) {
           <Select
             id={id}
             label={t('contactLabel')}
-            placeholder={t('contactLabel')}
+            placeholder={t('contactPlaceholder')}
             value={form.contact < 0 ? '' : String(form.contact)}
             options={contacts.map((each, index) => ({ value: String(index), label: each.name }))}
             onChange={(next) => {
@@ -220,18 +221,7 @@ export function SendForm(props: SendFormProps) {
         <ContactSelect form={form} contacts={props.contacts} />
         <TokenSelect form={form} />
       </div>
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
-          <AmountField
-            value={form.value}
-            problem={form.problem === 'amount'}
-            token={form.token}
-            currencyOffered={form.units.length > 1}
-            onChange={form.setValue}
-          />
-        </div>
-        <UnitSelect form={form} />
-      </div>
+      <AmountRow form={form} />
       {props.allowance?.(formDraft(props, form))}
       <MainSubmit main={props.main ?? 'lead'} />
     </form>
@@ -268,19 +258,47 @@ function useMissingContact(missing: boolean, onMissing: (() => void) | undefined
   }, [missing, onMissing]);
 }
 
+/** The amount and its unit side by side, and what there is to say about them under both. */
+function AmountRow({ form }: { readonly form: ReturnType<typeof bind> }) {
+  const t = useTranslations('Send');
+  const hint = useId();
+  const problem = form.problem === 'amount';
+  // Only where a rupee or dollar unit is offered is there anything to say about one.
+  const hinted = form.units.length > 1;
+  return (
+    <div className={LABELLED}>
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <AmountField
+            value={form.value}
+            problem={problem}
+            hint={hinted ? hint : undefined}
+            onChange={form.setValue}
+          />
+        </div>
+        <UnitSelect form={form} />
+      </div>
+      {problem && <p role="alert">{t('amountProblem')}</p>}
+      {hinted && (
+        <p id={hint} className="text-sm text-muted-foreground">
+          {t('amountHint', { token: form.token })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface AmountFieldProps {
   readonly value: string;
   readonly problem: boolean;
-  readonly token: TokenSymbol;
-  /** Whether a rupee or dollar unit is offered for this token: only then the hint about them. */
-  readonly currencyOffered: boolean;
+  /** The element that says more about it, if there is one. */
+  readonly hint: string | undefined;
   readonly onChange: (value: string) => void;
 }
 
-function AmountField({ value, problem, token, currencyOffered, onChange }: AmountFieldProps) {
+function AmountField({ value, problem, hint, onChange }: AmountFieldProps) {
   const t = useTranslations('Send');
   const id = useId();
-  const hint = useId();
   return (
     <div className={LABELLED}>
       <label htmlFor={id}>{t('amountLabel')}</label>
@@ -292,17 +310,11 @@ function AmountField({ value, problem, token, currencyOffered, onChange }: Amoun
         placeholder="0.00"
         value={value}
         aria-invalid={problem}
-        aria-describedby={currencyOffered ? hint : undefined}
+        aria-describedby={hint}
         onChange={(event) => {
           onChange(event.target.value);
         }}
       />
-      {problem && <p role="alert">{t('amountProblem')}</p>}
-      {currencyOffered && (
-        <p id={hint} className="text-sm text-muted-foreground">
-          {t('amountHint', { token })}
-        </p>
-      )}
     </div>
   );
 }

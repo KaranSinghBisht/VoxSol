@@ -16,7 +16,7 @@ export type SpotAnswer =
   | { readonly kind: 'balance'; readonly lines: readonly BalanceLine[] }
   | {
       readonly kind: 'price';
-      readonly symbol: string;
+      readonly symbol: TokenSymbol;
       readonly price: number | null;
       readonly currency: CurrencyCode;
     };

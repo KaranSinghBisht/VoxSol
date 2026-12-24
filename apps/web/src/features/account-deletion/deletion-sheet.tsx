@@ -9,7 +9,7 @@ import {
   subscribePortfolio,
 } from '@/features/portfolio/loaded-holdings';
 import { mfaEnrolledOf } from '@/features/signing/mfa-enrolled';
-import { FIELD, ON_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { CARD_FIELD, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { confirmWord, confirmWordMatches } from './confirm-word';
 import { completeAsk, DELETION_API } from './deletion-api';
 import { heldTokens, type HeldLine } from './holdings-notice';
@@ -68,7 +68,7 @@ export function DeletionSheet({ onClose }: { readonly onClose: () => void }) {
     heading.current?.focus();
   }, []);
   return (
-    <section aria-labelledby={titleId} className={`${ON_FIELD} gap-4 pt-5 pb-6`}>
+    <section aria-labelledby={titleId} className={`${CARD_FIELD} gap-4 pt-5 pb-6`}>
       <h3 id={titleId} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
         {t('sheetTitle')}
       </h3>

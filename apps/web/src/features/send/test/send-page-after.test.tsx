@@ -5,6 +5,7 @@
 import { findAllowanceTokenAccount } from '@voxsol/allowance';
 import { setTokenAccount, USDC } from '@voxsol/allowance/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { newDevice } from '@/features/allowance/test/browser-world';
 import { fakeWaits } from '@/features/allowance/test/waits';
 import {
   comesTo,
@@ -192,6 +193,27 @@ describe('a page closed in the middle', () => {
     expect(await received()).toBe(1_500_000n);
     expect(person.session.asked).toBe(1);
     expect(person.node.sent).toHaveLength(1);
+  });
+});
+
+describe('a payment signed on another device', () => {
+  it('is only what the server says of it here: no tick, and no link given as proof', async () => {
+    const phone = await toSheet({ amount: '1.5' });
+    person.node.hold = true;
+    await phone.press(APPROVE);
+    await phone.reads('Sent to the network. Waiting for it to be final…');
+    await phone.leave();
+    newDevice();
+    const laptop = await openSend();
+    await laptop.reads('Sent to the network. Waiting for it to be final…');
+    person.node.land();
+    await laptop.reads("VoxSol's server reports that this send went through.");
+    expect(laptop.words()).toContain("This device didn't sign it, so it can't confirm that itself");
+    expect(laptop.words()).not.toContain('Sent, and final.');
+    expect(laptop.buttons()).not.toContain('Check on Solana Explorer');
+    await laptop.press('Send another');
+    expect(await form(laptop)).toMatchObject({ amount: '' });
+    expect(await received()).toBe(1_500_000n);
   });
 });
 

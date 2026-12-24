@@ -93,7 +93,8 @@ describe('paying from the allowance on the page', () => {
     browser.node.land();
     await answers(page, ANSWERED, { outcome: 'none' });
     await page.reads(CONFIRMED);
-    expect(page.words()).toBe(CONFIRMED);
+    expect(page.words()).toBe(`1.5 USDC to Mummy. ${CONFIRMED}`);
+    expect(page.focused()).toBe(page.words());
     expect(page.buttons()).toEqual([]);
     expect(status()).toBe('settled');
     expect(received() - before).toBe(PAID);
@@ -254,6 +255,11 @@ describe('swapping from the allowance on the page', () => {
       await page.press('Approve');
       await answers(page, ANSWERED, { outcome: 'none' });
       await page.reads(CONFIRMED);
+      // What was asked for, and no figure for what came back: nobody has read that yet.
+      expect(page.words()).toBe(`1 USDC to ${to}. ${CONFIRMED}`);
+      expect(page.focused()).toBe(page.words());
+      expect(page.buttons()).toEqual([]);
+      expect(status()).toBe('settled');
     },
   );
 });

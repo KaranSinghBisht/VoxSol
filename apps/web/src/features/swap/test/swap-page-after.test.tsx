@@ -5,6 +5,7 @@
 
 import type { TokenSymbol } from '@voxsol/intents/tokens';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { newDevice } from '@/features/allowance/test/browser-world';
 import { fakeWaits } from '@/features/allowance/test/waits';
 import {
   comesTo,
@@ -278,6 +279,32 @@ describe('a page closed in the middle', () => {
     expect((await purse()).USDC).toBe(85_000_000n);
     expect(person.jupiter.executed).toHaveLength(1);
     expect(person.session.asked).toBe(1);
+  });
+});
+
+describe('a swap signed on another device', () => {
+  it.each([
+    ['the wallet pays', false],
+    ['Jupiter pays', true],
+  ])('when %s, is only what the server says of it here', async (_who, gasless) => {
+    person.jupiter.gasless = gasless;
+    const phone = await toSheet(TRADE);
+    person.node.hold = true;
+    await phone.press(APPROVE);
+    await phone.until(() => person.node.sent.length === 1);
+    await phone.reads('Sent to the network. Waiting for it to be final…');
+    await phone.leave();
+    newDevice();
+    const laptop = await openSwap();
+    await laptop.reads('Sent to the network. Waiting for it to be final…');
+    person.node.land();
+    await laptop.reads("VoxSol's server reports that this swap went through.");
+    expect(laptop.words()).toContain("This device didn't sign it, so it can't confirm that itself");
+    expect(laptop.words()).not.toContain('Swapped, and final.');
+    expect(laptop.buttons()).not.toContain('Check on Solana Explorer');
+    await laptop.press('Swap again');
+    expect(await form(laptop)).toMatchObject({ amount: '' });
+    expect((await purse()).USDC).toBe(85_000_000n);
   });
 });
 

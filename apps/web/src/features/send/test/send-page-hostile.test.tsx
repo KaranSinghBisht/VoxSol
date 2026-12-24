@@ -244,7 +244,7 @@ describe('contacts changed on another device', () => {
     await person.contacts('remove', 'Mummy', person.mummy);
     await check(page, { amount: '1.5' });
     await page.reads('Your contacts changed on another device.');
-    expect(await form(page)).toEqual({ to: 'To', token: 'USDC', amount: '1.5' });
+    expect(await form(page)).toEqual({ to: 'Choose a contact', token: 'USDC', amount: '1.5' });
     expect(page.words()).not.toContain('Mummy');
     const asked = person.wire.asked.length;
     await page.press('Check the transaction');

@@ -10,12 +10,15 @@ export interface KnownContact {
  * - unknown: any other address, shown masked and marked as not a contact.
  *   `lookalikeOf` names a contact whose address starts or ends with the
  *   same three characters, case aside: the shape address poisoning imitates;
+ * - ai_fees: this phone's own AI key, sending home what it had left for fees
+ *   (features/allowance/fees-home.ts): known by the transaction, not the address;
  * - none: no other side (a swap) or none the transaction shows.
  * The full address is never shown, so it can't be copied from here.
  */
 export type CounterpartyLabel =
   | { readonly kind: 'contact'; readonly name: string }
   | { readonly kind: 'unknown'; readonly masked: string; readonly lookalikeOf: string | null }
+  | { readonly kind: 'ai_fees' }
   | { readonly kind: 'none' };
 
 /** How many characters a masked address keeps at each end. */

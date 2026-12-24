@@ -55,6 +55,7 @@ Why no "nothing left your wallet" when someone else pays: proving a transaction 
 - The signature, its life bound (the newest blockhash's last valid height on the browser's RPC plus 75 blocks), whether the wallet pays, and the first conclusive verdict are kept in local storage. While a signature made here lacks a "never" verdict, no second signature is made for its proposal: Approve, a reload, Review and a second tab follow it instead.
 - The submit, a status read and a post again each give up after 15 seconds; the server's answers only change the words on screen. A signed transaction the server never received is posted again twice, then the proposal is cancelled as a fence.
 - Reload and a second tab: own unproven signature first, then a submitted swap (followed as not this browser's own: never "never"), then a pending one, offered for Review only if planned here with exactly that pair and amount, else Cancel only. The submit and memory run under the proposal's Web Lock, as sends do.
+- A swap this browser didn't sign ends only in what the server reports: "VoxSol's server reports that this swap went through" or that it failed, never "Swapped, and final.", with no green tick and no explorer link given as proof.
 - A new swap the server refuses because three of the user's actions already wait (`too_many_pending`) shows a swap that waits in its place (`offerWaiting`, `swap-resume.ts`), as Send does.
 
 ## The routes

@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useId } from 'react';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
 import { RetryNotice } from '@/features/auth/retry-notice';
+import { feesHome } from '@/features/allowance/fees-home';
 import { useAddressBook } from '@/features/contacts/use-address-book';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import { ActivityItem } from './activity-entry';
@@ -18,7 +19,8 @@ import { useActivity } from './use-activity';
 /**
  * The signed-in user's activity: sends and swaps from VoxSol's ledger and
  * what arrived, read from the chain by VoxSol's server. Contacts are named
- * from the address book this browser verified; everything else is masked.
+ * from the address book this browser verified, and the AI's leftover fee
+ * money from this phone's own record; everything else is masked.
  * The section says the entries are the server's, and links each to a
  * public explorer to check.
  */
@@ -105,7 +107,7 @@ function Ready({
   more,
 }: BodyProps & { readonly list: Extract<ActivityList, { phase: 'ready' }> }) {
   const t = useTranslations('Activity');
-  const { shown, hidden } = activityRows(list.entries, book);
+  const { shown, hidden } = activityRows(list.entries, book, feesHome());
   return (
     <>
       <Notices notices={list.notices} />

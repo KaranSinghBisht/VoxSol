@@ -45,20 +45,41 @@ export function mayLinkExplorer(entry: ActivityEntry, counterparty: Counterparty
 }
 
 /**
+ * The AI's leftover fee money, sent home by this phone's own key: money back
+ * from the allowance, not from a stranger. Only a receive can be that, and
+ * only by the exact signature this phone kept when it sent it.
+ */
+function asFeesHome(entry: ActivityEntry, feesHome: readonly string[]): ActivityRow | null {
+  if (entry.kind !== 'receive' || !feesHome.includes(entry.signature)) return null;
+  return {
+    entry: { ...entry, kind: 'between_wallets' },
+    counterparty: { kind: 'ai_fees' },
+    link: explorerUrl(entry.signature),
+  };
+}
+
+/**
  * Splits the entries into those listed and the small incoming transfers
  * hidden by default (dust.ts): a receive below the thresholds whose sender
  * is not exactly a contact of the verified book. A sender that merely looks
  * like a contact, or none at all, is hidden too. Without a verified book
- * (`null`) no sender is known, so every small receive is hidden. Order is
- * kept in both lists.
+ * (`null`) no sender is known, so every small receive is hidden. What the
+ * AI had left for fees is the user's own, however little. Order is kept in
+ * both lists.
  */
 export function activityRows(
   entries: readonly ActivityEntry[],
   book: readonly KnownContact[] | null,
+  feesHome: readonly string[] = [],
 ): ActivityRows {
   const shown: ActivityRow[] = [];
   const hidden: ActivityRow[] = [];
   for (const entry of entries) {
+    const own = asFeesHome(entry, feesHome);
+    if (own !== null) {
+      shown.push(own);
+      continue;
+    }
     const counterparty = counterpartyLabel(entry.counterparty, book);
     const link = mayLinkExplorer(entry, counterparty) ? explorerUrl(entry.signature) : null;
     const row = { entry, counterparty, link };

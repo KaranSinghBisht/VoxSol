@@ -20,14 +20,13 @@ export function ExamplePreview() {
   const locale = useLocale();
   const diff = fromWirePreview(SAMPLE_SWAP);
   return (
-    <>
-      <h3 className="mt-2 font-semibold">{t('example.title')}</h3>
+    <div className="flex flex-col gap-3 pt-1">
       <p className={NOTE}>{t('example.note')}</p>
       <p>{describeBalanceDiff(diff, locale, 'text')}</p>
       <SpeakExample
         sentences={splitSentences(describeBalanceDiff(diff, locale, 'speech'))}
         tag={SPEECH_LANG[locale]}
       />
-    </>
+    </div>
   );
 }

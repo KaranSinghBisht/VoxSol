@@ -1,8 +1,11 @@
 'use client';
 
+import { tokenForMint } from '@voxsol/intents/tokens';
+import { formatTokenAmount } from '@voxsol/spoken-preview';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import { ApprovalSheet } from '@/features/approval/approval-sheet';
+import { Ending } from '@/features/approval/ending';
 import { PRIMARY_BUTTON, TEXT_BUTTON } from '@/ui/styles';
 import { ALLOWANCE_TOKENS } from '../constants';
 import { allowanceShown } from '../enabled';
@@ -139,9 +142,24 @@ function SpendSheet({ model }: { readonly model: SheetModel }) {
 /** How it ended, or that nobody can say yet. There is nothing here to cancel any more. */
 function StatusLine({ model }: { readonly model: SheetModel }) {
   const t = useTranslations('Allowance.spend');
+  const what = useAskedWords(model);
+  if (model.sentence === 'confirmed') return <Ending final what={what} text={t('confirmed')} />;
   const key =
     model.sentence ?? (model.machine.kind === 'trade' ? 'cannotTellTrade' : 'cannotTellPay');
   return <p role="status">{t(key)}</p>;
+}
+
+/** The payment or swap in the words Send and Swap use. Null for one picked up after a reload. */
+function useAskedWords({ asked, name }: SheetModel): string | null {
+  const send = useTranslations('Send');
+  const swap = useTranslations('Swap');
+  if (asked === null) return null;
+  const amount = formatTokenAmount({ mint: asked.mint, baseUnits: asked.amount });
+  if (asked.outputMint !== null) {
+    const to = tokenForMint(asked.outputMint);
+    return to === null ? null : swap('what', { amount, to });
+  }
+  return name === null ? null : send('what', { amount, name });
 }
 
 function warningsOf(screen: ScreenOutcome, t: Phrase): readonly string[] {

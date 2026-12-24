@@ -1,13 +1,19 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { AllowanceIcon } from '@/ui/icons';
 import { TEXT_BUTTON } from '@/ui/styles';
 import { TokenLogo } from '@/ui/token-logo';
 import { VoiceLine } from '@/ui/voice-line';
 import { formatMoney, formatMoneyParts, type CurrencyCode } from './currencies';
-import { describeChange, formatReadTime, formatTokenAmount, type ChangeDirection } from './display';
+import {
+  describeChange,
+  formatReadTime,
+  formatTokenAmount,
+  wideEms,
+  type ChangeDirection,
+} from './display';
 import type { AllowanceHoldings, Holdings, TokenHolding } from './holdings';
 import type { PortfolioProblem } from './portfolio-view';
 import { TOKENS } from './tokens';
@@ -79,7 +85,7 @@ function TotalValue({ holdings, empty }: { readonly holdings: Holdings; readonly
   const { total, currency, change24hPct, partial, pricesUnavailable, allowance } = holdings;
 
   return (
-    <div className="flex flex-col gap-1">
+    <div className="@container flex flex-col gap-1">
       <p className="text-sm text-muted-foreground">
         {t('total')}, {t(allowance.state === 'held' ? 'scopeWithAllowance' : 'scope')}
       </p>
@@ -96,7 +102,13 @@ function TotalValue({ holdings, empty }: { readonly holdings: Holdings; readonly
   );
 }
 
-/** The total, large, with the paise or cents set smaller; read out whole. */
+/** The paise or cents, beside the whole rupees or dollars. */
+const FRACTION_SIZE = 0.45;
+
+/**
+ * The total, as large as its card allows and always on one line, with the
+ * paise or cents set smaller; read out whole.
+ */
 function BigMoney({
   value,
   currency,
@@ -106,12 +118,16 @@ function BigMoney({
 }) {
   const locale = useLocale();
   const { whole, fraction } = formatMoneyParts(value, currency, locale);
+  const ems = wideEms(whole) + wideEms(fraction) * FRACTION_SIZE;
   return (
-    <p className="wide text-[clamp(2.4rem,6vw,3.75rem)] leading-[1.1] break-all">
+    <p
+      className="wide text-[length:min(3.75rem,calc(100cqw/var(--ems)))] leading-[1.1] whitespace-nowrap"
+      style={{ '--ems': ems } as CSSProperties}
+    >
       <span className="sr-only">{formatMoney(value, currency, locale)}</span>
       <span aria-hidden="true">
         {whole}
-        <span className="text-[0.45em]">{fraction}</span>
+        <span style={{ fontSize: `${String(FRACTION_SIZE)}em` }}>{fraction}</span>
       </span>
     </p>
   );

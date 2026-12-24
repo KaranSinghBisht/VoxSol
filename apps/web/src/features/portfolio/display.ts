@@ -18,6 +18,28 @@ export function formatTokenAmount(
   return new Intl.NumberFormat(uiLocale, { maximumFractionDigits: decimals }).format(amount);
 }
 
+/** How wide the wide face sets each of these, in ems. Everything else is a letter or a sign. */
+const NARROW: Readonly<Record<string, number>> = {
+  ',': 0.25,
+  '.': 0.25,
+  ' ': 0.3,
+  '\u00a0': 0.3,
+  '\u202f': 0.3,
+  '₹': 0.55,
+};
+
+/**
+ * How wide the wide face sets a money figure, in ems, and never under: its
+ * digits are up to one em. The total is sized by this, so it fills its card
+ * and never breaks inside a number.
+ */
+export function wideEms(figure: string): number {
+  return Array.from(figure).reduce(
+    (ems, each) => ems + (/\d/.test(each) ? 1 : (NARROW[each] ?? 1.35)),
+    0,
+  );
+}
+
 /**
  * When balances were read, for "Updated {time}": the time alone if that was
  * today, and the date with it otherwise, so balances left on screen

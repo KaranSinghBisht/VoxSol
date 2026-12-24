@@ -5,7 +5,7 @@ import type { ComponentType, ReactNode } from 'react';
 import { ReceiveIcon, SendIcon, SwapIcon } from '@/ui/icons';
 
 const TILE =
-  'flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-md bg-card px-2 text-sm font-medium text-card-foreground transition-colors hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
+  'flex min-h-20 flex-col items-center justify-center gap-1.5 rounded-md bg-card px-1 text-center text-sm font-medium text-card-foreground transition-colors hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
 
 interface QuickActionsProps {
   readonly openSend: () => void;

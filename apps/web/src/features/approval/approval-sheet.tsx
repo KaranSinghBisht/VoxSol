@@ -9,7 +9,7 @@ import { useVoicePlayback } from '@/features/voice/use-voice';
 import { useVoiceStatus } from '@/features/voice/voice-status';
 import { toWirePreview } from '@/features/voice/wire-preview';
 import { CheckedIcon } from '@/ui/icons';
-import { GO_BUTTON, ON_FIELD, SECONDARY_BUTTON } from '@/ui/styles';
+import { CARD_FIELD, GO_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { VoiceLine } from '@/ui/voice-line';
 import { betaCapText } from './cap-text';
 import { SpeakControl } from './speak-control';
@@ -62,7 +62,7 @@ export function ApprovalSheet(props: ApprovalSheetProps) {
   }, []);
   const approvable = props.busy === null && props.canApprove;
   return (
-    <section aria-labelledby={titleId} className={`${ON_FIELD} gap-6 py-6 lg:px-8 lg:py-8`}>
+    <section aria-labelledby={titleId} className={`${CARD_FIELD} gap-6 py-6 lg:px-8 lg:py-8`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 id={titleId} ref={heading} tabIndex={-1} className="font-semibold outline-none">
           {t('title')}

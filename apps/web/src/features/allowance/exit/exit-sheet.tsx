@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, type RefObject } from 'react';
 import { Disclosure } from '@/ui/disclosure';
-import { GO_BUTTON, ON_FIELD, SECONDARY_BUTTON, TOGGLE } from '@/ui/styles';
+import { CARD_FIELD, GO_BUTTON, SECONDARY_BUTTON, TOGGLE } from '@/ui/styles';
 import { TokenLogo } from '@/ui/token-logo';
 import { ALLOWANCE_TOKENS } from '../constants';
 import type { ExitChoices } from '../gate/types';
@@ -31,7 +31,7 @@ export function ExitSheet({
   return (
     <section
       aria-labelledby={titleId}
-      className={`${ON_FIELD} max-w-2xl gap-5 py-6 lg:px-8 lg:py-8`}
+      className={`${CARD_FIELD} max-w-2xl gap-5 py-6 lg:px-8 lg:py-8`}
     >
       <Happens sheet={sheet} titleId={titleId} heading={heading} />
       <ComesHome sheet={sheet} />
@@ -106,10 +106,15 @@ function ComesHome({ sheet }: { readonly sheet: SheetModel }) {
         {sheet.amounts.map((row) => (
           <li key={row.mint} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
             <Logo mint={row.mint} />
-            <span className="min-w-0 text-lg font-semibold break-all tabular-nums">{row.text}</span>
-            {row.beside === null ? null : (
-              <span className="ml-auto text-muted-foreground tabular-nums"> {row.beside}</span>
-            )}
+            {/* The rupees go below before the amount would break inside its digits. */}
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4">
+              <span className="min-w-0 text-lg font-semibold wrap-anywhere tabular-nums">
+                {row.text}
+              </span>
+              {row.beside === null ? null : (
+                <span className="text-muted-foreground tabular-nums"> {row.beside}</span>
+              )}
+            </div>
           </li>
         ))}
       </ul>

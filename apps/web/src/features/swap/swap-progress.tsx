@@ -4,8 +4,9 @@ import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
 import { TOKENS } from '@voxsol/intents/tokens';
 import { formatTokenAmount } from '@voxsol/spoken-preview';
 import { useLocale, useTranslations } from 'next-intl';
-import type { ReactNode } from 'react';
 import { betaCapText } from '@/features/approval/cap-text';
+import { Ending, ExplorerLink } from '@/features/approval/ending';
+import { ActionButton, StatusLine } from '@/features/approval/status-line';
 import { formatMoney } from '@/features/portfolio/currencies';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import type { SwapController } from './swap-controller';
@@ -27,16 +28,6 @@ const CONFIRM_KEYS = {
   unknown: 'confirmingUnknown',
   server_final: 'confirmingServerFinal',
 } as const;
-
-const SIDE_BUTTON = `${SECONDARY_BUTTON} self-start`;
-
-function Button({ label, onClick }: { readonly label: string; readonly onClick: () => void }) {
-  return (
-    <button type="button" className={SIDE_BUTTON} onClick={onClick}>
-      {label}
-    </button>
-  );
-}
 
 function Refused({ state }: { readonly state: Extract<SwapState, { phase: 'refused' }> }) {
   const swap = useTranslations('Swap');
@@ -97,40 +88,25 @@ type AfterState = Extract<
 >;
 
 /**
- * A signed swap: which one, how it stands, and what can be done about it.
- * The words come from the approval this browser built. One picked up after
- * a reload has no approval any more, so only how it stands is said.
+ * The swap in words, from the approval this browser built. Null for one
+ * picked up after a reload, whose approval is gone.
  */
-function Standing(props: {
-  readonly swap: PreparedSwap | null;
-  readonly role: 'status' | 'alert';
-  readonly text: string;
-  readonly children?: ReactNode;
-}) {
+function useSwapWords(swap: PreparedSwap | null): string | null {
   const t = useTranslations('Swap');
-  const { swap, role, text, children } = props;
-  return (
-    <div className="flex flex-col gap-2">
-      <p role={role}>
-        {swap !== null && (
-          <strong className="block text-lg">
-            {t('what', {
-              amount: formatTokenAmount({
-                mint: TOKENS[swap.choice.from].mint,
-                baseUnits: swap.approval.input.maxAmount,
-              }),
-              to: swap.choice.to,
-            })}
-          </strong>
-        )}{' '}
-        {text}
-      </p>
-      {children}
-    </div>
-  );
+  if (swap === null) return null;
+  return t('what', {
+    amount: formatTokenAmount({
+      mint: TOKENS[swap.choice.from].mint,
+      baseUnits: swap.approval.input.maxAmount,
+    }),
+    to: swap.choice.to,
+  });
 }
 
-/** A signed swap: still confirming, or how this browser's own RPC decided it. */
+/**
+ * A signed swap: still confirming, or how this browser's own RPC decided it.
+ * One signed on another device ends only in what the server reports of it.
+ */
 function AfterSignature({
   state,
   controller,
@@ -141,39 +117,36 @@ function AfterSignature({
   readonly onReset: () => void;
 }) {
   const t = useTranslations('Swap');
-  const { swap, pendingOnServer } = state.target;
-  const again = <Button label={t('checkAgain')} onClick={controller.checkAgain} />;
+  const { swap, pendingOnServer, ownSignature } = state.target;
+  const what = useSwapWords(swap);
+  const again = { label: t('checkAgain'), run: controller.checkAgain };
+  const another = { label: t('another'), run: onReset };
   switch (state.phase) {
     case 'confirming':
       return (
-        <Standing
-          swap={swap}
-          role="status"
-          text={t(state.slow ? 'slow' : CONFIRM_KEYS[state.view])}
-        >
-          {state.slow && again}
-        </Standing>
+        <Ending final={false} what={what} text={t(state.slow ? 'slow' : CONFIRM_KEYS[state.view])}>
+          {state.slow && <ActionButton action={again} />}
+        </Ending>
       );
     case 'swapped':
+      if (!ownSignature) return <StatusLine text={t('swappedServer')} actions={[another]} />;
       return (
-        <Standing swap={swap} role="status" text={t('swapped')}>
-          <Button label={t('another')} onClick={onReset} />
-        </Standing>
+        <Ending final what={what} text={t('swapped')}>
+          <ActionButton action={another} />
+          <ExplorerLink signature={state.transactionId} />
+        </Ending>
       );
-    case 'failed':
-      return (
-        <Standing swap={swap} role="alert" text={t(`failed.${state.failure}`)}>
-          <Button label={t('startOver')} onClick={controller.reset} />
-        </Standing>
-      );
-    case 'unconfirmed':
-      return (
-        <Standing swap={swap} role="alert" text={t('unconfirmed')}>
-          {again}
-          {pendingOnServer && <Button label={t('cancelWaiting')} onClick={controller.cancel} />}
-          <Button label={t('done')} onClick={onReset} />
-        </Standing>
-      );
+    case 'failed': {
+      const text = t(ownSignature ? `failed.${state.failure}` : 'failedServer');
+      const over = { label: t('startOver'), run: controller.reset };
+      return <StatusLine alert about={what} text={text} actions={[over]} />;
+    }
+    case 'unconfirmed': {
+      const cancel = { label: t('cancelWaiting'), run: controller.cancel };
+      const done = { label: t('done'), run: onReset };
+      const actions = pendingOnServer ? [again, cancel, done] : [again, done];
+      return <StatusLine alert about={what} text={t('unconfirmed')} actions={actions} />;
+    }
   }
 }
 

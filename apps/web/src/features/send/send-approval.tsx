@@ -72,24 +72,28 @@ function SendDetails({ send }: { readonly send: PreparedSend }) {
   const deposit = preview.diff.accountDeposit;
   const mint = TOKENS[approval.token].mint;
   return (
-    <dl className="facts">
-      <Row label={t('sendsExactly')}>{formatTokenAmount({ mint, baseUnits: approval.amount })}</Row>
-      <TypedRows send={send} />
-      <Row label={t('recipient')}>{choice.contact.name}</Row>
-      <Row label={t('shortAddress')}>
-        <span className="font-mono">{shortAddress(choice.contact.address)}</span>
-      </Row>
-      <Row label={t('fullAddress')}>
-        <span className="font-mono text-sm break-all select-all">{choice.contact.address}</span>
-      </Row>
-      <Row label={t('fee')}>{solText(preview.diff.networkFee.lamports)}</Row>
-      {deposit !== undefined && (
-        <Row label={t('deposit', { name: choice.contact.name, token: approval.token })}>
-          {solText(deposit.lamports)}
+    <div className="flex flex-col gap-4">
+      <dl className="facts">
+        <Row label={t('sendsExactly')}>
+          {formatTokenAmount({ mint, baseUnits: approval.amount })}
         </Row>
-      )}
-      <p className="pt-3 text-sm text-muted-foreground">{t('estimateNote')}</p>
-    </dl>
+        <TypedRows send={send} />
+        <Row label={t('recipient')}>{choice.contact.name}</Row>
+        <Row label={t('shortAddress')}>
+          <span className="font-mono">{shortAddress(choice.contact.address)}</span>
+        </Row>
+        <Row label={t('fullAddress')}>
+          <span className="font-mono text-sm break-all select-all">{choice.contact.address}</span>
+        </Row>
+        <Row label={t('fee')}>{solText(preview.diff.networkFee.lamports)}</Row>
+        {deposit !== undefined && (
+          <Row label={t('deposit', { name: choice.contact.name, token: approval.token })}>
+            {solText(deposit.lamports)}
+          </Row>
+        )}
+      </dl>
+      <p className="text-sm text-muted-foreground">{t('estimateNote')}</p>
+    </div>
   );
 }
 

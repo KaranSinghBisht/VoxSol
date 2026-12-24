@@ -148,7 +148,11 @@ function ExitMount({ userId, wallet }: { readonly userId: string; readonly walle
   );
 }
 
-/** The balances, where Home isn't there to load them, then the way out of an allowance, which reads them. */
+/**
+ * The balances, where Home isn't there to load them, then the allowance's
+ * card, which reads them: under Ask on Home, under everything elsewhere. It
+ * is mounted once, so a Stop in progress goes on from section to section.
+ */
 function UnderEverySection({
   section,
   userId,
@@ -159,12 +163,12 @@ function UnderEverySection({
   readonly wallet: string;
 }) {
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-8 empty:hidden lg:col-start-1">
       {section !== 'home' && <PortfolioElsewhere key={section} userId={userId} address={wallet} />}
       {allowanceShown() && (
         <ExitMount key={`${userId}:${wallet}`} userId={userId} wallet={wallet} />
       )}
-    </>
+    </div>
   );
 }
 
@@ -190,8 +194,8 @@ function useSlot<T extends { dispose: () => void }>(wallet: string | null): Send
  * once the wallet exists. The send and swap controllers are kept here, above
  * the switch, one per wallet, so a send or swap in progress goes on while
  * another section shows. A refused session always shows the home cards, where
- * the session panel offers "Sign in again". The home cards keep their place
- * in the tree across sign-in and sign-out, so the session panel isn't
+ * the session panel offers "Sign in again". Home's two parts keep their
+ * places in the tree across sign-in and sign-out, so the session panel isn't
  * remounted (it returns focus to "Sign in"). Claude's asks are held above
  * the switch, so a review in progress stays while another section shows.
  */
@@ -248,8 +252,18 @@ interface AccountScreensProps {
 const SHELL =
   'flex flex-col gap-8 lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start lg:gap-12';
 
+/**
+ * Home on a wide screen, signed in only: the money and what to do with it on
+ * the left, the wallet's other business on the right. A phone shows the same
+ * in one column, in the order it is written. Signed out, "Sign in" keeps the
+ * full width.
+ */
+const HOME_GRID =
+  'flex min-w-0 flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start';
+
 /** The section switch and the screen it currently shows. */
 function AccountScreens(props: AccountScreensProps) {
+  const home = !props.canSwitch || props.section === 'home';
   return (
     <VoiceStatusProvider status={props.voice.status}>
       {props.signedIn && <DeletionBanner userId={props.userId} />}
@@ -264,8 +278,8 @@ function AccountScreens(props: AccountScreensProps) {
               onChange={props.onSection}
             />
           )}
-          <div className="flex min-w-0 flex-col gap-8">
-            <SectionScreen {...props} />
+          <div className={home && props.signedIn ? HOME_GRID : 'flex min-w-0 flex-col gap-8'}>
+            {home ? <HomeMoney {...props} /> : <SectionScreen {...props} />}
             {props.canSwitch && props.wallet !== null && (
               <UnderEverySection
                 section={props.section}
@@ -273,6 +287,7 @@ function AccountScreens(props: AccountScreensProps) {
                 wallet={props.wallet}
               />
             )}
+            {home && <HomeWallet {...props} />}
           </div>
         </div>
       </OnboardingGate>
@@ -280,35 +295,25 @@ function AccountScreens(props: AccountScreensProps) {
   );
 }
 
-/** The section the switch has chosen, or the home cards. */
+/** The section the switch has chosen, other than Home. */
 function SectionScreen(props: AccountScreensProps) {
   return (
     <>
-      {props.canSwitch && props.section === 'send' && (
+      {props.section === 'send' && (
         <Suspense fallback={<SendLoading />}>
           <SendSection slot={props.sendSlot} handoff={props.voice.handoff} />
         </Suspense>
       )}
-      {props.canSwitch && props.section === 'swap' && (
+      {props.section === 'swap' && (
         <Suspense fallback={<SendLoading />}>
           <SwapSection slot={props.swapSlot} handoff={props.voice.handoff} />
         </Suspense>
       )}
-      {props.canSwitch && props.section === 'voice' && (
+      {props.section === 'voice' && (
         <VoiceSectionEntry voice={props.voice} userId={props.userId} wallet={props.wallet} />
       )}
-      {props.canSwitch && props.section === 'activity' && <ActivitySection />}
-      {props.canSwitch && props.section === 'contacts' && <ContactsSection />}
-      {(!props.canSwitch || props.section === 'home') && (
-        <HomeCards
-          session={props.session}
-          signedIn={props.signedIn}
-          ask={homeAsk(props)}
-          wallet={props.wallet}
-          openSend={props.voice.openSend}
-          openSwap={props.voice.openSwap}
-        />
-      )}
+      {props.section === 'activity' && <ActivitySection />}
+      {props.section === 'contacts' && <ContactsSection />}
     </>
   );
 }
@@ -325,55 +330,28 @@ function homeAsk(props: AccountScreensProps) {
   };
 }
 
-/** Two columns on a wide screen, signed in only: signed out, "Sign in" keeps the full width. */
-const HOME_GRID =
-  'flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start';
-
-function HomeCards({
-  session,
-  signedIn,
-  ask,
-  wallet,
-  openSend,
-  openSwap,
-}: {
-  readonly session: SessionPanelProps;
-  readonly signedIn: boolean;
-  readonly ask: {
-    readonly userId: string;
-    readonly wallet: string;
-    readonly handoff: VoiceEntry['handoff'];
-    readonly openSend: VoiceEntry['openSend'];
-    readonly openSwap: VoiceEntry['openSwap'];
-  } | null;
-  readonly wallet: string | null;
-  readonly openSend: VoiceEntry['openSend'];
-  readonly openSwap: VoiceEntry['openSwap'];
-}) {
-  // A phone shows these in one column, in this order. A wide screen puts
-  // the money and what to do with it on the left, the wallet's other
-  // business on the right; each column keeps the same order.
+/** Home's first part: the balances, what Claude asked for, and the question. Signed out, nothing. */
+function HomeMoney(props: AccountScreensProps) {
+  const ask = homeAsk(props);
+  const { openSend, openSwap } = props.voice;
   return (
-    <div className={signedIn ? HOME_GRID : 'flex flex-col gap-8'}>
-      <div className="flex min-w-0 flex-col gap-8 empty:hidden">
-        <PortfolioCard actions={<QuickActions openSend={openSend} openSwap={openSwap} />} />
-        <InboxCard wallet={wallet} openSend={openSend} openSwap={openSwap} />
-        {ask !== null && (
-          <AskCard
-            userId={ask.userId}
-            wallet={ask.wallet}
-            handoff={ask.handoff}
-            openSend={ask.openSend}
-            openSwap={ask.openSwap}
-          />
-        )}
-      </div>
-      <div className="flex min-w-0 flex-col gap-8">
-        {allowanceShown() && ask !== null && <SetupCard userId={ask.userId} wallet={ask.wallet} />}
-        <SessionPanel {...session} />
-        <SafetyChecklist />
-        {signedIn && <ConnectedAppsCard />}
-      </div>
+    <div className="flex min-w-0 flex-col gap-8 empty:hidden">
+      <PortfolioCard actions={<QuickActions openSend={openSend} openSwap={openSwap} />} />
+      <InboxCard wallet={props.wallet} openSend={openSend} openSwap={openSwap} />
+      {ask !== null && <AskCard {...ask} />}
+    </div>
+  );
+}
+
+/** Home's second part, after the allowance: setting one up, the wallet, and keeping it safe. */
+function HomeWallet(props: AccountScreensProps) {
+  const ask = homeAsk(props);
+  return (
+    <div className="flex min-w-0 flex-col gap-8 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+      {allowanceShown() && ask !== null && <SetupCard userId={ask.userId} wallet={ask.wallet} />}
+      <SessionPanel {...props.session} />
+      <SafetyChecklist />
+      {props.signedIn && <ConnectedAppsCard />}
     </div>
   );
 }

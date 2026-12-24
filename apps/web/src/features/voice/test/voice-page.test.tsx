@@ -79,6 +79,29 @@ async function say(page: Page, words: string): Promise<void> {
   await page.press('Tap to send');
 }
 
+describe('the screen', () => {
+  const SARVAM = 'Your recording is sent to Sarvam AI';
+
+  it('starts with the mic, and says before the first press where a recording goes', async () => {
+    const { page } = await talking();
+    const words = page.words();
+    const order = [TALK, 'Say what you want in English, Hindi or Hinglish.', SARVAM];
+    const places = order.map((each) => words.indexOf(each));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+    expect(asked).toBe(0);
+  });
+
+  it('answers right under the mic, above everything else there is to read', async () => {
+    const { page } = await talking();
+    await say(page, 'price of sol');
+    await page.reads('The price of SOL. ₹13,500.00');
+    const words = page.words();
+    expect(words).toContain(`${TALK} I heard price of sol`);
+    expect(words.indexOf('₹13,500.00')).toBeLessThan(words.indexOf(SARVAM));
+  });
+});
+
 describe('talking', () => {
   it('pays whoever was named, after the same check and passkey as typing', async () => {
     const { page } = await talking();

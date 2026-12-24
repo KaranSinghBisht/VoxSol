@@ -3,58 +3,13 @@
 import { TOKENS } from '@voxsol/intents/tokens';
 import { formatTokenAmount } from '@voxsol/spoken-preview';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef } from 'react';
-import { SECONDARY_BUTTON } from '@/ui/styles';
+import { Ending, ExplorerLink } from '@/features/approval/ending';
+import { ActionButton, StatusLine } from '@/features/approval/status-line';
 import { outcomeKey } from './outcome-words';
 import { RefusalText } from './refusal-text';
 import { SendApproval } from './send-approval';
 import type { SendController } from './send-controller';
 import type { ConfirmView, PreparedSend, SendState } from './send-state';
-
-interface Action {
-  readonly label: string;
-  readonly run: () => void;
-}
-
-interface LineProps {
-  readonly text: string;
-  /** The payment the line is about, when this screen knows it. */
-  readonly about?: string | null;
-  readonly actions?: readonly Action[];
-}
-
-/**
- * A line of status, and what the user can do about it. It takes the focus
- * when it appears, so after the sheet closes the keyboard and a screen
- * reader carry on from what happened.
- */
-export function Line({ text, about = null, actions = [] }: LineProps) {
-  const line = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    line.current?.focus();
-  }, []);
-  return (
-    <div className="flex flex-col gap-2">
-      <p role="status" ref={line} tabIndex={-1}>
-        {about !== null && <strong className="block text-lg">{about}</strong>} {text}
-      </p>
-      {actions.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {actions.map((action) => (
-            <button
-              key={action.label}
-              type="button"
-              className={SECONDARY_BUTTON}
-              onClick={action.run}
-            >
-              {action.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** What "still confirming" says: what the server last said, never as the outcome. */
 const CONFIRMING_KEYS: Readonly<
@@ -90,18 +45,30 @@ function AfterSignature({
   const checkAgain = { label: t('checkAgain'), run: controller.checkAgain };
   switch (state.phase) {
     case 'confirming':
-      return state.slow ? (
-        <Line about={about} text={t('slow')} actions={[checkAgain]} />
-      ) : (
-        <Line about={about} text={t(CONFIRMING_KEYS[state.view])} />
+      return (
+        <Ending
+          final={false}
+          what={about}
+          text={t(state.slow ? 'slow' : CONFIRMING_KEYS[state.view])}
+        >
+          {state.slow && <ActionButton action={checkAgain} />}
+        </Ending>
       );
-    case 'sent':
+    case 'sent': {
+      const another = { label: t('another'), run: onReset };
+      const text = t(outcomeKey(state));
+      // Signed on another device, it is only the server's word: no tick for that.
+      if (!state.target.ownSignature) return <StatusLine text={text} actions={[another]} />;
+      return (
+        <Ending final what={about} text={text}>
+          <ActionButton action={another} />
+          <ExplorerLink signature={state.signature} />
+        </Ending>
+      );
+    }
     case 'failed': {
-      const next =
-        state.phase === 'sent'
-          ? { label: t('another'), run: onReset }
-          : { label: t('startOver'), run: controller.reset };
-      return <Line about={about} text={t(outcomeKey(state))} actions={[next]} />;
+      const next = { label: t('startOver'), run: controller.reset };
+      return <StatusLine about={about} text={t(outcomeKey(state))} actions={[next]} />;
     }
     case 'unconfirmed': {
       // Cancel only fences a proposal the server still lists as pending: no Review here, ever.
@@ -110,7 +77,7 @@ function AfterSignature({
       const actions = state.target.pendingOnServer
         ? [checkAgain, cancel, done]
         : [checkAgain, done];
-      return <Line about={about} text={t(outcomeKey(state))} actions={actions} />;
+      return <StatusLine about={about} text={t(outcomeKey(state))} actions={actions} />;
     }
   }
 }
@@ -147,7 +114,7 @@ export function SendProgress({ state, controller, onApprove, onReset }: SendProg
       return null;
     case 'planning':
     case 'checking':
-      return <Line key={state.phase} text={t(state.phase)} actions={[cancel]} />;
+      return <StatusLine key={state.phase} text={t(state.phase)} actions={[cancel]} />;
     case 'ready':
     case 'refreshing':
     case 'signing':
@@ -161,6 +128,6 @@ export function SendProgress({ state, controller, onApprove, onReset }: SendProg
       return <RefusalText refusal={state.refusal} />;
     case 'cancelled':
     case 'not_available':
-      return <Line text={t(state.phase === 'cancelled' ? 'cancelled' : 'notAvailable')} />;
+      return <StatusLine text={t(state.phase === 'cancelled' ? 'cancelled' : 'notAvailable')} />;
   }
 }
