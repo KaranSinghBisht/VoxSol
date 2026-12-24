@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { INK, PAPER, SCENE, classes } from './hero-palette';
+import { INK, PAPER, SCENE, TEXT, classes } from './hero-palette';
 import { frontFace, sideFace } from './iso';
 import motion from './scene.module.css';
 
@@ -93,7 +93,7 @@ export function RupeeTile() {
               textAnchor="middle"
               fill={INK}
               stroke="none"
-              style={{ fontFamily: 'var(--font-latin), sans-serif' }}
+              style={TEXT}
             >
               ₹
             </text>

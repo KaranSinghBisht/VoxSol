@@ -69,7 +69,7 @@ async function askSend(context: ToolContext, input: SendAsk): Promise<CallToolRe
     id: created.id,
     summary,
     note: NOTE,
-    approveUrl: context.origin,
+    approveUrl: context.walletUrl,
     expiresAt: created.expiresAt,
     secondsLeft: created.secondsLeft,
   });

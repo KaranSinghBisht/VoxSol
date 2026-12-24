@@ -146,8 +146,8 @@ export interface ToolContext {
   /** Empty when the token carried no grant: ask tools then store nothing. */
   readonly grantId: string;
   readonly clientName: string;
-  /** The site origin, the only address an ask tool may hand back. */
-  readonly origin: string;
+  /** The wallet's address on this site, where a request waits: the only one an ask tool may hand back. */
+  readonly walletUrl: string;
   readonly deps: ToolDeps;
 }
 

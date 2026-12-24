@@ -1,6 +1,7 @@
 {
   "Metadata": {
-    "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear what will happen in your own currency before you send."
+    "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear what will happen in your own currency before you send.",
+    "shareAlt": "A phone shows a check before a payment: you send exactly 1.5 USDC to Mummy, about ₹135, with an Approve button under it."
   },
   "Home": {
     "tagline": "Say it. Hear it. Then send.",
@@ -161,7 +162,6 @@
     "message": "VoxSol is an invite-only beta. Sign in with the account that was invited."
   },
   "Legal": {
-    "home": "Back to home",
     "noticeLead": "Not final.",
     "notice": "This is a beta draft. It has not had its final legal review, and it may change.",
     "tableLabel": "Table. Scroll sideways if it is wider than the screen.",
@@ -812,6 +812,7 @@
   },
   "Voice": {
     "title": "Talk to VoxSol",
+    "tab": "Talk",
     "intro": "Say what you want in English, Hindi or Hinglish, such as \"Mom ko 500 rupaye bhejo\". VoxSol shows what it heard, checks it on Solana, and nothing moves until you approve it with a tap.",
     "privacy": "Your recording is sent to Sarvam AI, a speech service in India, to be turned into text. VoxSol's server keeps neither the audio nor the words, only how many seconds it was, to cap the cost. If VoxSol's own rules can't read the words, Sarvam's AI model reads them too.",
     "aiLabel": "This is an AI voice (Sarvam AI's Bulbul).",
@@ -1031,7 +1032,7 @@
       "amount": {
         "title": "How much",
         "most": "At most {amount}",
-        "worth": "About ₹{rupees}"
+        "worth": "About {value}"
       },
       "token": {
         "SOL": "SOL",
@@ -1042,27 +1043,30 @@
       "over": "That is more than can be put in.",
       "check": {
         "title": "Check it",
-        "goesIn": "{symbol} going in: {amount}",
-        "day": "{symbol} in a day: {amount}",
-        "all": "{symbol} in all: {amount}",
         "pays": "{name} may be paid up to {amount} {symbol} a day",
         "nobody": "Nobody. Only swaps.",
         "cost": "What it costs",
         "rent": "Rent for the allowance account stays with that account. Rent for the new token accounts comes back when you move the money home.",
         "float": "{float} SOL stays with the AI for fees. What it does not use comes back when you stop it.",
         "network": "Network fees, about {fee} SOL.",
-        "approvals": "You will be asked to approve {count} times."
+        "approvals": "You will be asked to approve {count} times.",
+        "limits": "What it can spend",
+        "goesIn": "Goes in",
+        "day": "Most in a day",
+        "all": "Most in all"
       },
       "approve": {
         "title": "Approve this step",
-        "fee": "Network fee {fee} SOL",
-        "leaves": "{amount} leaves",
-        "deposits": "{amount} SOL set aside for rent",
-        "float": "{amount} SOL stays with the AI for fees.",
         "approve": "Approve",
         "signing": "Waiting for your passkey...",
         "sending": "Sent. Waiting for Solana to confirm...",
-        "loading": "Getting the next step ready..."
+        "loading": "Getting the next step ready...",
+        "count": "Approval {step} of {total}",
+        "leavesLabel": "Leaves your wallet",
+        "depositsLabel": "Set aside for rent",
+        "floatLabel": "Stays with the AI for fees",
+        "feeLabel": "Network fee",
+        "arrivesLabel": "Comes back to your wallet"
       },
       "cancel": "Cancel",
       "again": "This changed: {what}. Please check it again.",
@@ -1094,7 +1098,9 @@
       "paused": "A new AI allowance can't be set up right now. Swig, the program on Solana that holds its limits, has been updated, and VoxSol uses only a version it has checked. Nothing was sent from your wallet.",
       "close": "Close",
       "scanFailed": "Your AI allowance could not be checked just now.",
-      "looking": "Checking your AI allowance..."
+      "looking": "Checking your AI allowance...",
+      "setUp": "Set it up",
+      "step": "Step {step} of {total}"
     },
     "spend": {
       "payButton": "Pay from the AI allowance",
@@ -1164,7 +1170,7 @@
     "step3": "The check is read out in your language. Nothing moves until you approve it.",
     "safeTitle": "Your money stays yours",
     "safe1Title": "Only you can move it",
-    "safe1": "Your wallet's key stays with you. VoxSol's servers hold nothing that can move your money.",
+    "safe1": "Your wallet's key is kept in two halves by Privy, our wallet provider, and joined only when you sign. VoxSol never holds it.",
     "safe2Title": "Limits the AI cannot break",
     "safe2": "Set aside a small allowance for the AI. Solana itself enforces its limits, and you can stop it at any time.",
     "safe3Title": "No fees from VoxSol",

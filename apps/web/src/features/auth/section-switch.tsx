@@ -55,7 +55,7 @@ export function SectionSwitch({ value, onChange, voice }: SectionSwitchProps) {
   // Activity's button reads the section's own title, so the Sections
   // catalog (whose keys the send lane's tests pin) needs no new key.
   const tActivity = useTranslations('Activity');
-  // Voice's button reads the voice section's own title, for the same reason.
+  // Voice's reads a word short enough for a phone's bar: its title is not.
   const tVoice = useTranslations('Voice');
   const shown = SECTIONS.filter((section) => section !== 'voice' || voice);
   return (
@@ -79,7 +79,7 @@ export function SectionSwitch({ value, onChange, voice }: SectionSwitchProps) {
               {section === 'activity'
                 ? tActivity('title')
                 : section === 'voice'
-                  ? tVoice('title')
+                  ? tVoice('tab')
                   : t(section)}
             </span>
           </button>

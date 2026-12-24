@@ -38,21 +38,25 @@ export default async function WalletPage() {
       <WalletHeader />
       {/* Bottom room for the phone's section bar, only while it shows. */}
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-5 pt-6 pb-6 has-[[data-section-bar]]:pb-28 lg:px-8 lg:pt-10 lg:has-[[data-section-bar]]:pb-6">
-        {/* Signed out: "Sign in" on a black panel. Signed in: the sections and the home cards. */}
-        {privy && (
-          <HomeAccount
-            appId={privy.appId}
-            clientId={privy.clientId}
-            rpcUrls={rpcUrls}
-            inApp={inApp}
-            regionAllowed={regionAllowed}
-            hero={<WalletHero />}
-            signedOutContent={<LandingPicture />}
-          />
-        )}
-        <div className="mt-auto pt-6">
-          <LegalFooter />
+        {/*
+         * Signed out: "Sign in" on a black panel. Signed in: the sections and
+         * the home cards. A screen tall, so the legal lines start under the
+         * window and do not jump while the account loads above them.
+         */}
+        <div className="flex min-h-[calc(100dvh-6.5rem)] flex-col gap-8">
+          {privy && (
+            <HomeAccount
+              appId={privy.appId}
+              clientId={privy.clientId}
+              rpcUrls={rpcUrls}
+              inApp={inApp}
+              regionAllowed={regionAllowed}
+              hero={<WalletHero />}
+              signedOutContent={<LandingPicture />}
+            />
+          )}
         </div>
+        <LegalFooter />
       </main>
     </div>
   );

@@ -50,7 +50,7 @@ async function askSwap(
     id: created.id,
     summary,
     note: NOTE,
-    approveUrl: context.origin,
+    approveUrl: context.walletUrl,
     expiresAt: created.expiresAt,
     secondsLeft: created.secondsLeft,
   });

@@ -157,6 +157,11 @@
   }
 }
 
+/* Out of the window, a part's loops wait where they are (moving-part.tsx). */
+.part[data-away] * {
+  animation-play-state: paused;
+}
+
 @keyframes fill {
   to {
     transform: scaleX(1);

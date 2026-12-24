@@ -9,6 +9,7 @@ import { ErrorReporting } from '@/observability/browser/error-reporting';
 import { readSentryConfig } from '@/observability/sentry-config';
 import { COUNTRY_HEADER } from '@/features/onboarding/served-region';
 import { countryOf, flagColours, flagVariables } from '@/theme/flag-colours';
+import { siteOrigins } from '@/server/route-origin';
 import { fontVariables } from '@/theme/fonts';
 import '../globals.css';
 
@@ -23,11 +24,29 @@ export const viewport: Viewport = {
   ],
 };
 
+/** What the share card's links are built on: this site's own address, where the server knows it. */
+function metadataBase(): URL | null {
+  const site = siteOrigins(process.env, '');
+  const origin = site.ok ? site.origins[0] : undefined;
+  return origin === undefined ? null : new URL(origin);
+}
+
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('Metadata');
+  const home = await getTranslations('Home');
   return {
+    metadataBase: metadataBase(),
     title: 'VoxSol',
     description: t('description'),
+    // The card a shared link shows, with a picture of the landing page's first screen.
+    openGraph: {
+      type: 'website',
+      siteName: 'VoxSol',
+      title: `VoxSol | ${home('tagline')}`,
+      description: t('description'),
+      images: [{ url: '/share.jpg', width: 1200, height: 630, alt: t('shareAlt') }],
+    },
+    twitter: { card: 'summary_large_image' },
     applicationName: 'VoxSol',
     appleWebApp: { title: 'VoxSol', statusBarStyle: 'default' },
     // The invite-only beta stays out of search results. Remove this when

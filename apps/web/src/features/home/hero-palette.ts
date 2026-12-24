@@ -9,8 +9,14 @@ export const INK = '#0d0e0e';
 export const GREY = '#596260';
 export const GUIDE = 'rgb(241 242 241 / 0.4)';
 
-export const TEXT = { fontFamily: 'var(--font-latin), var(--font-devanagari), sans-serif' };
-export const WIDE = { fontFamily: 'var(--font-wide), var(--font-latin), sans-serif' };
+/** The page's two font stacks (globals.css), for words inside a drawing. */
+export const TEXT = {
+  fontFamily: 'var(--font-rupee), var(--font-latin), var(--font-devanagari), sans-serif',
+};
+export const WIDE = {
+  fontFamily:
+    'var(--font-rupee), var(--font-wide), var(--font-latin), var(--font-devanagari), sans-serif',
+};
 
 /** The phone: 170 wide, 280 tall, 14 deep, its screen facing left. */
 export const PHONE = { w: 170, h: 280, t: 14 } as const;

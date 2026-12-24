@@ -50,7 +50,7 @@ describe('propose tools', () => {
           status: 'waiting',
           summary: 'Swap 10 USDC to SOL',
           note: 'Nothing has moved. The user must approve it in VoxSol.',
-          approveUrl: 'https://voxsol.app',
+          approveUrl: 'https://voxsol.app/wallet',
         },
       },
     });

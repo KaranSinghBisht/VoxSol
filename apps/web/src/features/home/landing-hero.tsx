@@ -3,6 +3,7 @@ import { Link } from '@/i18n/navigation';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { HomeHero } from './home-hero';
 import { LandingPicture } from './landing-picture';
+import { MovingPart } from './moving-part';
 
 /** The black first screen: what VoxSol is on the left, the picture on the right, dots along the foot. */
 const FIRST_SCREEN =
@@ -17,7 +18,7 @@ export async function LandingHero() {
   const t = await getTranslations('Landing');
   const example = await getTranslations('HearExample');
   return (
-    <div className={FIRST_SCREEN}>
+    <MovingPart className={FIRST_SCREEN}>
       <HomeHero>
         <div className="flex flex-col gap-4 pt-2">
           <div className="flex flex-wrap gap-3">
@@ -40,6 +41,6 @@ export async function LandingHero() {
       <div className="lg:col-start-2 lg:row-start-1">
         <LandingPicture />
       </div>
-    </div>
+    </MovingPart>
   );
 }

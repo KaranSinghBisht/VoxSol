@@ -21,7 +21,7 @@ const PARTS = [
 export async function LandingHeader() {
   const t = await getTranslations('Landing');
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
+    <header className="sticky top-0 z-30 border-b border-border bg-background">
       <div className="mx-auto flex w-full max-w-6xl items-center gap-6 px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:px-8">
         <HomeLink />
         <nav aria-label={t('navLabel')} className="hidden md:block">

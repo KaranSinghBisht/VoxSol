@@ -12,6 +12,7 @@ import { PortfolioFrame } from '@/features/portfolio/portfolio-card';
 import { QuickActions } from '@/features/portfolio/quick-actions';
 import { createCommandHandoff } from '@/features/voice/command-handoff';
 import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
+import { PreviewExit, PreviewSetup } from './preview-allowance';
 import { PreviewActivity, PreviewSend, PreviewSwap, PreviewVoice } from './preview-sections';
 import { SAMPLE_HOLDINGS } from './sample-holdings';
 
@@ -37,11 +38,22 @@ const SAMPLE_ADDRESS = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 /** The signed-in shell around made-up money: every section but Contacts, which needs a signed book. */
 export function PreviewApp({ preview }: PreviewProps) {
   const [section, setSection] = useState<Section>('home');
+  const [allowance, setAllowance] = useState(false);
   return (
     <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start lg:gap-12">
       <SectionSwitch value={section} voice onChange={setSection} />
       <div className="flex min-w-0 flex-col gap-8">
-        {section === 'home' && <PreviewHome />}
+        {section === 'home' && (
+          <PreviewHome
+            onAllowance={
+              allowance
+                ? null
+                : () => {
+                    setAllowance(true);
+                  }
+            }
+          />
+        )}
         {section === 'send' && (
           <>
             <PreviewSend />
@@ -57,12 +69,21 @@ export function PreviewApp({ preview }: PreviewProps) {
         {section === 'activity' && <PreviewActivity />}
         {section === 'voice' && <PreviewVoice place={PLACE} />}
         {section === 'contacts' && <p className="text-muted-foreground">Not in the preview yet.</p>}
+        {/* The app keeps this under every section too: Stop is never a search away. */}
+        {allowance && (
+          <PreviewExit
+            onStopped={() => {
+              setAllowance(false);
+            }}
+          />
+        )}
       </div>
     </div>
   );
 }
 
-function PreviewHome() {
+/** `onAllowance` is null once there is one: the card that offers it is gone then. */
+function PreviewHome({ onAllowance }: { readonly onAllowance: (() => void) | null }) {
   const [currency, setCurrency] = useState<CurrencyCode>('INR');
   return (
     <div className="flex flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
@@ -99,6 +120,7 @@ function PreviewHome() {
             Copy address
           </button>
         </section>
+        {onAllowance !== null && <PreviewSetup onReady={onAllowance} />}
       </div>
     </div>
   );

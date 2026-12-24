@@ -81,7 +81,7 @@ function serverFor(authInfo: AuthInfo | undefined, deps: McpEndpointDeps): McpSe
       userId,
       grantId: typeof grantId === 'string' ? grantId : '',
       clientName: client?.name ?? '',
-      origin: deps.config.issuer,
+      walletUrl: `${deps.config.issuer}/wallet`,
       deps: deps.toolDeps,
     },
     deps.tools ?? TOOLS,

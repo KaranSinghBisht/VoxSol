@@ -1,38 +1,32 @@
 'use client';
 
-import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { BookEntry } from '@/features/contacts/verify-book';
-import { ALLOWANCE_TOKENS } from '../constants';
-import { CARD, CHOICE_BUTTON, FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { formatMoney } from '@/features/portfolio/currencies';
+import { AllowanceIcon, StopIcon, SwapIcon } from '@/ui/icons';
+import { AMOUNT_FIELD, CARD, CHOICE_BUTTON, PRIMARY_BUTTON } from '@/ui/styles';
+import { TokenLogo } from '@/ui/token-logo';
+import { BLOCK } from '../sheet-parts';
 import { parseAmount, rupeeText, type AmountField, type AmountText } from './amounts';
-import type { PermitSummary } from '../gate/summary';
-import { figuresFromPermit } from './figures';
-import type { Review } from './review';
+import { NextButtons, Point, StepHead } from './parts';
 
-function NextButtons(props: {
-  readonly disabled?: boolean;
-  readonly onNext: () => void;
-  readonly onClose: () => void;
-}) {
+/** On Home: what it is, and the way in. */
+export function CardStep(props: { readonly onOpen: () => void }) {
   const t = useTranslations('Allowance.setup');
-  const off = props.disabled === true;
   return (
-    <div className="flex flex-col gap-3">
-      <button
-        type="button"
-        className={`${PRIMARY_BUTTON} aria-disabled:opacity-60`}
-        aria-disabled={off}
-        onClick={() => {
-          if (!off) props.onNext();
-        }}
+    <section className={`${CARD} gap-4`}>
+      <span
+        aria-hidden="true"
+        className="flex size-11 items-center justify-center rounded-md bg-primary text-primary-foreground"
       >
-        {t('continue')}
+        <AllowanceIcon />
+      </span>
+      <h2 className="wide text-xl leading-snug">{t('card')}</h2>
+      <p className="text-muted-foreground">{t('intro.1')}</p>
+      <button type="button" className={PRIMARY_BUTTON} onClick={props.onOpen}>
+        {t('setUp')}
       </button>
-      <button type="button" className={SECONDARY_BUTTON} onClick={props.onClose}>
-        {t('cancel')}
-      </button>
-    </div>
+    </section>
   );
 }
 
@@ -40,10 +34,12 @@ export function IntroStep(props: { readonly onNext: () => void; readonly onClose
   const t = useTranslations('Allowance.setup');
   return (
     <>
-      <h2 className="text-lg font-semibold">{t('intro.1')}</h2>
-      <p>{t('intro.2')}</p>
-      <p>{t('intro.3')}</p>
-      <p>{t('intro.4')}</p>
+      <StepHead title={t('intro.1')} />
+      <ul className="flex flex-col divide-y divide-dashed divide-border">
+        <Point icon={<AllowanceIcon />}>{t('intro.2')}</Point>
+        <Point icon={<SwapIcon />}>{t('intro.3')}</Point>
+        <Point icon={<StopIcon />}>{t('intro.4')}</Point>
+      </ul>
       <NextButtons onNext={props.onNext} onClose={props.onClose} />
     </>
   );
@@ -52,7 +48,14 @@ export function IntroStep(props: { readonly onNext: () => void; readonly onClose
 /** The tick on a chosen button. Screen readers hear aria-pressed instead. */
 function Tick({ shown }: { readonly shown: boolean }) {
   return (
-    <span aria-hidden="true" className={`w-4 shrink-0 ${shown ? '' : 'invisible'}`}>
+    <span
+      aria-hidden="true"
+      className={`flex size-6 shrink-0 items-center justify-center rounded-md border text-sm ${
+        shown
+          ? 'border-primary bg-primary text-primary-foreground'
+          : 'border-muted-foreground text-transparent'
+      }`}
+    >
       ✓
     </span>
   );
@@ -69,37 +72,41 @@ export function WhoStep(props: {
   const t = useTranslations('Allowance.setup');
   return (
     <>
-      <h2 className="text-lg font-semibold">{t('who.title')}</h2>
-      <p>{t('who.hint')}</p>
-      <button
-        type="button"
-        className={CHOICE_BUTTON}
-        aria-pressed={props.selected.length === 0}
-        onClick={props.onNobody}
-      >
-        <Tick shown={props.selected.length === 0} />
-        {t('who.nobody')}
-      </button>
-      {props.contacts.map((contact) => {
-        const chosen = props.selected.includes(contact.address);
-        return (
-          <button
-            key={contact.address}
-            type="button"
-            className={`${CHOICE_BUTTON} py-2`}
-            aria-pressed={chosen}
-            onClick={() => {
-              props.onToggle(contact.address);
-            }}
-          >
-            <Tick shown={chosen} />
-            <span className="flex min-w-0 flex-col items-start text-left">
-              <span>{contact.name} </span>
-              <span className="font-mono text-xs font-normal break-all">{contact.address}</span>
-            </span>
-          </button>
-        );
-      })}
+      <StepHead step={1} title={t('who.title')} />
+      <p className="text-muted-foreground">{t('who.hint')}</p>
+      <div className="flex flex-col gap-2">
+        <button
+          type="button"
+          className={`${CHOICE_BUTTON} justify-start gap-4 text-left`}
+          aria-pressed={props.selected.length === 0}
+          onClick={props.onNobody}
+        >
+          <Tick shown={props.selected.length === 0} />
+          {t('who.nobody')}
+        </button>
+        {props.contacts.map((contact) => {
+          const chosen = props.selected.includes(contact.address);
+          return (
+            <button
+              key={contact.address}
+              type="button"
+              className={`${CHOICE_BUTTON} justify-start gap-4 py-3 text-left`}
+              aria-pressed={chosen}
+              onClick={() => {
+                props.onToggle(contact.address);
+              }}
+            >
+              <Tick shown={chosen} />
+              <span className="flex min-w-0 flex-col">
+                <span className="font-semibold">{contact.name} </span>
+                <span className="font-mono text-xs font-normal break-all text-muted-foreground">
+                  {contact.address}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
       <NextButtons onNext={props.onNext} onClose={props.onClose} />
     </>
   );
@@ -117,141 +124,67 @@ export function AmountStep(props: {
   readonly onClose: () => void;
 }) {
   const t = useTranslations('Allowance.setup');
+  const typed = { SOL: props.amounts.sol, USDC: props.amounts.usdc, USDT: props.amounts.usdt };
   return (
     <>
-      <h2 className="text-lg font-semibold">{t('amount.title')}</h2>
-      {props.noPrice && <p role="status">{t('noPrice')}</p>}
-      {props.over && <p role="status">{t('over')}</p>}
-      {props.fields?.map((field) => (
-        <AmountFieldView
-          key={field.symbol}
-          field={field}
-          value={
-            field.symbol === 'SOL'
-              ? props.amounts.sol
-              : field.symbol === 'USDC'
-                ? props.amounts.usdc
-                : props.amounts.usdt
-          }
-          onChange={props.onChange}
-        />
-      ))}
+      <StepHead step={2} title={t('amount.title')} />
+      <div className="flex flex-col gap-3">
+        {props.fields?.map((field) => (
+          <AmountFieldView
+            key={field.symbol}
+            field={field}
+            value={typed[field.symbol]}
+            onChange={props.onChange}
+          />
+        ))}
+      </div>
+      {props.noPrice && (
+        <p role="status" className="font-medium">
+          {t('noPrice')}
+        </p>
+      )}
+      {props.over && (
+        <p role="status" className="font-medium">
+          {t('over')}
+        </p>
+      )}
       <NextButtons disabled={!props.ready} onNext={props.onNext} onClose={props.onClose} />
     </>
   );
 }
 
+/** One token's box: the most that can go in above it, what that is in rupees below. */
 function AmountFieldView(props: {
   readonly field: AmountField;
   readonly value: string;
   readonly onChange: (symbol: AmountField['symbol'], value: string) => void;
 }) {
   const t = useTranslations('Allowance.setup');
-  const shown = rupeeText(
-    parseAmount(props.value, props.field.decimals) ?? 0n,
-    props.field.priceMinor,
-    props.field.decimals,
-  );
-  const label =
-    props.field.symbol === 'SOL'
-      ? t('token.SOL')
-      : props.field.symbol === 'USDC'
-        ? t('token.USDC')
-        : t('token.USDT');
+  const { symbol, decimals, priceMinor, most } = props.field;
+  const rupees = rupeeText(parseAmount(props.value, decimals) ?? 0n, priceMinor, decimals);
+  const locale = useLocale();
   return (
-    <label className="flex flex-col gap-2">
-      {label}
+    <label className={BLOCK}>
+      <span className="flex items-center gap-3">
+        <TokenLogo symbol={symbol} className="size-8" />
+        <span className="wide">{t(`token.${symbol}`)}</span>
+        <span className="ml-auto text-sm text-muted-foreground tabular-nums">
+          {t('amount.most', { amount: most })}
+        </span>
+      </span>
       <input
-        className={FIELD}
+        className={AMOUNT_FIELD}
         inputMode="decimal"
+        autoComplete="off"
+        placeholder="0.00"
         value={props.value}
         onChange={(event) => {
-          props.onChange(props.field.symbol, event.target.value);
+          props.onChange(symbol, event.target.value);
         }}
       />
-      <p>{t('amount.most', { amount: props.field.most })}</p>
-      <p>{t('amount.worth', { rupees: shown })}</p>
+      <span className="text-sm text-muted-foreground tabular-nums">
+        {t('amount.worth', { value: formatMoney(Number(rupees), 'INR', locale) })}
+      </span>
     </label>
-  );
-}
-
-export function CheckStep(props: {
-  readonly review: Review | null;
-  readonly busy: boolean;
-  readonly onNext: () => void;
-  readonly onClose: () => void;
-}) {
-  const t = useTranslations('Allowance.setup');
-  const review = props.review;
-  return (
-    <>
-      <h2 className="text-lg font-semibold">{t('check.title')}</h2>
-      {review === null && <p role="status">{t('checking')}</p>}
-      {review?.lines.map((line) => (
-        <div key={line.symbol}>
-          <p>{t('check.goesIn', { symbol: line.symbol, amount: line.goesIn })}</p>
-          <p>{t('check.day', { symbol: line.symbol, amount: line.day })}</p>
-          <p>{t('check.all', { symbol: line.symbol, amount: line.all })}</p>
-        </div>
-      ))}
-      {review?.nobody === true && <p>{t('check.nobody')}</p>}
-      {review?.pays.map((pay) => (
-        <div key={`${pay.address}-${pay.symbol}`}>
-          <p>{t('check.pays', { name: pay.name, amount: pay.amount, symbol: pay.symbol })}</p>
-          <p className="font-mono text-sm break-all">{pay.address}</p>
-        </div>
-      ))}
-      {review !== null && (
-        <>
-          <p>{t('check.cost')}</p>
-          <p>{t('check.rent')}</p>
-          <p>{t('check.float', { float: review.floatSol })}</p>
-          <p>{t('check.network', { fee: review.fee })}</p>
-          <p>{t('check.approvals', { count: String(review.approvals) })}</p>
-        </>
-      )}
-      <NextButtons
-        disabled={review === null || props.busy}
-        onNext={props.onNext}
-        onClose={props.onClose}
-      />
-    </>
-  );
-}
-
-function movementText(mint: string, leaves: bigint): string {
-  const token = ALLOWANCE_TOKENS.find((item) => item.mint === mint);
-  if (token === undefined) return leaves.toString();
-  return `${baseUnitsToDecimal(leaves, token.decimals)} ${token.symbol}`;
-}
-
-export function ApproveFigures(props: { readonly summary: PermitSummary }) {
-  const t = useTranslations('Allowance.setup');
-  const figures = figuresFromPermit(props.summary);
-  return (
-    <>
-      <p>{t('approve.fee', { fee: baseUnitsToDecimal(figures.fee, 9) })}</p>
-      {props.summary.observed.movements.map((movement) => (
-        <p key={movement.mint}>
-          {t('approve.leaves', { amount: movementText(movement.mint, movement.leaves) })}
-        </p>
-      ))}
-      <p>{t('approve.deposits', { amount: baseUnitsToDecimal(figures.deposits, 9) })}</p>
-      {figures.float > 0n && (
-        <p>{t('approve.float', { amount: baseUnitsToDecimal(figures.float, 9) })}</p>
-      )}
-    </>
-  );
-}
-
-export function CardStep(props: { readonly onOpen: () => void }) {
-  const t = useTranslations('Allowance.setup');
-  return (
-    <section className={CARD}>
-      <h2 className="text-lg font-semibold">{t('card')}</h2>
-      <button type="button" className={PRIMARY_BUTTON} onClick={props.onOpen}>
-        {t('continue')}
-      </button>
-    </section>
   );
 }

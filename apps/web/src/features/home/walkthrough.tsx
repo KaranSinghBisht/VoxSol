@@ -20,9 +20,9 @@ interface WalkthroughProps {
 }
 
 const STEP = [
-  'group flex flex-col gap-2 rounded-xl border border-dashed border-border p-4 transition-[opacity,border-color]',
+  'group flex flex-col gap-2 rounded-xl border border-dashed border-border p-4 transition-colors',
   'data-[active=true]:border-solid data-[active=true]:border-foreground',
-  'lg:min-h-[62vh] lg:justify-center lg:rounded-none lg:border-0 lg:border-l lg:pl-8 lg:opacity-40 lg:data-[active=true]:opacity-100',
+  'lg:min-h-[62vh] lg:justify-center lg:rounded-none lg:border-0 lg:border-l lg:pl-8',
 ].join(' ');
 
 /**
@@ -82,11 +82,11 @@ function StepItem({ step, index, active, auto, choose, itemRef }: StepItemProps)
     >
       <p
         aria-hidden="true"
-        className="wide text-sm text-muted-foreground lg:text-5xl lg:text-border lg:transition-colors lg:group-data-[active=true]:text-foreground"
+        className="wide text-sm text-muted-foreground lg:text-5xl lg:transition-colors lg:group-data-[active=true]:text-foreground"
       >
         {`0${String(index + 1)}`}
       </p>
-      <h3 className="wide text-xl leading-snug lg:text-3xl">
+      <h3 className="wide text-xl leading-snug lg:text-3xl lg:text-muted-foreground lg:transition-colors lg:group-data-[active=true]:text-foreground">
         <button
           type="button"
           aria-pressed={active}

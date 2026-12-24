@@ -30,6 +30,10 @@ export const TEXT_BUTTON = `min-h-11 rounded-md font-medium underline decoration
 /** A text box or a select. */
 export const FIELD = `min-h-12 w-full rounded-md border border-border bg-card px-4 placeholder:text-muted-foreground ${FOCUS}`;
 
+/** A box to tick beside a statement, and a switch that turns something on or off (globals.css). */
+export const TICK_BOX = `tick-box ${FOCUS}`;
+export const TOGGLE = `toggle ${FOCUS}`;
+
 /** Where an amount of money is typed: tall, in the wide face, as the balance is. */
 export const AMOUNT_FIELD = `${FIELD} wide min-h-16 text-2xl`;
 

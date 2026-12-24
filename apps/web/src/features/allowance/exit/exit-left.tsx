@@ -1,6 +1,7 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import { TokenLogo } from '@/ui/token-logo';
 import { limitSentence, type LimitSentence } from '../limit-words';
 import { amountText } from '../spend/amount-text';
 import type { SpendLeftLine } from '../spend/left-lines';
@@ -31,22 +32,27 @@ export function SpendLeft({
   };
   const roles = [...new Set(lines.map((line) => line.roleId))];
   return (
-    <div className="flex flex-col gap-3">
+    <div className="grid gap-5 border-t border-dashed border-border pt-5 sm:grid-cols-2">
       {roles.map((roleId) => {
         const own = lines.filter((line) => line.roleId === roleId);
         const use = own[0]?.use ?? 'trade';
         return (
-          <div key={roleId} className="flex flex-col gap-1">
-            <p className="font-medium">{t(use === 'pay' ? 'forPayments' : 'forSwaps')}</p>
-            <ul className="flex flex-col gap-1">
+          <div key={roleId} className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              {t(use === 'pay' ? 'forPayments' : 'forSwaps')}
+            </p>
+            <ul className="flex flex-col divide-y divide-dashed divide-border">
               {own.map((line) => (
-                <li key={`${String(line.roleId)}-${line.symbol}`}>
-                  <p>{words(t, limitSentence(line.today, line.symbol, clock), locale)}</p>
-                  {line.total !== null && (
-                    <p className="text-sm text-muted-foreground">
-                      {t('inAll', { amount: amountText(line.total, line.decimals, line.symbol) })}
-                    </p>
-                  )}
+                <li key={line.symbol} className="flex gap-3 py-3 first:pt-0 last:pb-0">
+                  <TokenLogo symbol={line.symbol} className="size-8" />
+                  <div className="min-w-0">
+                    <p>{words(t, limitSentence(line.today, line.symbol, clock), locale)}</p>
+                    {line.total !== null && (
+                      <p className="text-sm text-muted-foreground">
+                        {t('inAll', { amount: amountText(line.total, line.decimals, line.symbol) })}
+                      </p>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

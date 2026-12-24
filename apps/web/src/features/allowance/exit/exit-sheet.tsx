@@ -2,8 +2,12 @@
 
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, type RefObject } from 'react';
-import { ON_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON, TEXT_BUTTON } from '@/ui/styles';
+import { Disclosure } from '@/ui/disclosure';
+import { GO_BUTTON, ON_FIELD, SECONDARY_BUTTON, TOGGLE } from '@/ui/styles';
+import { TokenLogo } from '@/ui/token-logo';
+import { ALLOWANCE_TOKENS } from '../constants';
 import type { ExitChoices } from '../gate/types';
+import { BLOCK, SheetActions } from '../sheet-parts';
 import type { SheetModel, StayLine } from './sheet-lines';
 
 type Phrase = ReturnType<typeof useTranslations<'Allowance.exit'>>;
@@ -25,7 +29,10 @@ export function ExitSheet({
     heading.current?.focus();
   }, []);
   return (
-    <section aria-labelledby={titleId} className={`${ON_FIELD} gap-4 pt-5 pb-6`}>
+    <section
+      aria-labelledby={titleId}
+      className={`${ON_FIELD} max-w-2xl gap-5 py-6 lg:px-8 lg:py-8`}
+    >
       <Happens sheet={sheet} titleId={titleId} heading={heading} />
       <ComesHome sheet={sheet} />
       <FeeLine fee={sheet.fee} />
@@ -69,7 +76,7 @@ function Heading({
   readonly text: string;
 }) {
   return (
-    <h3 id={id} ref={heading} tabIndex={-1} className="text-lg font-semibold outline-none">
+    <h3 id={id} ref={heading} tabIndex={-1} className="wide text-xl leading-snug outline-none">
       {text}
     </h3>
   );
@@ -93,14 +100,15 @@ function HomeLine({
 function ComesHome({ sheet }: { readonly sheet: SheetModel }) {
   if (sheet.amounts.length === 0 && sheet.described === null) return null;
   return (
-    <div className="flex flex-col gap-1">
+    <div className={BLOCK}>
       {sheet.described === null ? null : <p>{sheet.described}</p>}
-      <ul>
+      <ul className="flex flex-col divide-y divide-dashed divide-border">
         {sheet.amounts.map((row) => (
-          <li key={row.mint}>
-            {row.text}
+          <li key={row.mint} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+            <Logo mint={row.mint} />
+            <span className="min-w-0 text-lg font-semibold break-all tabular-nums">{row.text}</span>
             {row.beside === null ? null : (
-              <span className="text-muted-foreground"> {row.beside}</span>
+              <span className="ml-auto text-muted-foreground tabular-nums"> {row.beside}</span>
             )}
           </li>
         ))}
@@ -109,12 +117,17 @@ function ComesHome({ sheet }: { readonly sheet: SheetModel }) {
   );
 }
 
+function Logo({ mint }: { readonly mint: string }) {
+  const token = ALLOWANCE_TOKENS.find((item) => item.mint === mint);
+  return token === undefined ? null : <TokenLogo symbol={token.symbol} className="size-8" />;
+}
+
 function FeeLine({ fee }: { readonly fee: string }) {
   const t = useTranslations('Allowance.exit');
-  if (fee === '') return <p>{t('fee')}</p>;
+  if (fee === '') return <p className="text-muted-foreground">{t('fee')}</p>;
   return (
-    <p>
-      {t('fee')}: {fee}
+    <p className="text-muted-foreground">
+      {t('fee')}: <span className="text-foreground tabular-nums">{fee}</span>
     </p>
   );
 }
@@ -140,7 +153,7 @@ function Stays({ lines }: { readonly lines: readonly StayLine[] }) {
   const t = useTranslations('Allowance.exit');
   if (lines.length === 0) return null;
   return (
-    <ul>
+    <ul className="flex flex-col gap-1.5 text-sm text-muted-foreground">
       {lines.map((line, index) => (
         <li key={`${line.key}:${String(index)}`}>{stayText(line, t)}</li>
       ))}
@@ -153,7 +166,7 @@ function Notes({ sheet }: { readonly sheet: SheetModel }) {
   return (
     <>
       {sheet.rentTo === null ? null : (
-        <p className="break-all">{t('rentElsewhere', { address: sheet.rentTo })}</p>
+        <p className="font-medium break-all">{t('rentElsewhere', { address: sheet.rentTo })}</p>
       )}
       <FloatNote sheet={sheet} />
       {sheet.continues ? <p>{t('continuesStep')}</p> : null}
@@ -178,25 +191,26 @@ function Choices({
   const t = useTranslations('Allowance.exit');
   if (sheet.happens === 'stop') return null;
   return (
-    <details>
-      <summary className={`${TEXT_BUTTON} cursor-pointer py-2.5`}>{t('more')}</summary>
-      <Switch
-        label={t('closeAccounts')}
-        checked={sheet.choices.closeTokenAccounts}
-        disabled={sheet.refreshing}
-        onChange={(closeTokenAccounts) => {
-          onChoose({ ...sheet.choices, closeTokenAccounts });
-        }}
-      />
-      <Switch
-        label={t('unwrap')}
-        checked={sheet.choices.unwrapSol}
-        disabled={sheet.refreshing}
-        onChange={(unwrapSol) => {
-          onChoose({ ...sheet.choices, unwrapSol });
-        }}
-      />
-    </details>
+    <Disclosure label={t('more')}>
+      <div className="flex flex-col gap-3 pt-1">
+        <Switch
+          label={t('closeAccounts')}
+          checked={sheet.choices.closeTokenAccounts}
+          disabled={sheet.refreshing}
+          onChange={(closeTokenAccounts) => {
+            onChoose({ ...sheet.choices, closeTokenAccounts });
+          }}
+        />
+        <Switch
+          label={t('unwrap')}
+          checked={sheet.choices.unwrapSol}
+          disabled={sheet.refreshing}
+          onChange={(unwrapSol) => {
+            onChoose({ ...sheet.choices, unwrapSol });
+          }}
+        />
+      </div>
+    </Disclosure>
   );
 }
 
@@ -216,6 +230,7 @@ function Switch({
       <input
         type="checkbox"
         role="switch"
+        className={TOGGLE}
         checked={checked}
         disabled={disabled}
         onChange={(event) => {
@@ -224,6 +239,14 @@ function Switch({
       />
       {label}
     </label>
+  );
+}
+
+function Alert({ text }: { readonly text: string }) {
+  return (
+    <p role="alert" className="font-medium">
+      {text}
+    </p>
   );
 }
 
@@ -240,24 +263,26 @@ function Actions({
   const canConfirm = !sheet.held;
   return (
     <div className="flex flex-col gap-3">
-      {sheet.changed ? <p role="alert">{t('changed')}</p> : null}
-      {sheet.feeShort ? <p role="alert">{t('feeShort')}</p> : null}
+      {sheet.changed ? <Alert text={t('changed')} /> : null}
+      {sheet.feeShort ? <Alert text={t('feeShort')} /> : null}
       {sheet.refreshing ? <p role="status">{t('preparing')}</p> : null}
-      {sheet.offerConfirm ? (
-        <button
-          type="button"
-          className={`${PRIMARY_BUTTON} min-h-14 text-lg aria-disabled:opacity-60`}
-          aria-disabled={!canConfirm}
-          onClick={() => {
-            if (canConfirm) onConfirm();
-          }}
-        >
-          {t('passkey')}
+      <SheetActions>
+        {sheet.offerConfirm ? (
+          <button
+            type="button"
+            className={`${GO_BUTTON} min-h-14 text-lg aria-disabled:opacity-50`}
+            aria-disabled={!canConfirm}
+            onClick={() => {
+              if (canConfirm) onConfirm();
+            }}
+          >
+            {t('passkey')}
+          </button>
+        ) : null}
+        <button type="button" className={`${SECONDARY_BUTTON} min-h-14`} onClick={onCancel}>
+          {t('cancel')}
         </button>
-      ) : null}
-      <button type="button" className={SECONDARY_BUTTON} onClick={onCancel}>
-        {t('cancel')}
-      </button>
+      </SheetActions>
     </div>
   );
 }

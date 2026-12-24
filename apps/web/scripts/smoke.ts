@@ -209,6 +209,33 @@ function hardening(path: string): Check {
   };
 }
 
+/** The card a shared link shows: its picture has a full address on this site, and it is a picture. */
+function shareCard(path: string): Check {
+  return {
+    name: `GET ${path} (share card)`,
+    run: async (origin) => {
+      const page = await fetch(origin + path, { redirect: 'manual' });
+      const image = /<meta property="og:image" content="([^"]+)"/.exec(await page.text())?.[1];
+      if (image === undefined || !URL.canParse(image)) {
+        return { detail: 'no picture', problems: ['no og:image with a full address'] };
+      }
+      // Built and served on this Mac or in CI, the page names Next.js's own default host.
+      const local = new URL(origin).hostname === '127.0.0.1';
+      const { origin: named, pathname } = new URL(image);
+      const response = await fetch(origin + pathname, { redirect: 'manual' });
+      const bytes = (await response.arrayBuffer()).byteLength;
+      return {
+        detail: `${pathname}, ${String(Math.round(bytes / 1024))} KB`,
+        problems: [
+          ...(local || named === origin ? [] : [`og:image is on ${named}`]),
+          ...expectStatus(response, 200),
+          ...expectType(response, 'image/jpeg'),
+        ],
+      };
+    },
+  };
+}
+
 /** An API answer: its status, a JSON error body, and Cache-Control: no-store. */
 function api(method: string, path: string, status: number, error: string): Check {
   return {
@@ -540,6 +567,8 @@ const BASE_CHECKS: readonly Check[] = [
   page('/en/missing.txt', 404),
   page('/missing.txt', 404),
   hardening('/en'),
+  shareCard('/en'),
+  shareCard('/hi/wallet'),
   hardening('/hi/privacy'),
   freshNonce('/en'),
   api('GET', '/api/me', 401, 'unauthorized'),

@@ -2,6 +2,7 @@
 
 import { useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Chevron } from '@/ui/chevron';
 import { FIELD, FOCUS } from '@/ui/styles';
 import { optionId, SelectList } from './select-list';
 import { useSelect } from './use-select';
@@ -71,7 +72,7 @@ export function Select<T extends string>(props: SelectProps<T>) {
         onKeyDown={onKeyDown}
       >
         <Face option={options[selected]} placeholder={props.placeholder} />
-        <Chevron open={shown !== null} />
+        <Chevron className={shown === null ? '' : 'rotate-180'} />
       </button>
       {shown !== null &&
         createPortal(
@@ -116,23 +117,5 @@ function Face(props: {
         {option?.label ?? props.placeholder}
       </span>
     </span>
-  );
-}
-
-/** Points down, and up while the list is open. Decoration. */
-function Chevron({ open }: { readonly open: boolean }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      className={`size-4 shrink-0 text-muted-foreground motion-safe:transition-transform ${open ? 'rotate-180' : ''}`}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="m3.5 6 4.5 4.5L12.5 6" />
-    </svg>
   );
 }

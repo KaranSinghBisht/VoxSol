@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useOnScreen } from './use-on-screen';
 
 /** How long a phone-sized walk-through shows a step before moving on. Matches `.fill`. */
 const ADVANCE_MS = 4200;
@@ -19,21 +20,6 @@ function useMedia(query: string): boolean {
     () => window.matchMedia(query).matches,
     () => false,
   );
-}
-
-function useOnScreen(element: React.RefObject<HTMLElement | null>): boolean {
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    if (element.current === null) return undefined;
-    const observer = new IntersectionObserver(([entry]) => {
-      setSeen(entry?.isIntersecting ?? false);
-    });
-    observer.observe(element.current);
-    return () => {
-      observer.disconnect();
-    };
-  }, [element]);
-  return seen;
 }
 
 /** On a wide screen the step crossing the middle of the window is the one shown. */
@@ -73,7 +59,7 @@ export function useActiveStep(count: number) {
   const items = useRef<(HTMLElement | null)[]>([]);
   const wide = useMedia(WIDE);
   const still = useMedia(STILL);
-  const seen = useOnScreen(stage);
+  const seen = useOnScreen(stage, false);
   const auto = !wide && !still && !tapped && seen;
   useScrolledStep(wide, items, setActive);
 

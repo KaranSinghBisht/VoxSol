@@ -159,9 +159,7 @@ function ContactSelect({ form, contacts }: ContactSelectProps) {
           />
         )}
       </Labelled>
-      {form.contact < 0 && form.problem === 'contact' && (
-        <p role="alert">{t('contactProblem')}</p>
-      )}
+      {form.contact < 0 && form.problem === 'contact' && <p role="alert">{t('contactProblem')}</p>}
     </div>
   );
 }

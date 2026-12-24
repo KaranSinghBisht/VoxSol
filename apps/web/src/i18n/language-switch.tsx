@@ -9,6 +9,12 @@ const LABELS: Record<Locale, { short: string; name: string }> = {
   hi: { short: 'हिं', name: 'हिन्दी' },
 };
 
+/**
+ * The switch names Hindi in Hindi. On an English page that word is drawn
+ * with the device's own font: two short words are no reason to download one.
+ */
+const DEVICE_FONT = 'font-[family-name:system-ui,sans-serif]';
+
 export function LanguageSwitch() {
   const current = useLocale();
   const pathname = usePathname();
@@ -25,7 +31,7 @@ export function LanguageSwitch() {
               lang={locale}
               hrefLang={locale}
               aria-current={locale === current ? 'true' : undefined}
-              className="inline-flex h-11 min-w-11 items-center justify-center rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[current=true]:bg-primary aria-[current=true]:text-primary-foreground"
+              className={`inline-flex h-11 min-w-11 items-center justify-center rounded-full px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-[current=true]:bg-primary aria-[current=true]:text-primary-foreground ${locale === current ? '' : DEVICE_FONT}`}
             >
               {LABELS[locale].short}
               <span className="sr-only"> {LABELS[locale].name}</span>

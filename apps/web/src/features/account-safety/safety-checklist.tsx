@@ -5,7 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import { DeleteAccountRow } from '@/features/account-deletion/delete-account-row';
 import { PrivyGuide } from '@/features/auth/privy-guide';
-import { CARD, SECONDARY_BUTTON, TEXT_BUTTON } from '@/ui/styles';
+import { Disclosure } from '@/ui/disclosure';
+import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
 import { BackupSignInItem } from './backup-sign-in';
 import { KeyExportItem } from './key-export-item';
 import { SafetyItem } from './safety-item';
@@ -52,14 +53,7 @@ function Checklist({ user }: { readonly user: User }) {
       <p role="status" className="font-medium">
         {t('progress', { done: status.done, total: status.total })}
       </p>
-      {folded ? (
-        <details>
-          <summary className={`${TEXT_BUTTON} cursor-pointer py-2.5`}>{t('manage')}</summary>
-          {items}
-        </details>
-      ) : (
-        items
-      )}
+      {folded ? <Disclosure label={t('manage')}>{items}</Disclosure> : items}
       <KeyExportItem user={user} />
       <DeleteAccountRow />
     </section>

@@ -1,16 +1,20 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import type { Dispatch, SetStateAction } from 'react';
+import type { Dispatch, ReactNode, SetStateAction } from 'react';
 import type { BookEntry } from '@/features/contacts/verify-book';
-import { CARD, ON_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { CheckedIcon } from '@/ui/icons';
+import { CARD, GO_BUTTON, ON_FIELD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import type { PermitSummary } from '../gate/summary';
+import { SheetActions } from '../sheet-parts';
 import { fitsFields, hasAmount, parsedAmounts, type AmountField, type AmountText } from './amounts';
+import { ApproveFigures, CheckStep } from './check-step';
 import type { SetupEvent, SetupNote, SetupState } from './model';
+import { StepHead } from './parts';
 import type { Review } from './review';
 import type { ExitsReady, RunState } from './run-state';
 import type { SetupScreen } from './screen';
-import { AmountStep, ApproveFigures, CardStep, CheckStep, IntroStep, WhoStep } from './steps';
+import { AmountStep, CardStep, IntroStep, WhoStep } from './steps';
 
 type Copy = ReturnType<typeof useTranslations<'Allowance.setup'>>;
 
@@ -76,19 +80,21 @@ function ExitButtons(props: FrameProps & { readonly main: boolean }) {
   const stops = exits.stop === 'ready';
   const unread = exits.stop === 'unread' || exits.home === 'unread';
   return (
-    <div className="flex flex-col gap-3">
-      {stops && (
-        <ExitButton main={props.main} off={off} onPress={props.onStop}>
-          {t('stop')}
-        </ExitButton>
-      )}
-      {exits.home === 'ready' && (
-        <ExitButton main={props.main && !stops} off={off} onPress={props.onMoveHome}>
-          {t('moveHome')}
-        </ExitButton>
-      )}
+    <>
+      <SheetActions>
+        {stops && (
+          <ExitButton main={props.main} off={off} onPress={props.onStop}>
+            {t('stop')}
+          </ExitButton>
+        )}
+        {exits.home === 'ready' && (
+          <ExitButton main={props.main && !stops} off={off} onPress={props.onMoveHome}>
+            {t('moveHome')}
+          </ExitButton>
+        )}
+      </SheetActions>
       {unread && <Unread onAgain={props.onLookAgain} />}
-    </div>
+    </>
   );
 }
 
@@ -125,12 +131,23 @@ function Unread(props: { readonly onAgain: () => void }) {
   );
 }
 
-/** How the last try ended, when it did not go through. */
-function Note(props: { readonly note: SetupNote }) {
-  const t = useTranslations('Allowance.setup');
-  if (props.note === 'fee') return <p role="status">{t('note.fee')}</p>;
-  if (props.note === 'unknown') return <p role="status">{t('note.unknown')}</p>;
-  return <p role="status">{t('note.nothing')}</p>;
+/** One sentence about how it ended, or what is being waited for. */
+function Said(props: { readonly done?: boolean; readonly children: ReactNode }) {
+  return (
+    <p role="status" className="flex items-start gap-3 font-medium">
+      {props.done === true && <CheckedIcon />}
+      <span>{props.children}</span>
+    </p>
+  );
+}
+
+/** That sentence in a box of its own, in place of the sheet. */
+function Outcome(props: { readonly done?: boolean; readonly children: ReactNode }) {
+  return (
+    <section className={CARD}>
+      <Said {...props} />
+    </section>
+  );
 }
 
 export function SetupFrame(props: FrameProps) {
@@ -139,7 +156,7 @@ export function SetupFrame(props: FrameProps) {
   if (props.screen === 'card') {
     return (
       <>
-        {props.left !== null && <Left left={props.left} />}
+        {props.left !== null && <Outcome done>{t(props.left)}</Outcome>}
         <CardStep
           onOpen={() => {
             props.dispatch({ type: 'open' });
@@ -148,8 +165,8 @@ export function SetupFrame(props: FrameProps) {
       </>
     );
   }
-  if (props.screen === 'done') return <p>{t('ready')}</p>;
-  if (props.screen === 'confirming') return <p role="status">{t('checking')}</p>;
+  if (props.screen === 'done') return <Outcome done>{t('ready')}</Outcome>;
+  if (props.screen === 'confirming') return <Outcome>{t('checking')}</Outcome>;
   if (props.screen === 'uncertain') return <Uncertain dispatch={props.dispatch} />;
   return <SheetBody {...props} />;
 }
@@ -159,18 +176,12 @@ function Uncertain(props: { readonly dispatch: Dispatch<SetupEvent> }) {
   const t = useTranslations('Allowance.setup');
   return (
     <section className={CARD}>
-      <p role="status">{t('uncertain')}</p>
+      <Said>{t('uncertain')}</Said>
       <button type="button" className={SECONDARY_BUTTON} onClick={closeOf(props.dispatch)}>
         {t('close')}
       </button>
     </section>
   );
-}
-
-/** What a way out did. */
-function Left(props: { readonly left: 'stopped' | 'home' }) {
-  const t = useTranslations('Allowance.setup');
-  return <p role="status">{props.left === 'home' ? t('home') : t('stopped')}</p>;
 }
 
 /** `paused` and `retry` say for themselves what happened. */
@@ -182,10 +193,10 @@ function SheetBody(props: FrameProps) {
   const t = useTranslations('Allowance.setup');
   const what = props.state.changes.map((key) => changeLabel(key, t)).join(', ');
   return (
-    <section className={`${ON_FIELD} gap-4 pt-5 pb-6`}>
-      {props.state.forgetKey && <p>{t('forget')}</p>}
-      {props.note !== null && noted(props.screen) && <Note note={props.note} />}
+    <section className={`${ON_FIELD} gap-6 py-6 lg:px-8 lg:py-8`}>
+      {props.note !== null && noted(props.screen) && <Said>{t(`note.${props.note}`)}</Said>}
       <SheetStep {...props} what={what} />
+      {props.state.forgetKey && <p className="text-sm text-muted-foreground">{t('forget')}</p>}
     </section>
   );
 }
@@ -297,6 +308,20 @@ function CheckPane(props: FrameProps) {
   );
 }
 
+/** "Approval 1 of 3": each is its own passkey prompt, so the count is said before the first. */
+function Count(props: FrameProps) {
+  const t = useTranslations('Allowance.setup');
+  if (props.review === null) return null;
+  return (
+    <p className="text-muted-foreground">
+      {t('approve.count', {
+        step: String(props.state.approvalIndex + 1),
+        total: String(props.review.approvals),
+      })}
+    </p>
+  );
+}
+
 /** What the sheet waits for: the passkey, or Solana. */
 function Waiting(props: { readonly busy: RunState['busy'] }) {
   const t = useTranslations('Allowance.setup');
@@ -315,22 +340,29 @@ function ApprovePane(props: FrameProps) {
   };
   return (
     <>
-      <h2 className="text-lg font-semibold">{t('approve.title')}</h2>
+      <StepHead key={props.state.approvalIndex} step={4} title={t('approve.title')} />
+      <Count {...props} />
       <ApproveFigures summary={props.summary} />
       <Waiting busy={props.busy} />
-      <button
-        type="button"
-        className={`${PRIMARY_BUTTON} aria-disabled:opacity-60`}
-        aria-disabled={off}
-        onClick={approve}
-      >
-        {t('approve.approve')}
-      </button>
-      {!off && (
-        <button type="button" className={SECONDARY_BUTTON} onClick={closeOf(props.dispatch)}>
-          {t('cancel')}
+      <SheetActions>
+        <button
+          type="button"
+          className={`${GO_BUTTON} min-h-14 text-lg aria-disabled:opacity-50`}
+          aria-disabled={off}
+          onClick={approve}
+        >
+          {t('approve.approve')}
         </button>
-      )}
+        {!off && (
+          <button
+            type="button"
+            className={`${SECONDARY_BUTTON} min-h-14`}
+            onClick={closeOf(props.dispatch)}
+          >
+            {t('cancel')}
+          </button>
+        )}
+      </SheetActions>
     </>
   );
 }
@@ -339,7 +371,9 @@ function AgainPane(props: FrameProps & { readonly what: string }) {
   const t = useTranslations('Allowance.setup');
   return (
     <>
-      <p role="alert">{t('again', { what: props.what })}</p>
+      <p role="alert" className="font-medium">
+        {t('again', { what: props.what })}
+      </p>
       {props.summary !== null && <ApproveFigures summary={props.summary} />}
       <button type="button" className={PRIMARY_BUTTON} onClick={props.onConfirm}>
         {t('continue')}
@@ -354,7 +388,7 @@ function RetryPane(props: FrameProps) {
   const off = props.busy !== null;
   return (
     <>
-      <Note note={props.note ?? 'nothing'} />
+      <StepHead title={t(`note.${props.note ?? 'nothing'}`)} />
       <button
         type="button"
         className={`${PRIMARY_BUTTON} aria-disabled:opacity-60`}
@@ -380,11 +414,11 @@ function RetryPane(props: FrameProps) {
 /** Where a halfway setup stands: whether the AI can spend yet, and what an exit already did. */
 function Standing(props: FrameProps) {
   const t = useTranslations('Allowance.setup');
-  if (props.left !== null) return <Left left={props.left} />;
-  if (emptied(props.exits)) return <Left left="home" />;
+  if (props.left !== null) return <Said done>{t(props.left)}</Said>;
+  if (emptied(props.exits)) return <Said done>{t('home')}</Said>;
   return (
     <>
-      <h2 className="text-lg font-semibold">{t('halfway')}</h2>
+      <StepHead title={t('halfway')} />
       {props.exits?.stop === 'ready' && <p>{t('halfwayOn')}</p>}
       {props.exits?.stop === 'nothing' && <p>{t('halfwayOff')}</p>}
     </>
@@ -396,7 +430,11 @@ function ExitsPane(props: FrameProps) {
   return (
     <>
       <Standing {...props} />
-      {props.exitNote && <p role="alert">{t('again', { what: t('change.summary') })}</p>}
+      {props.exitNote && (
+        <p role="alert" className="font-medium">
+          {t('again', { what: t('change.summary') })}
+        </p>
+      )}
       {props.exitNote && props.summary !== null && <ApproveFigures summary={props.summary} />}
       <Waiting busy={props.busy} />
       <ExitButtons {...props} main />

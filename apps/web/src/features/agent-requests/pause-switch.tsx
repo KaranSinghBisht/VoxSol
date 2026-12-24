@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useId } from 'react';
+import { TOGGLE } from '@/ui/styles';
 import { pauseAction, type PauseView } from './pause-copy';
 
 /** "Let connected apps ask". Off pauses, on resumes. The app's pause cannot be moved. */
@@ -24,7 +25,8 @@ export function AskPauseSwitch({
         <input
           id={id}
           type="checkbox"
-          className="size-5 shrink-0"
+          role="switch"
+          className={TOGGLE}
           checked={view.on}
           disabled={view.disabled || working}
           onChange={(event) => {

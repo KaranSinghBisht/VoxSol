@@ -1,9 +1,7 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { DeviceCheckView } from '@/features/allowance/device/device-check-view';
-import { LEGAL_LINK } from '@/features/legal/legal-link-style.ts';
-import { LanguageSwitch } from '@/i18n/language-switch';
-import { Link } from '@/i18n/navigation';
+import { PageHeader } from '@/features/home/page-header';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('DeviceCheck');
@@ -11,17 +9,11 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /** A browser check for the AI allowance's device key. No sign-in, no wallet, no money. */
-export default async function DeviceCheckPage() {
-  const t = await getTranslations('Legal');
+export default function DeviceCheckPage() {
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-      <header className="flex items-center justify-between gap-3">
-        <Link href="/" className={LEGAL_LINK}>
-          {t('home')}
-        </Link>
-        <LanguageSwitch />
-      </header>
-      <main className="flex flex-1 flex-col gap-4 py-8 break-words">
+    <div className="flex min-h-dvh flex-col">
+      <PageHeader />
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-5 py-8 break-words">
         <DeviceCheckView />
       </main>
     </div>

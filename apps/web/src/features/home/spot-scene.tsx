@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { WIDE } from './hero-palette';
 import { boxEdges, disc, frontFace, type Scene } from './iso';
 import motion from './scene.module.css';
 
@@ -33,15 +34,7 @@ const GLYPHS: Readonly<Record<Spot, ReactNode>> = {
     </>
   ),
   fee: (
-    <text
-      x="38"
-      y="48"
-      textAnchor="middle"
-      fontSize="24"
-      fill={INK}
-      stroke="none"
-      style={{ fontFamily: 'var(--font-wide), var(--font-latin), sans-serif' }}
-    >
+    <text x="38" y="48" textAnchor="middle" fontSize="24" fill={INK} stroke="none" style={WIDE}>
       ₹0
     </text>
   ),

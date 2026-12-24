@@ -59,9 +59,9 @@ const draw = (changes: Partial<Holdings>, drawn: Drawn = {}) => wordsOf(markup(c
 
 describe('the balances card', () => {
   it('shows the total, what it covers, and a row for each token', () => {
-    expect(draw({ total: 36_900, tokens: [SOL, USDC] })).toContain(
-      '₹36,900.00 Total value, SOL, USDC and USDT ▲ Up 1.0% in 24 hours',
-    );
+    const total = draw({ total: 36_900, tokens: [SOL, USDC] });
+    expect(total).toMatch(/^Total value, SOL, USDC and USDT ₹36,900\.00 /);
+    expect(total).toContain('▲ Up 1.0% in 24 hours');
     const words = draw({ tokens: [SOL, USDC] });
     expect(words).toContain('SOL Solana ₹36,000.00 2 SOL');
     expect(words).toContain('USDC USD Coin ₹900.00 10 USDC');
@@ -95,7 +95,7 @@ describe('the balances card', () => {
       pricesUnavailable: true,
       tokens: [unpriced],
     });
-    expect(words).toMatch(/^Price unavailable Total value/);
+    expect(words).toMatch(/^Total value, SOL, USDC and USDT Price unavailable /);
     expect(words).toContain('Prices are unavailable right now, so values are missing.');
     expect(words).toContain('SOL Solana Price unavailable 2 SOL');
     // There is no total for a token to be left out of.

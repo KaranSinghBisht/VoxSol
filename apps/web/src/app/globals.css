@@ -82,7 +82,9 @@
   --color-blue: var(--blue);
   --color-green: var(--green);
   --radius-lg: var(--radius);
-  --font-sans: var(--font-latin), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
+  --font-sans:
+    var(--font-rupee), var(--font-latin), var(--font-devanagari), ui-sans-serif, system-ui,
+    sans-serif;
 }
 
 @layer base {
@@ -223,7 +225,8 @@
 
   /* Headings and big numbers: wide and squared. Hindi keeps Anek's own shapes. */
   .wide {
-    font-family: var(--font-wide), var(--font-latin), var(--font-devanagari), sans-serif;
+    font-family:
+      var(--font-rupee), var(--font-wide), var(--font-latin), var(--font-devanagari), sans-serif;
     font-weight: 400;
     letter-spacing: -0.01em;
   }
@@ -235,10 +238,102 @@
     letter-spacing: 0;
   }
 
+  /*
+   * A box to tick and a switch to turn: the browser's own controls, so a
+   * keyboard and a screen reader work them as ever, drawn in VoxSol's look.
+   */
+  .tick-box,
+  .toggle {
+    appearance: none;
+    display: grid;
+    flex-shrink: 0;
+    cursor: pointer;
+    border: 1.5px solid var(--muted-foreground);
+    background: var(--card);
+    transition:
+      background-color 160ms,
+      border-color 160ms;
+  }
+
+  .tick-box:checked,
+  .toggle:checked {
+    border-color: var(--primary);
+    background: var(--primary);
+  }
+
+  .tick-box:disabled,
+  .toggle:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  .tick-box {
+    place-content: center;
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 0.375rem;
+  }
+
+  .tick-box::before {
+    content: '';
+    width: 0.8125rem;
+    height: 0.8125rem;
+    background: var(--primary-foreground);
+    clip-path: polygon(14% 44%, 0 58%, 38% 94%, 100% 22%, 85% 8%, 37% 65%);
+    transform: scale(0);
+    transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .tick-box:checked::before {
+    transform: scale(1);
+  }
+
+  .toggle {
+    align-content: center;
+    width: 2.875rem;
+    height: 1.75rem;
+    padding-inline: 0.1875rem;
+    border-radius: 999px;
+  }
+
+  .toggle::before {
+    content: '';
+    width: 1.1875rem;
+    height: 1.1875rem;
+    border-radius: 999px;
+    background: var(--muted-foreground);
+    transition:
+      transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      background-color 160ms;
+  }
+
+  .toggle:checked::before {
+    background: var(--primary-foreground);
+    transform: translateX(1.125rem);
+  }
+
+  /* With forced colours the drawn tick and knob vanish: the browser's own come back. */
+  @media (forced-colors: active) {
+    .tick-box,
+    .toggle {
+      appearance: auto;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tick-box,
+    .tick-box::before,
+    .toggle,
+    .toggle::before {
+      transition: none;
+    }
+  }
+
   /* Label and value rows, such as the details under an approval. */
   .facts {
     display: flex;
     flex-direction: column;
+    container-type: inline-size;
   }
 
   .facts > div {
@@ -253,7 +348,8 @@
     padding-top: 0;
   }
 
-  @media (min-width: 40rem) {
+  /* By the list's own width, not the window's: it also sits in Home's narrow column. */
+  @container (min-width: 28rem) {
     .facts > div {
       grid-template-columns: minmax(0, 10rem) minmax(0, 1fr);
     }

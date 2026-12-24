@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { LEGAL_LINK } from '@/features/legal/legal-link-style';
 import { Link } from '@/i18n/navigation';
+import { TICK_BOX } from '@/ui/styles';
 import type { FirstUseBox, Ticks } from './first-use-flow';
 
 interface FirstUseBoxesProps {
@@ -38,7 +39,7 @@ export function FirstUseBoxes({ ticks, enabled, onTick }: FirstUseBoxesProps) {
         <label key={box} className="flex min-h-11 items-start gap-3">
           <input
             type="checkbox"
-            className="mt-1 size-5 shrink-0"
+            className={TICK_BOX}
             checked={ticks[box]}
             onChange={(event) => {
               onTick(box, event.target.checked);

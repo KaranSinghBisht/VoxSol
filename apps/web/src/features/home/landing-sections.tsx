@@ -1,5 +1,6 @@
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { MovingPart } from './moving-part';
 import motion from './scene.module.css';
 import { SpotScene, type Spot } from './spot-scene';
 import { walkSteps } from './walk-steps';
@@ -45,7 +46,9 @@ export async function LandingSections({ example }: { readonly example: ReactNode
         <h2 id="landing-how" className={HEADING}>
           {t('howTitle')}
         </h2>
-        <Walkthrough steps={await walkSteps()} label={t('stepsLabel')} note={hear('label')} />
+        <MovingPart>
+          <Walkthrough steps={await walkSteps()} label={t('stepsLabel')} note={hear('label')} />
+        </MovingPart>
       </section>
       {example}
       <section
@@ -56,14 +59,16 @@ export async function LandingSections({ example }: { readonly example: ReactNode
         <h2 id="landing-safe" className={HEADING}>
           {t('safeTitle')}
         </h2>
-        <ul className="grid gap-5 md:grid-cols-3">
-          {PROMISES.map(([promise, spot]) => (
-            <SpotCard key={promise} spot={spot}>
-              <h3 className="text-lg font-semibold">{t(`${promise}Title`)}</h3>
-              <p className="text-muted-foreground">{t(promise)}</p>
-            </SpotCard>
-          ))}
-        </ul>
+        <MovingPart>
+          <ul className="grid gap-5 md:grid-cols-3">
+            {PROMISES.map(([promise, spot]) => (
+              <SpotCard key={promise} spot={spot}>
+                <h3 className="text-lg font-semibold">{t(`${promise}Title`)}</h3>
+                <p className="text-muted-foreground">{t(promise)}</p>
+              </SpotCard>
+            ))}
+          </ul>
+        </MovingPart>
       </section>
     </>
   );

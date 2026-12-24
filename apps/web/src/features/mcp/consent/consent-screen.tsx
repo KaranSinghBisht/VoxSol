@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useId } from 'react';
-import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
+import { CARD, PRIMARY_BUTTON, SECONDARY_BUTTON, TICK_BOX } from '@/ui/styles';
 import type { ConsentScreen } from './consent-api';
 import type { ConsentState } from './consent-flow';
 import { READ_LINES } from './read-lines';
@@ -105,7 +105,7 @@ function AskChoice({ state, setAsk }: Omit<ConsentScreenProps, 'decide'>) {
       <label className="flex items-start gap-3">
         <input
           type="checkbox"
-          className="mt-1 size-5 shrink-0"
+          className={TICK_BOX}
           checked={state.alsoAsk}
           disabled={state.phase !== 'screen'}
           onChange={(event) => {
