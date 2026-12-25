@@ -4,6 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import type { AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import type { ReactElement, ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -127,7 +128,7 @@ async function broken(which: 'locale' | 'global', reporting = true) {
   const again = vi.fn();
   const screen =
     which === 'locale' ? (
-      <LocaleError error={error} reset={again} />
+      <LocaleError error={error} retry={again} />
     ) : (
       <InBody error={error} retry={again} />
     );
@@ -162,6 +163,54 @@ describe('when something breaks', () => {
     expect(again).toHaveBeenCalledOnce();
     await page.until(() => reported.length > 0);
     expect(reported).toEqual([error]);
+  });
+});
+
+describe('trying again, inside the boundary Next.js really puts around both pages', () => {
+  /** A page the server could not draw: it stays broken until the server is asked for it again. */
+  async function brokenOnServer(which: 'locale' | 'global') {
+    vi.resetModules();
+    vi.stubGlobal('document', { documentElement: { dataset: {} } });
+    // Next.js lets a search engine's robot past the boundary, by its name.
+    Object.assign(window, { navigator: { userAgent: 'A phone' } });
+    const { openServedPage } = await import('@/testing/served-page');
+    const { ErrorBoundary } = await import('next/dist/client/components/error-boundary');
+    const { AppRouterContext } =
+      await import('next/dist/shared/lib/app-router-context.shared-runtime');
+    const { default: LocaleError } = await import('../[locale]/error');
+    const { default: GlobalError } = await import('../global-error');
+    const InBody = (props: Parameters<typeof GlobalError>[0]) => {
+      const html = GlobalError(props) as Html;
+      return (html.props.children as Html).props.children as ReactNode;
+    };
+    // React says each error a boundary caught on the console: here it is meant to happen.
+    const quiet = vi.spyOn(console, 'error').mockReturnValue(undefined);
+    onTestFinished(() => {
+      quiet.mockRestore();
+    });
+    let served = false;
+    const Page = () => {
+      if (!served) throw new Error('the database was away for a moment');
+      return <p>The wallet is back.</p>;
+    };
+    const router = { refresh: () => void (served = true) } as unknown as AppRouterInstance;
+    const screen = (
+      <AppRouterContext.Provider value={router}>
+        <ErrorBoundary errorComponent={which === 'locale' ? LocaleError : InBody}>
+          <Page />
+        </ErrorBoundary>
+      </AppRouterContext.Provider>
+    );
+    return openServedPage(visitor, () => screen);
+  }
+
+  it.each([
+    ['locale', 'Try again'],
+    ['global', 'Try again / फिर कोशिश करें'],
+  ] as const)('the %s page asks the server for the page again', async (which, button) => {
+    const page = await brokenOnServer(which);
+    await page.press(button);
+    await page.reads('The wallet is back.');
   });
 });
 

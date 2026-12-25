@@ -89,6 +89,16 @@ describe('the send messages', () => {
     expect(Object.keys(en.CheckRefusal).sort()).toEqual([...CHECK_MESSAGES].sort());
   });
 
+  it('name swaps as well as sends when three wait, and where to find them: the limit counts both', () => {
+    // Send says this only when it has none of its own to offer: the three can all be swaps.
+    for (const { Send, Swap, Sections } of Object.values(CATALOGS)) {
+      const words = Send.errors.too_many_pending;
+      expect(words).toContain(`“${Sections.send}”`);
+      expect(words).toContain(`“${Sections.swap}”`);
+      expect(Swap.errors.too_many_pending).toBe(words);
+    }
+  });
+
   it('reuse the existing sentences for the cap, the reserve, screening and an unknown contact', () => {
     const server = (error: SendErrorBody) => refusalMessage({ kind: 'server', error });
     expect(server({ error: 'over_cap', valueInr: '18500.00' })).toEqual({

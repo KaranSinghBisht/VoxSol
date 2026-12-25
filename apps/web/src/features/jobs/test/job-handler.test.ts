@@ -82,6 +82,29 @@ describe('handleJobRequest runs an authorized job', () => {
     expect(context).toEqual({ routeType: 'route', routePath: '/api/jobs/housekeeping/route' });
   });
 
+  it('and says itself whether it raised an alert, first in the line, whatever the job’s fields say', async () => {
+    const d = deps();
+    const raised = fakeJob({
+      kind: 'alert',
+      reasons: ['prune_failed'],
+      status: 500,
+      summary: {},
+      log: { prunedLogs: null, alert: false },
+    });
+    await handleJobRequest(jobRequest(AUTHORIZED), raised.job, d);
+    const quiet = fakeJob({ kind: 'done', summary: {}, log: { prunedLogs: 1, alert: true } });
+    await handleJobRequest(jobRequest(AUTHORIZED), quiet.job, d);
+    const [loud, calm] = [d.log.error.mock.calls[0]?.[1], d.log.info.mock.calls[0]?.[1]];
+    expect(Object.entries(loud ?? {})).toEqual([
+      ['alert', true],
+      ['prunedLogs', null],
+    ]);
+    expect(Object.entries(calm ?? {})).toEqual([
+      ['alert', false],
+      ['prunedLogs', 1],
+    ]);
+  });
+
   it('and still answers when the reporter fails, logging that it did', async () => {
     const { job } = fakeJob(failed(new DbError('database_error')));
     const d = deps();

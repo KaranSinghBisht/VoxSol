@@ -9,7 +9,8 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 
 interface LocaleErrorProps {
   readonly error: unknown;
-  readonly reset: () => void;
+  /** Asks the server for the page again: `reset` would only draw the same failed answer. */
+  readonly retry: () => void;
 }
 
 /**
@@ -18,7 +19,7 @@ interface LocaleErrorProps {
  * error a boundary catches never reaches the global handlers) and never
  * shown, since its message could quote anything.
  */
-export default function LocaleError({ error, reset }: LocaleErrorProps) {
+export default function LocaleError({ error, retry }: LocaleErrorProps) {
   const t = useTranslations('Error');
   useEffect(() => {
     if (reportsFromBrowser(error)) reportBrowserError(error);
@@ -31,7 +32,7 @@ export default function LocaleError({ error, reset }: LocaleErrorProps) {
         <h1 className="wide text-[clamp(2rem,4vw,3rem)] leading-[1.1]">{t('title')}</h1>
         <p className="text-lg text-muted-foreground">{t('body')}</p>
         <div className="flex w-full flex-wrap gap-3">
-          <button type="button" className={`${PRIMARY_BUTTON} w-full sm:w-auto`} onClick={reset}>
+          <button type="button" className={`${PRIMARY_BUTTON} w-full sm:w-auto`} onClick={retry}>
             {t('retry')}
           </button>
           <Link href="/" className={`${SECONDARY_BUTTON} w-full sm:w-auto`}>

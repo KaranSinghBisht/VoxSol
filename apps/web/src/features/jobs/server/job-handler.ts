@@ -147,11 +147,10 @@ async function finish(
   }
   const event = `jobs.${job.name}`;
   if (outcome.kind === 'done') {
-    log.info(event, { alert: false, ...outcome.log });
+    log.info(event, lineOf(false, outcome.log));
     return answer(200, { ...outcome.summary, job: job.name, alert: false });
   }
-  // First, so a line too long to keep whole still says it is an alert.
-  log.error(event, { alert: true, ...outcome.log });
+  log.error(event, lineOf(true, outcome.log));
   await raise(new JobAlert(job.name, outcome.reasons), job, log, report);
   return answer(outcome.status, {
     ...outcome.summary,
@@ -159,6 +158,15 @@ async function finish(
     job: job.name,
     alert: true,
   });
+}
+
+/**
+ * A run's log line. `alert` is first, so a line too long to keep whole still
+ * says it, and is set again last: whether this run raised one is said here,
+ * never by a job's own fields.
+ */
+function lineOf(alert: boolean, fields: JobFields): JobFields {
+  return Object.assign({ alert }, fields, { alert });
 }
 
 /** Reports the alert; a reporter that fails is logged, and the route still answers. */

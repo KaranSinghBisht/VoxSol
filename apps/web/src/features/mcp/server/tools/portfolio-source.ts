@@ -8,6 +8,7 @@ import { readPortfolioKeys } from '@/features/portfolio/server/env';
 import { LIVE_SOURCES, type PortfolioSources } from '@/features/portfolio/server/sources';
 import { UpstreamError } from '@/features/portfolio/server/upstream';
 import { TOKENS } from '@/features/portfolio/tokens';
+import { logServerError, type ServerLog } from '@/observability/server-log';
 import type { ToolHoldings } from './tool-kit';
 
 /** Why the tool can't read balances: the Helius key isn't usable here. */
@@ -31,13 +32,15 @@ async function fxQuote(currency: CurrencyCode, sources: PortfolioSources): Promi
  * sources, for the token's user's own wallet (the portfolio handler keeps
  * its own copy of these steps private; this is the smallest interface the
  * tool needs from that lane). Balances failing fails the call; prices
- * failing gives the balances unpriced, as the screen shows them.
+ * failing gives the balances unpriced, as the screen shows them, and is
+ * logged by its fixed names, never its message.
  */
 export async function loadToolHoldings(
   wallet: string,
   currency: CurrencyCode,
   env: EnvSource,
   sources: PortfolioSources = LIVE_SOURCES,
+  log: ServerLog = logServerError,
 ): Promise<ToolHoldings> {
   const keys = readPortfolioKeys(env);
   if (!keys.ok) throw new PortfolioNotConfigured();
@@ -55,6 +58,7 @@ export async function loadToolHoldings(
       perUsd = fx.rate;
     } catch (error) {
       if (!(error instanceof UpstreamError)) throw error;
+      log('mcp.prices_unavailable', { source: error.source, failure: error.failure });
     }
   }
   return {

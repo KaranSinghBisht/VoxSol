@@ -12,12 +12,14 @@ import {
   STAMP,
 } from '@/features/screening/test/refresh-helpers';
 import { LISTED_SOLANA } from '@/features/screening/test/sdn-fixture';
+import { handleJobRequest } from '../server/job-handler';
 import {
   refreshAlert,
   refreshJobOutcome,
   sanctionsRefreshJob,
   type SanctionsRefreshDeps,
 } from '../server/sanctions-refresh-job';
+import { AUTHORIZED, deps, fakeJob, jobRequest } from './job-helpers';
 
 const POOL = { fake: true } as unknown as Db;
 const DELISTED = '11111111111111111111111111111111';
@@ -140,6 +142,17 @@ describe('refreshAlert', () => {
 });
 
 describe('refreshJobOutcome', () => {
+  it('logs no alert for warnings already raised this week, and one when they are due again', async () => {
+    const lineFor = async (memory: WarningsMemory) => {
+      const outcome = refreshJobOutcome(stored('unchanged', ['keys_differ'], memory));
+      const d = deps();
+      await handleJobRequest(jobRequest(AUTHORIZED), fakeJob(outcome).job, d);
+      return [...d.log.info.mock.calls, ...d.log.error.mock.calls].map(([, fields]) => fields);
+    };
+    expect(await lineFor('repeat')).toMatchObject([{ memory: 'repeat', alert: false }]);
+    expect(await lineFor('reminder')).toMatchObject([{ memory: 'reminder', alert: true }]);
+  });
+
   it('answers with counts and fixed words, and keeps the file stamp to the log', () => {
     const outcome = refreshJobOutcome(
       stored('unchanged', ['listed_mint', 'keys_differ'], 'reminder'),
