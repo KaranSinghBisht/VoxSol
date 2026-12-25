@@ -28,7 +28,7 @@ Three things keep working whatever we switch off: a user's own main wallet throu
 
 Do them in this order. Stop when the danger is contained.
 
-1. **Pause everything AI.** In Vercel, set `AI_PAUSED` to `1` for production and redeploy the current build. Claude's requests and voice stop; the wallet still works by hand. (An environment variable only takes effect on a new deployment, so do not skip the redeploy.)
+1. **Pause everything AI.** In Vercel, set `AI_PAUSED` to `1` for production and redeploy the current build. Claude's requests, voice and the language model stop, and the AI allowance can no longer pay one of Claude's requests; the wallet still works by hand. (An environment variable only takes effect on a new deployment, so do not skip the redeploy.)
 2. **Cut every connected app at once**, if a Claude connection may be involved. In Supabase's SQL editor, as the owner: `select voxsol.revoke_all_oauth_grants();` It takes effect immediately and records itself in each user's audit log.
 3. **If the site itself may be showing the wrong thing, roll it back.** In Vercel, open the last deployment you trust and choose Instant Rollback. If no build can be trusted, remove the domain from the project: a site that does not load cannot lie to anyone.
 4. **Stop sign-ins**, if accounts may be at risk. In Privy's dashboard, empty the allowlist. People already signed in stay signed in for up to an hour.
@@ -36,7 +36,7 @@ Do them in this order. Stop when the danger is contained.
 
    | If this may be known                                          | Change it here                                                                                 | Then                                                                      |
    | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-   | The Helius or Jupiter key                                     | That provider's dashboard: new key, delete the old one                                         | Set it in Vercel, redeploy                                                |
+   | The Helius, Jupiter or Sarvam key                             | That provider's dashboard: new key, delete the old one                                         | Set it in Vercel, redeploy                                                |
    | The database login                                            | Supabase: a new password for the app's role                                                    | Set `DATABASE_URL` in Vercel, redeploy                                    |
    | The jobs' secret                                              | Make a new random value                                                                        | Set `CRON_SECRET` in Vercel and in GitHub's secrets, redeploy             |
    | A login to Vercel, GitHub, Cloudflare, Privy, Supabase or npm | That account: sign out every session, new password, check its passkeys and its recent activity | Check for new deploy hooks, tokens, team members, DNS records and domains |
@@ -52,9 +52,9 @@ Do them in this order. Stop when the danger is contained.
 
 ### The message
 
-> **English.** Something went wrong with VoxSol at [time] on [date]. [One sentence: what happened.] Your main wallet is still yours and we cannot move what is in it. To be safe: do not approve anything in VoxSol until we write again. If you turned on the AI allowance, open VoxSol, press Stop AI, then Move funds home. We will tell you more by [time]. Questions: support@voxsol.app.
+> **English.** Something went wrong with VoxSol at [time] on [date]. [One sentence: what happened.] Your main wallet is still yours and we cannot move what is in it. To be safe: do not approve anything in VoxSol until we write again. If you turned on the AI allowance, open VoxSol and press "Stop the AI and bring my money home". We will tell you more by [time]. Questions: support@voxsol.app.
 
-> **हिंदी।** [तारीख] को [समय] पर VoxSol में एक गड़बड़ी हुई। [एक वाक्य: क्या हुआ।] आपका मुख्य वॉलेट अब भी आपका ही है और उसमें रखा पैसा हम नहीं हिला सकते। सावधानी के लिए: जब तक हम दोबारा न लिखें, VoxSol में कुछ भी मंज़ूर न करें। अगर आपने AI allowance चालू किया है, तो VoxSol खोलें, Stop AI दबाएँ, फिर Move funds home दबाएँ। हम [समय] तक और जानकारी देंगे। सवाल हों तो support@voxsol.app पर लिखें।
+> **हिंदी।** [तारीख] को [समय] पर VoxSol में एक गड़बड़ी हुई। [एक वाक्य: क्या हुआ।] आपका मुख्य वॉलेट अब भी आपका ही है और उसमें रखा पैसा हम नहीं हिला सकते। सावधानी के लिए: जब तक हम दोबारा न लिखें, VoxSol में कुछ भी मंज़ूर न करें। अगर आपने AI allowance चालू किया है, तो VoxSol खोलें और "AI को रोकें और मेरा पैसा वापस लाएँ" दबाएँ। हम [समय] तक और जानकारी देंगे। सवाल हों तो support@voxsol.app पर लिखें।
 
 Never ask anyone for their key, a code, a password or a screenshot of one, and say that you never will: people pretending to be us will.
 
@@ -73,7 +73,7 @@ From 13 May 2027 India's data protection rules will also require telling the Dat
 - The cause is written down, in a sentence someone else understands.
 - There is a test that fails without the fix.
 - Everything in step 5 that could have leaked has been changed.
-- `pnpm smoke https://voxsol.app` passes, and so does `pnpm rehearse`, twice.
+- `pnpm smoke https://voxsol.app --voice-on --ask-on` passes (without a flag for what is still off), and so does `pnpm rehearse`, twice.
 - Someone other than the person who wrote the fix has read it.
 
 Then undo the first fifteen minutes in reverse order, and tell everyone you told.
@@ -84,13 +84,13 @@ Within a week, write what happened in `PROGRESS.md`: what broke, who it touched,
 
 Both are other people's programs and they are upgraded without notice. The daily check and the app notice on their own.
 
-- **Swig changed:** the app already refuses to set up, pay or trade with an allowance until we look. Stop AI and Move funds home keep working. Run the library's tests against the new build (`pnpm --filter @voxsol/allowance test:live`), read what changed, and only if everything passes update `swig-live.json` and the app's copy of it.
+- **Swig changed:** the app already refuses to set up, pay or trade with an allowance until we look. Stopping the AI and bringing the money home keep working. Run the library's tests against the new build (`pnpm --filter @voxsol/allowance test:live`), read what changed, and only if everything passes update `swig-live.json` and the app's copy of it.
 - **Jupiter changed:** swaps refuse themselves if the new layout is one the browser does not know. `pnpm rehearse` asks Jupiter for real orders and checks them: if the same swap fails twice there, set `AI_PAUSED` and take swaps down until the parser has been read again.
 
 ## Just down
 
 1. Check https://www.vercel-status.com, https://status.supabase.com, https://status.privy.io and https://status.helius.dev.
-2. `pnpm smoke https://voxsol.app` says which part is failing.
+2. `pnpm smoke https://voxsol.app --voice-on --ask-on` says which part is failing.
 3. If it started with a deployment, roll back.
 4. If Supabase paused the project (the free plan does after a week without use), resume it in its dashboard.
 5. Say so in one line wherever people are asking. Money is safe while we are down.

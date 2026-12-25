@@ -1,12 +1,12 @@
 # What could go wrong, and what stops it
 
-For the person reviewing VoxSol, and for anyone deciding whether to trust it. It says who could try to hurt a user, what stops them, where in the code that lives, and what we already know is not good enough. Written 11 December 2026 and brought up to date on 14 December, when the AI allowance was finished, for branch `v2`.
+For the person reviewing VoxSol, and for anyone deciding whether to trust it. It says who could try to hurt a user, what stops them, where in the code that lives, and what we already know is not good enough. Written 11 December 2026 and brought up to date on 24 December, with voice, the language model and the AI allowance all on, for branch `v2`.
 
 Found a hole? [SECURITY.md](../SECURITY.md) says how to tell us privately. If you are here to review, start at [What to try to break](#what-to-try-to-break).
 
 ## VoxSol in one page
 
-A Solana wallet in the browser. You sign in with Google, Privy makes you a wallet, and you can hold, send and swap SOL, USDC and USDT. You can say or type what you want, and (switched off today) let Claude read your account and ask you to approve a payment. Before anything is signed, the browser works out for itself what the transaction will do, says so in your language, and asks for your passkey.
+A Solana wallet in the browser. You sign in with Google, Privy makes you a wallet, and you can hold, send and swap SOL, USDC and USDT. You can say or type what you want, set money aside for an AI to spend within limits, and (for the owner's accounts only, today) let Claude read your account and ask you to approve a payment. Before anything is signed, the browser works out for itself what the transaction will do, says so in your language, and asks for your passkey.
 
 ```mermaid
 flowchart LR
@@ -17,7 +17,8 @@ flowchart LR
   server[VoxSol's server, Mumbai] --- db[(Postgres)]
   server --> jup[Jupiter's API]
   server --> helius[Helius]
-  claude[Claude] -. reads and asks, off .-> server
+  server --> sarvam[Sarvam: speech, and words the rules cannot read]
+  claude[Claude] -. reads and asks, owner only .-> server
   page -- asks for a transaction --> server
   page -- checks it for itself --> rpc[The browser's own Solana node]
   page -- passkey --> privy
@@ -29,12 +30,12 @@ One idea holds it up: **our own server is not trusted.** It proposes; the browse
 
 ## What there is to take
 
-| What                                                           | Where it lives                                                                                                                                                      | If it is stolen                                                                                                                                                |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The key to your wallet                                         | With Privy: split in two, joined only inside a secure enclave, after your sign-in and your passkey or authenticator code. Privy remembers that code for two minutes | Everything in the wallet                                                                                                                                       |
-| The key to an AI allowance (on since 14 Dec 2026, invite-only) | In your browser, made so that it cannot be copied out                                                                                                               | Up to the limits the blockchain enforces, until you press Stop                                                                                                 |
-| Our own keys: Helius, Jupiter, the database, the daily jobs    | Vercel                                                                                                                                                              | Our data and our bills. No key on our servers can move anyone's money, and the Privy secret that could help is deliberately not there                          |
-| What we know about people                                      | Postgres, in Mumbai                                                                                                                                                 | Privy ID, wallet address, contacts' names and addresses, what was sent and swapped, an audit log. Never a name, email, photo, voice recording or sign-in token |
+| What                                                           | Where it lives                                                                                                                                                      | If it is stolen                                                                                                                                                                  |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The key to your wallet                                         | With Privy: split in two, joined only inside a secure enclave, after your sign-in and your passkey or authenticator code. Privy remembers that code for two minutes | Everything in the wallet                                                                                                                                                         |
+| The key to an AI allowance (on since 14 Dec 2026, invite-only) | In your browser, made so that it cannot be copied out                                                                                                               | Up to the limits the blockchain enforces, until you press Stop                                                                                                                   |
+| Our own keys: Helius, Jupiter, Sarvam, the database, the jobs  | Vercel                                                                                                                                                              | Our data and our bills. No key on our servers can move anyone's money, and the Privy secret that could help is deliberately not there                                            |
+| What we know about people                                      | Postgres, in Mumbai                                                                                                                                                 | Privy ID, wallet address, contacts' names and addresses, what was sent and swapped, an audit log. Never a name, email, photo, recording, spoken or typed words, or sign-in token |
 
 ## Who could try, and what stops them
 
@@ -65,7 +66,7 @@ Anyone can send tokens or a few lamports to any address. Spam is hidden. You can
 
 ### Claude, or a web page talking to Claude
 
-Switched off today. When on: Claude can read balances, contacts' names and your latest payments, with every address shortened. If you let it, it can also _ask_ you to approve a swap, or a payment to a saved contact: a typed amount that waits ten minutes, three at a time and ten in an hour. Opening one fills in the form and nothing more; from there it is the same check, the same sheet and the same passkey as a payment of your own. Claude can pause its own asking, and only you can undo that. It cannot move money, loosen a limit or see a full address.
+On for the owner's accounts only (the known hole below says why). Claude can read balances, contacts' names and your latest payments, with every address shortened. If you let it, it can also _ask_ you to approve a swap, or a payment to a saved contact: a typed amount that waits ten minutes, three at a time and ten in an hour. Opening one fills in the form and nothing more; from there it is the same check, the same sheet and the same passkey as a payment of your own. Claude can pause its own asking, and only you can undo that. It cannot move money, loosen a limit or see a full address.
 
 **Known hole:** somebody could send you a link that, if you follow it and tap Allow, connects _their_ Claude to _your_ account, to read it and to put asks in front of you. Only Claude's side can refuse that. Until a test with two accounts shows that it does, the connection stays off for everyone but the owner (`features/mcp/README.md`).
 
@@ -79,13 +80,21 @@ An allowance is a Swig account that belongs to your wallet and holds the money t
 
 **An ask from Claude is paid at most once.** The browser writes the payment to its journal, then the server stores the signature on the ask, and only then is it sent. A node that gives no clear answer is never taken as a refusal: the payment is followed, and the sheet says "We cannot tell yet". Only the server frees an ask again, when the signature failed, or ten minutes on with nothing on the chain; it marks an ask paid only after reading the finished transaction itself (`features/allowance/gate/submit.ts`, `features/allowance/server`, `packages/db/src/agent-requests/claim.ts`).
 
-**Getting out.** Stop removes the AI's permissions and Move home brings the money to your wallet, both with your passkey, and both keep working even when Swig's build has changed. If voxsol.app is down or not trusted, a separate static page does the same with a wallet holding your exported key (`apps/emergency`). After a Stop, the device key sends its own fee money to your wallet without asking again: the Stop's passkey is the consent. That transaction may be one transfer of the key's own SOL to your wallet and nothing else, checked before signing and simulated. The key is deleted only after that, when a scan taken fresh shows no permission may still use it and a balance read after the transfer shows it empty (`features/allowance/gate/sweep*.ts`, `features/allowance/exit/float-home.ts`).
+**Getting out.** "Stop the AI and bring my money home" removes the AI's permissions and moves the money to your wallet in one go; each half can be done alone. Your passkey approves it, and it keeps working even when Swig's build has changed, when our server is down, and when the browser's own notes about past payments are damaged. If voxsol.app is down or not trusted, a separate static page does the same with a wallet holding your exported key (`apps/emergency`). After a Stop, the device key sends its own fee money to your wallet without asking again: the Stop's passkey is the consent. That transaction may be one transfer of the key's own SOL to your wallet and nothing else, checked before signing and simulated. The key is deleted only after that, when a scan taken fresh shows no permission may still use it and a balance read after the transfer shows it empty. A setup that stopped halfway leaves fee money behind too: it goes home the same way, but only on your tap, and only once every allowance of yours is empty, holds no permission, and nothing is unfinished (`features/allowance/gate/sweep*.ts`, `features/allowance/exit/float-home.ts`, `features/allowance/exit/device-guard.ts`).
 
 **Accounts you did not make.** Anyone can create a Swig account that belongs to your wallet and send it dust. Setup decides what it started from its own record, never from the chain alone, so such an account cannot block it or receive your money; the exit screen heads it "This phone did not set up this account."
 
 ### Somebody's voice, or words you did not mean
 
-Words never approve anything. They fill in a form. No language model is in this path today: a rule-based parser reads the words, refuses anything that looks like an address, and the sentence you hear is written by code from the simulation (`packages/commands`, `packages/spoken-preview`).
+Words never approve anything. They fill in a form, and the sentence you hear is written by code from the simulation (`packages/spoken-preview`). Three things may read them:
+
+- **Speech** goes to Sarvam AI, a service in India, to be written out. Our server keeps neither the sound nor the words. The page shows what was heard before anything else happens (`features/voice`).
+- **Rules** read the words first, in your browser. They refuse anything that looks like an address, and can only name a contact you saved (`packages/commands`).
+- **A language model** (also Sarvam's) reads them only when the rules understand nothing. It sees the words and nothing about you. Its answer has to be a typed intent; our code turns a payment or a swap back into a plain command, and drops it unless the rules read that command to exactly the same thing and the name is in your own words. Then you are asked "Did you mean this?", and nothing happens without a yes (`features/ask`).
+
+A name the rules know only by its sound ("मम्मी" for a contact saved as Mummy) is asked about in the same way.
+
+**What can still go wrong** is a word heard wrong. Of 523 recordings made with synthetic voices, 495 were read as meant, 24 were refused, and 4 as dollars or USDT where USDC was said, worth the same; none went to another person or carried another amount. Real people on real streets will be heard less well. So the check shows the exact amount, and the full address one tap away, before your passkey.
 
 ### Somebody with your phone, or your Google account
 
@@ -102,7 +111,7 @@ Every route takes _who you are_ from a checked Privy token, never from the reque
 Other people's programs, upgraded without notice.
 
 - **Jupiter:** its API is not trusted. Its program is bounded by the simulation and by its own on-chain minimum, and the browser refuses a route whose layout it does not know.
-- **Swig** (which holds an AI allowance's limits): the app pins the exact build our tests ran against and refuses to set up, pay or trade on any other. Stop AI and Move funds home keep working. Swig's latest build has published source but has not been independently verified.
+- **Swig** (which holds an AI allowance's limits): the app pins the exact build our tests ran against and refuses to set up, pay or trade on any other. Stopping the AI and bringing the money home keep working. Swig last changed its program on 16 December; we read the change and ran every test against the new build before moving the pin. That build has published source but has not been independently verified.
 
 ### Us
 
@@ -126,6 +135,7 @@ Each of these should be true. If you can make one false, that is the report we w
 | 10  | Nothing a model or a stranger wrote is shown or spoken as if VoxSol vouched for it                                                          | `packages/spoken-preview`, `packages/intents/src/contact-name.ts`                                  |
 | 11  | An allowance's device key signs only after your tap and only what was checked; after a Stop it can send only its own SOL, to your wallet    | `features/allowance/gate`, `features/allowance/spend`, `features/allowance/exit`                   |
 | 12  | An ask from Claude is paid at most once, whatever a node or the network does                                                                | `features/allowance/gate/submit.ts`, `features/allowance/server`, `packages/db/src/agent-requests` |
+| 13  | What a language model read, or a name known only by its sound, does nothing until you say yes, and then only what the rules read            | `features/ask`, `packages/commands/src/names`                                                      |
 
 Numbers 1, 8, 9, 11 and 12 are where money is. If you have one hour, spend it on 1; if you have a day, add 8 and 11.
 
@@ -143,9 +153,9 @@ Please don't spend your time finding these. Do tell us if one is worse than we t
 8. **Request limits are per server instance,** so a busy site allows more than it says.
 9. **Sanctions screening** covers the United States' OFAC list and nothing else.
 10. **Privy runs in its development mode** (150 users), and somebody locked out of Privy stays locked out.
-11. **Allowance edges we accepted.** A payment whose block carries no time is never marked paid, and its ask stays taken until it is cleared after 30 days. The daily job checks at most three open asks per person, so one person's asks that can never be proven hold back their own later ones. A rupee payment of SOL may be priced anywhere within 15% of Pyth's price. In a long outage of our Solana provider the daily job can run past its time; account deletion runs first in it, so that is not the part cut off.
-12. **No allowance has held real money yet.** Everything above has run on Swig's real program, and the whole path (setup, a payment, a real Jupiter swap, Stop, the fee money home, Move home) on a copy of mainnet, but not on mainnet itself.
-13. **No person has reviewed any of it.** Every review so far was by AI: two Claude security reviews of each piece as it was built, and on 14 Dec 2026 a Codex review that traced every check but did not search for ways around them ([reviews/2026-12-14-codex](reviews/2026-12-14-codex/README.md)). If you are a person reading this, you are the first.
+11. **Allowance edges we accepted.** A payment whose block carries no time is never marked paid, and its ask stays taken until it is cleared after 30 days. The daily job checks at most three open asks per person, so one person's asks that can never be proven hold back their own later ones. In a long outage of our Solana provider the daily job can run past its time; account deletion runs first in it, so that is not the part cut off.
+12. **Only one allowance has held real money**: the owner's, on 14 and 15 December, a few dollars. Setup, a payment, a swap, Stop, Move home and the fee money's way back all did on mainnet what the app had said. Everything since has run on Swig's real program and on a copy of mainnet.
+13. **No person has reviewed any of it.** Every review so far was by AI: two Claude security reviews of each piece as it was built, and on 14 Dec 2026 a Codex review that traced every check but did not search for ways around them ([reviews/2026-12-14-codex](reviews/2026-12-14-codex/README.md)). The fixes since 15 December, some of them in the exits, the fee money, the AI's swaps and voice, had tests and no second reader at all. If you are a person reading this, you are the first.
 
 ## Running it
 
@@ -153,7 +163,7 @@ Please don't spend your time finding these. Do tell us if one is worse than we t
 corepack enable && pnpm install
 pnpm test                                      # everything, no network, no keys
 pnpm --filter @voxsol/allowance test:live      # the allowance tests against Swig's program on mainnet now
-pnpm smoke https://voxsol.app                  # the live site's headers and routes; reads only
+pnpm smoke https://voxsol.app --voice-on --ask-on   # the live site's headers and routes; reads only
 pnpm rehearse                                  # with read-only HELIUS_API_KEY and JUPITER_API_KEY set: sends, swaps
                                                # and the whole allowance on a copy of mainnet; signs nothing
 ```
