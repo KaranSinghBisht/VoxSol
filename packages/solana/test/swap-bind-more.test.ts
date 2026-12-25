@@ -4,6 +4,7 @@ import { createNoopSigner, type Address, type Instruction } from '@solana/kit';
 import { describe, expect, it } from 'vitest';
 import { checkInstructions } from '../src/check/index';
 import { decodeTransaction } from '../src/decode/index';
+import { associatedTokenAddress } from '../src/derive';
 import { simulationAnswer } from '../src/observe/index';
 import { JUPITER_GAS_SPONSOR, JUPITER_ORDER_ENGINE, TOKEN_2022_PROGRAM } from '../src/programs';
 import { verifySwapAuxiliary } from '../src/swap/bind-auxiliary';
@@ -21,6 +22,8 @@ import { NO_TABLES, addressOf, wireOf } from './helpers/transactions';
 const WALLET = addressOf(1);
 const MAKER = addressOf(70);
 const ATTACKER = addressOf(66);
+/** PayPal's dollar, a Token-2022 mint Jupiter's routes now and then pass through. */
+const PYUSD_MINT = '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo' as Address;
 
 const USDC_FOR_SOL: SwapApproval = {
   kind: 'swap',
@@ -173,6 +176,21 @@ describe('verifySwapAuxiliary: each shape refuses on its own', () => {
     expect(await auxiliaryReason(create(WALLET))).toBe('passes');
     expect(await auxiliaryReason(create(JUPITER_GAS_SPONSOR))).toBe('passes');
     expect(await auxiliaryReason(create(ATTACKER))).toBe('unexpected_movement');
+  });
+
+  it('refuses an account for a third token: as an odd route if the wallet’s own, else as money moving', async () => {
+    const ata = await associatedTokenAddress(WALLET, PYUSD_MINT, TOKEN_2022_PROGRAM);
+    const create = (owner: Address, payer: Address = WALLET) =>
+      getCreateAssociatedTokenIdempotentInstruction({
+        payer: createNoopSigner(payer),
+        ata,
+        owner,
+        mint: PYUSD_MINT,
+        tokenProgram: TOKEN_2022_PROGRAM,
+      });
+    expect(await auxiliaryReason(create(WALLET))).toBe('instruction_not_allowed');
+    expect(await auxiliaryReason(create(ATTACKER))).toBe('unexpected_movement');
+    expect(await auxiliaryReason(create(WALLET, ATTACKER))).toBe('unexpected_movement');
   });
 });
 

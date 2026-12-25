@@ -91,6 +91,29 @@ export function priorityFee(lamports: bigint): readonly Instruction[] {
   ];
 }
 
+const PYUSD = '2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo' as Address;
+const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' as Address;
+
+/**
+ * What Jupiter adds now and then when its route passes through PayPal's
+ * dollar (seen on 25 Dec 2026): the wallet pays to open itself an account for it.
+ */
+export async function opensThirdAccount(wallet: Address): Promise<Instruction> {
+  const account = await associatedTokenAddress(wallet, PYUSD, TOKEN_2022);
+  return {
+    programAddress: 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL' as Address,
+    accounts: [
+      { address: wallet, role: AccountRole.WRITABLE_SIGNER },
+      { address: account, role: AccountRole.WRITABLE },
+      { address: wallet, role: AccountRole.READONLY },
+      { address: PYUSD, role: AccountRole.READONLY },
+      { address: '11111111111111111111111111111111' as Address, role: AccountRole.READONLY },
+      { address: TOKEN_2022, role: AccountRole.READONLY },
+    ],
+    data: Uint8Array.from([1]),
+  };
+}
+
 export async function walletAccounts(wallet: Address, from: TokenSymbol, to: TokenSymbol) {
   const [source, destination] = await Promise.all([
     associatedTokenAddress(wallet, mintOf(from)),

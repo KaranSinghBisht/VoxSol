@@ -36,14 +36,18 @@ function checkTransfer(
 /**
  * CreateIdempotent only for the wallet's own account for the input or output
  * token, paid by the wallet or by Jupiter's gas sponsor, which the gasless
- * docs say "can pay the rent to create" a taker's output account.
+ * docs say "can pay the rent to create" a taker's output account. Now and
+ * then a route passes through a third token (PayPal's dollar, seen 25 Dec
+ * 2026) and opens the wallet an account for it, at the wallet's cost. That is
+ * refused too, but as an instruction no swap carries (`instruction_not_allowed`),
+ * not as money moving, so the server knows Jupiter's next route may do without.
  */
 function checkCreate(
   instruction: IdentifiedInstruction,
   approval: SwapApproval,
   accounts: SwapAccounts,
 ): Checked<null> {
-  const [payer] = addresses(instruction);
+  const [payer, , owner] = addresses(instruction);
   if (payer !== approval.wallet && payer !== JUPITER_GAS_SPONSOR) {
     return refuse('unexpected_movement');
   }
@@ -58,7 +62,8 @@ function checkCreate(
     ]);
   const ok =
     own(accounts.input, approval.input.token) || own(accounts.output, approval.output.token);
-  return ok ? passes(null) : refuse('unexpected_movement');
+  if (ok) return passes(null);
+  return refuse(owner === approval.wallet ? 'instruction_not_allowed' : 'unexpected_movement');
 }
 
 function checkOne(

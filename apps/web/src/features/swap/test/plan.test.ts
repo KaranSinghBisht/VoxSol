@@ -5,7 +5,15 @@ import { bytesAddress } from '@/features/send/test/chain-fixtures';
 import { SWAP_FEE_CEILING } from '../bounds';
 import { planSwap } from '../server/plan';
 import { MAX_ISSUED_PER_SWAP, requoteSwap } from '../server/requote';
-import { MINIMUM, priorityFee, PROMISED, QUOTED, swapWire, type SwapShape } from './swap-fixtures';
+import {
+  MINIMUM,
+  opensThirdAccount,
+  priorityFee,
+  PROMISED,
+  QUOTED,
+  swapWire,
+  type SwapShape,
+} from './swap-fixtures';
 import { makeSwapWorld, swapRequest, type SwapWorld } from './swap-world';
 
 describe('planSwap: a quote from Jupiter, checked and stored', () => {
@@ -85,6 +93,25 @@ describe('planSwap: an order the server’s check refuses', () => {
     if (!result.ok) throw new Error(result.body.error);
     expect(world.store.issued.get(result.value.proposalId)?.[0]?.orderRequestId).toBe('req-2');
     expect(reasons(world)).toEqual([reason]);
+  });
+
+  it('asks for another when the route opens an account for a third token', async () => {
+    const world = await makeSwapWorld();
+    const through = { extra: [await opensThirdAccount(world.wallet.address)] };
+    await nextOrders(world, through, {});
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    if (!result.ok) throw new Error(result.body.error);
+    expect(world.store.issued.get(result.value.proposalId)?.[0]?.orderRequestId).toBe('req-2');
+    expect(reasons(world)).toEqual(['instruction_not_allowed']);
+  });
+
+  it('never takes one that does, however often Jupiter offers it', async () => {
+    const world = await makeSwapWorld();
+    const through = { extra: [await opensThirdAccount(world.wallet.address)] };
+    await nextOrders(world, through, through);
+    const result = await planSwap(world.user, swapRequest(world), world.deps);
+    expect(result).toEqual({ ok: false, body: { error: 'order_unsupported' } });
+    expect(world.store.proposals.size).toBe(0);
   });
 
   it('asks for another when the first one’s simulation failed', async () => {

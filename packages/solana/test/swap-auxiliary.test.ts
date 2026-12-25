@@ -218,6 +218,6 @@ describe('the other instructions around a route', () => {
       owner: WALLET,
       mint: USDT_MINT,
     });
-    expect(await check(solIn, [create])).toBe('unexpected_movement');
+    expect(await check(solIn, [create])).toBe('instruction_not_allowed');
   });
 });
