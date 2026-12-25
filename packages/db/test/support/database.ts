@@ -7,6 +7,7 @@ import postgres from 'postgres';
 import { POOLER_SAFE_OPTIONS, type Db, type Tx } from '../../src/client.ts';
 import { loadMigrations } from '../../src/migrate/migrations.ts';
 import { migrate } from '../../src/migrate/runner.ts';
+import { snapshotOf } from './snapshot.ts';
 
 /**
  * A real Postgres (PGlite: Postgres compiled to WebAssembly) inside the test
@@ -46,9 +47,16 @@ async function createSupabaseRoles(owner: Db): Promise<void> {
   await owner`create role service_role nologin bypassrls`;
 }
 
-export async function startTestDatabase(options: TestDatabaseOptions = {}): Promise<TestDatabase> {
+/** A PGlite that the production driver can reach, over a Unix socket in a temporary folder. */
+interface Served {
+  readonly socketPath: string;
+  readonly connect: () => Db;
+  /** Closes the connections and the socket, and leaves PGlite running. */
+  readonly stop: () => Promise<void>;
+}
+
+async function serve(pglite: PGlite): Promise<Served> {
   const dir = mkdtempSync(join(tmpdir(), 'voxsol-db-'));
-  const pglite = await PGlite.create();
   const socketPath = join(dir, '.s.PGSQL.5432');
   const server = new PGLiteSocketServer({
     db: pglite,
@@ -70,13 +78,35 @@ export async function startTestDatabase(options: TestDatabaseOptions = {}): Prom
     clients.push(client);
     return client;
   };
+  const stop = async (): Promise<void> => {
+    await Promise.all(clients.map((client) => client.end({ timeout: 1 })));
+    await server.stop();
+    rmSync(dir, { recursive: true, force: true });
+  };
+  return { socketPath, connect, stop };
+}
+
+/** Creates a database from nothing, as Supabase and the migrate command would, and saves its folder. */
+async function build(migrated: boolean): Promise<Blob> {
+  const pglite = await PGlite.create();
+  const { connect, stop } = await serve(pglite);
   const owner = connect();
   await createSupabaseRoles(owner);
+  if (migrated) await migrate(owner, loadMigrations());
+  await stop();
+  await pglite.exec('checkpoint');
+  const folder = await pglite.dumpDataDir('none');
+  await pglite.close();
+  return folder;
+}
+
+export async function startTestDatabase(options: TestDatabaseOptions = {}): Promise<TestDatabase> {
   const migrated = options.migrate !== false;
-  if (migrated) {
-    await migrate(owner, loadMigrations());
-    await owner`set role voxsol_app`;
-  }
+  const loadDataDir = await snapshotOf(migrated ? 'migrated' : 'bare', () => build(migrated));
+  const pglite = await PGlite.create({ loadDataDir });
+  const { socketPath, connect, stop: stopServing } = await serve(pglite);
+  const owner = connect();
+  if (migrated) await owner`set role voxsol_app`;
   const asOwner = async <T>(work: (sql: Tx) => Promise<T>): Promise<T> => {
     const result = (await owner.begin(async (tx) => {
       await tx`set local role postgres`;
@@ -88,10 +118,8 @@ export async function startTestDatabase(options: TestDatabaseOptions = {}): Prom
     return result;
   };
   const stop = async (): Promise<void> => {
-    await Promise.all(clients.map((client) => client.end({ timeout: 1 })));
-    await server.stop();
+    await stopServing();
     await pglite.close();
-    rmSync(dir, { recursive: true, force: true });
   };
   return { app: connect(), owner, asOwner, connectApp: connect, socketPath, stop };
 }
