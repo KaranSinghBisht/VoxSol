@@ -11,7 +11,7 @@ import {
   lookAgain,
   type AlongsideResult,
 } from './page/again';
-import { finalPhase } from './page/final';
+import { finalPhase, refusedPhase } from './page/final';
 import { pageIsFramed } from './page/frame';
 import { blankModel, type PageModel, type Ready } from './page/model';
 import { PUBLIC_NODE, chooseRpc } from './rpc/choose';
@@ -71,8 +71,9 @@ function rowOf(config: string | undefined): AllowanceRow | null {
   return model.found.rows.find((row) => row.config === config) ?? null;
 }
 
-function contextFor(source: { chain: Chain; second: Chain | null; node: string }): PrepareContext {
-  return { chain: source.chain, second: source.second, node: source.node, now: clock() };
+function contextFor(source: Omit<PrepareContext, 'now'>): PrepareContext {
+  const { chain, second, node, origin } = source;
+  return { chain, second, node, origin, now: clock() };
 }
 
 async function onConnect(index: string | undefined): Promise<void> {
@@ -183,15 +184,9 @@ async function refreshPreview(ready: Ready): Promise<void> {
   const session = model.session;
   const row = rowOf(ready.config);
   if (session === null || row === null) return;
-  const context: PrepareContext = {
-    chain: ready.chain,
-    second: ready.second,
-    node: ready.node,
-    now: clock(),
-  };
   model = { ...model, phase: { kind: 'checking' } };
   draw();
-  const next = await prepareOne(ready.operation, row, session, context);
+  const next = await prepareOne(ready.operation, row, session, contextFor(ready));
   model = next.ok
     ? { ...model, phase: { kind: 'preview', ready: next.value } }
     : { ...model, phase: { kind: 'refused', code: next.code } };
@@ -210,7 +205,7 @@ async function signNow(ready: Ready, session: SessionAccount): Promise<void> {
   });
   if (mine !== generation) return;
   if (!sent.ok) {
-    model = { ...model, phase: { kind: 'refused', code: sent.code } };
+    model = { ...model, phase: refusedPhase(sent) };
     draw();
     return;
   }

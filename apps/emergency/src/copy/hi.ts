@@ -18,12 +18,16 @@ const REFUSALS: Record<string, string> = {
   simulation_unavailable: 'नोड इसे चला नहीं सका। कुछ हस्ताक्षर नहीं हुआ।',
   config_missing: 'नतीजे में allowance खाता नहीं था। कुछ हस्ताक्षर नहीं हुआ।',
   nothing_to_do: 'करने को कुछ नहीं है।',
-  chain_unavailable: 'नोड ने जवाब नहीं दिया। कुछ हस्ताक्षर नहीं हुआ।',
+  chain_unavailable: 'नोड ने जवाब नहीं दिया। किसी नई चीज़ पर हस्ताक्षर नहीं हुआ।',
   wallet_rejected: 'वॉलेट ने हस्ताक्षर नहीं किया। कुछ नहीं भेजा गया।',
+  wallet_unsure:
+    'वॉलेट ने गड़बड़ी बताई या हस्ताक्षर नहीं लौटाया, इसलिए यह पेज नहीं जानता कि वॉलेट ने इस पर हस्ताक्षर करके इसे भेजा या नहीं। हो सकता है यह पूरा हो गया हो, और हो सकता है न हुआ हो। वॉलेट की गतिविधि देखें। अगर दो मिनट बाद भी वहाँ कुछ न हो, तो इसका समय निकल चुका है: फिर से देखें, फिर एक बार और कोशिश करें। तब तक allowance को चालू मानें।',
+  maybe_sent:
+    'आपके वॉलेट ने इस पर हस्ताक्षर किया और इस पेज ने इसे भेजने की कोशिश की, पर नोड से साफ़ जवाब नहीं मिला। हो सकता है यह पूरा हो गया हो, और हो सकता है न हुआ हो। इसका हस्ताक्षर किसी Solana explorer में खोजें। अगर दो मिनट बाद भी वह वहाँ न मिले, तो इसका समय निकल चुका है और यह पूरा नहीं होगा: फिर से देखें, फिर एक बार और कोशिश करें। तब तक allowance को चालू मानें।',
   wallet_unsupported: 'यह वॉलेट Solana mainnet पर हस्ताक्षर नहीं कर सकता।',
   rpc_rejected: 'यह नोड पता इस्तेमाल नहीं हो सकता। https लिखें, और उसमें पासवर्ड न हो।',
   message_changed: 'हस्ताक्षरित लेन-देन वही नहीं है जिसकी जाँच हुई थी। उसे नहीं भेजा गया।',
-  unavailable: 'इस पर हस्ताक्षर नहीं हो सकता। कुछ नहीं भेजा गया।',
+  unavailable: 'इस पर हस्ताक्षर नहीं हो सकता। कुछ नया नहीं भेजा गया।',
   role_remains: 'जो भूमिका हटनी चाहिए थी, वह रह जाती। कुछ हस्ताक्षर नहीं हुआ।',
   role_removed: 'एक ऐसी भूमिका हटती जिसे इस काम ने नहीं कहा था। कुछ हस्ताक्षर नहीं हुआ।',
   role_changed: 'एक भूमिका बदलती जिसे यह काम नहीं बदलता। कुछ हस्ताक्षर नहीं हुआ।',
@@ -99,6 +103,7 @@ function stopWords(words: StopWords): string {
 
 function homeMoney(words: HomeWords): string {
   const parts = words.tokens.map((token) => `${token.amount} ${token.name}`);
+  if (words.wrappedSol !== null) parts.push(`wrapped SOL से ${words.wrappedSol} SOL`);
   if (words.sol !== null) parts.push(`${words.sol} SOL`);
   if (parts.length === 0) return 'गिना हुआ पैसा नहीं हिलता।';
   return `यह ${list(parts)} इस वॉलेट में लाता है।`;
@@ -116,7 +121,7 @@ function homeWords(words: HomeWords): string {
 
 function following(operation: Operation, signature: string): string {
   const what = operation === 'stop' ? 'रोक' : 'पैसा घर लाना';
-  return `${what} भेज दिया गया है। हस्ताक्षर ${signature}। यह अभी अंतिम नहीं है, इसलिए allowance को अभी चालू माना जा रहा है।`;
+  return `${what} भेज दिया गया है। हस्ताक्षर ${signature}। इस पेज ने इसे अभी अंतिम होते नहीं देखा, इसलिए allowance को अभी चालू माना जा रहा है।`;
 }
 
 function settled(operation: Operation, verdict: Settled, signature: string, node: string): string {
@@ -125,13 +130,17 @@ function settled(operation: Operation, verdict: Settled, signature: string, node
     return `यह ${what} ${node} पर अंतिम है। हस्ताक्षर ${signature}। नीचे वही है जो नोड अब बताता है।`;
   }
   if (verdict === 'failed') {
-    return `यह ${what} लग गया और असफल रहा। हस्ताक्षर ${signature}। allowance अभी चालू है।`;
+    return `यह ${what} लग गया और असफल रहा। हस्ताक्षर ${signature}। इससे allowance में कुछ नहीं बदला, इसलिए allowance को चालू मानें।`;
   }
   return `नोड को हस्ताक्षर ${signature} नहीं मिला, और यह blockhash अब नई प्रति नहीं बैठा सकता। यह लग चुका हो सकता है। वॉलेट जाँचें, फिर allowance फिर से देखें। जब तक खाता बदलाव न दिखाए, allowance को चालू माना जाता है।`;
 }
 
+function maybeSent(signature: string): string {
+  return `${REFUSALS['maybe_sent'] ?? ''} हस्ताक्षर ${signature}।`;
+}
+
 function finalAlone(origin: string, signature: string): string {
-  return `यह केवल ${origin} पर अंतिम है। PublicNode इसकी पुष्टि नहीं कर सका। हस्ताक्षर ${signature}। कृपया आप allowance को चालू मानें।`;
+  return `यह केवल ${origin} पर अंतिम है। दूसरी जाँच इसकी पुष्टि नहीं कर सकी। हस्ताक्षर ${signature}। कृपया आप allowance को चालू मानें।`;
 }
 
 export const hi: Copy = {
@@ -148,7 +157,8 @@ export const hi: Copy = {
   lookAgain: 'फिर से देखें',
   language: 'English',
   checking: 'जाँच हो रही है। अभी कुछ हस्ताक्षर नहीं हुआ।',
-  signing: 'आपका वॉलेट हस्ताक्षर माँग रहा है।',
+  signing:
+    'आपका वॉलेट हस्ताक्षर माँग रहा है। आपकी मंज़ूरी के बाद इसे भेजा जाता है। अगर मंज़ूरी के दो मिनट बाद भी यही लिखा रहे, तो फिर से कोशिश करने से पहले वॉलेट की गतिविधि देखें।',
   none: (node) => `${node} पर इस वॉलेट की कोई allowance नहीं मिली जिसमें भूमिका या पैसा हो।`,
   solo: (origin) => `PublicNode इसकी पुष्टि नहीं कर सका। कृपया आप जो देख रहे हैं उसे केवल ${origin} से मानें।`,
   framed: 'यह पेज किसी और पेज के अंदर खुला है। कृपया आप इसे सीधे खोलें।',
@@ -169,9 +179,10 @@ export const hi: Copy = {
   stopWords,
   homeWords,
   refusal: (code) =>
-    REFUSALS[code] ?? REFUSALS['unavailable'] ?? 'इस पर हस्ताक्षर नहीं हो सकता। कुछ नहीं भेजा गया।',
+    REFUSALS[code] ?? REFUSALS['unavailable'] ?? 'इस पर हस्ताक्षर नहीं हो सकता। कुछ नया नहीं भेजा गया।',
   following,
   settled,
+  maybeSent,
   finalAlone,
   contactLine: (contact: NamedPay) =>
     `यह ${contact.to} को अभी ${contact.amount} ${contact.name} तक दे सकता है।`,

@@ -78,6 +78,9 @@ function refusedText(
   if (phase.code === 'unconfirmed' && phase.node !== undefined && phase.signature !== undefined) {
     return copy.finalAlone(phase.node, phase.signature);
   }
+  if (phase.code === 'maybe_sent' && phase.signature !== undefined) {
+    return copy.maybeSent(phase.signature);
+  }
   return copy.refusal(phase.code);
 }
 

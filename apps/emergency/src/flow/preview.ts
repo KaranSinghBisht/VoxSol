@@ -55,6 +55,15 @@ function opened(
   });
 }
 
+function unwrapped(
+  effects: readonly PlannedEffect[],
+  before: ReadonlyMap<Address, RawAccount | null>,
+): string | null {
+  const unwrap = effects.find((effect) => effect.kind === 'unwrap_sol');
+  if (unwrap === undefined) return null;
+  return formatAmount(before.get(unwrap.account)?.lamports ?? 0n, 9);
+}
+
 export function homePreview(
   effects: readonly PlannedEffect[],
   fee: bigint,
@@ -67,6 +76,7 @@ export function homePreview(
     feeSol: formatAmount(fee, 9),
     tokens: moved(effects),
     sol: sol === undefined ? null : formatAmount(sol.lamports, 9),
+    wrappedSol: unwrapped(effects, before),
     opens: opened(effects, before, tokenRent),
     stays: staysOf(effects),
     claimerBlocked,

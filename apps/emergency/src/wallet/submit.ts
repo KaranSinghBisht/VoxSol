@@ -11,6 +11,14 @@ import type { SessionAccount } from './session';
 
 const MAINNET = 'solana:mainnet';
 
+/** A person who refuses in the wallet: the injected-wallet code, and the wallet standard's own. */
+const REFUSED_IN_WALLET: ReadonlySet<unknown> = new Set([4001, 4001000]);
+
+/** `signature` is there when the wallet signed and nobody can say yet whether it was sent. */
+export type Submitted =
+  | { readonly ok: true; readonly value: string }
+  | { readonly ok: false; readonly code: string; readonly signature?: string };
+
 export interface SubmitInput {
   readonly session: SessionAccount;
   readonly compiled: Compiled;
@@ -43,7 +51,7 @@ function signatureText(bytes: Uint8Array): string | null {
  * wallet offers it. Otherwise the page checks the signed message against the
  * checked one and broadcasts that transaction itself.
  */
-export async function submitTransaction(input: SubmitInput): Promise<Check<string>> {
+export async function submitTransaction(input: SubmitInput): Promise<Submitted> {
   const sent = await signAndSend(input);
   if (sent !== 'unsupported') return sent;
   return signThenSend(input);
@@ -61,21 +69,25 @@ async function signAndSend(input: SubmitInput): Promise<Check<string> | 'unsuppo
       options: { skipPreflight: true },
     });
     return signatureFrom(result);
-  } catch {
-    return fail('wallet_rejected');
+  } catch (error) {
+    return fail(refusedByPerson(error) ? 'wallet_rejected' : 'wallet_unsure');
   }
 }
 
-function signatureFrom(result: unknown): Check<string> {
-  if (!isList(result)) return fail('wallet_rejected');
-  const first = result[0];
-  if (!isRecord(first) || !(first['signature'] instanceof Uint8Array))
-    return fail('wallet_rejected');
-  const text = signatureText(first['signature']);
-  return text === null ? fail('wallet_rejected') : pass(text);
+/** Any other error may come after the wallet signed and sent, so it is not a refusal. */
+function refusedByPerson(error: unknown): boolean {
+  return isRecord(error) && REFUSED_IN_WALLET.has(error['code']);
 }
 
-async function signThenSend(input: SubmitInput): Promise<Check<string>> {
+function signatureFrom(result: unknown): Check<string> {
+  if (!isList(result)) return fail('wallet_unsure');
+  const first = result[0];
+  if (!isRecord(first) || !(first['signature'] instanceof Uint8Array)) return fail('wallet_unsure');
+  const text = signatureText(first['signature']);
+  return text === null ? fail('wallet_unsure') : pass(text);
+}
+
+async function signThenSend(input: SubmitInput): Promise<Submitted> {
   const signed = await signOnly(input);
   if (!signed.ok) return signed;
   const wire = getBase64Decoder().decode(signed.value);
@@ -87,11 +99,13 @@ async function signThenSend(input: SubmitInput): Promise<Check<string>> {
   if (signer === undefined || signer.address !== input.session.address || !signer.signed) {
     return fail('message_changed');
   }
-  const reported = await input.send(wire);
-  if (reported === null) return fail('chain_unavailable');
   const first = leadingSignature(signed.value);
-  if (first === null || signatureText(first) !== reported) return fail('chain_unavailable');
-  return pass(reported);
+  const signature = first === null ? null : signatureText(first);
+  if (signature === null) return fail('message_changed');
+  const reported = await input.send(wire);
+  // It is signed and has left this page. No answer is not proof that it did not land.
+  if (reported !== signature) return { ok: false, code: 'maybe_sent', signature };
+  return pass(signature);
 }
 
 /** A one-signature transaction starts with a compact count of 1, then 64 bytes. */

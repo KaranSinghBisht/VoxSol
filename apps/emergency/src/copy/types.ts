@@ -14,6 +14,8 @@ export interface HomeWords {
   readonly feeSol: string;
   readonly tokens: readonly NamedAmount[];
   readonly sol: string | null;
+  /** All the SOL in the wrapped SOL account, its rent included. It arrives as plain SOL. */
+  readonly wrappedSol: string | null;
   readonly opens: readonly NamedAmount[];
   readonly stays: readonly string[];
   readonly claimerBlocked: boolean;
@@ -52,6 +54,7 @@ export interface Copy {
   refusal(code: string): string;
   following(operation: Operation, signature: string): string;
   settled(operation: Operation, verdict: Settled, signature: string, node: string): string;
+  maybeSent(signature: string): string;
   finalAlone(origin: string, signature: string): string;
   contactLine(contact: NamedPay): string;
 }

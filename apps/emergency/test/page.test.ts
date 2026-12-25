@@ -182,12 +182,12 @@ describe('the page frame, language, and wallet list', () => {
     const signature = 'sig';
     const phase = finalPhase(
       { ok: false, code: 'unconfirmed' },
-      { operation: 'stop', node },
+      { operation: 'stop', origin: node },
       signature,
     );
     expect(phase).toEqual({ kind: 'refused', code: 'unconfirmed', signature, node });
     const line =
-      'Final on https://rpc.example alone. PublicNode could not confirm it. Signature sig. Treat the allowance as on.';
+      'Final on https://rpc.example alone. A second check could not confirm it. Signature sig. Treat the allowance as on.';
     expect(statusText({ ...blankModel(), phase })).toBe(line);
     expect(en.finalAlone(node, signature)).toBe(line);
     expect(hi.finalAlone(node, signature)).toContain(node);
@@ -198,7 +198,9 @@ describe('the page frame, language, and wallet list', () => {
     const plain = { ...blankModel(), phase: { kind: 'refused' as const, code: 'unconfirmed' } };
     expect(statusText(plain)).toBe(en.refusal('unconfirmed'));
     expect(statusText(plain)).not.toContain(signature);
-    expect(finalPhase({ ok: true, value: null }, { operation: 'home', node }, signature)).toEqual({
+    expect(
+      finalPhase({ ok: true, value: null }, { operation: 'home', origin: node }, signature),
+    ).toEqual({
       kind: 'settled',
       operation: 'home',
       signature,

@@ -20,6 +20,8 @@ export interface PrepareContext {
   readonly chain: Chain;
   readonly second: Chain | null;
   readonly node: string;
+  /** The chosen node by itself. `node` also names PublicNode when it was asked. */
+  readonly origin: string;
   readonly now: number;
 }
 
@@ -29,6 +31,8 @@ interface ReadyBase {
   readonly chain: Chain;
   readonly second: Chain | null;
   readonly node: string;
+  /** The chosen node by itself. `node` also names PublicNode when it was asked. */
+  readonly origin: string;
   readonly preparedAt: number;
 }
 
@@ -59,6 +63,7 @@ function readyBase(compiled: Compiled, row: AllowanceRow, context: PrepareContex
     chain: context.chain,
     second: context.second,
     node: context.node,
+    origin: context.origin,
     preparedAt: context.now,
   };
 }

@@ -86,6 +86,11 @@ button.primary {
   padding-left: 0.7rem;
 }
 
+/* A signature is one 88-letter word, and the person has to be able to read all of it. */
+.status p {
+  overflow-wrap: anywhere;
+}
+
 code {
   font-family: ui-monospace, monospace;
   font-size: 0.9em;

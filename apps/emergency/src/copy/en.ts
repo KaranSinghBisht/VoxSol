@@ -22,12 +22,16 @@ const REFUSALS: Record<string, string> = {
   simulation_unavailable: 'The node could not run this. Nothing was signed.',
   config_missing: 'The allowance account was not in the result. Nothing was signed.',
   nothing_to_do: 'There is nothing to do.',
-  chain_unavailable: 'The node did not answer. Nothing was signed.',
+  chain_unavailable: 'The node did not answer. Nothing new was signed.',
   wallet_rejected: 'The wallet did not sign. Nothing was sent.',
+  wallet_unsure:
+    "The wallet gave an error or no signature, so this page does not know whether it signed and sent this. It may or may not have gone through. Look at the wallet's activity. If nothing is there after two minutes, it has expired: look again, then try once more. Until then, treat the allowance as on.",
+  maybe_sent:
+    'Your wallet signed this and this page tried to send it, but the node gave no clear answer. It may or may not have gone through. Look the signature up in a Solana explorer. If it is not there after two minutes, it has expired and will not go through: look again, then try once more. Until then, treat the allowance as on.',
   wallet_unsupported: 'This wallet cannot sign on Solana mainnet.',
   rpc_rejected: 'That node address cannot be used. Use https, with no password in it.',
   message_changed: 'The signed transaction is not the one that was checked. It was not sent.',
-  unavailable: 'This cannot be signed. Nothing was sent.',
+  unavailable: 'This cannot be signed. Nothing new was sent.',
   role_remains: 'A role that should be removed would still be there. Nothing was signed.',
   role_removed: 'A role would be removed that this action did not name. Nothing was signed.',
   role_changed: 'A role would change that this action does not change. Nothing was signed.',
@@ -104,6 +108,7 @@ function stopWords(words: StopWords): string {
 
 function homeMoney(words: HomeWords): string {
   const parts = words.tokens.map((token) => `${token.amount} ${token.name}`);
+  if (words.wrappedSol !== null) parts.push(`${words.wrappedSol} SOL from wrapped SOL`);
   if (words.sol !== null) parts.push(`${words.sol} SOL`);
   if (parts.length === 0) return 'No listed money moves.';
   return `This brings ${list(parts)} to this wallet.`;
@@ -121,7 +126,7 @@ function homeWords(words: HomeWords): string {
 
 function following(operation: Operation, signature: string): string {
   const what = operation === 'stop' ? 'stop' : 'move home';
-  return `Sent the ${what}. Signature ${signature}. It is not final, so the allowance is still treated as on.`;
+  return `Sent the ${what}. Signature ${signature}. This page has not seen it become final, so the allowance is still treated as on.`;
 }
 
 function settled(operation: Operation, verdict: Settled, signature: string, node: string): string {
@@ -130,13 +135,17 @@ function settled(operation: Operation, verdict: Settled, signature: string, node
     return `This ${what} is final on ${node}. Signature ${signature}. Below is what the node says now.`;
   }
   if (verdict === 'failed') {
-    return `This ${what} landed and failed. Signature ${signature}. The allowance is still on.`;
+    return `This ${what} landed and failed. Signature ${signature}. It changed nothing in the allowance, so treat the allowance as on.`;
   }
   return `The node has not seen signature ${signature}, and this blockhash can no longer land a new copy. It may still have landed. Check the wallet, then look again. Until the account shows the change, treat the allowance as on.`;
 }
 
+function maybeSent(signature: string): string {
+  return `${REFUSALS['maybe_sent'] ?? ''} Signature ${signature}.`;
+}
+
 function finalAlone(origin: string, signature: string): string {
-  return `Final on ${origin} alone. PublicNode could not confirm it. Signature ${signature}. Treat the allowance as on.`;
+  return `Final on ${origin} alone. A second check could not confirm it. Signature ${signature}. Treat the allowance as on.`;
 }
 
 export const en: Copy = {
@@ -154,7 +163,8 @@ export const en: Copy = {
   lookAgain: 'Look again',
   language: 'हिंदी',
   checking: 'Checking. Nothing is signed yet.',
-  signing: 'Your wallet is asking for a signature.',
+  signing:
+    "Your wallet is asking for a signature. Once you approve, it is sent. If this stays here for two minutes after you approve, look at the wallet's activity before you try again.",
   none: (node) => `No allowance with roles or money was found for this wallet on ${node}.`,
   solo: (origin) => `PublicNode could not confirm this; what you see comes from ${origin} alone.`,
   framed: 'This page is inside another page. Open it directly.',
@@ -176,9 +186,10 @@ export const en: Copy = {
   stopWords,
   homeWords,
   refusal: (code) =>
-    REFUSALS[code] ?? REFUSALS['unavailable'] ?? 'This cannot be signed. Nothing was sent.',
+    REFUSALS[code] ?? REFUSALS['unavailable'] ?? 'This cannot be signed. Nothing new was sent.',
   following,
   settled,
+  maybeSent,
   finalAlone,
   contactLine: (contact: NamedPay) =>
     `It may pay ${contact.to} up to ${contact.amount} ${contact.name} now.`,
