@@ -1,7 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseCommand } from '../src/parser/parse-command';
 import { nearName } from '../src/names/near-name';
 import { soundsLike } from '../src/names/sounds-like';
+
+// The real functions, with their calls counted: how much work a name takes is
+// the same on any machine, and how long it takes is not.
+vi.mock('../src/names/sounds-like', { spy: true });
+vi.mock('../src/parser/parse-command', { spy: true });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
 
 /** Names as Hindi writes them, each with the ways people save them in English letters. */
 const SAME: readonly (readonly [string, string])[] = [
@@ -133,10 +142,18 @@ describe('names that sound the same', () => {
     expect(soundsLike('ॐ', 'Om')).toBe(false);
   });
 
-  it('takes no longer for a name made to be slow', () => {
-    const started = performance.now();
-    expect(soundsLike('म'.repeat(64), `${'m'.repeat(63)}x`)).toBe(false);
-    expect(performance.now() - started).toBeLessThan(200);
+  it('takes no more steps for a name made to be slow', () => {
+    // Trying each way to spell each letter in turn would double the work with
+    // every letter. Followed side by side, it grows with the square at most.
+    const tries = vi.spyOn(String.prototype, 'startsWith');
+    const stepsFor = (letters: number): number => {
+      tries.mockClear();
+      expect(soundsLike('म'.repeat(letters), `${'m'.repeat(letters - 1)}x`)).toBe(false);
+      return tries.mock.calls.length;
+    };
+    const [short, long] = [stepsFor(8), stepsFor(16)];
+    expect(short).toBeGreaterThan(0);
+    expect(long).toBeLessThanOrEqual(short * 5);
   });
 });
 
@@ -204,13 +221,16 @@ describe('the contact a command seems to name', () => {
     }
   });
 
-  it('stays quick for a long command and a full contact book', () => {
+  it('compares each place with each contact once, and reads the command again for none', () => {
     const book = Array.from(
       { length: 200 },
       (_, at) => `Mummy ${String.fromCharCode(97 + (at % 26))}${String(at)}`,
     );
-    const started = performance.now();
+    vi.mocked(soundsLike).mockClear();
+    vi.mocked(parseCommand).mockClear();
     expect(nearName('मम्मी को '.repeat(50), book)).toBeNull();
-    expect(performance.now() - started).toBeLessThan(1_000);
+    // 100 words hold 100 + 99 + 98 + 97 runs of one to four.
+    expect(soundsLike).toHaveBeenCalledTimes(394 * book.length);
+    expect(parseCommand).not.toHaveBeenCalled();
   });
 });

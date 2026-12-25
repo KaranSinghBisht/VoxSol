@@ -1,0 +1,37 @@
+name: Set up the workspace
+description: Node, pnpm and the installed dependencies, as every CI job needs them. Check out first.
+
+runs:
+  using: composite
+  steps:
+    # Actions are pinned to commit SHAs; the comment names the release.
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .nvmrc
+        package-manager-cache: false
+
+    # The corepack bundled with Node 22 looks for bin/pnpm.cjs, which
+    # pnpm 12 no longer ships (it has bin/pnpm.mjs). Corepack 0.34.7
+    # reads the package's bin field and matches local development.
+    - name: Enable pnpm through corepack
+      shell: bash
+      run: |
+        npm install --global corepack@0.34.7
+        corepack enable
+        pnpm --version
+
+    - name: Find the pnpm store
+      id: pnpm-store
+      shell: bash
+      run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache the pnpm store
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.pnpm-store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-${{ runner.os }}-
+
+    - name: Install
+      shell: bash
+      run: pnpm install --frozen-lockfile
