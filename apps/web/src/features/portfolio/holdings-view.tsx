@@ -2,21 +2,12 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState, type CSSProperties } from 'react';
-import { AllowanceIcon } from '@/ui/icons';
 import { TEXT_BUTTON } from '@/ui/styles';
-import { TokenLogo } from '@/ui/token-logo';
-import { VoiceLine } from '@/ui/voice-line';
 import { formatMoney, formatMoneyParts, type CurrencyCode } from './currencies';
-import {
-  describeChange,
-  formatReadTime,
-  formatTokenAmount,
-  wideEms,
-  type ChangeDirection,
-} from './display';
-import type { AllowanceHoldings, Holdings, TokenHolding } from './holdings';
+import { describeChange, formatReadTime, wideEms, type ChangeDirection } from './display';
+import type { Holdings } from './holdings';
 import type { PortfolioProblem } from './portfolio-view';
-import { TOKENS } from './tokens';
+import { holdsNothing } from './token-list';
 
 /** A sign before the words, for a reader who scans rather than reads. Screen readers skip it. */
 const CHANGE_SIGNS: Record<Exclude<ChangeDirection, 'flat'>, string> = { up: '▲', down: '▼' };
@@ -28,11 +19,6 @@ interface HoldingsViewProps {
   /** Why the latest refresh failed, while these holdings from before stay on screen. */
   readonly problem: PortfolioProblem | null;
   readonly onRefresh: () => void;
-}
-
-/** Nothing in the wallet and no allowance. One that couldn't be read may hold something. */
-function holdsNothing({ tokens, allowance }: Holdings): boolean {
-  return allowance.state === 'none' && tokens.every((token) => token.amount === '0');
 }
 
 /** The total, the 24-hour change, and when it was last updated. */
@@ -49,8 +35,7 @@ export function HoldingsView({
   return (
     <>
       <TotalValue holdings={holdings} empty={empty} />
-      {empty && <p className="text-lg">{t('empty')}</p>}
-      <VoiceLine />
+      {empty && <p className="max-w-[40ch] text-lg leading-relaxed lg:text-xl">{t('empty')}</p>}
       <RefreshRow
         updatedAt={updatedAt}
         refreshing={refreshing}
@@ -58,20 +43,6 @@ export function HoldingsView({
         onRefresh={onRefresh}
       />
     </>
-  );
-}
-
-/** A row per token, then the AI allowance's, so the rows add up to the total. Nothing when nothing is held. */
-export function TokenList({ holdings }: { readonly holdings: Holdings }) {
-  if (holdsNothing(holdings)) return null;
-  const { tokens, allowance, currency } = holdings;
-  return (
-    <ul className="flex flex-col divide-y divide-border">
-      {tokens.map((token) => (
-        <TokenRow key={token.symbol} token={token} currency={currency} />
-      ))}
-      {allowance.state === 'held' && <AllowanceRow allowance={allowance} currency={currency} />}
-    </ul>
   );
 }
 
@@ -85,12 +56,12 @@ function TotalValue({ holdings, empty }: { readonly holdings: Holdings; readonly
   const { total, currency, change24hPct, partial, pricesUnavailable, allowance } = holdings;
 
   return (
-    <div className="@container flex flex-col gap-1">
+    <div className="@container flex flex-col gap-2">
       <p className="text-sm text-muted-foreground">
         {t('total')}, {t(allowance.state === 'held' ? 'scopeWithAllowance' : 'scope')}
       </p>
       {total === null ? (
-        <p className="text-3xl font-bold">{t('priceUnavailable')}</p>
+        <p className="wide text-3xl lg:text-5xl">{t('priceUnavailable')}</p>
       ) : (
         <BigMoney value={total} currency={currency} />
       )}
@@ -121,7 +92,7 @@ function BigMoney({
   const ems = wideEms(whole) + wideEms(fraction) * FRACTION_SIZE;
   return (
     <p
-      className="wide text-[length:min(3.75rem,calc(100cqw/var(--ems)))] leading-[1.1] whitespace-nowrap"
+      className="wide text-[length:min(8.4rem,calc(100cqw/var(--ems)))] leading-[1.1] tracking-[-0.03em] [&_span]:leading-[1.1] whitespace-nowrap [&:lang(hi)]:tracking-normal"
       style={{ '--ems': ems } as CSSProperties}
     >
       <span className="sr-only">{formatMoney(value, currency, locale)}</span>
@@ -148,84 +119,10 @@ function ChangeLine({ changePct }: { readonly changePct: number | null }) {
       : t(direction === 'up' ? 'changeUp' : 'changeDown', { percent });
 
   return (
-    <p className="font-medium">
+    <p className="text-lg font-medium">
       {direction !== 'flat' && <span aria-hidden="true">{CHANGE_SIGNS[direction]} </span>}
       {words}
     </p>
-  );
-}
-
-function TokenRow({
-  token,
-  currency,
-}: {
-  readonly token: TokenHolding;
-  readonly currency: CurrencyCode;
-}) {
-  const t = useTranslations('Portfolio');
-  const locale = useLocale();
-
-  return (
-    <li className="flex items-center justify-between gap-3 py-4">
-      <div className="flex min-w-0 items-center gap-3">
-        <TokenLogo symbol={token.symbol} />
-        <div className="flex flex-col">
-          <span className="wide text-base">{token.symbol}</span>
-          <span className="text-sm text-muted-foreground">{TOKENS[token.symbol].name}</span>
-        </div>
-      </div>
-      <div className="flex min-w-0 flex-col items-end text-right">
-        <span className="text-lg font-semibold tabular-nums">
-          {token.value === null
-            ? t('priceUnavailable')
-            : formatMoney(token.value, currency, locale)}
-        </span>
-        <span className="text-sm break-all text-muted-foreground tabular-nums">
-          {formatTokenAmount(token.amount, token.symbol, locale)} {token.symbol}
-        </span>
-      </div>
-    </li>
-  );
-}
-
-/** What the AI allowance holds: its value in all, and the exact amount of each token. */
-function AllowanceRow({
-  allowance,
-  currency,
-}: {
-  readonly allowance: Extract<AllowanceHoldings, { readonly state: 'held' }>;
-  readonly currency: CurrencyCode;
-}) {
-  const t = useTranslations('Portfolio');
-  const locale = useLocale();
-
-  return (
-    <li className="flex items-start justify-between gap-3 py-4">
-      <div className="flex min-w-0 items-center gap-3">
-        <span
-          aria-hidden="true"
-          className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
-        >
-          <AllowanceIcon />
-        </span>
-        <div className="flex flex-col">
-          <span className="wide text-base">{t('allowance')}</span>
-          <span className="text-sm text-muted-foreground">{t('allowanceApart')}</span>
-        </div>
-      </div>
-      <div className="flex min-w-0 flex-col items-end text-right">
-        <span className="text-lg font-semibold tabular-nums">
-          {allowance.value === null
-            ? t('priceUnavailable')
-            : formatMoney(allowance.value, currency, locale)}
-        </span>
-        {allowance.tokens.map(({ symbol, amount }) => (
-          <span key={symbol} className="text-sm break-all text-muted-foreground tabular-nums">
-            {formatTokenAmount(amount, symbol, locale)} {symbol}
-          </span>
-        ))}
-      </div>
-    </li>
   );
 }
 

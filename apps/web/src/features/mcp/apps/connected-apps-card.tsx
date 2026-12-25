@@ -38,7 +38,7 @@ export function ConnectedAppsCard() {
   if (!showsCard(view, pause)) return null;
   return (
     <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="wide text-xl leading-snug">
+      <h2 id={titleId} className="wide text-2xl leading-snug">
         {t('title')}
       </h2>
       {pause !== null && inbox !== null && (

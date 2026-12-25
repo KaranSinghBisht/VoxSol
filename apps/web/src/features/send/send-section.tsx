@@ -17,7 +17,7 @@ import { AllowanceOffer } from '@/features/allowance/spend/offer-slot';
 import { payOffer, sendRequestId } from '@/features/allowance/spend/offer-fill';
 import type { OfferStatus } from '@/features/allowance/spend/offer-props';
 import type { CommandHandoff } from '@/features/voice/command-handoff';
-import { CARD } from '@/ui/styles';
+import { PageSection } from '@/ui/page-section';
 import type { SendChoice } from './approval';
 import { CommandBox } from './command-box';
 import { readCommand, type PayableContact } from './command';
@@ -332,11 +332,7 @@ export function SendSection({
   const signer = useSigner();
   const wallet = signer.wallet;
   return (
-    <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="wide text-xl leading-snug">
-        {t('title')}
-      </h2>
-      <p className="text-muted-foreground">{t('intro')}</p>
+    <PageSection titleId={titleId} title={t('title')} intro={t('intro')}>
       {signer.status === 'unsupported' ? (
         <p role="alert">{t('cannotVerify')}</p>
       ) : (
@@ -351,6 +347,6 @@ export function SendSection({
           />
         )
       )}
-    </section>
+    </PageSection>
   );
 }

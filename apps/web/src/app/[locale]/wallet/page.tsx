@@ -6,11 +6,11 @@ import { pageUrlOf } from '@/features/auth/page-url';
 import { readPrivyPublicEnv } from '@/features/auth/public-env';
 import { COUNTRY_HEADER, REGION_HEADER, regionDecision } from '@/features/onboarding/served-region';
 import { readSolanaRpcUrls } from '@/features/chain/endpoints';
-import { HomeLink } from '@/features/home/home-link';
-import { LandingPicture } from '@/features/home/landing-picture';
+import { WalletHeader } from '@/features/home/wallet-header';
 import { WalletHero } from '@/features/home/wallet-hero';
+import { WalletPicture } from '@/features/home/wallet-picture';
 import { LegalFooter } from '@/features/legal/legal-footer';
-import { LanguageSwitch } from '@/i18n/language-switch';
+import { PAGE_WIDTH } from '@/ui/styles';
 
 /** The wallet: "Sign in" for someone who hasn't, and the account for someone who has. */
 export default async function WalletPage() {
@@ -34,10 +34,12 @@ export default async function WalletPage() {
   const rpcUrls = readSolanaRpcUrls(process.env);
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="flex min-h-dvh flex-col overflow-x-clip">
       <WalletHeader />
       {/* Bottom room for the phone's section bar, only while it shows. */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-5 pt-6 pb-6 has-[[data-section-bar]]:pb-28 lg:px-8 lg:pt-10 lg:has-[[data-section-bar]]:pb-6">
+      <main
+        className={`${PAGE_WIDTH} flex flex-1 flex-col gap-8 pt-8 pb-6 has-[[data-section-bar]]:pb-28 lg:has-[[data-section-bar]]:pb-6`}
+      >
         {/*
          * Signed out: "Sign in" on a black panel. Signed in: the sections and
          * the home cards. A screen tall, so the legal lines start under the
@@ -52,26 +54,12 @@ export default async function WalletPage() {
               inApp={inApp}
               regionAllowed={regionAllowed}
               hero={<WalletHero />}
-              signedOutContent={<LandingPicture />}
+              signedOutContent={<WalletPicture />}
             />
           )}
         </div>
         <LegalFooter />
       </main>
     </div>
-  );
-}
-
-/** The name, back to the landing page, and the language. */
-function WalletHeader() {
-  return (
-    <header className="border-b border-border">
-      <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:px-8">
-        <h1>
-          <HomeLink />
-        </h1>
-        <LanguageSwitch />
-      </div>
-    </header>
   );
 }

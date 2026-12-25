@@ -16,24 +16,25 @@ const ICONS: Readonly<Record<Section, ComponentType>> = {
   voice: VoiceIcon,
 };
 
-/** A phone's bottom bar: icon over word. A wide screen's sidebar: icon beside word. */
+/** A phone's bottom bar: icon over word. A wide screen's row: icon beside word, the chosen one underlined. */
 const TAB = [
-  'group flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 text-xs font-medium text-[#9ba39f]',
-  'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:text-[#f1f2f1]',
-  'lg:min-h-12 lg:flex-none lg:flex-row lg:justify-start lg:gap-3 lg:rounded-md lg:px-3 lg:text-base lg:text-muted-foreground lg:hover:bg-muted',
-  'lg:aria-pressed:bg-primary lg:aria-pressed:text-primary-foreground',
+  'group relative flex min-h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 text-xs font-medium text-muted-foreground',
+  'transition-colors hover:text-foreground aria-pressed:text-foreground',
+  'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+  'lg:min-h-14 lg:flex-none lg:flex-row lg:gap-2.5 lg:px-4 lg:text-base lg:first:-ms-4',
+  "lg:after:absolute lg:after:inset-x-4 lg:after:bottom-0 lg:after:h-0.5 lg:after:bg-foreground lg:after:opacity-0 lg:after:content-[''] lg:aria-pressed:after:opacity-100",
 ].join(' ');
 
-/** On a phone the chosen section's icon sits on a light square; on a wide screen the whole row is dark. */
+/** On a phone the chosen section's icon sits on a light square. */
 const ICON = [
-  'flex size-9 items-center justify-center rounded-md group-aria-pressed:bg-[#f1f2f1] group-aria-pressed:text-[#0d0e0e]',
-  'lg:size-auto lg:group-aria-pressed:bg-transparent lg:group-aria-pressed:text-current',
+  'flex size-9 items-center justify-center rounded-md group-aria-pressed:bg-primary group-aria-pressed:text-primary-foreground',
+  'lg:size-auto lg:group-aria-pressed:bg-transparent lg:group-aria-pressed:text-current lg:[&_svg]:size-5',
 ].join(' ');
 
-/** A black bar along the bottom of a phone's screen; a sidebar that stays in view on a wide one. */
+/** Black: along the bottom of a phone's screen, and across the top of a wide one, where it stays in view. */
 const BAR = [
-  'fixed inset-x-0 bottom-0 z-20 flex bg-[#0d0e0e] px-1 pb-[env(safe-area-inset-bottom)]',
-  'lg:sticky lg:top-8 lg:z-auto lg:flex-col lg:gap-1 lg:bg-transparent lg:p-0',
+  'on-dark fixed inset-x-0 bottom-0 z-20 flex px-1 pb-[env(safe-area-inset-bottom)] dark:shadow-none',
+  'lg:sticky lg:top-0 lg:mx-[calc(50%-50vw)] lg:border-t lg:border-border lg:px-[calc(50vw-50%)] lg:pb-0',
 ].join(' ');
 
 interface SectionSwitchProps {
@@ -46,7 +47,7 @@ interface SectionSwitchProps {
 /**
  * The way between the home cards, sending, swapping, activity and the
  * address book: toggle buttons in a bar at the bottom of a phone's screen,
- * or down the side of a wide one. It comes first in the document, so a
+ * or in a row under the header of a wide one. It comes first in the document, so a
  * keyboard reaches it first. The page leaves room for the bar while it
  * shows (data-section-bar).
  */

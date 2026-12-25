@@ -3,7 +3,8 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { Disclosure } from '@/ui/disclosure';
 import { DotField } from '@/ui/dot-field';
-import { CARD, CARD_FIELD } from '@/ui/styles';
+import { PageSection } from '@/ui/page-section';
+import { CARD_FIELD } from '@/ui/styles';
 import type { AskPlace } from '@/features/ask/ask-outcome';
 import type { VoiceStatus } from './contract';
 import { ExamplePreview } from './example-preview';
@@ -28,12 +29,14 @@ function Talking({ place }: Pick<VoiceSectionProps, 'place'>) {
   const talk = usePushToTalk(useLocale());
   const { state } = talk;
   const heard = state.phase === 'heard';
+  // While it listens or works, the ball is the only thing that moves.
+  const calm = state.phase === 'idle' || state.phase === 'failed';
   return (
     <>
       <div
-        className={`${CARD_FIELD} relative items-center overflow-hidden pt-6 ${heard ? 'pb-6' : 'pb-24'}`}
+        className={`${CARD_FIELD} relative items-center overflow-hidden pt-6 ${calm ? 'pb-24' : 'pb-6'}`}
       >
-        {!heard && (
+        {calm && (
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-24">
             <DotField reach={0.92} />
           </div>
@@ -65,19 +68,15 @@ function Talking({ place }: Pick<VoiceSectionProps, 'place'>) {
 export function VoiceSection({ state, place }: VoiceSectionProps) {
   const t = useTranslations('Voice');
   return (
-    <section className={`${CARD} gap-4`} aria-labelledby="voice-title">
-      <h2 id="voice-title" className="wide text-xl leading-snug">
-        {t('title')}
-      </h2>
+    <PageSection titleId="voice-title" title={t('title')} intro={t('intro')}>
       {state === 'ready' ? <Talking place={place} /> : <p role="status">{t(`paused.${state}`)}</p>}
       <div className="flex flex-col gap-2 text-sm text-muted-foreground">
-        <p>{t('intro')}</p>
         <p>{t('privacy')}</p>
         <p>{t('micNote')}</p>
       </div>
       <Disclosure label={t('example.title')}>
         <ExamplePreview />
       </Disclosure>
-    </section>
+    </PageSection>
   );
 }

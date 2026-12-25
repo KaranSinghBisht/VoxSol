@@ -80,7 +80,7 @@ function InboxList({
   return (
     <section aria-labelledby={titleId} className={CARD}>
       {pause === null ? (
-        <h2 id={titleId} className="wide text-xl leading-snug">
+        <h2 id={titleId} className="wide text-2xl leading-snug">
           {t('label')}
         </h2>
       ) : (

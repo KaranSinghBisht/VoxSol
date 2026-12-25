@@ -5,6 +5,7 @@ import { useEffect, useState, type KeyboardEvent } from 'react';
 import { VoiceIcon } from '@/ui/icons';
 import { SECONDARY_BUTTON } from '@/ui/styles';
 import { MAX_RECORDING_SECONDS } from './limits';
+import { ListeningBall } from './listening-ball';
 import type { TalkState } from './push-to-talk';
 import type { Talk } from './use-voice';
 
@@ -25,12 +26,12 @@ function useElapsedSeconds(startedAt: number | null): number {
 
 const TALK_KEYS = new Set([' ', 'Enter']);
 
-/** The whole button: the round mic, and under it what a press does now. */
+/** The whole button: the mic on its ball, and under it what a press does now. */
 const TALK =
   'group flex flex-col items-center gap-3 rounded-2xl p-2 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring';
-/** Orange, as everything that listens is. It sinks a little while held. */
+/** The mic on the ball. While it listens the ball is all there is to see. */
 const MIC =
-  'flex size-24 items-center justify-center rounded-full bg-voice text-voice-foreground transition-transform group-active:scale-95 group-aria-pressed:scale-95 [&_svg]:size-10';
+  'relative flex size-20 items-center justify-center rounded-full bg-voice text-voice-foreground ring-8 ring-background transition-[transform,opacity] duration-200 group-active:scale-95 motion-reduce:transition-none [&_svg]:size-9';
 
 function labelKey(state: TalkState): 'talk' | 'send' | 'opening' | 'sending' {
   if (state.phase === 'listening') return 'send';
@@ -38,14 +39,16 @@ function labelKey(state: TalkState): 'talk' | 'send' | 'opening' | 'sending' {
   return 'talk';
 }
 
-/** The round mic, with a ring that spreads from it while it listens. */
-function MicFace({ listening }: { readonly listening: boolean }) {
+/** The mic on its ball of dots, which takes the mic's place while VoxSol listens or works. */
+function MicFace({ state }: { readonly state: TalkState }) {
+  const busy = state.phase === 'listening' || state.phase === 'sending';
   return (
-    <span className="relative flex size-28 items-center justify-center">
-      {listening && (
-        <span className="absolute inset-0 rounded-full border-2 border-voice motion-safe:animate-ping" />
-      )}
-      <span className={MIC}>
+    <span className="relative flex size-64 items-center justify-center">
+      <ListeningBall
+        startedAt={state.phase === 'listening' ? state.startedAt : null}
+        working={state.phase === 'opening' || state.phase === 'sending'}
+      />
+      <span className={`${MIC} ${busy ? 'scale-50 opacity-0' : ''}`}>
         <VoiceIcon />
       </span>
     </span>
@@ -53,7 +56,7 @@ function MicFace({ listening }: { readonly listening: boolean }) {
 }
 
 /**
- * The push-to-talk button, a large round mic: hold to talk and let go to
+ * The push-to-talk button, a large mic on a ball of dots: hold to talk and let go to
  * send, or tap, talk and tap again. Space and Enter do the same from a keyboard. While
  * listening it says so, with a counter to the hard cap, and Cancel stops at
  * once without sending.
@@ -91,15 +94,19 @@ export function TalkButton({ talk }: { readonly talk: Talk }) {
           event.preventDefault();
         }}
       >
-        <MicFace listening={listening} />
-        <span className="text-lg font-medium">{t(`button.${labelKey(state)}`)}</span>
+        <MicFace state={state} />
+        <span className="text-xl font-semibold">{t(`button.${labelKey(state)}`)}</span>
       </button>
       {busy && (
         <button type="button" className={SECONDARY_BUTTON} onClick={talk.cancel}>
           {t('button.cancel')}
         </button>
       )}
-      {listening && <p role="status">{t('listening', { seconds, max: MAX_RECORDING_SECONDS })}</p>}
+      {listening && (
+        <p role="status" className="tabular-nums text-muted-foreground">
+          {t('listening', { seconds, max: MAX_RECORDING_SECONDS })}
+        </p>
+      )}
     </div>
   );
 }

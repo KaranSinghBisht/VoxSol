@@ -5,6 +5,8 @@ import { formatTokenAmount } from '@voxsol/spoken-preview';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { ApprovalSheet } from '@/features/approval/approval-sheet';
+import { checkFacts, drawnRows } from '@/features/approval/check-facts';
+import { DRAWN_ABOVE } from '@/features/approval/check-hero';
 import { tokenWarnings } from '@/features/token-policy/warnings';
 import { feePercentOf, ORACLE_GAP_SHOWN_BPS } from './bounds';
 import type { PreparedSwap, SwapState } from './swap-state';
@@ -12,9 +14,16 @@ import { SWAP_ENGINE } from './swap-preview';
 
 export type SwapSheetState = Extract<SwapState, { phase: 'ready' | 'refreshing' | 'signing' }>;
 
-function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+interface RowProps {
+  readonly label: string;
+  readonly children: ReactNode;
+  /** The check draws these same words large above the list: here they are only read out. */
+  readonly drawn?: boolean;
+}
+
+function Row({ label, children, drawn = false }: RowProps) {
   return (
-    <div>
+    <div className={drawn ? DRAWN_ABOVE : undefined}>
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd>{children}</dd>
     </div>
@@ -54,23 +63,29 @@ function GapNote({ gapBps }: { readonly gapBps: bigint | null }) {
  * input and the minimum from the approval it built, Jupiter's quote and
  * routing fee (bounded, the server's figures), the network fee and any
  * deposit from its own simulation, the engine "Jupiter Ultra" as its
- * license requires, and which way the rate was checked.
+ * license requires, and which way the rate was checked. A row leaves the
+ * screen only when the check above it draws the very same thing.
  */
 function SwapDetails({ swap }: { readonly swap: PreparedSwap }) {
   const t = useTranslations('Swap');
   const { approval, preview, facts } = swap;
-  const inMint = TOKENS[approval.input.token].mint;
+  const gives = formatTokenAmount({
+    mint: TOKENS[approval.input.token].mint,
+    baseUnits: approval.input.maxAmount,
+  });
   const outMint = TOKENS[approval.output.token].mint;
+  const gets = formatTokenAmount({ mint: outMint, baseUnits: approval.output.minAmount });
+  const drawn = drawnRows(checkFacts(preview.diff), { gives, gets });
   const deposit = preview.diff.accountDeposit;
   const solInvolved = approval.input.token === 'SOL' || approval.output.token === 'SOL';
   return (
     <div className="flex flex-col gap-4">
       <dl className="facts">
-        <Row label={t('givesExactly')}>
-          {formatTokenAmount({ mint: inMint, baseUnits: approval.input.maxAmount })}
+        <Row label={t('givesExactly')} drawn={drawn.gives}>
+          {gives}
         </Row>
-        <Row label={t('getsAtLeast')}>
-          {formatTokenAmount({ mint: outMint, baseUnits: approval.output.minAmount })}
+        <Row label={t('getsAtLeast')} drawn={drawn.gets}>
+          {gets}
         </Row>
         <Row label={t('quoted')}>
           {formatTokenAmount({ mint: outMint, baseUnits: BigInt(facts.quoted) })}

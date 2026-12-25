@@ -104,8 +104,8 @@ function left(
   const window: TokenView['window'] = {
     rule: 'fixed',
     windowSlots: 396_000n,
-    limit: leftNow,
-    spent: 0n,
+    limit: total,
+    spent: total - leftNow,
     available: leftNow,
     windowStart: 0n,
     refillsAt: null,

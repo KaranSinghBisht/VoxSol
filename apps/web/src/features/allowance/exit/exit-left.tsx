@@ -45,7 +45,8 @@ export function SpendLeft({
               {own.map((line) => (
                 <li key={line.symbol} className="flex gap-3 py-3 first:pt-0 last:pb-0">
                   <TokenLogo symbol={line.symbol} className="size-8" />
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
+                    <LeftMeter left={line.today.leftNow} limit={line.today.window?.limit ?? null} />
                     <p>{words(t, limitSentence(line.today, line.symbol, clock), locale)}</p>
                     {line.total !== null && (
                       <p className="text-sm text-muted-foreground">
@@ -60,6 +61,26 @@ export function SpendLeft({
         );
       })}
     </div>
+  );
+}
+
+const METER_DOTS = 20;
+
+/** How much of today's limit is left, as a row of dots. Decoration: the line under it says it. */
+function LeftMeter({ left, limit }: { readonly left: bigint; readonly limit: bigint | null }) {
+  if (limit === null || limit <= 0n) return null;
+  const capped = left > limit ? limit : left;
+  // Rounded up: a little left is never drawn as nothing left.
+  const lit = Number((capped * BigInt(METER_DOTS) + limit - 1n) / limit);
+  return (
+    <span aria-hidden="true" className="mb-2 flex max-w-60 justify-between pt-1.5">
+      {Array.from({ length: METER_DOTS }, (_, dot) => (
+        <span
+          key={dot}
+          className={`size-1.5 rounded-full ${dot < lit ? 'bg-foreground' : 'bg-border'}`}
+        />
+      ))}
+    </span>
   );
 }
 

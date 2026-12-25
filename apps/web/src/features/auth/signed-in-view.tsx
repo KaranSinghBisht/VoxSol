@@ -248,18 +248,17 @@ interface AccountScreensProps {
   readonly onSection: (section: Section) => void;
 }
 
-/** Signed in: the sections in a sidebar on a wide screen, beside what the chosen one shows. */
-const SHELL =
-  'flex flex-col gap-8 lg:grid lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start lg:gap-12';
+/** Signed in: the sections in a row under the header on a wide screen, then what the chosen one shows. */
+const SHELL = 'flex flex-col first:-mt-8';
+const SECTION_COLUMN = 'flex min-w-0 flex-col gap-8 pt-8 lg:pt-14';
 
 /**
- * Home on a wide screen, signed in only: the money and what to do with it on
- * the left, the wallet's other business on the right. A phone shows the same
- * in one column, in the order it is written. Signed out, "Sign in" keeps the
- * full width.
+ * Home on a wide screen, signed in only: the money from edge to edge, then
+ * what to do with it on the left and the wallet's other business on the
+ * right. A phone shows the same in one column, in the order it is written.
  */
 const HOME_GRID =
-  'flex min-w-0 flex-col gap-8 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start';
+  'flex min-w-0 flex-col gap-10 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-16 lg:gap-y-14';
 
 /** The section switch and the screen it currently shows. */
 function AccountScreens(props: AccountScreensProps) {
@@ -278,7 +277,7 @@ function AccountScreens(props: AccountScreensProps) {
               onChange={props.onSection}
             />
           )}
-          <div className={home && props.signedIn ? HOME_GRID : 'flex min-w-0 flex-col gap-8'}>
+          <div className={homeOrSection(home, props)}>
             {home ? <HomeMoney {...props} /> : <SectionScreen {...props} />}
             {props.canSwitch && props.wallet !== null && (
               <UnderEverySection
@@ -293,6 +292,12 @@ function AccountScreens(props: AccountScreensProps) {
       </OnboardingGate>
     </VoiceStatusProvider>
   );
+}
+
+/** Home's grid, another section's column, or, signed out, "Sign in" at its full width. */
+function homeOrSection(home: boolean, props: AccountScreensProps): string {
+  if (!home) return SECTION_COLUMN;
+  return props.signedIn ? HOME_GRID : 'flex min-w-0 flex-col gap-8';
 }
 
 /** The section the switch has chosen, other than Home. */
@@ -335,11 +340,13 @@ function HomeMoney(props: AccountScreensProps) {
   const ask = homeAsk(props);
   const { openSend, openSwap } = props.voice;
   return (
-    <div className="flex min-w-0 flex-col gap-8 empty:hidden">
+    <>
       <PortfolioCard actions={<QuickActions openSend={openSend} openSwap={openSwap} />} />
-      <InboxCard wallet={props.wallet} openSend={openSend} openSwap={openSwap} />
-      {ask !== null && <AskCard {...ask} />}
-    </div>
+      <div className="flex min-w-0 flex-col gap-8 empty:hidden lg:col-start-1 lg:row-start-2">
+        <InboxCard wallet={props.wallet} openSend={openSend} openSwap={openSwap} />
+        {ask !== null && <AskCard {...ask} />}
+      </div>
+    </>
   );
 }
 
@@ -347,7 +354,7 @@ function HomeMoney(props: AccountScreensProps) {
 function HomeWallet(props: AccountScreensProps) {
   const ask = homeAsk(props);
   return (
-    <div className="flex min-w-0 flex-col gap-8 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+    <div className="flex min-w-0 flex-col gap-8 lg:col-start-2 lg:row-span-2 lg:row-start-2">
       {allowanceShown() && ask !== null && <SetupCard userId={ask.userId} wallet={ask.wallet} />}
       <SessionPanel {...props.session} />
       <SafetyChecklist />

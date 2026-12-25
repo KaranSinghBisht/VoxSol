@@ -2,12 +2,13 @@
 
 import type { Address } from '@solana/kit';
 import { useTranslations } from 'next-intl';
+import type { ReactNode } from 'react';
 import { ActivityItem } from '@/features/activity/activity-entry';
 import type { AskPlace } from '@/features/ask/ask-outcome';
 import { SendForm } from '@/features/send/send-form';
 import { SwapForm } from '@/features/swap/swap-form';
 import { VoiceSection } from '@/features/voice/voice-section';
-import { CARD } from '@/ui/styles';
+import { PageSection } from '@/ui/page-section';
 import { SAMPLE_ACTIVITY } from './sample-activity';
 
 const NOTHING = () => undefined;
@@ -19,26 +20,24 @@ const CONTACTS = [
 ];
 
 /** Send's form as the app shows it, sending nowhere. */
-export function PreviewSend() {
+export function PreviewSend({ children }: { readonly children: ReactNode }) {
   const t = useTranslations('Send');
   return (
-    <section className={`${CARD} max-w-2xl`}>
-      <h2 className="wide text-xl leading-snug">{t('title')}</h2>
-      <p className="text-muted-foreground">{t('intro')}</p>
+    <PageSection titleId="preview-section" title={t('title')} intro={t('intro')}>
       <SendForm contacts={CONTACTS} currency="INR" onSend={NOTHING} />
-    </section>
+      {children}
+    </PageSection>
   );
 }
 
 /** Swap's form, swapping nothing. */
-export function PreviewSwap() {
+export function PreviewSwap({ children }: { readonly children: ReactNode }) {
   const t = useTranslations('Swap');
   return (
-    <section className={`${CARD} max-w-2xl`}>
-      <h2 className="wide text-xl leading-snug">{t('title')}</h2>
-      <p className="text-muted-foreground">{t('intro')}</p>
+    <PageSection titleId="preview-section" title={t('title')} intro={t('intro')}>
       <SwapForm filled={null} onSwap={NOTHING} />
-    </section>
+      {children}
+    </PageSection>
   );
 }
 
@@ -46,23 +45,17 @@ export function PreviewSwap() {
 export function PreviewActivity() {
   const t = useTranslations('Activity');
   return (
-    <section className={`${CARD} max-w-2xl`}>
-      <h2 className="wide text-xl leading-snug">{t('title')}</h2>
-      <p className="text-muted-foreground">{t('intro')}</p>
+    <PageSection titleId="preview-section" title={t('title')} intro={t('intro')}>
       <ul className="flex flex-col gap-4">
         {SAMPLE_ACTIVITY.map((row) => (
           <ActivityItem key={row.entry.at} row={row} />
         ))}
       </ul>
-    </section>
+    </PageSection>
   );
 }
 
 /** The voice screen. Its button is real: pressing it asks for the microphone. */
 export function PreviewVoice({ place }: { readonly place: AskPlace }) {
-  return (
-    <div className="max-w-2xl">
-      <VoiceSection state="ready" place={place} />
-    </div>
-  );
+  return <VoiceSection state="ready" place={place} />;
 }

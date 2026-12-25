@@ -5,12 +5,15 @@ import { useTranslations } from 'next-intl';
 import { useId, type ReactNode } from 'react';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
 import { useSessionReports } from '@/features/auth/session-reports';
-import { SECONDARY_BUTTON } from '@/ui/styles';
+import { DotField } from '@/ui/dot-field';
+import { BLEED, SECONDARY_BUTTON } from '@/ui/styles';
 import type { CurrencyCode } from './currencies';
 import { CurrencySelect } from './currency-select';
-import { HoldingsView, TokenList } from './holdings-view';
+import { HoldingsView } from './holdings-view';
+import { LoadingRows, LoadingTotal } from './loading-holdings';
 import type { PortfolioProblem, PortfolioView } from './portfolio-view';
 import { useSharedPortfolio } from './shared-portfolio';
+import { TokenList } from './token-list';
 
 /**
  * The signed-in user's balances, valued in the currency they choose. Renders
@@ -42,15 +45,18 @@ function Portfolio({ userId, address, actions }: PortfolioProps) {
       currency={currency}
       onCurrency={setCurrency}
       actions={actions}
-      list={
-        (view.state === 'ready' || view.state === 'refreshing') && (
-          <TokenList holdings={view.holdings} />
-        )
-      }
+      list={<PortfolioRows view={view} />}
     >
       <PortfolioBody view={view} onRefresh={refresh} />
     </PortfolioFrame>
   );
+}
+
+/** The tokens, or the shape of them while the first balances load. */
+function PortfolioRows({ view }: { readonly view: PortfolioView }) {
+  if (view.state === 'loading') return <LoadingRows />;
+  if (view.state !== 'ready' && view.state !== 'refreshing') return null;
+  return <TokenList holdings={view.holdings} />;
 }
 
 interface PortfolioFrameProps {
@@ -60,13 +66,14 @@ interface PortfolioFrameProps {
   readonly children: ReactNode;
   /** Under the total: Send, Swap, Add money. */
   readonly actions?: ReactNode;
-  /** On the black panel below: a row per token. */
+  /** Under the band: a row per token. */
   readonly list: ReactNode;
 }
 
 /**
- * The wallet's card: the total on paper lit from one corner, the quick
- * actions under it, and the tokens on a black panel below.
+ * The wallet's money: the total on a black band as wide as the window, with
+ * the quick actions under it and the dot wave along its foot, then a line
+ * per token on the page itself.
  */
 export function PortfolioFrame({
   currency,
@@ -78,18 +85,28 @@ export function PortfolioFrame({
   const t = useTranslations('Portfolio');
   const titleId = useId();
   return (
-    <section aria-labelledby={titleId} className="flex flex-col overflow-hidden rounded-xl">
-      <div className="glow-card flex flex-col gap-6 p-5 lg:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id={titleId} className="font-medium">
-            {t('title')}
-          </h2>
-          <CurrencySelect value={currency} onChange={onCurrency} />
+    <section aria-labelledby={titleId} className="flex min-w-0 flex-col lg:col-span-full">
+      <div
+        className={`${BLEED} on-dark lit relative pt-6 pb-32 lg:pt-10 lg:pb-44 dark:shadow-none`}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-28 lg:h-40"
+        >
+          <DotField reach={0.85} />
         </div>
-        <div className="flex flex-col gap-4">{children}</div>
-        {actions}
+        <div className="relative flex flex-col gap-7 lg:gap-9">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id={titleId} className="font-medium">
+              {t('title')}
+            </h2>
+            <CurrencySelect value={currency} onChange={onCurrency} />
+          </div>
+          <div className="flex flex-col gap-3">{children}</div>
+          {actions}
+        </div>
       </div>
-      <div className="on-dark px-5 py-1 empty:hidden lg:px-7">{list}</div>
+      <div className="pt-2 empty:hidden lg:pt-6">{list}</div>
     </section>
   );
 }
@@ -105,9 +122,12 @@ function PortfolioBody({
   switch (view.state) {
     case 'loading':
       return (
-        <p role="status" className="text-muted-foreground">
-          {t('loading')}
-        </p>
+        <>
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('loading')}
+          </p>
+          <LoadingTotal />
+        </>
       );
     case 'signed-out':
       // The same answer is reported to the session panel, which then shows

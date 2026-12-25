@@ -4,24 +4,23 @@ import { useLocale, useTranslations } from 'next-intl';
 import type { BookEntry } from '@/features/contacts/verify-book';
 import { formatMoney } from '@/features/portfolio/currencies';
 import { AllowanceIcon, StopIcon, SwapIcon } from '@/ui/icons';
-import { AMOUNT_FIELD, CARD, CHOICE_BUTTON, PRIMARY_BUTTON } from '@/ui/styles';
+import { AMOUNT_FIELD, CHOICE_BUTTON, ON_FIELD, PRIMARY_BUTTON } from '@/ui/styles';
 import { TokenLogo } from '@/ui/token-logo';
 import { BLOCK } from '../sheet-parts';
+import { LimitDial } from './limit-dial';
 import { parseAmount, rupeeText, type AmountField, type AmountText } from './amounts';
 import { NextButtons, Point, StepHead } from './parts';
 
-/** On Home: what it is, and the way in. */
+/**
+ * On Home: what it is, and the way in. A lit black panel, so it is not lost
+ * among the cards that only list things.
+ */
 export function CardStep(props: { readonly onOpen: () => void }) {
   const t = useTranslations('Allowance.setup');
   return (
-    <section className={`${CARD} gap-4`}>
-      <span
-        aria-hidden="true"
-        className="flex size-11 items-center justify-center rounded-md bg-primary text-primary-foreground"
-      >
-        <AllowanceIcon />
-      </span>
-      <h2 className="wide text-xl leading-snug">{t('card')}</h2>
+    <section className={`${ON_FIELD} lit gap-4 py-6 lg:px-6`}>
+      <LimitDial />
+      <h2 className="wide text-2xl leading-snug">{t('card')}</h2>
       <p className="text-muted-foreground">{t('intro.1')}</p>
       <button type="button" className={PRIMARY_BUTTON} onClick={props.onOpen}>
         {t('setUp')}

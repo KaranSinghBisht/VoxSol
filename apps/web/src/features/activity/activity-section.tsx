@@ -8,7 +8,8 @@ import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
 import { RetryNotice } from '@/features/auth/retry-notice';
 import { feesHome } from '@/features/allowance/fees-home';
 import { useAddressBook } from '@/features/contacts/use-address-book';
-import { CARD, SECONDARY_BUTTON } from '@/ui/styles';
+import { PageSection } from '@/ui/page-section';
+import { SECONDARY_BUTTON } from '@/ui/styles';
 import { ActivityItem } from './activity-entry';
 import type { ActivityList, ChainNotices } from './activity-list';
 import { activityRows, knownContactsOf } from './activity-view';
@@ -37,13 +38,9 @@ function Activity({ userId, wallet }: { readonly userId: string; readonly wallet
   const { list, reload, more } = useActivity(userId);
   const { view } = useAddressBook(userId, wallet);
   return (
-    <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="wide text-xl leading-snug">
-        {t('title')}
-      </h2>
-      <p className="text-muted-foreground">{t('intro')}</p>
+    <PageSection titleId={titleId} title={t('title')} intro={t('intro')}>
       <ActivityBody list={list} book={knownContactsOf(view)} reload={reload} more={more} />
-    </section>
+    </PageSection>
   );
 }
 

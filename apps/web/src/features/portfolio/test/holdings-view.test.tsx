@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { renderScreen, wordsOf } from '@/testing/render-screen';
 import { formatReadTime } from '../display';
 import type { AllowanceHoldings, Holdings, TokenHolding } from '../holdings';
-import { HoldingsView, TokenList } from '../holdings-view';
+import { HoldingsView } from '../holdings-view';
 import type { PortfolioProblem } from '../portfolio-view';
+import { TokenList } from '../token-list';
 
 const SOL: TokenHolding = {
   symbol: 'SOL',

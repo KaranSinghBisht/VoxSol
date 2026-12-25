@@ -6,7 +6,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { useId } from 'react';
 import { RetryNotice } from '@/features/auth/retry-notice';
 import { useSigner, type Signer } from '@/features/signing/use-signer';
-import { CARD } from '@/ui/styles';
+import { PageSection } from '@/ui/page-section';
 import { AddContactPanel } from './add-contact';
 import { ContactList } from './contact-list';
 import { useAddressBook } from './use-address-book';
@@ -26,17 +26,13 @@ export function ContactsSection() {
   const signer = useSigner();
   const ready = user !== null && signer.wallet !== null;
   return (
-    <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="wide text-xl leading-snug">
-        {t('title')}
-      </h2>
-      <p className="text-muted-foreground">{t('intro')}</p>
+    <PageSection titleId={titleId} title={t('title')} intro={t('intro')}>
       {signer.status === 'unsupported' ? (
         <p role="alert">{t('cannotVerify')}</p>
       ) : (
         ready && <AddressBook userId={user.id} wallet={signer.wallet} signer={signer} />
       )}
-    </section>
+    </PageSection>
   );
 }
 

@@ -12,6 +12,8 @@ import { CheckedIcon } from '@/ui/icons';
 import { CARD_FIELD, GO_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import { VoiceLine } from '@/ui/voice-line';
 import { betaCapText } from './cap-text';
+import { checkFacts } from './check-facts';
+import { CheckHero } from './check-hero';
 import { SpeakControl } from './speak-control';
 
 export interface ApprovalSheetProps {
@@ -42,11 +44,16 @@ export interface ApprovalSheetProps {
   readonly onCancel: (() => void) | null;
 }
 
+/** The sentence when nothing is drawn above it: then it is what the check says largest. */
+const SENTENCE_ALONE =
+  'text-2xl leading-snug font-semibold lg:text-3xl lg:leading-snug [&:lang(hi)]:leading-normal';
+
 /**
  * The approval sheet, for a send or a swap from the main wallet (the
  * passkey approves) or from the AI allowance (a tap approves): which money
- * it spends, the preview sentence with "Hear it", the action's details,
- * its warnings and the beta cap, then Approve and Cancel. Every word on it
+ * it spends, the amount and the person drawn large, the preview sentence
+ * with "Hear it", the action's details, its warnings and the beta cap, then
+ * Approve and Cancel. Every word on it
  * comes from this browser: the preview from its own simulation, the rest
  * from the message files. Approve must call the signer straight from the
  * tap, so the passkey prompt opens inside it. Focus moves to the sheet's
@@ -71,19 +78,12 @@ export function ApprovalSheet(props: ApprovalSheetProps) {
           {t(props.from === 'main' ? 'fromMain' : 'fromAllowance')}
         </p>
       </div>
-      <div className="flex flex-col gap-4">
-        <VoiceLine />
-        <p className="sr-only">{t('previewLabel')}</p>
-        <p className="text-2xl leading-snug font-semibold lg:text-3xl lg:leading-snug [&:lang(hi)]:leading-normal">
-          {props.preview.text}
-        </p>
-        <PreviewSpeech preview={props.preview} />
-      </div>
+      <WhatChanges preview={props.preview} />
       <p className="flex items-start gap-2 text-sm text-muted-foreground">
         <CheckedIcon />
         <span className="pt-0.5">{t('checked')}</span>
       </p>
-      <div className="rounded-2xl bg-card p-5">{props.details}</div>
+      <div className="check-facts rounded-2xl bg-card p-5">{props.details}</div>
       {props.warnings.length > 0 && <Warnings title={t('warnings')} warnings={props.warnings} />}
       <p className="text-sm text-muted-foreground">{t('cap', { cap })}</p>
       {props.notice !== null && (
@@ -99,6 +99,25 @@ export function ApprovalSheet(props: ApprovalSheetProps) {
         onCancel={props.onCancel}
       />
     </section>
+  );
+}
+
+/** What will change: drawn large when it is a plain payment or swap, then in a sentence to read or hear. */
+function WhatChanges({ preview }: { readonly preview: ApprovalSheetProps['preview'] }) {
+  const t = useTranslations('Approval');
+  const facts = checkFacts(preview.diff);
+  return (
+    <>
+      {facts !== null && <CheckHero facts={facts} />}
+      <div className="flex flex-col gap-4">
+        <VoiceLine />
+        <p className="sr-only">{t('previewLabel')}</p>
+        <p className={facts === null ? SENTENCE_ALONE : 'text-lg leading-relaxed'}>
+          {preview.text}
+        </p>
+        <PreviewSpeech preview={preview} />
+      </div>
+    </>
   );
 }
 
@@ -118,7 +137,7 @@ function SheetButtons({
     <div className="flex flex-col gap-3 sm:flex-row">
       <button
         type="button"
-        className={`${GO_BUTTON} min-h-14 text-lg aria-disabled:opacity-50 sm:flex-1`}
+        className={`${GO_BUTTON} min-h-16 text-lg aria-disabled:opacity-50 sm:flex-1`}
         aria-disabled={!approvable}
         onClick={() => {
           if (approvable) onApprove();
@@ -127,7 +146,7 @@ function SheetButtons({
         {t(from === 'main' ? 'approve' : 'approveAllowance')}
       </button>
       {onCancel !== null && (
-        <button type="button" className={`${SECONDARY_BUTTON} min-h-14`} onClick={onCancel}>
+        <button type="button" className={`${SECONDARY_BUTTON} sm:min-h-16`} onClick={onCancel}>
           {t('cancel')}
         </button>
       )}

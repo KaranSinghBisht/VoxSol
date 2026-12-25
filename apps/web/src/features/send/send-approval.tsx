@@ -5,6 +5,8 @@ import { formatTokenAmount, shortAddress } from '@voxsol/spoken-preview';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { ApprovalSheet } from '@/features/approval/approval-sheet';
+import { checkFacts, drawnRows } from '@/features/approval/check-facts';
+import { DRAWN_ABOVE } from '@/features/approval/check-hero';
 import { formatMoney } from '@/features/portfolio/currencies';
 import { tokenWarnings } from '@/features/token-policy/warnings';
 import type { PreparedSend, SendState } from './send-state';
@@ -25,9 +27,16 @@ function solText(lamports: bigint): string {
     : formatTokenAmount({ mint: TOKENS.SOL.mint, baseUnits: lamports });
 }
 
-function Row({ label, children }: { readonly label: string; readonly children: ReactNode }) {
+interface RowProps {
+  readonly label: string;
+  readonly children: ReactNode;
+  /** The check draws these same words large above the list: here they are only read out. */
+  readonly drawn?: boolean;
+}
+
+function Row({ label, children, drawn = false }: RowProps) {
   return (
-    <div>
+    <div className={drawn ? DRAWN_ABOVE : undefined}>
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd>{children}</dd>
     </div>
@@ -64,30 +73,38 @@ function TypedRows({ send }: { readonly send: PreparedSend }) {
  * for a rupee or dollar amount, the contact's name with the address in
  * short and in full (from the verified book), and the fee and any deposit
  * (from its own simulation). The rupee values are the server's estimates,
- * and say so.
+ * and say so. A row leaves the screen only when the check above it draws
+ * the very same thing.
  */
 function SendDetails({ send }: { readonly send: PreparedSend }) {
   const t = useTranslations('Send');
   const { approval, choice, preview } = send;
   const deposit = preview.diff.accountDeposit;
-  const mint = TOKENS[approval.token].mint;
+  const amount = formatTokenAmount({
+    mint: TOKENS[approval.token].mint,
+    baseUnits: approval.amount,
+  });
+  const { name, address } = choice.contact;
+  const drawn = drawnRows(checkFacts(preview.diff), { gives: amount, contact: { name, address } });
   return (
     <div className="flex flex-col gap-4">
       <dl className="facts">
-        <Row label={t('sendsExactly')}>
-          {formatTokenAmount({ mint, baseUnits: approval.amount })}
+        <Row label={t('sendsExactly')} drawn={drawn.gives}>
+          {amount}
         </Row>
         <TypedRows send={send} />
-        <Row label={t('recipient')}>{choice.contact.name}</Row>
-        <Row label={t('shortAddress')}>
-          <span className="font-mono">{shortAddress(choice.contact.address)}</span>
+        <Row label={t('recipient')} drawn={drawn.contact}>
+          {name}
+        </Row>
+        <Row label={t('shortAddress')} drawn={drawn.contact}>
+          <span className="font-mono">{shortAddress(address)}</span>
         </Row>
         <Row label={t('fullAddress')}>
-          <span className="font-mono text-sm break-all select-all">{choice.contact.address}</span>
+          <span className="font-mono text-sm break-all select-all">{address}</span>
         </Row>
         <Row label={t('fee')}>{solText(preview.diff.networkFee.lamports)}</Row>
         {deposit !== undefined && (
-          <Row label={t('deposit', { name: choice.contact.name, token: approval.token })}>
+          <Row label={t('deposit', { name, token: approval.token })}>
             {solText(deposit.lamports)}
           </Row>
         )}

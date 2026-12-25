@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
-import { CARD } from '@/ui/styles';
+import { BLEED, CARD } from '@/ui/styles';
 import { type InAppNoticeState } from './in-app-browser';
 import { InAppNotice } from './in-app-notice';
 import { RegionNotice } from './region-notice';
@@ -36,11 +36,11 @@ export interface HomeAccountProps {
 }
 
 /**
- * The wallet's sign-in screen, a black panel: on a wide screen, the title
- * and "Sign in" on the left, the picture on the right.
+ * The wallet's sign-in screen, black from edge to edge and a window tall:
+ * on a wide screen, the title and "Sign in" on the left, the phone on the
+ * right. It takes back the page's top margin, to meet the header.
  */
-const SIGN_IN_SCREEN =
-  'on-dark lit relative grid gap-10 overflow-hidden rounded-2xl px-5 pt-10 pb-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start lg:gap-x-12 lg:gap-y-8 lg:px-12 lg:pt-16 lg:pb-48 [&_section]:border-0 [&_section]:bg-transparent [&_section]:p-0';
+const SIGN_IN_SCREEN = `${BLEED} on-dark lit relative -mt-8 grid gap-x-12 gap-y-8 overflow-hidden pt-12 dark:shadow-none lg:min-h-[calc(100svh-4.75rem)] lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:grid-rows-[0.78fr_1.25fr] lg:[&:lang(hi)]:grid-rows-[auto_1fr] lg:pt-8 lg:[&:lang(hi)]:pt-16 [&_section]:border-0 [&_section]:bg-transparent [&_section]:p-0`;
 
 /**
  * The account part of the wallet page. Privy is most of the page's

@@ -16,7 +16,8 @@ import { AllowanceOffer } from '@/features/allowance/spend/offer-slot';
 import { swapRequestId, tradeOffer } from '@/features/allowance/spend/offer-fill';
 import type { OfferStatus } from '@/features/allowance/spend/offer-props';
 import { mainButtonOf } from '@/features/send/send-form';
-import { CARD, FIELD, SECONDARY_BUTTON } from '@/ui/styles';
+import { PageSection } from '@/ui/page-section';
+import { FIELD, SECONDARY_BUTTON } from '@/ui/styles';
 import type { SwapChoice } from './approval';
 import { MAX_COMMAND_LENGTH, readSwapCommand } from './swap-command';
 import type { SwapController } from './swap-controller';
@@ -305,11 +306,7 @@ export function SwapSection({
   const signer = useSigner();
   const wallet = signer.wallet;
   return (
-    <section aria-labelledby={titleId} className={CARD}>
-      <h2 id={titleId} className="wide text-xl leading-snug">
-        {t('title')}
-      </h2>
-      <p className="text-muted-foreground">{t('intro')}</p>
+    <PageSection titleId={titleId} title={t('title')} intro={t('intro')}>
       {signer.status === 'unsupported' ? (
         <p role="alert">{t('cannotVerify')}</p>
       ) : (
@@ -323,7 +320,7 @@ export function SwapSection({
           />
         )
       )}
-    </section>
+    </PageSection>
   );
 }
 

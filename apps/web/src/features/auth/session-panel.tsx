@@ -189,7 +189,11 @@ function SignedIn({ onSignInAgain }: { readonly onSignInAgain: () => Promise<voi
 
   return (
     <>
-      <h2 id="receive" tabIndex={-1} className="scroll-mt-6 wide text-xl leading-snug outline-none">
+      <h2
+        id="receive"
+        tabIndex={-1}
+        className="scroll-mt-6 wide text-2xl leading-snug outline-none"
+      >
         {tReceive('title')}
       </h2>
       <WalletPanel user={user} />

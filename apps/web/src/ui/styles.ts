@@ -47,9 +47,13 @@ export const TOGGLE = `toggle ${FOCUS}`;
 /** Where an amount of money is typed: tall, in the wide face, as the balance is. */
 export const AMOUNT_FIELD = `${FIELD} wide min-h-16 text-2xl`;
 
-/** One part of a screen: its heading, then what belongs to it, inside a dashed outline. */
-export const CARD =
-  'flex flex-col gap-3 rounded-xl border border-dashed border-border bg-card/60 p-5';
+/** The width every page keeps its words to: the landing page's own. */
+export const PAGE_WIDTH = 'mx-auto w-full max-w-[84rem] px-5 lg:px-10';
+/** From inside that column, a band as wide as the window, its words still in the column. */
+export const BLEED = 'mx-[calc(50%-50vw)] px-[calc(50vw-50%)]';
+
+/** One part of a screen on a sheet of its own: its heading, then what belongs to it. */
+export const CARD = 'flex min-w-0 flex-col gap-4 rounded-2xl bg-card p-5 lg:p-7';
 
 /** A black panel (globals.css): the check, the landing's first screen, the wallet's sign-in. */
 export const ON_FIELD = 'on-dark flex flex-col rounded-xl px-5';

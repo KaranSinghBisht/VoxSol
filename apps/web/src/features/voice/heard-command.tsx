@@ -23,11 +23,11 @@ export function HeardCommand({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-2" role="status">
-        <p className="font-semibold">{t('heard')}</p>
+        <p className="text-muted-foreground">{t('heard')}</p>
         {answer.withheld ? (
           <p>{t('withheld')}</p>
         ) : (
-          <blockquote className="border-l-2 border-border pl-3">
+          <blockquote className="text-2xl leading-snug font-semibold wrap-anywhere [&:lang(hi)]:leading-normal">
             {usable ? answer.transcript : t('nothingHeard')}
           </blockquote>
         )}
