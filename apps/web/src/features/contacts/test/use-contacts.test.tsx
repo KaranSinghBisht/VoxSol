@@ -7,11 +7,11 @@ import { SessionReportsProvider, useSessionReports } from '@/features/auth/sessi
 import { readySigner } from '@/features/signing/test/ready-signer';
 import type { Signer } from '@/features/signing/use-signer';
 import { fakeServer, type Asked } from '@/testing/fake-server';
-import { runHook } from '@/testing/run-hook';
-import { useAddContact, type UsableBook } from '../use-add-contact';
+import { runHook, type RunningHook } from '@/testing/run-hook';
+import { useAddContact, type AddContact, type UsableBook } from '../use-add-contact';
 import { useAddressBook } from '../use-address-book';
 import type { BookChangeOptions } from '../use-book-change';
-import { useRemoveContact } from '../use-remove-contact';
+import { useRemoveContact, type RemoveContact } from '../use-remove-contact';
 import type { BookEntry } from '../verify-book';
 import { addressOf, servedBook, throwawayWallet, type TestWallet } from './helpers';
 
@@ -96,7 +96,11 @@ describe('useAddressBook', () => {
     await hook.act(() => {
       hook.now().reload();
     });
-    expect([hook.now().view.state, asked.length]).toEqual(['verified', 2]);
+    expect([hook.now().view.state, hook.now().reloading, asked.length]).toEqual([
+      'verified',
+      true,
+      2,
+    ]);
     await hook.render(theirs.address);
     expect([hook.now().view.state, asked[1]?.dropped()]).toEqual(['loading', true]);
   });
@@ -127,16 +131,22 @@ describe('useAddressBook', () => {
 interface Section {
   readonly book: UsableBook;
   readonly signer: Signer;
+  readonly reloading?: boolean;
 }
 
 /** The options both change hooks take, with what they reported. */
 function changes(wallet: TestWallet) {
   const told = { reloads: 0, remembered: [] as number[] };
-  const options = ({ book, signer }: Section): BookChangeOptions & { book: UsableBook } => ({
+  const options = ({
+    book,
+    signer,
+    reloading = false,
+  }: Section): BookChangeOptions & { book: UsableBook } => ({
     userId: ASHA,
     wallet: wallet.address,
     signer,
     book,
+    reloading,
     remember: ({ change }) => told.remembered.push(change),
     reload: () => (told.reloads += 1),
   });
@@ -148,11 +158,17 @@ const EMPTY: UsableBook = { entries: [], change: 0 };
 describe('useAddContact', () => {
   async function reviewing(wallet: TestWallet, signer: Signer, book = EMPTY) {
     const { told, options } = changes(wallet);
-    const hook = await runHook(
+    const hook = await runHook<Section, AddContact>(
       (section: Section) => useAddContact(options(section)),
       { book, signer },
       inSession,
     );
+    await review(hook);
+    return { hook, told };
+  }
+
+  /** Types Mummy in and asks for the review, until her change can be signed. */
+  async function review(hook: RunningHook<Section, AddContact>) {
     await hook.act(() => {
       hook.now().dispatch({ type: 'open' });
       hook.now().dispatch({ type: 'edit', field: 'name', value: MUMMY.name });
@@ -162,7 +178,6 @@ describe('useAddContact', () => {
       hook.now().review();
     });
     await hook.until(({ state }) => state.phase === 'reviewing' && state.prepared !== null);
-    return { hook, told };
   }
 
   it('signs what was reviewed, saves it, remembers it, and loads the book again', async () => {
@@ -205,6 +220,42 @@ describe('useAddContact', () => {
       hook.now().review();
     });
     expect(hook.now().state).toMatchObject({ phase: 'editing', nameProblem: 'taken' });
+  });
+
+  it('never offers a change made for an older book than the one on screen', async () => {
+    const wallet = await throwawayWallet();
+    const signer = readySigner(wallet);
+    const { options } = changes(wallet);
+    const offered: (readonly [number, number])[] = [];
+    const hook = await runHook<Section, AddContact>(
+      (section: Section) => {
+        const adding = useAddContact(options(section));
+        const prepared = adding.state.phase === 'reviewing' ? adding.state.prepared : null;
+        if (prepared !== null) offered.push([section.book.change, prepared.change]);
+        return adding;
+      },
+      { book: EMPTY, signer },
+      inSession,
+    );
+    await review(hook);
+    await hook.render({ book: { entries: [entry(RAVI)], change: 1 }, signer });
+    await hook.until(({ state }) => state.phase === 'reviewing' && state.prepared?.change === 2);
+    expect(offered).toContainEqual([1, 2]);
+    expect(offered.filter(([book, change]) => change !== book + 1)).toEqual([]);
+  });
+
+  it('signs nothing while the book is loaded again, and can once it is there', async () => {
+    const wallet = await throwawayWallet();
+    const signer = readySigner(wallet);
+    const { hook } = await reviewing(wallet, signer);
+    await hook.render({ book: EMPTY, signer, reloading: true });
+    expect(hook.now().state).toMatchObject({ phase: 'reviewing', prepared: null });
+    await hook.act(() => {
+      hook.now().save();
+    });
+    expect([hook.now().state.phase, signer.asked]).toEqual(['reviewing', 0]);
+    await hook.render({ book: EMPTY, signer });
+    expect(hook.now().state).toMatchObject({ phase: 'reviewing', prepared: { change: 1 } });
   });
 
   it('signs nothing until the wallet can, and saves nothing that was not signed', async () => {
@@ -258,7 +309,7 @@ describe('useRemoveContact', () => {
     const { told, options } = changes(wallet);
     const signer = readySigner(wallet);
     const book = { entries: [entry(MUMMY), entry(RAVI)], change: 2 };
-    const hook = await runHook(
+    const hook = await runHook<Section, RemoveContact>(
       (section: Section) => useRemoveContact(options(section)),
       { book, signer },
       inSession,
@@ -281,11 +332,41 @@ describe('useRemoveContact', () => {
     expect(told).toEqual({ reloads: 1, remembered: [3] });
   });
 
+  it('never offers a removal made for an older book, or while the book is loaded again', async () => {
+    const wallet = await throwawayWallet();
+    const { options } = changes(wallet);
+    const signer = readySigner(wallet);
+    const offered: (readonly [number, number])[] = [];
+    const hook = await runHook<Section, RemoveContact>(
+      (section: Section) => {
+        const removing = useRemoveContact(options(section));
+        const prepared = removing.state.phase === 'confirming' ? removing.state.prepared : null;
+        if (prepared !== null) offered.push([section.book.change, prepared.change]);
+        return removing;
+      },
+      { book: { entries: [entry(RAVI)], change: 1 }, signer },
+      inSession,
+    );
+    await hook.act(() => {
+      hook.now().dispatch({ type: 'ask', entry: entry(RAVI) });
+    });
+    await hook.until(({ state }) => state.phase === 'confirming' && state.prepared?.change === 2);
+    const newer = { entries: [entry(MUMMY), entry(RAVI)], change: 2 };
+    await hook.render({ book: newer, signer });
+    await hook.until(({ state }) => state.phase === 'confirming' && state.prepared?.change === 3);
+    expect(offered.filter(([book, change]) => change !== book + 1)).toEqual([]);
+    await hook.render({ book: newer, signer, reloading: true });
+    await hook.act(() => {
+      hook.now().confirm();
+    });
+    expect([hook.now().state.phase, signer.asked]).toEqual(['confirming', 0]);
+  });
+
   it('steps back when the contact has gone from the book, or the wallet cannot sign', async () => {
     const wallet = await throwawayWallet();
     const { options } = changes(wallet);
     const signer = readySigner(wallet, { status: 'no-mfa' });
-    const hook = await runHook(
+    const hook = await runHook<Section, RemoveContact>(
       (section: Section) => useRemoveContact(options(section)),
       { book: { entries: [entry(RAVI)], change: 1 }, signer },
       inSession,

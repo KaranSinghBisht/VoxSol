@@ -40,6 +40,18 @@ export async function prepareChange(
   return { action, name, address, change: book.change + 1, bookAfter };
 }
 
+/**
+ * `prepared`, if it is the next change to the book on screen. One made for
+ * the book before it stays around for a moment, until the new one is hashed;
+ * the server would refuse it, so it must not be offered or signed.
+ */
+export function nextChange(
+  prepared: PreparedChange | null,
+  { book, reloading }: { readonly book: { readonly change: number }; readonly reloading: boolean },
+): PreparedChange | null {
+  return !reloading && prepared?.change === book.change + 1 ? prepared : null;
+}
+
 export interface BookChangeDeps {
   /** useSigner's signMessage: the MFA prompt, the signature, its check. */
   readonly sign: (change: AddressBookChange) => Promise<Signed<MessageSignature>>;

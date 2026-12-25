@@ -45,8 +45,8 @@ interface AddressBookProps {
 
 function AddressBook({ userId, wallet, signer }: AddressBookProps) {
   const t = useTranslations('Contacts');
-  const { view, reload, remember } = useAddressBook(userId, wallet);
-  const change = { userId, wallet, signer, remember, reload };
+  const { view, reloading, reload, remember } = useAddressBook(userId, wallet);
+  const change = { userId, wallet, signer, remember, reloading, reload };
   switch (view.state) {
     case 'loading':
       return <p role="status">{t('loading')}</p>;

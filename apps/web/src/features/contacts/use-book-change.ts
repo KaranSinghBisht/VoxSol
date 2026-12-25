@@ -22,6 +22,8 @@ export interface BookChangeOptions {
   readonly wallet: Address;
   readonly signer: Signer;
   readonly remember: (seen: SeenChange) => void;
+  /** The book on screen may be an old one, so nothing is signed for it. */
+  readonly reloading: boolean;
   /** Reloads the book: after a change is stored, or after another device changed it. */
   readonly reload: () => void;
 }

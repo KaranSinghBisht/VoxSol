@@ -16,11 +16,15 @@ export type BookView =
 interface Loaded {
   /** Whose book it is: the user and the wallet it was verified against. */
   readonly owner: string;
+  /** Which load brought it. */
+  readonly attempt: number;
   readonly view: BookView;
 }
 
 export interface AddressBook {
   readonly view: BookView;
+  /** The last book is on screen while a newer one is on its way. */
+  readonly reloading: boolean;
   readonly reload: () => void;
   /** Remembers a change this device just stored, so it never accepts an older book. */
   readonly remember: (seen: SeenChange) => void;
@@ -77,7 +81,7 @@ export function useAddressBook(userId: string, wallet: Address): AddressBook {
       if (!wanted()) return;
       report(userId, outcome);
       const view = await viewOf(outcome, wallet);
-      if (wanted()) setLoaded({ owner, view });
+      if (wanted()) setLoaded({ owner, attempt, view });
     });
     return () => {
       controller.abort();
@@ -95,6 +99,8 @@ export function useAddressBook(userId: string, wallet: Address): AddressBook {
   );
 
   // A reload keeps showing the last book until the new one is verified; another user's never shows.
-  const view: BookView = loaded?.owner === owner ? loaded.view : { state: 'loading' };
-  return { view, reload, remember };
+  const shown = loaded?.owner === owner ? loaded : null;
+  const view: BookView = shown?.view ?? { state: 'loading' };
+  const reloading = shown !== null && shown.attempt !== attempt;
+  return { view, reloading, reload, remember };
 }

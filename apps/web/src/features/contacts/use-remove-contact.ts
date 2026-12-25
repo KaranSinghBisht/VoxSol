@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useReducer, type Dispatch } from 'react';
-import { prepareChange } from './book-change';
+import { nextChange, prepareChange } from './book-change';
 import {
   REMOVE_START,
   removeAfter,
@@ -44,9 +44,11 @@ export function useRemoveContact(
   options: BookChangeOptions & { readonly book: UsableBook },
 ): RemoveContact {
   const { signer, book } = options;
-  const [state, dispatch] = useReducer(removeAfter, REMOVE_START);
+  const [flow, dispatch] = useReducer(removeAfter, REMOVE_START);
   const run = useBookChange(options);
-  usePreparedRemove(state, book, dispatch);
+  usePreparedRemove(flow, book, dispatch);
+  const state: RemoveState =
+    flow.phase === 'confirming' ? { ...flow, prepared: nextChange(flow.prepared, options) } : flow;
 
   const confirm = () => {
     if (state.phase !== 'confirming' || state.prepared === null || signer.status !== 'ready') {

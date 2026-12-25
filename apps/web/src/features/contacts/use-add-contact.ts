@@ -7,7 +7,7 @@ import {
   type AddContactEvent,
   type AddContactState,
 } from './add-contact-flow';
-import { prepareChange } from './book-change';
+import { nextChange, prepareChange } from './book-change';
 import { checkNewContact, type NewContact } from './new-contact';
 import { useBookChange, type BookChangeOptions } from './use-book-change';
 import type { BookEntry } from './verify-book';
@@ -66,9 +66,11 @@ export function useAddContact(
   options: BookChangeOptions & { readonly book: UsableBook },
 ): AddContact {
   const { wallet, signer, book } = options;
-  const [state, dispatch] = useReducer(addContactAfter, ADD_CONTACT_START);
+  const [flow, dispatch] = useReducer(addContactAfter, ADD_CONTACT_START);
   const run = useBookChange(options);
-  usePreparedAdd(state, book, dispatch);
+  usePreparedAdd(flow, book, dispatch);
+  const state: AddContactState =
+    flow.phase === 'reviewing' ? { ...flow, prepared: nextChange(flow.prepared, options) } : flow;
 
   const review = () => {
     if (state.phase !== 'editing') return;
