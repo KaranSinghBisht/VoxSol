@@ -183,4 +183,20 @@ describe('cancelSend', () => {
       body: { error: 'proposal_not_found' },
     });
   });
+
+  it('never says cancelled when the approval got there first', async () => {
+    const world = await makeWorld();
+    const plan = await planned(world);
+    world.store.cancel = () => Promise.resolve({ outcome: 'not_pending', status: 'submitted' });
+    expect(await cancelSend(world.user, plan.proposalId, world.deps)).toEqual({
+      ok: false,
+      body: { error: 'not_pending' },
+    });
+    // Another tab's Cancel got there first: that is what this one asked for too.
+    world.store.cancel = () => Promise.resolve({ outcome: 'not_pending', status: 'cancelled' });
+    expect(await cancelSend(world.user, plan.proposalId, world.deps)).toMatchObject({
+      ok: true,
+      value: { status: 'cancelled' },
+    });
+  });
 });

@@ -10,6 +10,7 @@ import { ChainProvider } from '@/features/chain/chain-provider';
 import type { Holdings } from '@/features/portfolio/holdings';
 import { readHoldingsResponse } from '@/features/portfolio/holdings-response';
 import { fakeServer, type Asked } from '@/testing/fake-server';
+import { bareWindow } from '@/testing/settle';
 import { openDeviceKeyStore } from '../device/store';
 import { openPresetStore } from '../presets';
 import { liteNode, NODE_URL, postSolPrice, setChainTime, type LiteNode } from './lite-node';
@@ -119,6 +120,7 @@ export function newDevice(keeps = true) {
   const storage = { persist: promised, persisted: promised };
   vi.stubGlobal('indexedDB', database.factory);
   vi.stubGlobal('navigator', { locks: memoryLocks(), storage, languages: ['en-IN'] });
+  bareWindow();
   vi.stubGlobal('window', pageWindow());
   return database;
 }

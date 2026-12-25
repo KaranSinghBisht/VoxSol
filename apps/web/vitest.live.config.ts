@@ -14,6 +14,8 @@ export default defineConfig({
   test: {
     ...base.test,
     include: ['live/**/*.live.ts'],
+    // These do ask the network; the guard in src/testing/no-network.ts is for `pnpm test`.
+    setupFiles: [],
     testTimeout: 120_000,
     fileParallelism: false,
   },

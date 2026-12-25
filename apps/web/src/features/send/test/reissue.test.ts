@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ReissueResponse } from '../contract';
+import { recipientTokenAccountOf } from '../server/accounts';
 import { MAX_ISSUED_PER_PROPOSAL, reissueSend } from '../server/reissue';
 import { submitSend } from '../server/submit';
 import { signWire } from './chain-fixtures';
@@ -41,9 +42,10 @@ describe('reissueSend', () => {
     expect(result.ok && result.value.status).toBe('submitted');
   });
 
-  it('refuses after the 10 minutes, and once the send is no longer pending', async () => {
+  it('refuses after the 10 minutes, and once the send is no longer pending, and builds nothing', async () => {
     const world = await makeWorld();
     const plan = await planned(world);
+    const built = world.chain.blockhashes;
     world.now = NOW + 600_000;
     expect(await reissueSend(world.user, plan.proposalId, world.deps)).toEqual({
       ok: false,
@@ -54,6 +56,22 @@ describe('reissueSend', () => {
     expect(await reissueSend(world.user, plan.proposalId, world.deps)).toEqual({
       ok: false,
       body: { error: 'not_pending' },
+    });
+    expect(world.chain.blockhashes).toBe(built);
+  });
+
+  it('refuses a person whose wallet is gone, or who has not agreed to the terms', async () => {
+    const world = await makeWorld();
+    const plan = await planned(world);
+    const walletless = { ...world.user, wallet: null };
+    expect(await reissueSend(walletless, plan.proposalId, world.deps)).toEqual({
+      ok: false,
+      body: { error: 'wrong_wallet' },
+    });
+    const stranger = { ...world.user, onboarded: false };
+    expect(await reissueSend(stranger, plan.proposalId, world.deps)).toEqual({
+      ok: false,
+      body: { error: 'onboarding_required' },
     });
   });
 
@@ -101,6 +119,18 @@ describe('reissueSend', () => {
     const world = await makeWorld();
     const plan = await planned(world);
     world.listed.add(world.contact.address);
+    expect(await reissueSend(world.user, plan.proposalId, world.deps)).toEqual({
+      ok: false,
+      body: { error: 'recipient_blocked' },
+    });
+  });
+
+  it('screens the token account the tokens go into as well', async () => {
+    const world = await makeWorld({ token: 'USDC', amount: 5_000_000n });
+    const plan = await planned(world, '5', 'USDC');
+    const paidInto = await recipientTokenAccountOf(world.contact.address, 'USDC');
+    expect(paidInto).not.toBeNull();
+    world.listed.add(String(paidInto));
     expect(await reissueSend(world.user, plan.proposalId, world.deps)).toEqual({
       ok: false,
       body: { error: 'recipient_blocked' },

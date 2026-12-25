@@ -1,8 +1,9 @@
 import { TOKENS } from '@voxsol/intents/tokens';
+import { associatedTokenAddress, mintOf } from '@voxsol/solana/observe';
 import { describe, expect, it } from 'vitest';
 import { PlanRequest, PlanResponse } from '../contract';
 import { planSend } from '../server/plan';
-import { TOKEN_ACCOUNT_RENT, BASE_FEE } from './chain-fixtures';
+import { BASE_FEE, bytesAddress, TOKEN_ACCOUNT_RENT, tokenAccount } from './chain-fixtures';
 import { makeWorld, NOW, PRICES, sendIntent, type World } from './server-world';
 
 async function plan(
@@ -168,11 +169,23 @@ describe('planSend: screening', () => {
 
   it('refuses when the token account the tokens are paid into is listed', async () => {
     const world = await makeWorld({ token: 'USDC', amount: 5_000_000n });
-    const { associatedTokenAddress, mintOf } = await import('@voxsol/solana/observe');
     world.listed.add(await associatedTokenAddress(world.contact.address, mintOf('USDC')));
     expect(errorOf(await plan(world, '5', 'token', 'USDC'))).toEqual({
       error: 'recipient_blocked',
     });
+  });
+
+  it('refuses when that token account belongs, on the chain, to someone listed', async () => {
+    const options = { token: 'USDC', amount: 5_000_000n, recipientHasTokenAccount: true } as const;
+    const world = await makeWorld(options);
+    const paidInto = await associatedTokenAddress(world.contact.address, mintOf('USDC'));
+    const owner = bytesAddress(9);
+    world.scenario.before.set(paidInto, tokenAccount('USDC', owner, 0n));
+    world.listed.add(owner);
+    expect(errorOf(await plan(world, '5', 'token', 'USDC'))).toEqual({
+      error: 'recipient_blocked',
+    });
+    expect(JSON.stringify(world.logs)).not.toContain(owner);
   });
 
   it('refuses with its own reason when screening cannot say: no list, or a list too old', async () => {

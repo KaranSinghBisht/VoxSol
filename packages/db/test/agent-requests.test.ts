@@ -378,6 +378,10 @@ describe('linking and expiry', () => {
       select status from voxsol.agent_requests where id = ${created.id}
     `;
     expect(status[0]?.status).toBe('expired');
+    const noted = await database.app<{ data: unknown }[]>`
+      select data from voxsol.audit_log where user_id = ${user.id} and kind = 'agent_expired'
+    `;
+    expect([...noted]).toEqual([{ data: { requestId: created.id, requestKind: 'swap' } }]);
     expect(await verifyAuditChain(database.app, user.id)).toMatchObject({ ok: true });
   });
 

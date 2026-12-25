@@ -68,6 +68,9 @@ describe('POST /oauth/token: the code exchange', () => {
     );
     expect(await errorOf(bad)).toEqual([400, { error }]);
     expect(await parts.store.listGrants(grant.userId)).toEqual([]);
+    expect(await parts.store.listConnectionEvents(grant.userId, 5)).toMatchObject([
+      { kind: 'revoked', by: 'mismatch', connected: false },
+    ]);
     const retry = await tokenEndpoint(exchangeRequest(CLAUDE, code, verifier), parts.tokenDeps);
     expect(await errorOf(retry)).toEqual([400, { error: 'invalid_grant' }]);
   });

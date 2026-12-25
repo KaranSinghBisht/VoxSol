@@ -10,6 +10,7 @@ import type { Page } from '@/testing/open-page';
 import { JOURNAL_STORE } from '../database';
 import { ASHA } from './browser-world';
 import { journalNow } from './offer-page';
+import { NODE_URL } from './lite-node';
 import { leaveOpen } from './passkey-world';
 import { holdingOf, newcomer, openExits, setUp, type Newcomer } from './setup-page';
 import { accountAt } from './spend-chain';
@@ -93,6 +94,16 @@ describe('stopping the AI and bringing the money home', () => {
     expect(page.words()).toContain(PROVING);
     expect(page.buttons()).toEqual([]);
     expect(await journalNow()).toEqual({ status: 'empty' });
+  });
+
+  it("needs nothing but Solana: VoxSol's own server is never asked", async () => {
+    const asked = vi.spyOn(globalThis, 'fetch');
+    const page = await toSheet();
+    await page.press(CONFIRM);
+    await says(page, HOME);
+    await says(page, 'The AI is off.', inBlocks(person.node));
+    const places = asked.mock.calls.map(([url]) => new URL(url as string).origin);
+    expect([...new Set(places)]).toEqual([NODE_URL]);
   });
 
   it('says the AI is off only once nothing signed before can still land', async () => {

@@ -165,6 +165,29 @@ describe('the send controller: after a signature, its own RPC decides', () => {
     expect(state.phase === 'confirming' && state.view).toBe('server_final');
   });
 
+  it.each([
+    ['cannot be reached', () => Promise.resolve(unavailable())],
+    [
+      'no longer knows the send',
+      () => Promise.resolve(ok({ kind: 'refused', error: { error: 'proposal_not_found' } })),
+    ],
+  ] satisfies [string, RecordedApi['status']][])(
+    'a server that %s while the send is followed: still ends in sent',
+    async (_name, status) => {
+      const world = await makeWorld();
+      const { controller, time } = controllerOver(world, { ...apiOver(world), status });
+      controller.start(choiceOf(world), CONTEXT);
+      await until(controller, 'ready');
+      controller.approve(walletSigner(world));
+      await until(controller, 'confirming');
+      await advance(time, controller, POLL_INTERVAL_MS);
+      expect(controller.getState().phase).toBe('confirming');
+      land(world, controller);
+      time.advance(POLL_INTERVAL_MS);
+      await until(controller, 'sent');
+    },
+  );
+
   it('when the signed transaction never reaches the server: posts it twice more, fences with cancel, then says nothing was sent', async () => {
     const world = await makeWorld();
     const api = apiOver(world);

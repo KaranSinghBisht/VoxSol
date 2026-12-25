@@ -8,7 +8,7 @@ import {
   type Instruction,
   type KeyPairSigner,
 } from '@solana/kit';
-import { discoverAllowances, readSwigLayout } from '@voxsol/allowance';
+import { discoverAllowances, readSwigLayout, SWIG_PROGRAM_ADDRESS } from '@voxsol/allowance';
 import {
   ata,
   createSvm,
@@ -20,6 +20,8 @@ import {
   USDC,
   USDT,
 } from '@voxsol/allowance/testing';
+import { COMPUTE_BUDGET_PROGRAM } from '@voxsol/solana/check';
+import type { DecodedTransaction } from '@voxsol/solana/decode';
 import type { ObservationRpc, RawAccount } from '@voxsol/solana/observe';
 import type { LiteSVM } from 'litesvm';
 import { describe, expect, it } from 'vitest';
@@ -33,14 +35,18 @@ import type { Persistence } from '../device/persistence';
 import { followAllowance } from '../gate/follow';
 import { gateMoveHome } from '../gate/exit';
 import { allowanceJournal, type Journal } from '../gate/journal';
+import { compileExit } from '../gate/finalize';
 import { commitSetup, gateSetupStep, type SetupDeps, type SetupFacts } from '../gate/setup';
+import { setupStaticCheck } from '../gate/setup-static';
 import { submitAllowance } from '../gate/submit';
-import type { GateCode } from '../gate/constants';
+import { PASSKEY_COMPUTE, type GateCode } from '../gate/constants';
 import { createLiteChain, createLiteObserve } from './litesvm-chain';
 import { fakeDeviceKeyStore } from './fake-idb';
 import { memoryDatabase, memoryLocks } from './memory';
 
 const NOW = 5_000;
+/** Swig's number for the instruction a role signs its spending with. */
+const SIGN_V2 = 11;
 const HANG = (): Promise<void> => new Promise(() => undefined);
 const SOL_FEED = { price: 15_000_000_000n, conf: 15_000_000n, portfolio: 15_000_000_000n };
 const BOTH = { unwrapSol: true, closeTokenAccounts: true };
@@ -193,6 +199,14 @@ function editPost(
       return { ...answer, accounts };
     },
   };
+}
+
+/** The compute budget program's SetComputeUnitPrice. */
+function priceData(microLamports: bigint): Uint8Array {
+  const data = new Uint8Array(9);
+  data[0] = 3;
+  new DataView(data.buffer).setBigUint64(1, microLamports, true);
+  return data;
 }
 
 function readU16(data: Uint8Array, offset: number): number {
@@ -532,6 +546,54 @@ describe('a setup the simulation does not match', () => {
     expect(sent.ok, sent.ok ? '' : sent.code).toBe(true);
     const held = tokenBalance(built.svm, await ata(built.main.address, USDC));
     expect(held).toBe(10n * DOLLAR);
+  });
+});
+
+describe('a setup transaction before it is simulated', () => {
+  it('is refused when it is signed already, paid or signed by anyone else, or never calls Swig', async () => {
+    const built = await world(0);
+    const [first] = built.plan.plan.transactions;
+    if (first === undefined) throw new Error('no transaction');
+    const compiled = await compileExit(first, built.chain);
+    if (!compiled.ok) throw new Error(compiled.code);
+    const tx = compiled.value.decoded;
+    const codeOf = (edit: Partial<DecodedTransaction>) => {
+      const checked = setupStaticCheck({ ...tx, ...edit }, built.main.address);
+      return checked.ok ? null : checked.code;
+    };
+    const stranger = (await generateKeyPairSigner()).address;
+    const other = { address: stranger, signed: false, writable: true };
+    expect(codeOf({})).toBeNull();
+    expect(codeOf({ signers: tx.signers.map((each) => ({ ...each, signed: true })) })).toBe(
+      'signature_present',
+    );
+    expect(codeOf({ signers: [...tx.signers, other] })).toBe('extra_signer');
+    expect(codeOf({ signers: [other] })).toBe('extra_signer');
+    expect(codeOf({ feePayer: stranger })).toBe('fee_payer');
+    const others = tx.instructions.filter((each) => each.programAddress !== SWIG_PROGRAM_ADDRESS);
+    expect(codeOf({ instructions: others })).toBe('malformed_transaction');
+    // One lamport more priority fee than the setup's sheet showed.
+    const dearer = tx.instructions.map((each) =>
+      each.programAddress === COMPUTE_BUDGET_PROGRAM && each.data[0] === 3
+        ? { ...each, data: priceData(PASSKEY_COMPUTE.unitPrice + 5n) }
+        : each,
+    );
+    expect(codeOf({ instructions: dearer })).toBe('fee_too_high');
+    // Swig's SignV2 is the AI key spending: no setup has a use for it.
+    const swig = tx.instructions.find((each) => each.programAddress === SWIG_PROGRAM_ADDRESS);
+    if (swig === undefined) throw new Error('no Swig instruction');
+    const spending = { ...swig, data: Uint8Array.of(SIGN_V2, 0, 0, 0, 0, 0, 0, 0) };
+    expect(codeOf({ instructions: [...tx.instructions, spending] })).toBe('malformed_transaction');
+  });
+});
+
+describe('a setup for another wallet than the one signed in', () => {
+  it('is refused before anything is compiled', async () => {
+    const built = await world(0);
+    const session = (await generateKeyPairSigner()).address;
+    const read = async () => ({ ...(await factsOf(built, null)()), session });
+    const gated = await gateSetupStep(read, 0, depsOf(built, built.observe, livePin(built.svm)));
+    expect(gated.ok ? null : gated.code).toBe('fee_payer');
   });
 });
 

@@ -6,6 +6,7 @@ import {
 } from '@solana/kit';
 import { TOKENS } from '@voxsol/intents/tokens';
 import { describe, expect, it } from 'vitest';
+import type { ClaimOutcome } from '../server/deps';
 import { submitSend } from '../server/submit';
 import { buildSolTransfer } from '@voxsol/solana/send';
 import { BASE_FEE, bytesAddress, signWire } from './chain-fixtures';
@@ -240,5 +241,48 @@ describe('submitSend: refusals', () => {
       body: { error: 'proposal_not_found' },
     });
     expect(world.chain.sent).toHaveLength(0);
+  });
+
+  it('sends nothing when the database, by its own clock, says the send may not be claimed', async () => {
+    const answers = { expired: 'expired', not_claimable: 'not_pending' } as const;
+    for (const outcome of ['expired', 'not_claimable'] as const) {
+      const world = await makeWorld();
+      const { plan, signed } = await plannedAndSigned(world);
+      world.store.claim = () => Promise.resolve({ outcome } as ClaimOutcome);
+      const result = await submitSend(
+        world.user,
+        plan.proposalId,
+        { transaction: signed },
+        world.deps,
+      );
+      expect(result.ok ? null : result.body).toEqual({ error: answers[outcome] });
+      expect(world.chain.sent).toHaveLength(0);
+    }
+  });
+
+  it('refuses a person whose wallet is gone, or who has not agreed to the terms', async () => {
+    const world = await makeWorld();
+    const { plan, signed } = await plannedAndSigned(world);
+    const submit = (user: typeof world.user) =>
+      submitSend(user, plan.proposalId, { transaction: signed }, world.deps);
+    const walletless = await submit({ ...world.user, wallet: null });
+    expect(walletless).toEqual({ ok: false, body: { error: 'wrong_wallet' } });
+    const stranger = await submit({ ...world.user, onboarded: false });
+    expect(stranger).toEqual({ ok: false, body: { error: 'onboarding_required' } });
+    expect(world.chain.sent).toHaveLength(0);
+  });
+
+  it('never tries to claim a send that is over', async () => {
+    const world = await makeWorld();
+    const { plan, signed } = await plannedAndSigned(world);
+    world.store.claim = () => Promise.reject(new Error('claimed a send that is over'));
+    world.now = NOW + 600_000;
+    const result = await submitSend(
+      world.user,
+      plan.proposalId,
+      { transaction: signed },
+      world.deps,
+    );
+    expect(result.ok ? null : result.body).toEqual({ error: 'expired' });
   });
 });

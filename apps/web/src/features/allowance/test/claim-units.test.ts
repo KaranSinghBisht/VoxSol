@@ -42,6 +42,16 @@ describe('units claimed for an ask', () => {
     ).toBe(false);
   });
 
+  it('refuses an amount of money no coin pays: under a paisa, a cent, or nothing at all', () => {
+    for (const unit of ['inr', 'usd'] as const) {
+      for (const amount of ['1.001', '0', '0.00', '-1', 'ten', '']) {
+        expect(unitsMatchClaim(ask({ amount, unit }), 1n, null), `${amount} ${unit}`).toBe(false);
+      }
+    }
+    const sol = ask({ amount: '102.001', unit: 'inr', token: 'SOL' });
+    expect(unitsMatchClaim(sol, 1_000_000_000n, SOL)).toBe(false);
+  });
+
   it('uses the token being sold for a swap', () => {
     const swap: ClaimShape = {
       kind: 'swap',

@@ -8,8 +8,7 @@ import {
   type RoleView,
   type TokenView,
 } from '@voxsol/allowance';
-import type { AllowanceBalances } from '../balances';
-import { ALLOWANCE_TOKENS } from '../constants';
+import { spendableOf, type AllowanceBalances } from '../balances';
 import { FEE_LOW_LAMPORTS } from './constants';
 
 /** Whether the payee's token account exists. Owner and mint are the gate's check. */
@@ -82,12 +81,6 @@ function tokenRow(role: RoleView, mint: Address): TokenView | undefined {
   return role.tokens.find((token) => token.mint === mint);
 }
 
-function heldOf(balances: AllowanceBalances, mint: Address): bigint {
-  const wrapped = ALLOWANCE_TOKENS.find((token) => token.symbol === 'SOL');
-  if (wrapped !== undefined && mint === wrapped.mint) return balances.wrappedSol?.lamports ?? 0n;
-  return balances.tokens.find((token) => token.mint === mint)?.amount ?? 0n;
-}
-
 function windowLeft(
   amount: bigint,
   available: bigint | null,
@@ -108,7 +101,7 @@ function heldLeft(
   mint: Address,
 ): SpendAnswer | null {
   if (balances === null) return refuse('more_than_held', { held: 0n });
-  const held = heldOf(balances, mint);
+  const held = spendableOf(balances, mint);
   return amount > held ? refuse('more_than_held', { held }) : null;
 }
 

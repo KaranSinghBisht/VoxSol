@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   hasSpendableFunds,
   readBalances,
+  spendableOf,
   type AllowanceBalances,
   type BalancesRead,
   type BalancesResult,
@@ -156,6 +157,7 @@ describe('readBalances', () => {
     expect(result.balances.wrappedSol).toEqual({
       account: tokenAccounts[0],
       lamports: 2_000_000_000n,
+      amount: 1_000_000_000n,
       state: 'initialized',
     });
     expect(result.balances.tokens).toEqual([
@@ -238,9 +240,12 @@ describe('readBalances', () => {
     expect(result.balances.wrappedSol).toEqual({
       account: tokenAccounts[0],
       lamports: 2_039_280n,
+      amount: 0n,
       state: 'initialized',
     });
     expect(hasSpendableFunds(result.balances)).toBe(true);
+    // It comes home when the account is closed; until then no swap can spend it.
+    expect(spendableOf(result.balances, solMint)).toBe(0n);
   });
 
   it('does not count a wallet that holds data, and still asks rent for that length', async () => {
@@ -475,6 +480,7 @@ describe('hasSpendableFunds', () => {
         wrappedSol: {
           account: tokenAccounts[0] as Address,
           lamports: 1n,
+          amount: 0n,
           state: 'initialized',
         },
       }),

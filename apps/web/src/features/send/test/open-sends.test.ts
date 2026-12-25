@@ -1,9 +1,9 @@
 import { getBase64Encoder, getSignatureFromTransaction, getTransactionDecoder } from '@solana/kit';
 import { DbError } from '@voxsol/db';
 import { describe, expect, it, vi } from 'vitest';
-import { OpenSendsResponse, PlanRequest } from '../contract';
+import { OpenSendsResponse, PlanRequest, SEND_STATUSES } from '../contract';
 import { cancelSend } from '../server/cancel';
-import { listOpenSends, MAX_SETTLED_PER_LIST } from '../server/open-sends';
+import { listOpenSends, MAX_SETTLED_PER_LIST, openSendOf } from '../server/open-sends';
 import { planSend } from '../server/plan';
 import { sendStatus } from '../server/status';
 import { submitSend } from '../server/submit';
@@ -59,6 +59,20 @@ describe('GET /api/sends: the open sends', () => {
       signature,
       lastValidBlockHeight: String(HEIGHT + LIFETIME),
     });
+  });
+
+  it('lists a send in every status something can still happen in, and in no other', async () => {
+    const world = await makeWorld();
+    const { id } = await submitted(world);
+    const send = await world.store.findProposal(world.user.id, id);
+    if (send === null) throw new Error('no send');
+    const listed = SEND_STATUSES.filter(
+      (status) => openSendOf({ ...send, status }, world.now) !== null,
+    );
+    expect(listed).toEqual(['pending', 'approved', 'submitted']);
+    const over = send.expiresAt.getTime();
+    expect(openSendOf({ ...send, status: 'pending' }, over)).toBeNull();
+    expect(openSendOf({ ...send, status: 'submitted' }, over)?.status).toBe('submitted');
   });
 
   it('leaves out sends past their time, cancelled or settled, newest first otherwise', async () => {

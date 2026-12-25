@@ -172,4 +172,11 @@ describe('readSolUsd: SOL’s dollar price from Pyth’s feed account', () => {
       reason: 'oracle_invalid',
     });
   });
+
+  it('takes SOL from $1 to $100,000, and not a unit beyond either end', () => {
+    const DOLLAR = 100_000_000n;
+    const taken = (price: bigint) => readSolUsd(account({ price, conf: 0n })).ok;
+    expect([taken(DOLLAR), taken(100_000n * DOLLAR)]).toEqual([true, true]);
+    expect([taken(DOLLAR - 1n), taken(100_000n * DOLLAR + 1n)]).toEqual([false, false]);
+  });
 });

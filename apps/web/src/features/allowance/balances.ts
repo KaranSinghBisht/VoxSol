@@ -46,7 +46,10 @@ export interface AllowanceBalances {
   /** Native wrapped SOL this wallet owns, when it is initialized. */
   readonly wrappedSol: {
     readonly account: Address;
+    /** Everything in the account, its own deposit included: what comes home when it is closed. */
     readonly lamports: bigint;
+    /** What a swap can spend: the deposit stays while the account is open. */
+    readonly amount: bigint;
     readonly state: 'initialized';
   } | null;
   readonly tokens: readonly {
@@ -70,6 +73,13 @@ export interface StuckHolding {
   readonly amount: bigint;
   readonly account: Address;
   readonly reason: 'frozen' | 'cannot_receive';
+}
+
+/** How much of a token the allowance can pay out or swap. Its SOL is held wrapped. */
+export function spendableOf(balances: AllowanceBalances, mint: Address): bigint {
+  const sol = ALLOWANCE_TOKENS.find((token) => token.symbol === 'SOL');
+  if (sol !== undefined && mint === sol.mint) return balances.wrappedSol?.amount ?? 0n;
+  return balances.tokens.find((token) => token.mint === mint)?.amount ?? 0n;
 }
 
 /** The reads balances makes, injected so tests can answer without a network. */
@@ -170,7 +180,8 @@ function placeHolding(
     return;
   }
   if (token.symbol === 'SOL') {
-    holdings.wrappedSol = { account, lamports: raw.lamports, state: 'initialized' };
+    const { amount } = holding;
+    holdings.wrappedSol = { account, lamports: raw.lamports, amount, state: 'initialized' };
     return;
   }
   if (!comesHome && holding.amount > 0n) {

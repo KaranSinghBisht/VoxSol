@@ -15,10 +15,22 @@ async function arrivals(): Promise<void> {
   }
 }
 
-/** Tells React a test is driving it. React also reads window.event to rank an update. */
-export function allowAct(): void {
-  const page = globalThis as { window?: unknown; IS_REACT_ACT_ENVIRONMENT?: boolean };
+const page = globalThis as { window?: unknown; IS_REACT_ACT_ENVIRONMENT?: boolean };
+
+/**
+ * React reads window.event to rank an update, and a page's work can outlive
+ * its test by a moment (a hash still being made, then a last setState). Called
+ * before a test puts up a window of its own, this leaves a bare one behind
+ * when that is taken away. Never on import: the test database, which starts
+ * before any page, takes a window for a browser and looks for its address.
+ */
+export function bareWindow(): void {
   page.window ??= {};
+}
+
+/** Tells React a test is driving it. */
+export function allowAct(): void {
+  bareWindow();
   page.IS_REACT_ACT_ENVIRONMENT = true;
 }
 

@@ -1,14 +1,8 @@
 import type { Address } from '@solana/kit';
 import type { AllowanceView } from '@voxsol/allowance';
-import { ALLOWANCE_TOKENS } from '../constants';
+import { spendableOf } from '../balances';
 import type { SpendLoaded } from './spend-types';
 import type { SpendShown } from './summary';
-
-function heldOf(loaded: SpendLoaded, mint: Address): bigint {
-  const sol = ALLOWANCE_TOKENS.find((token) => token.symbol === 'SOL');
-  if (sol !== undefined && mint === sol.mint) return loaded.balances.wrappedSol?.lamports ?? 0n;
-  return loaded.balances.tokens.find((token) => token.mint === mint)?.amount ?? 0n;
-}
 
 function contactLeft(
   view: AllowanceView,
@@ -56,7 +50,7 @@ export function payShown(
     contact: input.contact,
     leftAfter: leftAfter(left?.leftNow ?? 0n, input.amount),
     risesAt: left?.risesAt ?? null,
-    held: heldOf(loaded, input.mint),
+    held: spendableOf(loaded.balances, input.mint),
   };
 }
 
@@ -82,6 +76,6 @@ export function tradeShown(
     contact: null,
     leftAfter: leftAfter(left?.leftNow ?? 0n, input.amount),
     risesAt: left?.risesAt ?? null,
-    held: heldOf(loaded, input.inputMint),
+    held: spendableOf(loaded.balances, input.inputMint),
   };
 }

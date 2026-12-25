@@ -247,7 +247,7 @@ describe('exitScreen', () => {
     const balances = funds();
     const withWrapped: AllowanceBalances = {
       ...balances,
-      wrappedSol: { account: addressOf(8), lamports: 5n, state: 'initialized' },
+      wrappedSol: { account: addressOf(8), lamports: 5n, amount: 3n, state: 'initialized' },
       tokens: [
         {
           mint: addressOf(70),

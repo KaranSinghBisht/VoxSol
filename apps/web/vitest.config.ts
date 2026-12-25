@@ -26,6 +26,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.{ts,tsx}'],
+    setupFiles: ['src/testing/no-network.ts'],
     // next-intl's ESM imports 'next/server' without an extension, which Node can't resolve; Vite can.
     server: { deps: { inline: ['next-intl'] } },
     // Route tests start an in-process Postgres and do real signature checks.

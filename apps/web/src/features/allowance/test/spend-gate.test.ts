@@ -25,7 +25,6 @@ import {
 } from '@voxsol/allowance/testing';
 import type { RawAccount } from '@voxsol/solana/observe';
 import { describe, expect, it } from 'vitest';
-import { readBalances } from '../balances';
 import type { DeviceKeySigner } from '../device/status';
 import {
   allowanceJournal,
@@ -48,44 +47,14 @@ import {
 import { signDevice } from '@/features/signing/sign-device';
 import { addForeignRole } from './exit-world';
 import { memoryDatabase, memoryLocks } from './memory';
-import { accountAt, spendChainOf, type SpendLite } from './spend-chain';
+import { spendChainOf, type SpendLite } from './spend-chain';
 import { moved } from './spend-craft';
+import { loadSpend } from './spend-loaded';
 import { routeInstruction } from './spend-route';
 
 const NOW = 1_700_000_000_000;
 const OTHER = getAddressDecoder().decode(new Uint8Array(32).fill(7));
 const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' as Address;
-
-async function loadSpend(beta: Beta): Promise<SpendLoaded> {
-  const config = beta.plan.accounts.config;
-  const account = accountAt(beta.svm, config);
-  const device = accountAt(beta.svm, beta.device.address);
-  if (account === null || device === null) throw new Error('allowance missing');
-  const slot = beta.svm.getClock().slot;
-  const balances = await readBalances(config, beta.main.address, {
-    account: (at) => Promise.resolve(accountAt(beta.svm, at)),
-    accounts: (addresses) =>
-      Promise.resolve({
-        slot: beta.svm.getClock().slot,
-        accounts: addresses.map((at) => accountAt(beta.svm, at)),
-      }),
-    rentExemption: (length) =>
-      Promise.resolve(beta.svm.minimumBalanceForRentExemption(BigInt(length))),
-  });
-  if (!balances.ok) throw new Error('balances');
-  return {
-    config,
-    bytes: account.data,
-    slot,
-    view: readAllowance(account.data, slot),
-    balances: balances.balances,
-    pin: { ok: true, slot },
-    preset: beta.plan.preset,
-    feeLamports: device.lamports,
-    device: beta.device.address,
-    session: beta.main.address,
-  };
-}
 
 function opened(beta: Beta, load: () => Promise<SpendLoaded | null> = () => loadSpend(beta)) {
   const chain = spendChainOf(beta.svm);
@@ -94,10 +63,17 @@ function opened(beta: Beta, load: () => Promise<SpendLoaded | null> = () => load
   return { chain, journal, deps };
 }
 
-function payAsk(beta: Beta, amount: bigint) {
-  const contact = beta.contacts[0];
+function payAsk(beta: Beta, amount: bigint, to = 0) {
+  const contact = beta.contacts[to];
   if (contact === undefined) throw new Error('no contact');
   return { contact: contact.owner.address, mint: USDC, amount, at: contact.usdc };
+}
+
+/** When this contact's limit next rises, as the account on the chain says now. */
+async function risesFor(beta: Beta, destination: Address): Promise<bigint | null | undefined> {
+  const { view } = await loadSpend(beta);
+  const contacts = view.roles.flatMap((role) => role.contacts);
+  return contacts.find((row) => row.destination === destination)?.risesAt;
 }
 
 function expectCode(result: SpendResult, code: string, chain: SpendLite, simulates: number) {
@@ -183,6 +159,23 @@ describe('paying from the allowance', () => {
     });
     expect(sent.ok, chain.lastFailure()).toBe(true);
     expect(tokenBalance(beta.svm, ask.at)).toBe(DOLLAR);
+
+    // The next sheet: this person has had one of today's two dollars, the others none.
+    const next = opened(beta);
+    const half = DOLLAR / 2n;
+    const same = await gatePay(next.deps, payAsk(beta, half));
+    const other = await gatePay(next.deps, payAsk(beta, half, 1));
+    if (!same.ok || !other.ok) throw new Error(next.chain.lastFailure());
+    const rises = await risesFor(beta, ask.at);
+    expect(rises).not.toBeNull();
+    const figures = { kind: 'pay', amount: half, held: 9n * DOLLAR } as const;
+    expect(same.permit.summary.spend).toMatchObject({
+      ...figures,
+      contact: ask.contact,
+      leftAfter: half,
+      risesAt: rises,
+    });
+    expect(other.permit.summary.spend).toMatchObject({ ...figures, leftAfter: DOLLAR + half });
   });
 
   it('refuses a person who is not one of the three', async () => {
@@ -271,6 +264,35 @@ describe('paying from the allowance', () => {
     const { chain, deps } = opened(beta);
     const result = await gatePay(deps, ask);
     expectCode(result, 'payee_program', chain, 0);
+  });
+
+  it.each([
+    ['the payee’s account', 1, 'chain_unavailable', 0],
+    ['the accounts it touches', 2, 'observation_incomplete', 0],
+    ['the allowance’s other tokens', 3, 'observation_incomplete', 1],
+  ])('refuses when the read of %s is lost or short', async (_name, lost, code, simulates) => {
+    const beta = await setUpBeta();
+    for (const answer of [null, { slot: beta.svm.getClock().slot, accounts: [] }]) {
+      const { chain, deps } = opened(beta);
+      const real = chain.getAccounts.bind(chain);
+      let reads = 0;
+      chain.getAccounts = (addresses) => {
+        reads += 1;
+        return reads === lost ? Promise.resolve(answer) : real(addresses);
+      };
+      expectCode(await gatePay(deps, payAsk(beta, DOLLAR)), code, chain, simulates);
+    }
+  });
+
+  it('refuses a simulation from a node behind the one that was read', async () => {
+    const beta = await setUpBeta();
+    const { chain, deps } = opened(beta);
+    const real = chain.simulate.bind(chain);
+    chain.simulate = async (wire, addresses, slot) => {
+      const answer = await real(wire, addresses, slot);
+      return answer === null ? null : { ...answer, slot: slot - 1n };
+    };
+    expectCode(await gatePay(deps, payAsk(beta, DOLLAR)), 'simulation_unavailable', chain, 1);
   });
 
   it('refuses a simulation that moves another amount', async () => {
@@ -422,7 +444,16 @@ describe('swapping from the allowance', () => {
     const result = await gateTrade(deps, await tradeAsk(beta, DOLLAR));
     expect(result.ok, chain.lastFailure()).toBe(true);
     if (!result.ok) return;
-    expect(result.permit.summary.spend?.minimum).toBe(DOLLAR);
+    const { view } = await loadSpend(beta);
+    const cap = view.roles.flatMap((role) => role.tokens).find((row) => row.mint === USDC);
+    if (cap === undefined) throw new Error('no cap for swaps out of USDC');
+    expect(result.permit.summary.spend).toMatchObject({
+      kind: 'trade',
+      minimum: DOLLAR,
+      leftAfter: cap.leftNow - DOLLAR,
+      risesAt: cap.risesAt,
+      held: 10n * DOLLAR,
+    });
   });
 
   it('does not land a route on the stand-in at Jupiter address', async () => {

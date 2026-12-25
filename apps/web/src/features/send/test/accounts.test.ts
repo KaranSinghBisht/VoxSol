@@ -1,7 +1,15 @@
 import type { RawAccount } from '@voxsol/solana/observe';
 import { describe, expect, it } from 'vitest';
-import { checkFunds, newWalletMinimumOf, type SendAccounts } from '../server/accounts';
+import { FEE_CAP_LAMPORTS } from '../../limits/sol-reserve';
+import {
+  checkFunds,
+  newWalletMinimumOf,
+  readSendAccounts,
+  type SendAccounts,
+} from '../server/accounts';
+import { ChainFault } from '../server/result';
 import { bytesAddress, ONE_SOL } from './chain-fixtures';
+import { makeWorld } from './server-world';
 
 /** The Rent sysvar: lamports per byte, how many times over, and a byte nobody reads. */
 function rent(perByte: bigint, times: number, length = 17): RawAccount {
@@ -56,5 +64,25 @@ describe('checkFunds: SOL to an address nobody has used', () => {
     expect(checkFunds(inUse, 'SOL', 1n, 5_000n)).toBeNull();
     expect(checkFunds({ ...accounts, tokenBalance: 1n }, 'USDC', 1n, 5_000n)).toBeNull();
     expect(checkFunds({ ...accounts, newWalletMinimum: null }, 'SOL', 1n, 5_000n)).toBeNull();
+  });
+
+  it('blames the fee, not the balance, for a fee over the ceiling', () => {
+    expect(checkFunds(accounts, 'SOL', ONE_SOL / 2n, FEE_CAP_LAMPORTS)).toBeNull();
+    const refused = { error: 'check_refused' };
+    expect(checkFunds(accounts, 'SOL', ONE_SOL / 2n, FEE_CAP_LAMPORTS + 1n)).toEqual(refused);
+  });
+});
+
+describe('readSendAccounts', () => {
+  it('takes no answer that leaves an account out: a missing one would read as empty', async () => {
+    const { chain, wallet, contact } = await makeWorld({ token: 'USDC' });
+    const read = () => readSendAccounts(chain, wallet.address, contact.address, 'USDC');
+    expect((await read()).tokenBalance).toBeGreaterThan(0n);
+    const getAccounts = chain.observation.getAccounts.bind(chain.observation);
+    chain.observation.getAccounts = async (addresses) => {
+      const snapshot = await getAccounts(addresses);
+      return { ...snapshot, accounts: snapshot.accounts.slice(0, -1) };
+    };
+    await expect(read()).rejects.toThrow(ChainFault);
   });
 });

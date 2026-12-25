@@ -51,6 +51,11 @@ describe('submitChange', () => {
     expect(init?.method).toBe('POST');
   });
 
+  it('never calls a change saved on an answer it can’t read', async () => {
+    const odd = deps(Response.json({ saved: true }));
+    expect(await submitChange({} as never, signal(), odd)).toEqual(unavailable());
+  });
+
   it('reads each fixed error code as the screen explains it', async () => {
     const submit = (response: Response) => submitChange({} as never, signal(), deps(response));
     expect(await submit(Response.json({ error: 'change_conflict' }, { status: 409 }))).toEqual(

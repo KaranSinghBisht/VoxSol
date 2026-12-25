@@ -248,6 +248,30 @@ describe('fee float sweep', () => {
     expect(judgeSweep(observed(null, ROOM), DEVICE, ROOM)).toEqual({ ok: true, amount: ROOM });
   });
 
+  it('makes no permit when the simulation says the main wallet gets less', async () => {
+    const svm = new LiteSVM();
+    const device = await generateKeyPairSigner();
+    const main = await generateKeyPairSigner();
+    const balance = 10_000_000n;
+    svm.airdrop(device.address, lamports(balance));
+    svm.airdrop(main.address, lamports(1_000_000_000n));
+    const honest = createLiteChain(svm);
+    const short: typeof honest = {
+      ...honest,
+      simulateExact: async (input) => {
+        const seen = await honest.simulateExact(input);
+        if (!seen.ok) return seen;
+        const { wallet } = seen.observed;
+        const less = { ...wallet, lamportsAfter: wallet.lamportsAfter - 1n };
+        return { ...seen, observed: { ...seen.observed, wallet: less } };
+      },
+    };
+    const input = { device: device.address, main: main.address, balance, config: main.address };
+    const gate = (chain: typeof honest) => gateSweep(input, { chain, now: () => 1_000_000 });
+    expect((await gate(honest)).ok, honest.lastFailure()).toBe(true);
+    expect(await gate(short)).toEqual({ ok: false, code: 'sweep_gain' });
+  });
+
   it('lands the sweep and the main wallet gains the float less the fee', async () => {
     const svm = new LiteSVM();
     const device = await generateKeyPairSigner();
