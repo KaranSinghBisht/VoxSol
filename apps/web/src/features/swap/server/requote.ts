@@ -42,7 +42,7 @@ async function requote(
 
 /**
  * POST /api/swaps/{id}/transaction: a fresh quote for the same swap, under
- * the re-quote rule (PLAN.md section 2): the proposal's own pair and exact
+ * the re-quote rule (packages/solana/src/jupiter/README.md): the proposal's own pair and exact
  * input, never the request's (it has no body); the wallet screened again;
  * the order held to the same rules as at plan (asked for once more if need
  * be), checked on the server and recorded as issued with its own minimum. Only while pending and inside

@@ -24,12 +24,11 @@ The page has to live on an origin that hosts nothing else. A GitHub user or orga
 
 Karan hosts it like this, each step once, in this order:
 
-1. Fork the repo into that organization with every branch. Untick "Copy the main branch only". A fork that copies only the default branch gets `main`, which is still v1, so the workflow never appears.
-2. In the fork, make `v2` the default branch until v2 becomes `main`. GitHub runs a workflow that is started by hand only from the default branch, so "Run workflow" does not appear while `main` is the default.
-3. In Actions, disable the other two workflows, `sanctions-refresh` and `swig-live`. Enabling Actions starts them. `sanctions-refresh` runs every 6 hours and fails without its secrets.
-4. Set Pages to "GitHub Actions". A fork does not copy environments, and GitHub creates `github-pages` only when Pages is set to "GitHub Actions". Skip the template GitHub offers, because this repo already has the workflow.
-5. In Settings, Environments, `github-pages`, allow the release tags under deployment branches and tags, as one pattern. That environment otherwise allows only the default branch, so a run from a tag is refused.
-6. Run "Emergency page" from a tag. The workflow is started by hand. It does not run on push.
+1. Fork the repo into that organization.
+2. In Actions, disable the other two workflows, `sanctions-refresh` and `swig-live`. Enabling Actions starts them. `sanctions-refresh` runs every 6 hours and fails without its secrets.
+3. Set Pages to "GitHub Actions". A fork does not copy environments, and GitHub creates `github-pages` only when Pages is set to "GitHub Actions". Skip the template GitHub offers, because this repo already has the workflow.
+4. In Settings, Environments, `github-pages`, allow the release tags under deployment branches and tags, as one pattern. That environment otherwise allows only the default branch, so a run from a tag is refused.
+5. Run "Emergency page" from a tag. The workflow is started by hand. It does not run on push.
 
 Afterwards, check the deployed page's commit, and check that the address bar shows the organization's own `github.io` address.
 

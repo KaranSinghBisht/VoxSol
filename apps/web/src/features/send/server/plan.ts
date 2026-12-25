@@ -125,9 +125,8 @@ async function plan(
 }
 
 /**
- * POST /api/sends: plans a send to one of the user's own contacts, in the
- * order PLAN.md section 3 asks for: the user is onboarded and posted their
- * own wallet; no send of theirs is submitted and still undecided by the
+ * POST /api/sends: plans a send to one of the user's own contacts, in this
+ * order: the user is onboarded and posted their own wallet; no send of theirs is submitted and still undecided by the
  * chain (one at a time on its way, so a reload mid-send can't start a
  * second one); the
  * contact is in the server's copy of the signed book at

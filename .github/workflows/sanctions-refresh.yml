@@ -16,11 +16,10 @@ name: Sanctions list refresh
 # - VOXSOL_CRON_SECRET: the same value as CRON_SECRET in Vercel's production
 #   environment
 #
-# GitHub runs schedules only on the default branch, so the 6-hourly run
-# starts once this file is on main (when v2 merges); until then, start it by
-# hand on v2. In a public repository GitHub also disables scheduled workflows
-# after 60 days without repository activity: re-enable it from the Actions
-# tab if a quiet spell switched it off.
+# GitHub runs schedules only on the default branch, main. In a public
+# repository it also disables scheduled workflows after 60 days without
+# repository activity: re-enable it from the Actions tab if a quiet spell
+# switched it off.
 #
 # The repository is public, so its Actions logs are too: the run prints the
 # HTTP status only, never the route's answer, which describes the health of

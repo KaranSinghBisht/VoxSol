@@ -1,7 +1,7 @@
 import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
 
 /**
- * The SOL reserve (PLAN.md section 2), as decided on 7 Dec 2026. The rule,
+ * The SOL reserve, as decided on 7 Dec 2026. The rule,
  * word for word, so it can be compared with the transaction checker that
  * enforces it on the simulated result:
  *

@@ -15,7 +15,7 @@ export function buildSecurityTxt(builtAt: Date): string {
     `Expires: ${expires.toISOString()}`,
     'Preferred-Languages: en, hi',
     'Canonical: https://voxsol.app/.well-known/security.txt',
-    'Policy: https://github.com/KaranSinghBisht/VoxSol/blob/v2/SECURITY.md',
+    'Policy: https://github.com/KaranSinghBisht/VoxSol/blob/main/SECURITY.md',
     '',
   ].join('\n');
 }

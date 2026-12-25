@@ -11,7 +11,7 @@ export async function LegalFooter() {
       <nav aria-label={t('label')}>
         <ul className="flex flex-wrap gap-x-5 gap-y-1">
           <li>
-            <Link href="/terms" className={`${LEGAL_LINK} inline-block py-2`}>
+            <Link href="/terms" className={`${LEGAL_LINK} inline-block min-w-6 py-2`}>
               {t('terms')}
             </Link>
           </li>

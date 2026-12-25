@@ -1,6 +1,6 @@
 # Swaps from the main wallet
 
-PLAN.md section 3, "Swaps": market buy and sell between the beta tokens (SOL, USDC, USDT) from the user's main wallet. VoxSol's server asks Jupiter's `/order` for a quote with the wallet as taker and no integrator fee, checks it, and stores it; the browser builds the approval from the user's own input, bounds the quoted minimum with SOL's price read on chain over its own RPC, checks the transaction on its own RPC, previews and reads it out; the passkey approves; the server hands the signed transaction to `/execute` once; only the browser's own RPC decides what happened. "Jupiter Ultra" is named on the sheet, as its license requires. No model is called in this flow.
+Swaps: market buy and sell between the beta tokens (SOL, USDC, USDT) from the user's main wallet. VoxSol's server asks Jupiter's `/order` for a quote with the wallet as taker and no integrator fee, checks it, and stores it; the browser builds the approval from the user's own input, bounds the quoted minimum with SOL's price read on chain over its own RPC, checks the transaction on its own RPC, previews and reads it out; the passkey approves; the server hands the signed transaction to `/execute` once; only the browser's own RPC decides what happened. "Jupiter Ultra" is named on the sheet, as its license requires. No model is called in this flow.
 
 ## Where things are
 

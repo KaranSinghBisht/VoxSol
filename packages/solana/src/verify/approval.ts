@@ -6,8 +6,8 @@ import { passes, refuse, type Checked } from '../refusal';
 
 /**
  * Swaps and sends never spend the last 0.005 SOL in the wallet on anything
- * but fees, so the user can always pay to stop the AI or move their money
- * (PLAN.md section 2). See checkReserve for the exact rule.
+ * but fees, so the user can always pay to stop the AI or move their money.
+ * See checkReserve for the exact rule.
  */
 export const SOL_RESERVE_LAMPORTS = 5_000_000n;
 

@@ -4,7 +4,7 @@
 /**
  * The browser's own Solana RPC endpoints: what the transaction check reads
  * accounts and lookup tables from and simulates on before any signature,
- * never VoxSol's server (PLAN.md section 2).
+ * never VoxSol's server.
  *
  * Which providers the check may trust is decided here, in code: a new one
  * is added to ALLOWED_RPC_ORIGINS by a reviewed commit. The environment

@@ -47,10 +47,6 @@ export function isTokenSymbol(value: string): value is TokenSymbol {
   return TOKEN_SYMBOLS.some((symbol) => symbol === value);
 }
 
-export function isAmountUnit(value: string): value is AmountUnit {
-  return AMOUNT_UNITS.some((unit) => unit === value);
-}
-
 /** The id travels only while the fields still say what the request said. */
 export function fieldsMatch(origin: AskFields, current: AskFields): boolean {
   if (origin.kind !== current.kind) return false;

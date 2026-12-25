@@ -17,7 +17,3 @@ export type Ticker = keyof typeof TICKERS;
 export function isTicker(symbol: string): symbol is Ticker {
   return Object.hasOwn(TICKERS, symbol);
 }
-
-export function spokenTicker(symbol: Ticker, lang: Language): string {
-  return TICKERS[symbol][lang];
-}

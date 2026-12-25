@@ -28,7 +28,7 @@ const ADDRESS_INPUT: InputHTMLAttributes<HTMLInputElement> = {
 
 /**
  * A name and a pasted address. Addresses are pasted or scanned, never
- * dictated (PLAN.md section 3), and the field offers nothing that could
+ * dictated, and the field offers nothing that could
  * guess or change one.
  */
 export function AddContactForm({ state, dispatch, onReview }: AddContactFormProps) {

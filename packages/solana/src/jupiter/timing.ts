@@ -3,7 +3,7 @@
  * signed. The only Jupiter entry a browser may import: it holds pure
  * functions and types and imports nothing, so no key, transport or
  * server-only code can come with it. The browser check uses it to sign only
- * with time left (PLAN.md section 3).
+ * with time left.
  *
  * As the API states it (docs checked on 7 Dec 2026,
  * https://developers.jup.ag/docs/swap/order-and-execute.md):
@@ -23,7 +23,7 @@ export interface OrderExpiry {
   readonly receivedAtMs: number;
 }
 
-/** PLAN.md section 3: sign only with at least 15 seconds left on the quote. */
+/** Sign only with at least 15 seconds left on the quote. */
 export const MIN_SIGNING_MARGIN_MS = 15_000;
 
 /**

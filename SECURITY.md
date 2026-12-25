@@ -76,7 +76,7 @@ Re-check this on every Privy upgrade and when Privy's CSP guide changes.
 
 ## Content-Security-Policy: the browser's Solana RPC
 
-Before any signature the browser checks the transaction on its own connection to Solana: it reads accounts and lookup tables and simulates there, never through VoxSol's server (PLAN.md section 2). For that, `connect-src` gains the origins of the configured endpoints, after Privy's, and nothing else:
+Before any signature the browser checks the transaction on its own connection to Solana: it reads accounts and lookup tables and simulates there, never through VoxSol's server. For that, `connect-src` gains the origins of the configured endpoints, after Privy's, and nothing else:
 
 - **The allowlist is code.** `ALLOWED_RPC_ORIGINS` in `apps/web/src/features/chain/endpoints.ts` holds every provider the check may use: PublicNode's origin alone today. A new provider is added by a reviewed commit. Whoever can set an environment variable can't point the independent check, or the policy, at a node of their own.
 - **The list** is `NEXT_PUBLIC_SOLANA_RPC_URLS` (`apps/web/.env.example`), read per request on the server. It only picks among allowed origins (order, path, a domain-locked key); an entry on any other origin is dropped. `proxy.ts` writes the origins into the policy, and the CSP builder adds only allowlisted ones whatever it is passed, so no value can add a host or a directive. The home page passes the same list to the signed-in view, where `ChainProvider` filters it against the same constant, so a tampered prop can't add an endpoint either.

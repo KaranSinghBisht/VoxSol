@@ -84,7 +84,7 @@ function promised(choice: SwapChoice, minimum: bigint, atLeast: bigint): bigint 
 
 /**
  * The approval the browser checks Jupiter's transaction against, and the
- * one the user approves (PLAN.md section 2, "What you approve is what gets
+ * one the user approves ("What you approve is what gets
  * signed"). Built from the user's input (the pair and the amount as
  * typed), the registry and the session's wallet, and the app's compiled
  * ceilings. Two figures come from the quote, and each is bounded before it

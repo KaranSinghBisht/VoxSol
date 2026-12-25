@@ -18,7 +18,7 @@ import {
 import type { TestDatabase } from '@/server/test/support/test-database';
 import { onboardedUser } from '@/server/test/support/test-wallet';
 import type { SwapChoice } from '../approval';
-import { PlanResponse, RequoteResponse, SwapStatusResponse } from '../contract';
+import { PlanResponse, SwapStatusResponse } from '../contract';
 import { PROMISED } from './swap-fixtures';
 import { prepareSwap } from '../prepare-swap';
 import {
@@ -241,7 +241,6 @@ export function walletSignatureOf(world: SwapRouteWorld, signed: string): string
 }
 
 export const parseStatus = (body: unknown) => SwapStatusResponse.parse(body);
-export const parseRequote = (body: unknown) => RequoteResponse.parse(body);
 
 /** The user's audit chain: each entry's kind, proposal and data, in order. */
 export function swapAuditOf(world: SwapRouteWorld) {

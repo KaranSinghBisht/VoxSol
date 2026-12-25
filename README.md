@@ -4,7 +4,7 @@ The Solana wallet you can talk to in English, Hindi or Hinglish, and safely hand
 
 **Say it. Hear it. Then send.** In Hindi: **बोलो। सुनो। फिर भेजो।** (Bolo. Suno. Phir bhejo.)
 
-![Four screens of VoxSol on a phone: a portfolio in rupees, a spoken command it has understood, the check it shows before you approve, and two requests from Claude waiting for a yes](docs/images/voxsol.png)
+![Four screens of VoxSol on a phone: a portfolio in rupees, the button you hold to talk, the check it shows before you approve, and the offer of an allowance for an AI](docs/images/voxsol.png)
 
 > v2 is a rebuild from scratch, funded by the 2026 Solana Microgrant from MLH. The hackathon version (v1, Best Use of Solana at MLH Hacks for Hackers) lives at tag [`v1-hackathon`](https://github.com/KaranSinghBisht/VoxSol/tree/v1-hackathon).
 
@@ -83,7 +83,7 @@ pnpm build
 
 The beta runs at https://voxsol.app and is invite-only: an allowlist in Privy decides who can sign up.
 
-- **Hosting.** Vercel builds `apps/web` from the `v2` branch (`main` after launch). A production build goes live only after both CI jobs on GitHub have passed for the same commit: the main job, and the database race tests on a real Postgres. Functions run in Mumbai (`bom1`) on Node 22.
+- **Hosting.** Vercel builds `apps/web` from the `v2` branch, and every release moves `main` to the same commit. A production build goes live only after GitHub's checks have passed for that commit, the database race tests on a real Postgres among them. Functions run in Mumbai (`bom1`) on Node 22.
 - **Environment.** Production has ten variables, set in Vercel and nowhere else. Two are public: `NEXT_PUBLIC_PRIVY_APP_ID` (the production Privy app, separate from the development one) and `SITE_ORIGIN` (`https://voxsol.app`, the only origin a state-changing request may come from). Five are secrets: `HELIUS_API_KEY`, `JUPITER_API_KEY`, `SARVAM_API_KEY`, `CRON_SECRET` (the daily jobs answer only to it) and `DATABASE_URL` (the app's own database login, never the owner's). Three are the switches below. The Privy app secret is deliberately not set: the server checks sign-ins against Privy's public keys and needs no secret. Preview builds have no variables, so they show a setup notice and sign nobody in. `apps/web/.env.example` documents every variable.
 - **Switches.** `VOICE_ENABLED` (voice), `ASK_MODEL_ENABLED` (the language model behind typed and spoken commands) and `MCP_ENABLED` (the Claude connection, for the owner's accounts only) are on when they are exactly `1`; otherwise their routes answer 404. `AI_PAUSED` set to `1` stops voice, the model and Claude's requests at once, and the wallet still works by hand. The AI allowance's switch is in its code (`ALLOWANCE_ENABLED`). Each feature's README lists what must be true first.
 - **Paid calls are capped** in the database before they are made: Rs 10 a day for each person and Rs 1,000 a month for the app, from prepaid credit.

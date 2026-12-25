@@ -11,8 +11,6 @@ import { expect } from 'vitest';
 import {
   findAllowanceTokenAccount,
   planSetup,
-  readAllowance,
-  type AllowanceView,
   type ExpectedHome,
   type ExpectedSetup,
   type ExpectedStop,
@@ -116,12 +114,6 @@ export async function observeMain(
   if (!observed.ok) expect.fail(`Not observed: ${observed.reason}`);
   const before = new Map(addresses.map((at, index) => [at, beforeList[index] ?? null]));
   return { observed: observed.value, before };
-}
-
-export function readConfig(svm: LiteSVM, config: Address, slot = 0n): AllowanceView {
-  const account = svm.getAccount(config);
-  if (!account.exists) throw new Error('No config account');
-  return readAllowance(account.data, slot);
 }
 
 function rentOf(svm: LiteSVM, bytes: number): bigint {

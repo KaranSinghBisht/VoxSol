@@ -18,9 +18,6 @@ export const U64String = z
 /** A Solana address: base58 that decodes to exactly 32 bytes. */
 export const Address = z.string().refine(isSolanaAddress);
 
-/** Whole basis points, 0 to 10,000: for rates VoxSol sends. */
-export const Bps = z.number().int().min(0).max(10_000);
-
 /** A rate as its shortest decimal: up to 10,000 with at most six decimal places. */
 const RATE_TEXT = /^(0|[1-9][0-9]{0,4})(?:\.([0-9]{1,6}))?$/;
 

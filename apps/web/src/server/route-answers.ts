@@ -60,11 +60,6 @@ export function errorResponse(
   return jsonResponse({ ...figures, error }, status, retry);
 }
 
-/** One of the kit's own refusals. */
-export function kitRefusal(error: KitError): Response {
-  return errorResponse(error, KIT_ERRORS[error]);
-}
-
 /** The user's request budget is spent: 429 with the seconds until a request is free. */
 export function rateLimitedResponse(retryAfterSeconds: number): Response {
   return jsonResponse({ error: 'rate_limited' }, 429, {

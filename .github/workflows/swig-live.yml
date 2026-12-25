@@ -7,8 +7,7 @@ name: Swig live program
 # the allowance no longer behaves as tested: pause the AI until it is reviewed.
 # The job summary says which of the two happened, or that the RPC could not be
 # read even after retries (nothing is then known; rerun later).
-# GitHub runs schedules only on the default branch, so the daily run starts
-# once this file is on main; until then, start it by hand on v2.
+# GitHub runs schedules only on the default branch, main.
 
 on:
   schedule:

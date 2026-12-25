@@ -3,7 +3,7 @@ import { TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
 
 /**
  * The beta's cap on one transaction from the main wallet, enforced in the
- * app (PLAN.md section 3, "Beta caps"). It is in rupees for every user; the
+ * app. It is in rupees for every user; the
  * AI allowance has its own caps, enforced on chain.
  *
  * What is capped:

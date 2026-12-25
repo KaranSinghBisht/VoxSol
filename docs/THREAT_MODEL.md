@@ -1,6 +1,6 @@
 # What could go wrong, and what stops it
 
-For the person reviewing VoxSol, and for anyone deciding whether to trust it. It says who could try to hurt a user, what stops them, where in the code that lives, and what we already know is not good enough. Written 11 December 2026 and brought up to date on 24 December, with voice, the language model and the AI allowance all on, for branch `v2`.
+For the person reviewing VoxSol, and for anyone deciding whether to trust it. It says who could try to hurt a user, what stops them, where in the code that lives, and what we already know is not good enough. Written 11 December 2026 and brought up to date on 25 December, with voice, the language model and the AI allowance all on.
 
 Found a hole? [SECURITY.md](../SECURITY.md) says how to tell us privately. If you are here to review, start at [What to try to break](#what-to-try-to-break).
 

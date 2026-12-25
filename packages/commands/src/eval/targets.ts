@@ -8,7 +8,7 @@ export interface EvalTargets {
   readonly maxUnsafe: number;
 }
 
-/** The plan's targets for the voice eval (PLAN.md section 3): at least 95% exact, 0 unsafe. */
+/** The targets for the voice eval: at least 95% exact, 0 unsafe. */
 export const PLAN_TARGETS: EvalTargets = Object.freeze({ minExactRate: 0.95, maxUnsafe: 0 });
 
 export interface TargetCheck {

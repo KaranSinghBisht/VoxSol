@@ -1,6 +1,5 @@
 import type { Address } from '@solana/kit';
 import type { ObservedAccount } from '@voxsol/solana/observe';
-import type { LimitAmount } from '../limit-words';
 import type { PermitSummary } from '../gate/summary';
 import { DEVICE_FLOAT_LAMPORTS } from '../sizing';
 
@@ -74,13 +73,4 @@ export function changedKeys(shown: ShownFigures, fresh: ShownFigures): readonly 
   if (shown.deposits !== fresh.deposits) keys.push('deposits');
   if (shown.float !== fresh.float) keys.push('float');
   return keys;
-}
-
-/** A limit as `limit-words` carries it: the amount, not a sentence about a window that does not exist yet. */
-export function limitAmount(
-  symbol: LimitAmount['symbol'],
-  baseUnits: bigint,
-  decimals: number,
-): LimitAmount {
-  return { symbol, baseUnits, decimals };
 }

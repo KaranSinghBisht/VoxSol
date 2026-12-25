@@ -28,7 +28,7 @@ import {
 import type { TestDatabase } from '@/server/test/support/test-database';
 import { onboardedUser } from '@/server/test/support/test-wallet';
 import type { SendChoice } from '../approval';
-import { PlanResponse, ReissueResponse, SendStatusResponse } from '../contract';
+import { PlanResponse, SendStatusResponse } from '../contract';
 import { prepareFromPlan } from '../prepare-send';
 import type { PricedSnapshot } from '../server/deps';
 import {
@@ -276,7 +276,6 @@ export function signatureOf(signed: string): string {
 }
 
 export const parseStatus = (body: unknown) => SendStatusResponse.parse(body);
-export const parseReissue = (body: unknown) => ReissueResponse.parse(body);
 
 /** Moves a proposal `minutes` into the past, as the owner (the database's clock decides expiry). */
 export async function ageProposal(database: TestDatabase, id: string, minutes: number) {

@@ -1,6 +1,6 @@
 # Activity
 
-PLAN.md section 3, "Portfolio", the Activity row: sends, swaps and receives from VoxSol's ledger plus chain history; moves between the user's two wallets are not counted as sales; dust from unknown senders is hidden (address poisoning). The signed-in user sees what they sent and swapped through VoxSol, what moved to and from their AI allowance and what the AI spent from it, what arrived, what left the wallet some other way, and what failed, with exact token amounts and the value stored at the time. The explorer is linked for the user's own transactions and for receives from a contact, never for a receive from anyone else (below).
+The list of what happened: sends, swaps and receives from VoxSol's ledger plus chain history; moves between the user's two wallets are not counted as sales; dust from unknown senders is hidden (address poisoning). The signed-in user sees what they sent and swapped through VoxSol, what moved to and from their AI allowance and what the AI spent from it, what arrived, what left the wallet some other way, and what failed, with exact token amounts and the value stored at the time. The explorer is linked for the user's own transactions and for receives from a contact, never for a receive from anyone else (below).
 
 ## Where things are
 

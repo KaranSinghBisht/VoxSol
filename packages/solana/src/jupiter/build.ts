@@ -21,7 +21,7 @@ import { Address, Rate, U64String, base64Up, deepFreeze, venueLabels } from './p
  * https://developers.jup.ag/docs/api-reference/swap/build.md
  *
  * VoxSol never sends `platformFeeBps`, `feeAccount`, `tipAmount` or `payer`:
- * no fee, no tip, and the taker pays its own fees (PLAN.md section 4).
+ * no fee, no tip, and the taker pays its own fees.
  */
 export const BUILD_ENGINE_LABEL = 'Metis';
 

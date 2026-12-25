@@ -38,7 +38,7 @@ Docs: [order](https://developers.jup.ag/docs/api-reference/swap/order.md), [exec
 
 ## The swap lifecycle (main wallet)
 
-PLAN.md section 3, "Swaps": `/order`, simulate, preview, passkey, browser check, sign, `/execute`, read back.
+A swap, step by step: `/order`, simulate, preview, passkey, browser check, sign, `/execute`, read back.
 
 | Step                    | Where                | What happens                                                                                                                                                                                                                                                                                      | What the user has approved                                           |
 | ----------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
@@ -56,7 +56,7 @@ PLAN.md section 3, "Swaps": `/order`, simulate, preview, passkey, browser check,
 - **Aggregator routes (`metis`, `dflow`, `okx`)**: `lastValidBlockHeight` is the hard expiry: once the chain passes that height, the transaction can never land. `blocksLeft(facts.expiry, currentBlockHeight)` gives the blocks left; the browser, which holds an RPC connection, turns blocks into time.
 - **Sign with at least 15 seconds left** (`MIN_SIGNING_MARGIN_MS`), otherwise re-quote under the rule below. Verifying the passkey before step 2 keeps Privy's 2-minute MFA window open for the signature.
 
-### The re-quote rule (PLAN.md section 2, "What you approve is what gets signed")
+### The re-quote rule: what you approve is what gets signed
 
 If the quote expires, or has under 15 seconds left, before the user signs:
 
@@ -111,7 +111,7 @@ Codes from [the error code table](https://developers.jup.ag/docs/swap/order-and-
 
 ### Finding out what happened to an `unknown` outcome
 
-`outcome.lookup` holds the taker, the taker's own signature, the transaction ID when known (`transactionId`), the message's `recentBlockhash`, Jupiter's `lastValidBlockHeight` (aggregator routes) and `expiresAtMs` (RFQ). Read everything at `finalized` commitment (PLAN.md section 4).
+`outcome.lookup` holds the taker, the taker's own signature, the transaction ID when known (`transactionId`), the message's `recentBlockhash`, Jupiter's `lastValidBlockHeight` (aggregator routes) and `expiresAtMs` (RFQ). Read everything at `finalized` commitment.
 
 1. **Wait until the transaction can no longer land.** Poll until the finalized block height (`getBlockHeight({ commitment: 'finalized' })`) is above `lookup.lastValidBlockHeight`. Without one (RFQ orders), poll `isBlockhashValid(lookup.recentBlockhash, { commitment: 'finalized' })` until it answers false. The RFQ `expiresAtMs` alone proves nothing.
 2. **Then look for it once, at `finalized`.**

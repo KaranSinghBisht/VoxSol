@@ -1,6 +1,6 @@
 # Voice: push-to-talk and VoxSol's AI voice
 
-On in production since 15 Dec 2026; off wherever `VOICE_ENABLED` is not exactly `1`. Built 8 Dec 2026 from `PLAN.md` section 3 ("Voice and chat", "Spend guard") and `research_2026-12.md` section E.
+On in production since 15 Dec 2026; off wherever `VOICE_ENABLED` is not exactly `1`. Built 8 Dec 2026.
 
 ## The decision for the beta
 
@@ -127,7 +127,7 @@ To switch voice off at once, remove `VOICE_ENABLED` (or set it to anything but `
 
 ## Phone test script
 
-On a midrange Android phone (Chrome) and an iPhone (Safari), on 4G, signed in with a test account whose book has "Mom". Time from releasing the button. Targets from `research_2026-12.md` section E: transcript on screen in 1.0 s at p50 and 1.6 s at p95; spoken answer in 2.0 s and 3.0 s; audio stops within 100 ms of Stop. (The 1.2 s "first audio" target assumes a pre-rendered clip, not built.)
+On a midrange Android phone (Chrome) and an iPhone (Safari), on 4G, signed in with a test account whose book has "Mom". Time from releasing the button. Targets, set before it was built: transcript on screen in 1.0 s at p50 and 1.6 s at p95; spoken answer in 2.0 s and 3.0 s; audio stops within 100 ms of Stop. (The 1.2 s "first audio" target assumes a pre-rendered clip, not built.)
 
 1. Open Voice. The first press asks for the microphone; allow it.
 2. Hold, say "Mom ko paanch sau rupaye bhejo", let go: the transcript shows, then "Send ₹500 in USDC to Mom". Time it 10 times.

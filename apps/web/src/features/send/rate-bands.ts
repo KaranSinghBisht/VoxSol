@@ -33,7 +33,7 @@ export const STABLE_USD_BAND: Band = Object.freeze({ min: 0.98, max: 1.02 });
 
 /**
  * Rupees per US dollar. The ECB's rate through Frankfurter was 92.50 on
- * 1 Dec 2026 (PLAN.md section 3, limits/beta-cap.ts). The band allows
+ * 1 Dec 2026 (limits/beta-cap.ts). The band allows
  * about 13% below and 13% above (80 to 105): wider than the rupee moves in
  * a year, narrow enough that a lying server can shift a rupee amount by at
  * most that much. Revisit if the rate nears either end.

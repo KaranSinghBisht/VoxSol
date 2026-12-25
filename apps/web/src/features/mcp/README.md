@@ -2,7 +2,7 @@
 
 Claude and Claude Code can connect to a VoxSol account and read it: balances, contacts by name, limits, the supported tokens, an estimate, recent payments and the status of requests. Hosted Claude can also ask for a swap or a payment to a saved contact. Nothing a connection can do moves money: a request waits for the user to approve it in the app. It has been **on in production since 14 Dec 2026, for the owner's accounts only** (the hard gate, below): the server-only `MCP_ENABLED` is exactly `1` there (`apps/web/.env.example`), and anywhere it is not, every route answers 404.
 
-It began as a spike (7 Dec 2026) that compared Better Auth and `mcp-handler` with writing the authorization server ourselves; the decision (PLAN.md section 10, decision 13) is ours: our own OAuth server with tokens stored only as hashes, the official MCP SDK `@modelcontextprotocol/server` 2.4.0 directly, only Claude's two exact clients from a compiled list, nothing fetched. The spike's sourced findings are kept below, after the parts that describe what runs now.
+It began as a spike (7 Dec 2026) that compared Better Auth and `mcp-handler` with writing the authorization server ourselves; we decided on ours: our own OAuth server with tokens stored only as hashes, the official MCP SDK `@modelcontextprotocol/server` 2.4.0 directly, only Claude's two exact clients from a compiled list, nothing fetched. The spike's sourced findings are kept below, after the parts that describe what runs now.
 
 ## What is in place
 

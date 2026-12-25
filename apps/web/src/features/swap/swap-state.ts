@@ -9,7 +9,7 @@ import type { SwapPreview } from './swap-preview';
 
 /** How long a checked quote is offered before a fresh one is fetched, at most (see freshUntil). */
 export const FRESH_FOR_MS = 40_000;
-/** PLAN.md section 3: sign only with at least 15 seconds left on the quote. */
+/** Sign only with at least 15 seconds left on the quote. */
 export const SIGNING_MARGIN_MS = 15_000;
 /** How old a quote may be when the passkey has been given and still be the one signed (send-state.ts). */
 export const SIGN_WITHIN_MS = 10_000;

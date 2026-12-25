@@ -1,6 +1,6 @@
 # Send to a contact
 
-PLAN.md section 3, "Send to a contact": a saved contact from the signed address book, a token and an amount, planned by VoxSol's server, checked and previewed in the browser on its own RPC connection, approved with the passkey, and followed until the chain decides. No model is called anywhere in this flow.
+Sending to a contact: a saved contact from the signed address book, a token and an amount, planned by VoxSol's server, checked and previewed in the browser on its own RPC connection, approved with the passkey, and followed until the chain decides. No model is called anywhere in this flow.
 
 ## Where things are
 

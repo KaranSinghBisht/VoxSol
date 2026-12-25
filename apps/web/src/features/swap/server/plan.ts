@@ -122,8 +122,7 @@ async function plan(
 
 /**
  * POST /api/swaps: quotes and plans a swap from the user's main wallet, in
- * the order PLAN.md section 3 asks for: the user is onboarded and posted
- * their own wallet; no send or swap of theirs is on its way (one action in
+ * this order: the user is onboarded and posted their own wallet; no send or swap of theirs is on its way (one action in
  * flight per user); their wallet is screened; the input is valued and held
  * to the beta cap; the wallet holds it and keeps the SOL reserve; Jupiter's
  * /order quotes it with the wallet as taker and no integrator fee, held to
