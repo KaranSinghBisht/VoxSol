@@ -147,10 +147,11 @@ jobs:
       - name: Race tests
         run: pnpm --filter @voxsol/db test:integration --reporter=verbose --reporter=github-actions
 
-  # One result for the whole run, for a branch rule to require: it stays the
-  # same when the jobs above are renamed or split again.
+  # One result for the whole run, the same when the jobs above are renamed or
+  # split again. Vercel holds a production deployment until a check with
+  # exactly this name passes, so rename it there first or nothing deploys.
   ci:
-    name: CI
+    name: Typecheck, lint, test, build
     if: always()
     needs: [static, lint, test-packages, test-web, build, db-integration]
     runs-on: ubuntu-latest
