@@ -1,5 +1,4 @@
 import {
-  BoxGeometry,
   type CanvasTexture,
   CircleGeometry,
   ConstantAlphaFactor,
@@ -16,11 +15,10 @@ import {
   OneMinusConstantAlphaFactor,
   TorusGeometry,
 } from 'three';
-import { CHIP, drawBoard, drawChip } from './board-art';
-import { BOARD, CHIPS, smallParts } from './board-plan';
 import { ACTIVE, GLASS, geometryOf, slab } from './body';
 import { picture, screenMaterial, type Materials } from './materials';
 import { cap, emptySolid, roundedOutline } from './shape';
+import { drawWord } from './tray-art';
 
 /** Clear glass over the screen. It adds its reflections to what is under it and hides nothing. */
 export function buildGlass(materials: Materials): { group: Group; gleam: MeshPhysicalMaterial } {
@@ -68,88 +66,11 @@ export function buildDisplay(materials: Materials, screen: CanvasTexture): Group
   return display;
 }
 
-export interface BoardLayer {
-  readonly group: Group;
-  /** The battery and the foot's parts, which leave when the board is looked at alone. */
-  readonly power: Group;
-  /** Each chip by name, so it can rise off the board. */
-  readonly chips: ReadonlyMap<string, Group>;
-}
-
-/** Everything between the display and the metal floor: the board, the battery and the foot's parts. */
-export function buildBoard(materials: Materials, face: string, sharpness: number): BoardLayer {
-  const group = new Group();
-  const board = new Group();
-  board.position.set(0, 3.55, -0.12);
-  const art = drawBoard(face);
-  const metal = picture(art.metal, sharpness);
-  metal.colorSpace = '';
-  const top = new MeshStandardMaterial({
-    map: picture(art.colour, sharpness),
-    roughnessMap: metal,
-    metalnessMap: metal,
-    roughness: 1,
-    metalness: 1,
-  });
-  const size = { width: BOARD.width, height: BOARD.height, corner: 0.42 };
-  const picturePlane = emptySolid();
-  cap(picturePlane, roundedOutline(size.width, size.height, size.corner), 0.004, 0.0405, true);
-  board.add(slab(size, 0.08, 0.008, materials.black), new Mesh(geometryOf(picturePlane), top));
-  const chips = new Map(
-    CHIPS.map((chip) => [chip.name, buildChip(chip, face, sharpness)] as const),
-  );
-  board.add(...chips.values(), ...passives(materials));
+/** The battery and the foot's parts, which leave when the tray is looked at alone. */
+export function buildPower(materials: Materials, face: string, sharpness: number): Group {
   const power = new Group();
   power.add(battery(materials, face, sharpness), ...footParts(materials));
-  group.add(board, power);
-  return { group, power, chips };
-}
-
-function buildChip(chip: (typeof CHIPS)[number], face: string, sharpness: number): Group {
-  const group = new Group();
-  const size = { width: chip.width, height: chip.height, corner: 0.07 };
-  const body = new MeshStandardMaterial({ color: CHIP, roughness: 0.4, metalness: 0.1 });
-  const label = new MeshStandardMaterial({
-    map: picture(drawChip(chip.label, chip.width, chip.height, face), sharpness),
-    roughness: 0.4,
-    metalness: 0.1,
-  });
-  const top = emptySolid();
-  cap(
-    top,
-    roundedOutline(size.width, size.height, size.corner),
-    0.02,
-    chip.depth / 2 + 0.001,
-    true,
-  );
-  group.add(slab(size, chip.depth, 0.016, body), new Mesh(geometryOf(top), label));
-  group.position.set(chip.x, chip.y, 0.04 + chip.depth / 2);
-  group.userData['rest'] = group.position.z;
-  return group;
-}
-
-/** The small parts, drawn in three goes however many there are: bodies and their two ends. */
-function passives(materials: Materials): readonly InstancedMesh[] {
-  const parts = smallParts();
-  const box = new BoxGeometry(1, 1, 1);
-  const place = new Matrix4();
-  const middles = new InstancedMesh(box, materials.ceramic, parts.length);
-  const ends = new InstancedMesh(box, materials.steel, parts.length * 2);
-  parts.forEach((part, index) => {
-    const z = 0.04 + part.depth / 2;
-    const upright = part.height > part.width;
-    const long = Math.max(part.width, part.height);
-    place.makeScale(part.width * 0.98, part.height * 0.98, part.depth);
-    middles.setMatrixAt(index, place.setPosition(part.x, part.y, z));
-    [-1, 1].forEach((side, end) => {
-      const [w, h] = upright ? [part.width, long * 0.24] : [long * 0.24, part.height];
-      const shift = (side * long * 0.76) / 2;
-      place.makeScale(w * 1.04, h * 1.04, part.depth * 1.06);
-      place.setPosition(part.x + (upright ? 0 : shift), part.y + (upright ? shift : 0), z);
-      ends.setMatrixAt(index * 2 + end, place);
-    });
-  });
-  return [middles, ends];
+  return power;
 }
 
 function battery(materials: Materials, face: string, sharpness: number): Group {
@@ -158,7 +79,7 @@ function battery(materials: Materials, face: string, sharpness: number): Group {
   const top = emptySolid();
   cap(top, roundedOutline(2.6, 0.8, 0.05), 0, 0.2005, true);
   const label = new MeshStandardMaterial({
-    map: picture(drawChip('VOXSOL', 2.6, 0.8, face), sharpness),
+    map: picture(drawWord('VOXSOL', { width: 2.6, height: 0.8 }, '#0c0d0d', face), sharpness),
     roughness: 0.46,
     metalness: 0.2,
   });

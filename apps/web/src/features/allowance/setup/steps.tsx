@@ -5,6 +5,7 @@ import type { BookEntry } from '@/features/contacts/verify-book';
 import { formatMoney } from '@/features/portfolio/currencies';
 import { AllowanceIcon, StopIcon, SwapIcon } from '@/ui/icons';
 import { AMOUNT_FIELD, CHOICE_BUTTON, ON_FIELD, PRIMARY_BUTTON } from '@/ui/styles';
+import { RibbedLight } from '@/ui/ribbed-light/ribbed-light';
 import { TokenLogo } from '@/ui/token-logo';
 import { BLOCK } from '../sheet-parts';
 import { LimitDial } from './limit-dial';
@@ -18,7 +19,10 @@ import { NextButtons, Point, StepHead } from './parts';
 export function CardStep(props: { readonly onOpen: () => void }) {
   const t = useTranslations('Allowance.setup');
   return (
-    <section className={`${ON_FIELD} lit gap-4 py-6 lg:px-6`}>
+    <section
+      className={`${ON_FIELD} lit relative gap-4 overflow-hidden py-6 [&>:not(canvas)]:relative lg:px-6`}
+    >
+      <RibbedLight low={0.05} calm />
       <LimitDial />
       <h2 className="wide text-2xl leading-snug">{t('card')}</h2>
       <p className="text-muted-foreground">{t('intro.1')}</p>

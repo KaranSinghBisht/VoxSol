@@ -6,6 +6,7 @@ import { useId, type ReactNode } from 'react';
 import { findEmbeddedSolanaWallet } from '@/features/auth/embedded-wallet';
 import { useSessionReports } from '@/features/auth/session-reports';
 import { DotField } from '@/ui/dot-field';
+import { RibbedLight } from '@/ui/ribbed-light/ribbed-light';
 import { BLEED, SECONDARY_BUTTON } from '@/ui/styles';
 import type { CurrencyCode } from './currencies';
 import { CurrencySelect } from './currency-select';
@@ -89,6 +90,7 @@ export function PortfolioFrame({
       <div
         className={`${BLEED} on-dark lit relative pt-6 pb-32 lg:pt-10 lg:pb-44 dark:shadow-none`}
       >
+        <RibbedLight low={0.98} calm />
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 bottom-0 h-28 lg:h-40"

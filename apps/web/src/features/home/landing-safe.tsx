@@ -4,14 +4,14 @@ import { WIDTH } from './landing-hero';
 import { HEADING } from './landing-how';
 import { PhoneTrack } from './phone-track';
 
-/** Each promise, and the part of the board it is about. */
+/** Each promise, and the part of the tray it is about. */
 const PROMISES = [
   ['safe1', 'passkey', 'notePasskey', 'right', 'top-[6%] !right-auto left-[31%]'],
   ['safe2', 'ai', 'noteAi', 'right', 'top-[8%]'],
   ['safe3', 'fee', 'noteFee', 'right', 'top-[82%]'],
 ] as const;
 
-/** What keeps the money safe: the phone comes apart, then its board shows the three promises. */
+/** What keeps the money safe: the phone comes apart, then its tray shows the three promises. */
 export async function LandingSafe() {
   const t = await getTranslations('Landing');
   const locale = await getLocale();
@@ -52,12 +52,12 @@ export async function LandingSafe() {
   );
 }
 
-/** What stands between the money and everyone else, each with its part of the board. */
+/** What stands between the money and everyone else, each with its part of the tray. */
 async function Promises() {
   const t = await getTranslations('Landing');
   return (
     <ul
-      data-phone-cue="board"
+      data-phone-cue="tray"
       data-in="safe"
       className="flex flex-col justify-center gap-10 pt-6 pb-16 lg:min-h-svh lg:gap-14 lg:py-0"
     >
@@ -75,7 +75,7 @@ async function Promises() {
 const LAYERS = [
   ['glass', 'noteGlass', 'top-[14%]'],
   ['display', 'noteDisplay', 'top-[31%]'],
-  ['board', 'noteBoard', 'top-[50%]'],
+  ['tray', 'noteTray', 'top-[50%]'],
   ['back', 'noteBack', 'top-[72%]'],
 ] as const;
 
@@ -97,7 +97,7 @@ async function InsideNotes() {
       {PROMISES.map(([, at, note, side, place]) => (
         <PhoneNote
           key={at}
-          pose="board"
+          pose="tray"
           at={at}
           side={side}
           title={t(note)}

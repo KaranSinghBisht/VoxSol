@@ -22,7 +22,7 @@ export function LanguageSwitch() {
 
   return (
     <nav aria-label={t('label')}>
-      <ul className="flex items-center gap-1 rounded-full border border-border p-1">
+      <ul className="flex items-center gap-1 rounded-full border border-border bg-background p-1">
         {routing.locales.map((locale) => (
           <li key={locale}>
             <Link

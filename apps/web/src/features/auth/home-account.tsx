@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BLEED, CARD } from '@/ui/styles';
+import { RibbedLight } from '@/ui/ribbed-light/ribbed-light';
 import { type InAppNoticeState } from './in-app-browser';
 import { InAppNotice } from './in-app-notice';
 import { RegionNotice } from './region-notice';
@@ -73,6 +74,7 @@ export function HomeAccount({
   return (
     <>
       <div className={landing ? SIGN_IN_SCREEN : 'contents'}>
+        {landing && <RibbedLight low={0.9} />}
         {landing && hero}
         <div
           className={`flex min-w-0 flex-col gap-8 ${landing ? 'relative z-10 max-w-md lg:col-start-1' : ''}`}

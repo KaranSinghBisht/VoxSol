@@ -161,6 +161,40 @@
     background-blend-mode: overlay, normal, normal;
   }
 
+  /* The moving light behind ribbed glass (ui/ribbed-light). Once it is drawn, the still glow goes. */
+  .ribbed {
+    opacity: 0;
+    transition: opacity 700ms ease-out;
+  }
+
+  .ribbed[data-on] {
+    opacity: 1;
+  }
+
+  .lit:has(> .ribbed[data-on]) {
+    background-image: none;
+  }
+
+  /*
+   * The landing page's bar: clear while the page is at its top, and black
+   * before the first words slide under it.
+   * A browser that cannot tie this to the scroll keeps it black.
+   */
+  @supports (animation-timeline: scroll()) {
+    .sky-bar {
+      animation: sky-bar linear both;
+      animation-timeline: scroll();
+      animation-range: 0 3rem;
+    }
+  }
+
+  @keyframes sky-bar {
+    from {
+      background-color: transparent;
+      box-shadow: none;
+    }
+  }
+
   /* The drop-down list opening (ui/select). */
   @keyframes select-in {
     from {

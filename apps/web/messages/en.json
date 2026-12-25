@@ -1214,8 +1214,8 @@
     "noteGlassText": "Nothing is approved without your tap",
     "noteDisplay": "The check",
     "noteDisplayText": "Tried on Solana before you see it",
-    "noteBoard": "The board",
-    "noteBoardText": "Your passkey, the AI's key and its limits",
+    "noteTray": "The inside",
+    "noteTrayText": "Your passkey, the AI's key and its limits",
     "noteBack": "The back",
     "noteBackText": "Open source: anyone can look inside",
     "dragHint": "Drag to turn",
@@ -1223,7 +1223,7 @@
     "notePasskeyText": "For your main wallet: face, fingerprint or screen lock",
     "noteAi": "The AI's key",
     "noteAiText": "Stays on your device, inside your limits",
-    "noteFee": "An empty socket",
+    "noteFee": "An empty slot",
     "noteFeeText": "VoxSol's fee would go here",
     "sourceCode": "Read the code on GitHub"
   }

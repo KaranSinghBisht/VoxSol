@@ -1214,8 +1214,8 @@
     "noteGlassText": "आपके टैप के बिना कुछ मंज़ूर नहीं होता",
     "noteDisplay": "जाँच",
     "noteDisplayText": "पेमेंट पहले Solana पर आज़माया जाता है",
-    "noteBoard": "बोर्ड",
-    "noteBoardText": "आपकी पासकी, AI की चाबी और उसकी सीमाएँ",
+    "noteTray": "अंदर का हिस्सा",
+    "noteTrayText": "आपकी पासकी, AI की चाबी और उसकी सीमाएँ",
     "noteBack": "पीछे का हिस्सा",
     "noteBackText": "ओपन सोर्स: कोई भी अंदर देख सकता है",
     "dragHint": "घुमाने के लिए खींचें",
@@ -1223,7 +1223,7 @@
     "notePasskeyText": "मुख्य वॉलेट के लिए: चेहरा, फ़िंगरप्रिंट या स्क्रीन लॉक",
     "noteAi": "AI की चाबी",
     "noteAiText": "आपके ही डिवाइस पर, आपकी सीमाओं के अंदर",
-    "noteFee": "ख़ाली सॉकेट",
+    "noteFee": "ख़ाली जगह",
     "noteFeeText": "VoxSol की फ़ीस होती तो यहाँ लगती",
     "sourceCode": "GitHub पर कोड पढ़ें"
   }

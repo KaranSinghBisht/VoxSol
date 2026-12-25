@@ -129,6 +129,7 @@ function show(
   const perPixel = TALL / window_.height;
   rig.pose({ ...pose, turn: pose.turn + frame.nudge[0], tip: pose.tip + frame.nudge[1] });
   rig.colour(colours);
+  rig.live(pose, seconds, frame.voice);
   rig.root.scale.setScalar((tall * perPixel) / PHONE.height);
   const [x, y] = [place.x + pose.right * place.height, place.y - pose.up * tall];
   rig.root.position.set((x - window_.width / 2) * perPixel, (window_.height / 2 - y) * perPixel, 0);

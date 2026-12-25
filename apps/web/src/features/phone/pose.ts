@@ -21,9 +21,9 @@ export interface Pose {
   readonly up: number;
   /** How far its layers have come apart, 0 to 1. */
   readonly apart: number;
-  /** How far the layers other than the board have left altogether. */
+  /** How far the layers other than the tray have left altogether. */
   readonly bare: number;
-  /** How far the chips have risen off the board. */
+  /** How far the things in the tray have risen out of it. */
   readonly lifted: number;
   /** 0 is a bright studio; 1 is a dark one lit by the wave's colours. */
   readonly night: number;
@@ -70,13 +70,13 @@ export const POSES = {
     screen: SPEAKING,
   },
   open: { ...FACING, tip: -62, turn: ROUND, lean: -62, size: 0.57, right: -0.1, apart: 1 },
-  board: {
+  tray: {
     ...FACING,
     tip: -38,
     turn: ROUND,
     lean: 16,
-    size: 1.3,
-    up: -0.21,
+    size: 1.36,
+    up: -0.215,
     apart: 1,
     bare: 1,
     lifted: 1,

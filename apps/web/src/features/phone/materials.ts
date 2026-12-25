@@ -8,6 +8,9 @@ import {
   SRGBColorSpace,
 } from 'three';
 
+/** The passkey's gold. Metal shows it brighter: the studio's lamps are on it. */
+export const GOLD = '#b57a26';
+
 /** What the phone is made of. */
 export interface Materials {
   readonly titanium: MeshPhysicalMaterial;
@@ -21,7 +24,6 @@ export interface Materials {
   readonly clear: MeshPhysicalMaterial;
   readonly edge: MeshPhysicalMaterial;
   readonly plastic: MeshStandardMaterial;
-  readonly ceramic: MeshStandardMaterial;
 }
 
 /** Fine lines along the metal, as brushing leaves them: only how rough it is changes. */
@@ -60,7 +62,7 @@ function metals(): Pick<Materials, 'titanium' | 'steel' | 'copper' | 'gold'> {
     }),
     steel: new MeshStandardMaterial({ color: '#a7aba9', metalness: 1, roughness: 0.34 }),
     copper: new MeshStandardMaterial({ color: '#c97b45', metalness: 1, roughness: 0.32 }),
-    gold: new MeshStandardMaterial({ color: '#d9a94e', metalness: 1, roughness: 0.3 }),
+    gold: new MeshStandardMaterial({ color: GOLD, metalness: 1, roughness: 0.34 }),
   };
 }
 
@@ -89,7 +91,6 @@ function shells(): Omit<Materials, 'titanium' | 'steel' | 'copper' | 'gold' | 'c
       clearcoatRoughness: 0.3,
     }),
     plastic: new MeshStandardMaterial({ color: '#8f8c86', metalness: 0.1, roughness: 0.6 }),
-    ceramic: new MeshStandardMaterial({ color: '#b49a78', metalness: 0, roughness: 0.55 }),
   };
 }
 

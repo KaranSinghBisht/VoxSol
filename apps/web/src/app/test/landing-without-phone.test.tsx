@@ -111,11 +111,11 @@ function toldBy(locale: TestLocale): Readonly<Record<string, string>> {
     'check approve': Landing.step3,
     'open glass': Landing.step3,
     'open display': Landing.step2,
-    'open board': Landing.safe2,
+    'open tray': Landing.safe2,
     'open back': locale === 'en' ? 'pen source' : 'ओपन सोर्स',
-    'board passkey': Landing.beta,
-    'board ai': Landing.safe2,
-    'board fee': Landing.safe3,
+    'tray passkey': Landing.beta,
+    'tray ai': Landing.safe2,
+    'tray fee': Landing.safe3,
   };
 }
 

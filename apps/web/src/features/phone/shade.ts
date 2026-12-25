@@ -50,7 +50,7 @@ function shadeMaterial(): MeshBasicMaterial {
 export function createShade(): Shade {
   const material = shadeMaterial();
   const mesh = new Mesh(new PlaneGeometry(PHONE.width * 2, PHONE.height * 1.5), material);
-  const [middle, board] = [new Vector3(), new Vector3()];
+  const [middle, tray] = [new Vector3(), new Vector3()];
   mesh.renderOrder = -1;
   return {
     mesh,
@@ -64,8 +64,8 @@ export function createShade(): Shade {
         scale * (1 - flat * 0.62 - pose.bare * 0.5),
         1,
       );
-      // The board alone is not in the middle of the phone it came from.
-      middle.copy(rig.root.position).lerp(rig.find('middle', board), pose.bare);
+      // The tray alone is not in the middle of the phone it came from.
+      middle.copy(rig.root.position).lerp(rig.find('middle', tray), pose.bare);
       mesh.position.set(
         middle.x + scale * 0.9 * (1 - flat),
         middle.y - scale * (1.3 + flat * 6.4),
