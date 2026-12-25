@@ -75,7 +75,8 @@ function interpret(
  * Hinglish and English. When it is not sure it returns `unknown` with the
  * reason, never a guess. In order: a stop or a negation anywhere cancels;
  * anything shaped like an address, prompt injection, advice or a feature
- * it does not have is refused; a ruled-out token is ambiguous; then the
+ * it does not have is refused; a ruled-out token, or a "na" that may say
+ * no, is ambiguous; then the
  * command is read, and refused if any word is left over. The result never
  * holds an address and is checked with `Intent` before it is returned.
  */
@@ -86,7 +87,7 @@ export function parseCommand(text: string, context: CommandContext): Intent {
   const negations = readNegations(words);
   if (negations.cancel) return { type: 'cancel' };
   if (mentionsAddress(text, isKnownWord) || isRefused(words)) return unknown('unsupported_action');
-  if (negations.excludesToken) return unknown('ambiguous');
+  if (negations.excludesToken || negations.unclear) return unknown('ambiguous');
   const parsed = Intent.safeParse(interpret(words, context, negations.corrections));
   return parsed.success ? parsed.data : unknown('not_understood');
 }

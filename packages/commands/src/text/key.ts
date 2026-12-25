@@ -3,16 +3,25 @@ const NUKTA = /़/g;
 /** Chandrabindu, often typed as anusvara: पाँच and पांच. */
 const CHANDRABINDU = /ँ/g;
 const ANUSVARA = 'ं';
+/**
+ * Phone keyboards curl the apostrophe, and some type another mark: "don’t" is
+ * "don't". An acute accent alone is here too, since NFKC turns it into a space
+ * and a combining mark, which would split the word.
+ */
+const APOSTROPHES = /(?<=\p{L})[’‘ʼ′＇`´](?=\p{L})/gu;
 /** Devanagari digits, as Hindi keyboards and speech-to-text write them. */
 const DEVANAGARI_DIGITS = /[०-९]/g;
 
+/** Every apostrophe inside a word written as the straight one. */
+export const straightenApostrophes = (text: string): string => text.replace(APOSTROPHES, "'");
+
 /**
- * The form a word is looked up in: NFKC, lower case, Devanagari digits as
- * ASCII, nukta dropped and chandrabindu written as anusvara, so हज़ार and
- * हजार, पाँच and पांच, USDC and usdc are one word each.
+ * The form a word is looked up in: straight apostrophes, NFKC, lower case,
+ * Devanagari digits as ASCII, nukta dropped and chandrabindu written as
+ * anusvara, so हज़ार and हजार, पाँच and पांच, USDC and usdc are one word each.
  */
 export function wordKey(word: string): string {
-  return word
+  return straightenApostrophes(word)
     .normalize('NFKC')
     .toLowerCase()
     .replace(DEVANAGARI_DIGITS, (digit) => String(digit.charCodeAt(0) - 0x0966))

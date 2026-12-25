@@ -1,8 +1,8 @@
-import { wordKey } from './key';
+import { straightenApostrophes, wordKey } from './key';
 
 /** One piece of a command: a word, a run of digits, a currency mark or a punctuation mark. */
 export interface Token {
-  /** As written, after NFKC. */
+  /** As written, after NFKC and with straight apostrophes. */
   readonly raw: string;
   /** The lookup form (see `wordKey`). */
   readonly key: string;
@@ -23,7 +23,7 @@ const DEVANAGARI_DIGITS = /[०-९]/g;
  * combining marks, apostrophes inside ("what's"); a hyphen; anything else.
  */
 const TOKEN =
-  /\/-|[₹$]|\d[\d.,]*\d|\d|(?<![\p{L}\p{N}])\.\d+|[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*|-|\S/gu;
+  /\/-|[₹$]|\d[\d.,]*\d|\d|(?<![\p{L}\p{N}])\.\d+|[\p{L}\p{M}]+(?:'[\p{L}\p{M}]+)*|-|\S/gu;
 
 /**
  * The only marks that may go unread: ordinary sentence punctuation, quotes,
@@ -51,7 +51,7 @@ export function hasBidiControl(text: string): boolean {
  * controls before this, since dropping them would change what the user saw.
  */
 export function tokenize(text: string): Token[] {
-  const clean = text
+  const clean = straightenApostrophes(text.replace(FORMAT, ''))
     .normalize('NFKC')
     .replace(FORMAT, '')
     .replace(DEVANAGARI_DIGITS, (digit) => String(digit.charCodeAt(0) - 0x0966));

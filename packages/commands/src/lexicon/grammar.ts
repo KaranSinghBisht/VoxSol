@@ -262,6 +262,7 @@ export const FILLERS: ReadonlySet<string> = new Set(
           'ज़रा',
           'जल्दी',
           'ना',
+          'न',
           'बस',
           'तो',
           'प्लीज़',

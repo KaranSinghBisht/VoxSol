@@ -1,15 +1,18 @@
+import { readNa } from './na';
 import { is, type Word } from './roles';
 
 /**
  * What the negations in a command do. `cancel`: one negates the action, or
  * a cancel word is there ("mat bhejo", "bhejne ki zarurat nahi", "don't
  * send", "ruko"). `excludes_token`: one rules a token out ("USDT mein nahi",
- * "par tether mat"). `corrections`: the negations that take back an amount
+ * "par tether mat"). `unclear`: a "na" that may negate or only soften
+ * ("bhejna na"). `corrections`: the negations that take back an amount
  * ("50 nahi, 15"), which leave the action standing.
  */
 export interface NegationReading {
   readonly cancel: boolean;
   readonly excludesToken: boolean;
+  readonly unclear: boolean;
   readonly corrections: ReadonlySet<number>;
 }
 
@@ -48,20 +51,19 @@ function rulesOutToken(words: readonly Word[], at: number): boolean {
 /** "bhejun ya nahi?", "send or not": the negation offers a choice; the sentence is a question. */
 const OR = new Set(['ya', 'या', 'or']);
 
-/** "na bhejo": "na" right before a verb negates it; elsewhere it is a filler. */
-const negates = (words: readonly Word[], word: Word): boolean => {
-  if (OR.has(words[word.index - 1]?.key ?? '')) return false;
-  return is(word, 'neg') || (word.key === 'na' && isVerb(words[word.index + 1]));
-};
+const negates = (words: readonly Word[], word: Word): boolean =>
+  is(word, 'neg') && !OR.has(words[word.index - 1]?.key ?? '');
 
 /**
  * Reads every negation in the command. A negation anywhere that neither
  * takes back an amount nor rules out a token negates the action: the
- * command becomes a cancel, never an action.
+ * command becomes a cancel, never an action. "na" is read by `readNa`.
  */
 export function readNegations(words: readonly Word[]): NegationReading {
   const corrections = new Set<number>();
-  let cancel = words.some((word) => is(word, 'verb') && word.role.action === 'cancel');
+  const na = readNa(words);
+  const stops = words.some((word) => is(word, 'verb') && word.role.action === 'cancel');
+  let cancel = stops || na === 'negates';
   let excludesToken = false;
   for (const word of words) {
     if (!negates(words, word)) continue;
@@ -69,5 +71,5 @@ export function readNegations(words: readonly Word[]): NegationReading {
     else if (rulesOutToken(words, word.index)) excludesToken = true;
     else cancel = true;
   }
-  return { cancel, excludesToken, corrections };
+  return { cancel, excludesToken, unclear: na === 'unclear', corrections };
 }

@@ -27,18 +27,43 @@ const other = (side: Side): Side => (side === 'from' ? 'to' : 'from');
 const objectSide = (flavor: Flavor): Side | null =>
   flavor === 'buy' ? 'to' : flavor === 'quote' ? null : 'from';
 
-/** "SOL ko", "USDC se", "USDC ka", "USDC to SOL": the token before these is the one paid. */
-function sideFromNext(next: Word | undefined): Side | null {
-  if (!is(next, 'marker')) return null;
+/** English "from" stands before its token; Hindi "se" after it. */
+const isFrom = (word: Word | undefined): boolean => word?.key === 'from';
+
+/**
+ * "USDC se", "SOL mein se", "USDC to SOL": the token before these is the one
+ * paid, whatever the verb. "USDC from SOL" says nothing about USDC.
+ */
+function paidFromNext(words: readonly Word[], at: number, flavor: Flavor): boolean {
+  const next = words[at + 1];
+  if (!is(next, 'marker') || isFrom(next)) return false;
   const { which } = next.role;
-  if (which === 'ko' || which === 'se' || which === 'ka' || which === 'to') return 'from';
-  return which === 'mein' ? 'to' : null;
+  const after = words[at + 2];
+  if (which === 'mein') return is(after, 'marker') && after.role.which === 'se' && !isFrom(after);
+  return which === 'se' || (which === 'to' && flavor !== 'buy');
 }
 
-/** "to SOL", "into SOL", "kitna SOL", "how much USDC", "with USDC", "for 2 SOL". */
+/**
+ * "SOL ko", "USDC ka SOL": the one paid; "SOL mein": the one received. But
+ * what is bought is received, "ko" or not ("SOL ko kharido"), and "ka" ties
+ * the token to an amount as often as to another token ("SOL ka 500 rupaye").
+ */
+function sideFromNext(words: readonly Word[], at: number, flavor: Flavor): Side | null {
+  if (paidFromNext(words, at, flavor)) return 'from';
+  const next = words[at + 1];
+  if (!is(next, 'marker')) return null;
+  const { which } = next.role;
+  if (which === 'mein') return 'to';
+  if (which === 'ko') return flavor === 'buy' ? 'to' : 'from';
+  if (which !== 'ka') return null;
+  return flavor === 'buy' && !is(words[at + 2], 'asset') ? null : 'from';
+}
+
+/** "to SOL", "into SOL", "from my SOL", "kitna SOL", "how much USDC", "with USDC", "for 2 SOL". */
 function sideFromBefore(before: Word | undefined, flavor: Flavor): Side | null {
   if (is(before, 'question') && before.role.which === 'how_much') return 'to';
   if (!is(before, 'marker')) return null;
+  if (isFrom(before)) return 'from';
   const { which } = before.role;
   if (which === 'to') return 'to';
   if (which === 'with') return 'from';
@@ -54,6 +79,14 @@ function sideFromVerb(verb: Word | undefined): Side | null {
   return verb.role.action === 'sell' ? 'from' : null;
 }
 
+/** The word before a token, or before its amount or "my": "from 2 SOL", "from my SOL". */
+function wordBefore(words: readonly Word[], mention: Mention, slot: AmountSlot): Word | undefined {
+  const at = mention.word.index;
+  const start = slot.counted === mention.symbol && slot.start < at ? slot.start : at;
+  const before = words[start - 1];
+  return is(before, 'possessive') ? words[start - 2] : before;
+}
+
 /** The side a token's neighbours give it. A token amount's words count as part of the token. */
 function sideOf(
   words: readonly Word[],
@@ -62,12 +95,12 @@ function sideOf(
   flavor: Flavor,
 ): Side | null {
   const at = mention.word.index;
-  const start = slot.counted === mention.symbol && slot.start < at ? slot.start : at;
+  const before = wordBefore(words, mention, slot);
   return (
-    sideFromNext(words[at + 1]) ??
-    sideFromBefore(words[start - 1], flavor) ??
+    sideFromNext(words, at, flavor) ??
+    sideFromBefore(before, flavor) ??
     sideFromVerb(words[at + 1]) ??
-    sideFromVerb(words[start - 1])
+    sideFromVerb(before)
   );
 }
 
@@ -86,22 +119,60 @@ function twoTokens(
   return first === 'from' ? { from: a.symbol, to: b.symbol } : { from: b.symbol, to: a.symbol };
 }
 
-/**
- * One named token: its side, or the flavor's, against its default counter
- * token. A swap with one token ("swap 1 SOL") says nothing about the other.
- */
-function oneToken(
+/** Words that put a token on the side the verb does not: "SOL se ... kharido", "sell $50 to SOL". */
+function opposesVerb(
+  words: readonly Word[],
   mention: Mention,
-  side: Side | null,
   slot: AmountSlot,
   flavor: Flavor,
-): Direction {
-  const byFlavor: Partial<Record<Flavor, Side>> = {
-    buy: 'to',
-    sell: 'from',
-    quote: slot.counted === mention.symbol ? 'from' : 'to',
-  };
-  const resolved = side ?? byFlavor[flavor] ?? null;
+): boolean {
+  const { index } = mention.word;
+  const next = words[index + 1];
+  const before = sideFromBefore(wordBefore(words, mention, slot), flavor);
+  if (flavor === 'buy') return before === 'from' || paidFromNext(words, index, flavor);
+  return before === 'to' || (is(next, 'marker') && next.role.which === 'liye');
+}
+
+const tradeVerbs = (words: readonly Word[]): Word[] =>
+  words.filter((word) => is(word, 'verb') && sideFromVerb(word) !== null);
+
+/** Both a buying and a selling verb: "bech ke 500 rupaye ka SOL kharido". */
+const buysAndSells = (words: readonly Word[]): boolean =>
+  new Set(tradeVerbs(words).map(sideFromVerb)).size > 1;
+
+/**
+ * The side of the only token named. Buying or selling it settles that: what
+ * is bought is received and what is sold is paid, over "mein", "ka" or "ko"
+ * ("SOL mein 500 rupaye bech do"). Null where the words oppose the verb, or
+ * where there are two verbs and the last, the order itself, is not next to
+ * the token ("SOL kharid ke bech do").
+ */
+function onlySide(
+  words: readonly Word[],
+  mention: Mention,
+  slot: AmountSlot,
+  flavor: Flavor,
+): Side | null {
+  if (flavor === 'quote') {
+    return (
+      sideOf(words, mention, slot, flavor) ?? (slot.counted === mention.symbol ? 'from' : 'to')
+    );
+  }
+  if (flavor === 'swap') {
+    return slot.tied === mention.symbol ? 'from' : sideOf(words, mention, slot, flavor);
+  }
+  if (buysAndSells(words)) {
+    const next = words[mention.word.index + 1];
+    return tradeVerbs(words).at(-1) === next ? sideFromVerb(next) : null;
+  }
+  return opposesVerb(words, mention, slot, flavor) ? null : objectSide(flavor);
+}
+
+/**
+ * One named token, against its default counter token. A swap with one token
+ * ("swap 1 SOL") says nothing about the other.
+ */
+function oneToken(mention: Mention, resolved: Side | null): Direction {
   const counter = DEFAULT_COUNTER[mention.symbol];
   if (resolved === null || counter === undefined) return null;
   const { symbol } = mention;
@@ -139,9 +210,10 @@ export function direction(words: readonly Word[], slot: AmountSlot, flavor: Flav
   if (tie !== undefined) return tie;
   const [a, b, ...more] = firstMentions(words);
   if (a === undefined || more.length > 0) return null;
-  const tiedSide = slot.tied === a.symbol ? objectSide(flavor) : null;
-  const sideA = tiedSide ?? sideOf(words, a, slot, flavor);
-  if (b === undefined) return oneToken(a, sideA, slot, flavor);
-  const sideB = slot.tied === b.symbol ? objectSide(flavor) : sideOf(words, b, slot, flavor);
+  if (b === undefined) return oneToken(a, onlySide(words, a, slot, flavor));
+  // "SOL bech ke 500 rupaye ka USDC kharido": with two verbs, each token has its own.
+  const tiedSide = buysAndSells(words) ? null : objectSide(flavor);
+  const sideA = (slot.tied === a.symbol ? tiedSide : null) ?? sideOf(words, a, slot, flavor);
+  const sideB = (slot.tied === b.symbol ? tiedSide : null) ?? sideOf(words, b, slot, flavor);
   return twoTokens(a, b, [sideA, sideB], flavor);
 }
