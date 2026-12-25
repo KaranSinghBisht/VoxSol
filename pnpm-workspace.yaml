@@ -66,6 +66,10 @@ catalog:
   # The receive QR code. No dependencies; its React peer range includes 19.
   # Checked on npm on 3 Dec 2026.
   qrcode.react: 4.2.0
+  # The landing page's 3D phone, loaded after the page and only there. No
+  # dependencies, no install script. 0.187.0 (30 Oct 2026), not 0.188.0
+  # (21 Dec 2026), too new to trust. Checked on npm on 25 Dec 2026.
+  three: 0.187.0
   # Auth. 3.52.1, not 3.52.2: 3.52.2 came out on 2 Dec 2026, too new to trust.
   '@privy-io/react-auth': 3.52.1
   jose: 6.2.19
@@ -120,6 +124,7 @@ catalog:
   '@types/node': 22.20.7
   '@types/react': 19.3.3
   '@types/react-dom': 19.3.0
+  '@types/three': 0.187.0
   eslint: 10.16.0
   eslint-config-next: 16.4.6
   eslint-config-prettier: 10.1.9

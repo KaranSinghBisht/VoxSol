@@ -40,6 +40,7 @@
     "qrcode.react": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
+    "three": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -47,6 +48,7 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@types/three": "catalog:",
     "litesvm": "catalog:",
     "tailwindcss": "catalog:",
     "typescript": "catalog:",

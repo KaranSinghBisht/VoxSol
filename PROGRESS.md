@@ -301,7 +301,7 @@ What pressing every real button found.
 
 ### 25 Dec 2026
 
-- **The new look.** A landing page at `/` with a wave of dots in the visitor's own country's colours, and the wallet at `/wallet`. Neutral light and dark, orange for voice and nothing else, green for Approve and for money that moved. Our own drop-down list, the tokens' real logos, and one ending with a tick for money this browser saw go final.
+- **The new look.** A landing page at `/` with a wave of dots in the visitor's own country's colours, and the wallet at `/wallet`. One 3D phone goes down the landing page with the reader: it plays a payment, turns to dots while the example speaks, and comes apart to its board, where the place for a fee is empty (`apps/web/src/features/phone/README.md`). Neutral light and dark, orange for voice and nothing else, green for Approve and for money that moved. Our own drop-down list, the tokens' real logos, and one ending with a tick for money this browser saw go final.
 - **A request from Claude could be paid twice.** Ten seconds after the AI allowance paid one, Home offered it again. The form and Home now hear of the payment at once.
 - **The AI could not swap USDC and USDT.** Our ask to Jupiter named no slippage, and Jupiter's default put the sure minimum further under par than our own browser check allows. The ask now names a tighter one. The check has not moved.
 - **The AI's last bit of SOL.** The allowance counted the deposit of its own SOL account (about ₹10) as SOL it could swap. Asked to swap everything the card showed, it said yes, asked for a route and failed. It now counts only what a swap can spend; the deposit still comes home with the rest.

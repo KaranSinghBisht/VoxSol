@@ -1,11 +1,11 @@
 {
   "Metadata": {
-    "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear what will happen in your own currency before you send.",
+    "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear in rupees what will happen before you send.",
     "shareAlt": "A phone shows a check before a payment: you send exactly 1.5 USDC to Mummy, about ₹135, with an Approve button under it."
   },
   "Home": {
     "tagline": "Say it. Hear it. Then send.",
-    "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear what will happen in your own currency before you send."
+    "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear in rupees what will happen before you send."
   },
   "HearExample": {
     "title": "Hear an example",
@@ -1178,16 +1178,16 @@
     "step1Title": "Say it or type it",
     "step1": "In English, Hindi or Hinglish, the way you would tell a friend.",
     "step2Title": "VoxSol checks it on Solana",
-    "step2": "Your phone tries the payment on the Solana network first and reads back exactly what would change, in rupees too.",
+    "step2": "Your device tries the payment on Solana first, then shows exactly what would change, with an estimate in rupees.",
     "step3Title": "Hear it, then approve",
-    "step3": "The check is read out in your language. Nothing moves until you approve it.",
+    "step3": "Tap to hear the check in your language. Nothing moves until you approve it.",
     "safeTitle": "Your money stays yours",
     "safe1Title": "Only you can move it",
-    "safe1": "Your wallet's key is kept in two halves by Privy, our wallet provider, and joined only when you sign. VoxSol never holds it.",
+    "safe1": "Privy, our wallet provider, keeps your wallet's key in two halves and joins them only after your passkey or a code. VoxSol never holds it.",
     "safe2Title": "Limits the AI cannot break",
-    "safe2": "Set aside a small allowance for the AI. Solana itself enforces its limits, and you can stop it at any time.",
+    "safe2": "Set aside a small allowance for the AI. Its key stays on your device and, in this beta, signs only after your tap. Solana enforces its limits, and you can stop it at any time.",
     "safe3Title": "No fees from VoxSol",
-    "safe3": "VoxSol adds nothing to a send or a swap. The network fee is shown before you approve.",
+    "safe3": "VoxSol adds nothing to a send or a swap. Network fees, and Jupiter's fee on a swap, are shown before you approve.",
     "openWallet": "Open wallet",
     "beta": "Invite-only beta. Sign in with Google, email or a passkey.",
     "navLabel": "On this page",
@@ -1199,11 +1199,32 @@
     "walletTitle": "Your wallet",
     "walletText": "Sign in to see your money, send, swap and talk to VoxSol.",
     "sent": "Sent",
-    "sentNote": "Only after you approved it.",
     "listening": "Listening",
     "reading": "Reading it out",
-    "stepsLabel": "A payment, step by step",
-    "flagText": "The wave wears your country's colours. Try another:",
-    "flagHouse": "VoxSol's own"
+    "flagText": "See the wave in a country's colours:",
+    "flagHouse": "VoxSol's own",
+    "safeText": "Take VoxSol apart. It is open source, so anyone can look inside, and these three things protect your money.",
+    "noteAmount": "The exact amount",
+    "noteAmountText": "As Solana itself works it out",
+    "notePerson": "Someone you saved",
+    "notePersonText": "With the ends of their address",
+    "noteApprove": "Your go-ahead",
+    "noteApproveText": "Nothing moves without it",
+    "noteGlass": "The glass",
+    "noteGlassText": "Nothing is approved without your tap",
+    "noteDisplay": "The check",
+    "noteDisplayText": "Tried on Solana before you see it",
+    "noteBoard": "The board",
+    "noteBoardText": "Your passkey, the AI's key and its limits",
+    "noteBack": "The back",
+    "noteBackText": "Open source: anyone can look inside",
+    "dragHint": "Drag to turn",
+    "notePasskey": "Your passkey",
+    "notePasskeyText": "For your main wallet: face, fingerprint or screen lock",
+    "noteAi": "The AI's key",
+    "noteAiText": "Stays on your device, inside your limits",
+    "noteFee": "An empty socket",
+    "noteFeeText": "VoxSol's fee would go here",
+    "sourceCode": "Read the code on GitHub"
   }
 }

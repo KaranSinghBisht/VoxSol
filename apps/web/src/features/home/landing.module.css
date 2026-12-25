@@ -1,0 +1,26 @@
+/*
+ * The headline follows the phone: the sentence being played is lit, the
+ * others wait. director.ts marks which one it is; until the phone is there,
+ * and for people who ask for less motion, all three are lit.
+ */
+.sentence {
+  transition: opacity 600ms ease;
+}
+
+[data-beat='say'] .sentence:not([data-sentence='0']),
+[data-beat='hear'] .sentence:not([data-sentence='1']),
+[data-beat='send'] .sentence:not([data-sentence='2']) {
+  opacity: 0.42;
+}
+
+/* By day the phone stands in a pool of light, as on a studio's paper. */
+@media (prefers-color-scheme: light) {
+  .pool {
+    background-image: radial-gradient(
+      50% 50% at 50% 50%,
+      #fff 0%,
+      color-mix(in srgb, #fff 70%, transparent) 45%,
+      transparent 100%
+    );
+  }
+}

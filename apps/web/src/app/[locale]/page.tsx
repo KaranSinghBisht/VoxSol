@@ -2,22 +2,30 @@ import { HearExample } from '@/features/hear-example/hear-example';
 import { LandingFooter } from '@/features/home/landing-footer';
 import { LandingHeader } from '@/features/home/landing-header';
 import { LandingHero } from '@/features/home/landing-hero';
-import { LandingSections } from '@/features/home/landing-sections';
+import { LandingHow } from '@/features/home/landing-how';
+import { LandingSafe } from '@/features/home/landing-safe';
+import { phoneScreenWords } from '@/features/home/screen-words';
+import { PhoneStage } from '@/features/phone/phone-stage';
 
 /**
  * The landing page, the same for everyone: what VoxSol is, how a payment
  * goes, the spoken example, what keeps the money safe, and "Open wallet".
- * The wallet itself is at /wallet.
+ * One 3D phone goes down the page with the reader. The wallet itself is at
+ * /wallet.
  */
-export default function LandingPage() {
+export default async function LandingPage() {
   return (
     <div className="flex min-h-dvh flex-col">
       <LandingHeader />
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-5 pt-6 lg:px-8 lg:pt-10">
-        <LandingHero />
-        <LandingSections example={<HearExample />} />
-      </main>
-      <LandingFooter />
+      <PhoneStage words={await phoneScreenWords()}>
+        <main>
+          <LandingHero />
+          <LandingHow />
+          <HearExample />
+          <LandingSafe />
+        </main>
+        <LandingFooter />
+      </PhoneStage>
     </div>
   );
 }

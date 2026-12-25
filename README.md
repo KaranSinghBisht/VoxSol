@@ -12,7 +12,7 @@ The Solana wallet you can talk to in English, Hindi or Hinglish, and safely hand
 
 - **A wallet of your own in a minute.** Sign in with Google, an email code or a passkey. You get a Solana wallet only you can sign for, with its value in your own currency.
 - **Say it or type it.** "Mummy ko 500 rupaye bhejo", "swap 0.1 SOL to USDC", "how much do I have?" You pay people by the names you saved, never by an address read aloud.
-- **Hear it before it moves.** VoxSol builds the transaction, tries it on Solana without sending it, and tells you in your language and your currency exactly what will change. Your passkey approves it.
+- **Hear it before it moves.** VoxSol builds the transaction, tries it on Solana without sending it, and tells you in your language, with an estimate in rupees, exactly what will change. Your passkey approves it.
 - **An allowance for the AI.** Put a little money aside, choose who it may pay and how much a day. Solana itself enforces those limits. In this beta each payment still waits for your tap, and one button stops the AI and brings the money home.
 - **Let Claude ask.** Connected through MCP, Claude can read your balances and ask for a payment or a swap. The request waits in the app until you say yes.
 

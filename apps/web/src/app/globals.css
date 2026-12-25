@@ -169,60 +169,6 @@
     }
   }
 
-  /* The landing page's foot: its top edge steps down a third of the way across. */
-  .notch {
-    clip-path: polygon(0 0, 32% 0, calc(32% + 3.5rem) 3.5rem, 100% 3.5rem, 100% 100%, 0 100%);
-  }
-
-  /*
-   * The wallet's card: lit from its top corner by the glow's colour, with a
-   * paler centre, and from its bottom corner by the wave's second colour.
-   * The two lights sit apart, so their colours never mix into mud.
-   */
-  .glow-card {
-    background: var(--muted);
-    background:
-      var(--grain),
-      radial-gradient(
-        26% 38% at 100% 0%,
-        color-mix(in oklab, var(--glow-soft) 55%, transparent) 0%,
-        color-mix(in oklab, var(--glow-soft) 44%, transparent) 15%,
-        color-mix(in oklab, var(--glow-soft) 32.5%, transparent) 30%,
-        color-mix(in oklab, var(--glow-soft) 22%, transparent) 45%,
-        color-mix(in oklab, var(--glow-soft) 14.3%, transparent) 58%,
-        color-mix(in oklab, var(--glow-soft) 8.2%, transparent) 70%,
-        color-mix(in oklab, var(--glow-soft) 4.1%, transparent) 80%,
-        color-mix(in oklab, var(--glow-soft) 1.4%, transparent) 90%,
-        transparent 100%
-      ),
-      radial-gradient(
-        74% 104% at 100% 0%,
-        color-mix(in oklab, var(--wave-glow) 90%, transparent) 0%,
-        color-mix(in oklab, var(--wave-glow) 72%, transparent) 15%,
-        color-mix(in oklab, var(--wave-glow) 53.1%, transparent) 30%,
-        color-mix(in oklab, var(--wave-glow) 36%, transparent) 45%,
-        color-mix(in oklab, var(--wave-glow) 23.4%, transparent) 58%,
-        color-mix(in oklab, var(--wave-glow) 13.5%, transparent) 70%,
-        color-mix(in oklab, var(--wave-glow) 6.8%, transparent) 80%,
-        color-mix(in oklab, var(--wave-glow) 2.3%, transparent) 90%,
-        transparent 100%
-      ),
-      radial-gradient(
-        62% 84% at 112% 100%,
-        color-mix(in oklab, var(--wave-2) 45%, transparent) 0%,
-        color-mix(in oklab, var(--wave-2) 36%, transparent) 15%,
-        color-mix(in oklab, var(--wave-2) 26.6%, transparent) 30%,
-        color-mix(in oklab, var(--wave-2) 18%, transparent) 45%,
-        color-mix(in oklab, var(--wave-2) 11.7%, transparent) 58%,
-        color-mix(in oklab, var(--wave-2) 6.8%, transparent) 70%,
-        color-mix(in oklab, var(--wave-2) 3.4%, transparent) 80%,
-        color-mix(in oklab, var(--wave-2) 1.1%, transparent) 90%,
-        transparent 100%
-      ),
-      var(--muted);
-    background-blend-mode: overlay, normal, normal, normal, normal;
-  }
-
   /* Headings and big numbers: wide and squared. Hindi keeps Anek's own shapes. */
   .wide {
     font-family:
@@ -363,6 +309,20 @@
   .facts dd {
     margin: 0;
     overflow-wrap: anywhere;
+  }
+
+  /*
+   * The check's rows (approval/approval-sheet.tsx). The ones drawn large
+   * above the list are only read out, so the first row a person sees is the
+   * one that goes without a rule.
+   */
+  .check-facts .facts > div:not(.sr-only):not(div:not(.sr-only) ~ div) {
+    border-top: 0;
+    padding-top: 0;
+  }
+
+  .check-facts .facts > div:last-child {
+    padding-bottom: 0;
   }
 
   /* The tick of an ending, drawn once as it appears. */

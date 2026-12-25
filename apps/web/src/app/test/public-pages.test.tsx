@@ -4,11 +4,14 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import en from '../../../messages/en.json';
+import hi from '../../../messages/hi.json';
 import { newDevice } from '@/features/allowance/test/browser-world';
+import { describeSample } from '@/features/hear-example/sample-preview';
 import { loadLegalDocument } from '@/features/legal/document';
 import { flagColours } from '@/theme/flag-colours';
 import type { Page } from '@/testing/open-page';
-import { PageElement } from '@/testing/page-dom';
+import type { PageElement } from '@/testing/page-dom';
 import type { TestLocale } from '@/testing/render-screen';
 import { openServedPage, type HeldVisit, type Visit } from '@/testing/served-page';
 import DisclaimerPage, { generateMetadata as ofDisclaimer } from '../[locale]/disclaimer/page';
@@ -25,7 +28,6 @@ vi.mock('next/root-params', async () =>
 
 beforeEach(() => {
   onTestFinished(() => {
-    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
   newDevice();
@@ -33,6 +35,39 @@ beforeEach(() => {
 
 const LANGUAGES = ['en', 'hi'] as const satisfies readonly TestLocale[];
 const landing = (visit: Visit = {}) => openServedPage(visitor, LandingPage, visit);
+
+const CATALOGS = { en, hi } as const;
+
+/** What the landing page has to say, from its headline to its last line, as someone reads it. */
+function wordsOfThePage(locale: TestLocale): string[] {
+  const { Home, Landing, HearExample, Footer } = CATALOGS[locale];
+  const example = describeSample(locale);
+  return [
+    ...Home.tagline.split(/(?<=[.।])\s+/u),
+    ...[Home.description, Landing.openWallet, Landing.beta, Landing.howTitle],
+    ...[Landing.step1Title, Landing.step1, Landing.step2Title, Landing.step2],
+    ...[Landing.step3Title, Landing.step3],
+    ...[HearExample.title, HearExample.label, HearExample.command, example.text, example.speech],
+    ...[Landing.safeTitle, Landing.safe1Title, Landing.safe1, Landing.safe2Title, Landing.safe2],
+    ...[Landing.safe3Title, Landing.safe3],
+    ...[Landing.closeTitle, Landing.closeText, Landing.openWallet, Landing.flagText],
+    ...[Footer.terms, Footer.privacy, Footer.disclaimer, Footer.risk],
+  ];
+}
+
+/** The pieces that are missing, or that come before the piece they should follow. */
+function outOfOrder(words: string, pieces: readonly string[]): string[] {
+  let from = 0;
+  return pieces.filter((piece) => {
+    const at = words.indexOf(piece, from);
+    if (at >= 0) from = at + piece.length;
+    return at < 0;
+  });
+}
+
+/** The elements of the open page that fit, in the order they are read. */
+const drawn = (fits: (element: PageElement) => boolean): PageElement[] =>
+  (document.body as unknown as PageElement).all(fits);
 
 /** The page file behind one of this site's own links. */
 function pageOf(link: string): string {
@@ -54,76 +89,42 @@ function leadsSomewhere(page: Page, locale: TestLocale): void {
 }
 
 describe('the landing page', () => {
+  it.each(LANGUAGES)('goes from what VoxSol is to the way in, in order: %s', async (locale) => {
+    const page = await landing({ locale });
+    expect(outOfOrder(page.words(), wordsOfThePage(locale))).toEqual([]);
+    leadsSomewhere(page, locale);
+  });
+
   it.each(LANGUAGES)(
-    'says what VoxSol is, and every link on it leads somewhere: %s',
+    'opens the wallet from its top, its start and its foot: %s',
     async (locale) => {
-      const page = await landing({ locale });
-      const said =
-        locale === 'en'
-          ? ['How a payment works', 'Open wallet', 'Send 1.5 USDC to Mummy', 'Only you can move it']
-          : ['पेमेंट कैसे होता है', 'वॉलेट खोलें'];
-      for (const words of said) expect(page.words()).toContain(words);
-      leadsSomewhere(page, locale);
-      expect(page.links()).toContain(`/${locale}/wallet`);
+      await landing({ locale });
+      const ways = drawn((at) => at.getAttribute('href') === `/${locale}/wallet`);
+      const { openWallet, closeTitle } = CATALOGS[locale].Landing;
+      expect(ways.map((way) => way.words())).toEqual(ways.map(() => openWallet));
+      const within = (tag: string) => ways.filter((way) => way.around((at) => at.tagName === tag));
+      expect(within('HEADER')).toHaveLength(1);
+      expect(within('MAIN')).toHaveLength(1);
+      const foot = ways.at(-1)?.around((at) => at.tagName === 'SECTION');
+      expect(foot?.words()).toContain(closeTitle);
     },
   );
 
-  /** The window: how wide it is, and whether its owner asked for less motion. */
-  function screen({ wide = false, still = false }): void {
-    const quiet = { addEventListener: () => undefined, removeEventListener: () => undefined };
-    const matches = (query: string) => (query.includes('reduce') ? still : wide);
-    Object.assign(window, {
-      matchMedia: (query: string) => ({ matches: matches(query), ...quiet }),
-    });
-  }
-
-  const STEPS = ['Say it or type it', 'VoxSol checks it on Solana', 'Hear it, then approve'];
-  const shown = (page: Page) => STEPS.filter((step) => page.button(step).chosen);
-  const passes = (page: Page, ms: number) => page.act(() => vi.advanceTimersByTimeAsync(ms));
-
-  it('plays a payment step by step on a phone, until someone picks a step', async () => {
-    screen({});
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const page = await landing({ inView: true });
-    expect(shown(page)).toEqual([STEPS[0]]);
-    await passes(page, 4_200);
-    expect(shown(page)).toEqual([STEPS[1]]);
-    await passes(page, 4_200);
-    await passes(page, 4_200);
-    expect(shown(page)).toEqual([STEPS[0]]);
-    await page.press('Hear it, then approve');
-    expect(shown(page)).toEqual([STEPS[2]]);
-    await passes(page, 20_000);
-    expect(shown(page)).toEqual([STEPS[2]]);
-  });
-
-  it('does not play by itself unseen, or for someone who asked for less motion', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    for (const [still, inView] of [
-      [true, true],
-      [false, false],
+  it.each(LANGUAGES)('has links down the page, each to the part it names: %s', async (locale) => {
+    const page = await landing({ locale });
+    const { Landing, HearExample } = CATALOGS[locale];
+    for (const [link, name, title] of [
+      ['#how', Landing.navHow, Landing.howTitle],
+      ['#example', Landing.navExample, HearExample.title],
+      ['#safe', Landing.navSafe, Landing.safeTitle],
     ] as const) {
-      screen({ still });
-      const page = await landing({ inView });
-      await passes(page, 20_000);
-      expect(shown(page)).toEqual([STEPS[0]]);
-      await page.press('Hear it, then approve');
-      expect(shown(page)).toEqual([STEPS[2]]);
-      await page.leave();
+      expect(page.button(name).leads).toBe(link);
+      const [part] = drawn((at) => `#${at.getAttribute('id') ?? ''}` === link);
+      expect(part?.words()).toContain(title);
     }
   });
 
-  it('scrolls to a step on a wide screen, where scrolling chooses it', async () => {
-    screen({ wide: true });
-    const scrolled = vi.spyOn(PageElement.prototype, 'scrollIntoView');
-    const page = await landing();
-    await page.press('VoxSol checks it on Solana');
-    const [to] = scrolled.mock.contexts as PageElement[];
-    expect(to?.words()).toContain('Your phone tries the payment on the Solana network first');
-    expect(shown(page)).toEqual([STEPS[0]]);
-  });
-
-  const COLOURS = "The wave wears your country's colours. Try another:";
+  const COLOURS = "See the wave in a country's colours:";
   const wave = () =>
     ['--wave-1', '--wave-2', '--wave-3'].map(
       (name) => document.documentElement.style[name as never],

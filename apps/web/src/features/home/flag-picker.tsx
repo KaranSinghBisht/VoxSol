@@ -1,8 +1,16 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { flagColours, flagVariables } from '@/theme/flag-colours';
 import { Select } from '@/ui/select/select';
+
+/** Puts a country's colours on the page, or VoxSol's own for no country. */
+function wear(country: string | null): void {
+  const variables = flagVariables(flagColours(country));
+  for (const [name, value] of Object.entries(variables)) {
+    document.documentElement.style.setProperty(name, String(value));
+  }
+}
 
 interface FlagPickerProps {
   /** "The wave wears your country's colours. Try another:" */
@@ -17,19 +25,22 @@ interface FlagPickerProps {
 
 /**
  * Lets a visitor see the wave, the glow and the logo in another country's
- * colours. It changes only this page's decoration until it is left: what a
- * visitor really gets comes from their country, set by the layout.
+ * colours. It changes only this page's decoration, and leaving the page puts
+ * back what the visitor really gets: their country's, as the layout set them.
  */
 export function FlagPicker({ text, house, detected, countries }: FlagPickerProps) {
   const id = useId();
   const [country, setCountry] = useState(detected ?? '');
   const choose = (code: string) => {
     setCountry(code);
-    const variables = flagVariables(flagColours(code === '' ? null : code));
-    for (const [name, value] of Object.entries(variables)) {
-      document.documentElement.style.setProperty(name, String(value));
-    }
+    wear(code === '' ? null : code);
   };
+  useEffect(
+    () => () => {
+      wear(detected);
+    },
+    [detected],
+  );
   const options = useMemo(
     () => [
       { value: '', label: house },

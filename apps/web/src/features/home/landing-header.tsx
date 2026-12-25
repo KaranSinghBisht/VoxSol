@@ -15,14 +15,14 @@ const PARTS = [
 
 /**
  * The landing page's header, which stays at the top of the window: the
- * name, links down the page on a wide screen, the language, and "Open wallet" (on a phone the first screen
- * carries that button instead).
+ * name, links down the page on a wide screen, the language, and "Open
+ * wallet" (on a phone the first screen carries that button instead).
  */
 export async function LandingHeader() {
   const t = await getTranslations('Landing');
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background">
-      <div className="mx-auto flex w-full max-w-6xl items-center gap-6 px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:px-8">
+    <header className="on-dark sticky top-0 z-30 dark:shadow-none">
+      <div className="mx-auto flex w-full max-w-[108rem] flex-wrap items-center gap-x-6 gap-y-2 px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:px-10">
         <HomeLink />
         <nav aria-label={t('navLabel')} className="hidden md:block">
           <ul className="flex gap-1 text-sm">

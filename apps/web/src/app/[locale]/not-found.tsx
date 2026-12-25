@@ -1,5 +1,5 @@
 import { useTranslations } from 'next-intl';
-import { HeroWave } from '@/features/home/home-hero';
+import { HeroWave } from '@/features/home/hero-wave';
 import { PageHeader } from '@/features/home/page-header';
 import { Link } from '@/i18n/navigation';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
