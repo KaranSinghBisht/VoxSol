@@ -6,7 +6,6 @@ import { PhoneSlot } from '@/features/phone/phone-slot';
 import { Link } from '@/i18n/navigation';
 import { FLAG_COUNTRIES, countryOf } from '@/theme/flag-colours';
 import { DotField } from '@/ui/dot-field';
-import { RibbedLight } from '@/ui/ribbed-light/ribbed-light';
 import { PRIMARY_BUTTON } from '@/ui/styles';
 import { FlagPicker } from './flag-picker';
 import { WIDTH } from './landing-hero';
@@ -33,8 +32,7 @@ export async function LandingFooter() {
   const country = countryOf((await headers()).get(COUNTRY_HEADER));
   const detected = country !== null && FLAG_COUNTRIES.includes(country) ? country : null;
   return (
-    <div className="on-dark lit relative mt-16 overflow-hidden dark:shadow-none lg:mt-24">
-      <RibbedLight low={0.4} />
+    <div className="on-dark relative mt-16 overflow-hidden dark:shadow-none lg:mt-24">
       <div className={`${WIDTH} relative flex flex-col gap-12 pt-20 lg:pt-10`}>
         <section
           aria-labelledby="landing-close"

@@ -13,6 +13,9 @@
  *   --wave-glow. They start as orange, blue and green; the layout sets them
  *   from the visitor's country (theme/flag-colours.ts). They are
  *   decoration: nothing a person presses or decides by uses them.
+ * - One texture to a panel: the ribbed light (ui/ribbed-light) where the
+ *   phone or the money is, the dot wave (ui/dot-field) where the voice is and
+ *   at the landing page's foot. Together they fight.
  *
  * Change the values here, never in components.
  */

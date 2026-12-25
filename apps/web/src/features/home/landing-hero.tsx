@@ -1,7 +1,6 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import { PhoneSlot } from '@/features/phone/phone-slot';
 import { Link } from '@/i18n/navigation';
-import { DotField } from '@/ui/dot-field';
 import { RibbedLight } from '@/ui/ribbed-light/ribbed-light';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 import motion from './landing.module.css';
@@ -20,8 +19,7 @@ const BEHIND_BAR =
 /**
  * The landing page's first screen, the same for everyone, signed in or
  * not: the headline as large as the window allows, "Open wallet", and the
- * phone playing a payment as it rises out of the dot wave. No account code
- * loads here.
+ * phone playing a payment in the ribbed light. No account code loads here.
  */
 export async function LandingHero() {
   const t = await getTranslations('Landing');
@@ -33,12 +31,6 @@ export async function LandingHero() {
       className={`on-dark lit relative overflow-hidden dark:shadow-none ${BEHIND_BAR}`}
     >
       <RibbedLight low={0.845} />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-44 lg:h-52"
-      >
-        <DotField reach={0.85} />
-      </div>
       <div
         className={`${WIDTH} relative grid grid-cols-[minmax(0,1fr)] gap-4 pt-10 lg:min-h-[calc(100svh-4.875rem)] lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:pt-0`}
       >
