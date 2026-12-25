@@ -15,48 +15,70 @@ env:
   COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
   NEXT_TELEMETRY_DISABLED: '1'
 
+# The jobs run side by side, so a run takes as long as its slowest job. A new
+# check goes in the job that already builds what it needs.
 jobs:
-  check:
-    name: Typecheck, lint, test, build
+  static:
+    name: Format and types
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      # Actions are pinned to commit SHAs; the comment names the release.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-
-      # The corepack bundled with Node 22 looks for bin/pnpm.cjs, which
-      # pnpm 12 no longer ships (it has bin/pnpm.mjs). Corepack 0.34.7
-      # reads the package's bin field and matches local development.
-      - name: Enable pnpm through corepack
-        run: |
-          npm install --global corepack@0.34.7
-          corepack enable
-          pnpm --version
-
-      - name: Find the pnpm store
-        id: pnpm-store
-        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the pnpm store
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-${{ runner.os }}-
-
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: pnpm format:check
       - run: pnpm typecheck
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - run: pnpm lint
-      - run: pnpm test
+
+  test-packages:
+    name: Test packages and the emergency page
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Tests import source, not build output, so no package waits for another.
+      - run: pnpm -r --no-sort --if-present --filter '!@voxsol/web' run test
       - run: pnpm test:package
+
+  test-web:
+    name: Test web (${{ matrix.shard }} of 4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      # A failure in one part doesn't hide what the others would have found.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @voxsol/web test --shard=${{ matrix.shard }}/4
+
+  build:
+    name: Build, smoke and audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - run: pnpm --filter @voxsol/web build
       - run: pnpm --filter @voxsol/emergency build
 
@@ -104,29 +126,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-          package-manager-cache: false
-
-      - name: Enable pnpm through corepack
-        run: |
-          npm install --global corepack@0.34.7
-          corepack enable
-          pnpm --version
-
-      - name: Find the pnpm store
-        id: pnpm-store
-        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the pnpm store
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-${{ runner.os }}-
-
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
 
       # The service's health check should already have held the job until
       # Postgres answered; this says so plainly, within a minute, if not.
@@ -146,3 +146,21 @@ jobs:
       # naming each one that failed.
       - name: Race tests
         run: pnpm --filter @voxsol/db test:integration --reporter=verbose --reporter=github-actions
+
+  # One result for the whole run, for a branch rule to require: it stays the
+  # same when the jobs above are renamed or split again.
+  ci:
+    name: CI
+    if: always()
+    needs: [static, lint, test-packages, test-web, build, db-integration]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
