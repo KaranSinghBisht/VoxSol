@@ -1,0 +1,59 @@
+name: Live site
+
+# Asks https://voxsol.app every six hours what the smoke test asks after a
+# deployment: every page answers with its security policy, every /api route
+# refuses a stranger, the languages and public files are right. It only reads,
+# holds no key and signs in as nobody. GitHub emails the owner when it fails,
+# and docs/RUNBOOK.md ("Just down") says what to do then.
+# It does not see the database, since a stranger is refused first: the runs
+# of sanctions-refresh.yml and daily-jobs.yml do.
+# The flags are the switches that are on in production. Turning voice or the
+# model behind Ask off there means taking its flag out here.
+# GitHub runs schedules only on the default branch, main.
+
+on:
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-site
+  cancel-in-progress: false
+
+env:
+  COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+
+jobs:
+  smoke:
+    name: voxsol.app answers as it should
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Actions are pinned to commit SHAs; the comment names the release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      # Same corepack step as ci.yml: Node 22's corepack cannot start pnpm 12.
+      - name: Enable pnpm through corepack
+        run: |
+          npm install --global corepack@0.34.7
+          corepack enable
+          pnpm --version
+
+      - run: pnpm install --frozen-lockfile
+
+      # A second look ten minutes later: a deployment may be on its way, and
+      # main is ahead of the site until it lands.
+      - name: Check the live site
+        run: |
+          check() { pnpm smoke https://voxsol.app --voice-on --ask-on; }
+          check || { echo 'Failed once. Looking again in ten minutes.'; sleep 600; check; }

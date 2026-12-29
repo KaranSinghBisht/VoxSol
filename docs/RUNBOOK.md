@@ -89,6 +89,8 @@ Both are other people's programs and they are upgraded without notice. The daily
 
 ## Just down
 
+GitHub checks the live site every six hours ("Live site", `.github/workflows/live-site.yml`) and emails the owner when it fails twice, ten minutes apart. The runs of "Sanctions list refresh" (every six hours) and "Daily jobs" fail when the database is down or a job raised an alert. When you switch voice or the model behind Ask off, take its flag out of that file, or it will fail.
+
 1. Check https://www.vercel-status.com, https://status.supabase.com, https://status.privy.io and https://status.helius.dev.
 2. `pnpm smoke https://voxsol.app --voice-on --ask-on` says which part is failing.
 3. If it started with a deployment, roll back.

@@ -1,0 +1,65 @@
+name: Daily jobs
+
+# A second trigger, two hours after Vercel's own, for the two daily jobs that
+# otherwise fail in silence (apps/web/src/features/jobs/README.md). Vercel's
+# free plan tells nobody that a job failed; GitHub emails the person who last
+# changed the schedule line below. Both jobs are safe to run twice.
+#
+# The run fails whenever a route answers anything but 200: the job raised an
+# alert, the database is unreachable or not set up, or the secret is wrong.
+#
+# Same repository secrets and same rules as sanctions-refresh.yml: this
+# repository's Actions logs are public, so a run prints the HTTP status only,
+# never the route's answer. Vercel's logs have the details.
+# GitHub runs schedules only on the default branch, main.
+
+on:
+  schedule:
+    - cron: '53 5 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: daily-jobs
+  cancel-in-progress: false
+
+jobs:
+  call:
+    name: Run ${{ matrix.job }}
+    runs-on: ubuntu-latest
+    # A route may run for up to 300 seconds.
+    timeout-minutes: 7
+    strategy:
+      # One job's failure says nothing about the other.
+      fail-fast: false
+      matrix:
+        job: [token-facts, housekeeping]
+    steps:
+      - name: Call /api/jobs/${{ matrix.job }}
+        env:
+          JOB: ${{ matrix.job }}
+          SITE_URL: ${{ secrets.VOXSOL_SITE_URL }}
+          CRON_SECRET: ${{ secrets.VOXSOL_CRON_SECRET }}
+        # The header goes to curl on stdin, not on its command line, so the
+        # secret never appears in the runner's process list. The answer's
+        # body is discarded unread; only its status is printed.
+        run: |
+          set -euo pipefail
+          if [ -z "${SITE_URL}" ] || [ -z "${CRON_SECRET}" ]; then
+            echo "::error title=Secrets missing::Set VOXSOL_SITE_URL and VOXSOL_CRON_SECRET in the repository's Actions secrets."
+            exit 1
+          fi
+          case "${SITE_URL}" in
+            https://*) ;;
+            *) echo "::error title=Bad site URL::VOXSOL_SITE_URL must start with https://"; exit 1 ;;
+          esac
+          status=$(printf 'Authorization: Bearer %s\n' "${CRON_SECRET}" | curl \
+            --silent --show-error --proto '=https' --max-time 330 \
+            --header @- --output /dev/null --write-out '%{http_code}' \
+            "${SITE_URL%/}/api/jobs/${JOB}") || status="none"
+          echo "HTTP ${status}"
+          if [ "${status}" != "200" ]; then
+            echo "::error title=Daily job failed::${JOB} answered ${status}. Read its log line in Vercel, and what to do in apps/web/src/features/jobs/README.md."
+            exit 1
+          fi
