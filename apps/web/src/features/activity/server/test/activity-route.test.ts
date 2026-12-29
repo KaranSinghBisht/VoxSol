@@ -346,6 +346,52 @@ describe('GET /api/activity', () => {
     expect(looked).toBe((await Promise.all(ids)).map(({ config }) => config).join(' '));
   });
 
+  it('answers a first look from the ledger alone, reading no history', async () => {
+    const { wallet, user, proposalId, token } = await userWithSend(database.app);
+    await recordLedgerEntry(database.app, user.id, sendEntry('quick', proposalId));
+    const chain = fakeChain({ [wallet]: [info('not-read', 10, FUTURE)] });
+    const { route } = routeWith(chain);
+    const { deps } = routeDeps(privy, database.app);
+    const [status, body] = await read(await route(get('/api/activity?only=ledger', token), deps));
+    expect(status).toBe(200);
+    expect(ActivityResponse.parse(body)).toMatchObject({
+      entries: [{ signature: sigOf('quick'), kind: 'send', counterparty: MOM }],
+      cursor: null,
+      chain: 'later',
+    });
+    expect(chain.calls.map(({ method }) => method)).toEqual(['accounts']);
+  });
+
+  it('takes no page from the budget for a first look, and never one with a cursor', async () => {
+    const { token } = await userWithSend(database.app);
+    const { route } = routeWith(fakeChain({}));
+    const { deps } = routeDeps(privy, database.app);
+    const ask = async (query: string) =>
+      (await route(get(`/api/activity${query}`, token), deps)).status;
+    for (let n = 0; n <= ACTIVITY_LIMITS.burst; n += 1) {
+      expect(await ask('?only=ledger')).toBe(200);
+    }
+    expect(await ask('')).toBe(200);
+    expect(await ask('?only=ledger&cursor=abc')).toBe(400);
+    expect(await ask('?only=chain')).toBe(400);
+  });
+
+  it('calls money moved into your own allowance that in a first look too', async () => {
+    let allowance!: OwnAllowance;
+    let accounts!: Map<Address, RawAccount>;
+    const { user, proposalId, token } = await userWithSend(database.app, async (main) => {
+      [allowance, accounts] = await onChain(main, 1);
+      return allowance.wallet;
+    });
+    await recordLedgerEntry(database.app, user.id, sendEntry('topped-up', proposalId));
+    const { route } = routeWith(fakeChain({}, new Map(), accounts));
+    const { deps } = routeDeps(privy, database.app);
+    const [, body] = await read(await route(get('/api/activity?only=ledger', token), deps));
+    expect(ActivityResponse.parse(body).entries).toMatchObject([
+      { signature: sigOf('topped-up'), kind: 'between_wallets', counterparty: null },
+    ]);
+  });
+
   it('refuses a cursor not in its shape', async () => {
     const { token } = await userWithSend(database.app);
     const garbage = Buffer.from('{"v":1,"wallet":"x"}').toString('base64url');

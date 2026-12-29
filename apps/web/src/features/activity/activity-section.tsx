@@ -41,13 +41,14 @@ interface ActivityProps {
 function Activity({ userId, wallet, memory }: ActivityProps) {
   const t = useTranslations('Activity');
   const titleId = useId();
-  const { list, refreshing, reload, more } = useActivity(userId, memory);
+  const { list, refreshing, early, reload, more } = useActivity(userId, memory);
   const { view } = useAddressBook(userId, wallet);
   return (
     <PageSection titleId={titleId} title={t('title')} intro={t('intro')}>
       <ActivityBody
         list={list}
         refreshing={refreshing}
+        early={early}
         book={knownContactsOf(view)}
         reload={reload}
         more={more}
@@ -58,8 +59,10 @@ function Activity({ userId, wallet, memory }: ActivityProps) {
 
 interface BodyProps {
   readonly list: ActivityList;
-  /** The list is the one from before: a newer one is on its way. */
+  /** The whole list is on its way: this one is from before, or the first look. */
   readonly refreshing?: boolean;
+  /** The list is the first look, without what arrived. */
+  readonly early?: boolean;
   readonly book: readonly KnownContact[] | null;
   readonly reload: () => void;
   readonly more: () => void;
@@ -149,6 +152,7 @@ function ListButtons({ list, refreshing = false, reload, more }: ButtonsProps) {
 function Ready({
   list,
   refreshing = false,
+  early = false,
   book,
   reload,
   more,
@@ -157,7 +161,7 @@ function Ready({
   const { shown, hidden } = activityRows(list.entries, book, feesHome());
   return (
     <>
-      {refreshing && <p role="status">{t('loading')}</p>}
+      {refreshing && <p role="status">{t(early ? 'loadingArrived' : 'loading')}</p>}
       <Notices notices={list.notices} />
       {list.entries.length === 0 && <p>{t(list.cursor === null ? 'empty' : 'noneSoFar')}</p>}
       {shown.length > 0 && (

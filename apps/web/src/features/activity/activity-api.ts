@@ -21,22 +21,24 @@ function errorAnswer(status: number, body: unknown): ActivityAnswer | null {
   return status === 410 && error === 'cursor_expired' ? { kind: 'expired' } : null;
 }
 
-/** The page's path: the cursor is the only thing the route takes. */
+/** The path of one page, from `cursor` when given. */
 export function activityPath(cursor: string | null): string {
   return cursor === null
     ? '/api/activity'
     : `/api/activity?${new URLSearchParams({ cursor }).toString()}`;
 }
 
-/** GET /api/activity: one page, from `cursor` when given. */
-export function fetchActivityPage(
-  cursor: string | null,
+/** The first look: VoxSol's own newest entries, without the chain's history. */
+const FIRST_LOOK_PATH = '/api/activity?only=ledger';
+
+function fetchActivity(
+  path: string,
   signal: AbortSignal,
   deps: ApiCallDeps,
 ): Promise<ApiOutcome<ActivityAnswer>> {
   return callApi<ActivityAnswer>(
     {
-      path: activityPath(cursor),
+      path,
       signal,
       read: (body) => {
         const parsed = ActivityResponse.safeParse(body);
@@ -49,4 +51,21 @@ export function fetchActivityPage(
     },
     deps,
   );
+}
+
+/** GET /api/activity: one page, from `cursor` when given. */
+export function fetchActivityPage(
+  cursor: string | null,
+  signal: AbortSignal,
+  deps: ApiCallDeps,
+): Promise<ApiOutcome<ActivityAnswer>> {
+  return fetchActivity(activityPath(cursor), signal, deps);
+}
+
+/** GET /api/activity?only=ledger: quick, for the screen to show while the whole page is read. */
+export function fetchFirstLook(
+  signal: AbortSignal,
+  deps: ApiCallDeps,
+): Promise<ApiOutcome<ActivityAnswer>> {
+  return fetchActivity(FIRST_LOOK_PATH, signal, deps);
 }

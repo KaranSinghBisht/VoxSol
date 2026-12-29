@@ -10,7 +10,7 @@ import { createChainCaches, type ActivityChain, type ChainCaches } from './chain
 import { decodeCursor, FIRST_PAGE, type ListingCursor } from './cursor';
 import { createCursorMemory, type CursorMemory } from './issued-cursors';
 import { dbActivityStore, liveActivityChain } from './live-deps';
-import { loadActivity } from './load-activity';
+import { loadActivity, loadLedgerAlone, type LoadDeps } from './load-activity';
 import { INSTANCE_LIMITER, limitedChain, type CallLimiter } from './rpc-limiter';
 
 /** How long a page waits for the chain before it shows the ledger alone. */
@@ -61,7 +61,9 @@ async function withinBudgets(userId: string, budgets: readonly RequestBudget[]) 
  * GET /api/activity[?cursor=...]: the signed-in user's sends, swaps and
  * receives, newest first (README.md). The wallet is the one first use
  * bound to the account, never a parameter: the query takes only a cursor,
- * so no request can ask about another wallet.
+ * so no request can ask about another wallet. `?only=ledger` answers with
+ * the ledger's newest entries alone. It costs the RPC plan one credit at
+ * most, so the kit's read budget is its only one.
  */
 export function activityRoute(deps: ActivityRouteDeps = {}): UserRoute {
   const caches = deps.caches ?? createChainCaches();
@@ -83,17 +85,16 @@ export function activityRoute(deps: ActivityRouteDeps = {}): UserRoute {
       // First use binds the wallet, and this route needs first use done.
       const wallet = call.user.walletAddress as Address | null;
       if (wallet === null) return refuse('onboarding_required');
+      const loading = (): LoadDeps => {
+        const signal = AbortSignal.any([call.signal, deadline()]);
+        const chain = limitedChain(chainFor(process.env, signal, call.log), limiter, signal);
+        return { store: dbActivityStore(call.db, call.user.id), chain, caches, log: call.log };
+      };
+      if (call.input.only === 'ledger') return answerOk(await loadLedgerAlone(wallet, loading()));
       const start = startOf(call.input.cursor, call.user.id, cursors);
       if (typeof start === 'string') return refuse(start);
       if (!(await withinBudgets(call.user.id, budgets))) return refuse('rate_limited');
-      const signal = AbortSignal.any([call.signal, deadline()]);
-      const chain = limitedChain(chainFor(process.env, signal, call.log), limiter, signal);
-      const page = await loadActivity(wallet, start, {
-        store: dbActivityStore(call.db, call.user.id),
-        chain,
-        caches,
-        log: call.log,
-      });
+      const page = await loadActivity(wallet, start, loading());
       if (page.cursor !== null) cursors.remember(call.user.id, page.cursor);
       return answerOk(page);
     },

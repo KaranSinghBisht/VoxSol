@@ -13,7 +13,13 @@ import {
   type ChainCaches,
   type VerdictsRead,
 } from './chain-reads';
-import { chainPositions, encodeCursor, type LedgerPosition, type ListingCursor } from './cursor';
+import {
+  chainPositions,
+  encodeCursor,
+  FIRST_PAGE,
+  type LedgerPosition,
+  type ListingCursor,
+} from './cursor';
 import { ledgerItemOf } from './ledger-entries';
 import {
   mergeActivity,
@@ -167,5 +173,23 @@ export async function loadActivity(
     chain: chainStateOf(cursor, part, merged),
     otherTokensSkipped: merged.otherTokensSkipped,
     unreadableSkipped: merged.unreadableSkipped,
+  };
+}
+
+/**
+ * The first look: the newest of VoxSol's own entries, without the chain's
+ * history, for the screen to show while `loadActivity` reads it. The
+ * allowances are still looked up (one call, shared with the page's own), so
+ * a move into one isn't listed as money sent away.
+ */
+export async function loadLedgerAlone(wallet: Address, deps: LoadDeps): Promise<ActivityResponse> {
+  const own = await ownAccounts(wallet, FIRST_PAGE, deps);
+  const ledger = await readLedger(deps.store, FIRST_PAGE.ledger, own);
+  return {
+    entries: ledger.items.map(({ entry }) => entry),
+    cursor: null,
+    chain: 'later',
+    otherTokensSkipped: 0,
+    unreadableSkipped: 0,
   };
 }

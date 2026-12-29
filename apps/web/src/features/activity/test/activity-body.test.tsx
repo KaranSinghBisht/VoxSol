@@ -50,6 +50,21 @@ describe('the activity list with nothing in it', () => {
     expect(draw(ready(null))).not.toContain('Loading');
   });
 
+  it('says what the first look leaves out', () => {
+    const body = (
+      <ActivityBody
+        list={ready(null)}
+        refreshing
+        early
+        book={null}
+        reload={() => undefined}
+        more={() => undefined}
+      />
+    );
+    expect(wordsOf(renderScreen(body))).toMatch(/^Looking for money you received…/);
+    expect(wordsOf(renderScreen(body, 'hi'))).toMatch(/^आपको मिले पैसे देखे जा रहे हैं…/);
+  });
+
   it('says a read failed only when one did', () => {
     const failed = "Some transactions couldn't be read just now.";
     expect(draw(ready('further', { incomplete: true }))).toContain(failed);

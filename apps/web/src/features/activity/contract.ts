@@ -12,15 +12,22 @@ import { KIT_ERRORS } from '@/features/auth/api-errors';
 /** The longest cursor the route takes: it names at most seven positions and twenty allowances. */
 export const MAX_CURSOR_LENGTH = 1536;
 
-/** The query string: only an optional cursor. Any other name (an address, say) is refused. */
-export const ActivityQuery = z.strictObject({
-  cursor: z
-    .string()
-    .min(1)
-    .max(MAX_CURSOR_LENGTH)
-    .regex(/^[A-Za-z0-9_-]+$/)
-    .optional(),
-});
+/**
+ * The query string: a cursor, or `only=ledger` for a first look at VoxSol's
+ * own entries while the whole page is still being read. Never both, and any
+ * other name (an address, say) is refused.
+ */
+export const ActivityQuery = z
+  .strictObject({
+    cursor: z
+      .string()
+      .min(1)
+      .max(MAX_CURSOR_LENGTH)
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .optional(),
+    only: z.literal('ledger').optional(),
+  })
+  .refine(({ cursor, only }) => cursor === undefined || only === undefined);
 export type ActivityQuery = z.infer<typeof ActivityQuery>;
 
 /**
@@ -116,9 +123,10 @@ export type ActivityEntry = z.infer<typeof ActivityEntry>;
  * - incomplete: a read failed partway; "More" tries again from there. A
  *   page that only reached the most it may read is `ok`, with a cursor;
  * - cut: more transactions in one block than one page can read; older
- *   receives can't be listed here.
+ *   receives can't be listed here;
+ * - later: this is the first look (`only=ledger`), which reads no history.
  */
-export const CHAIN_STATES = ['ok', 'unavailable', 'incomplete', 'cut'] as const;
+export const CHAIN_STATES = ['ok', 'unavailable', 'incomplete', 'cut', 'later'] as const;
 export type ChainState = (typeof CHAIN_STATES)[number];
 
 export const ActivityResponse = z.strictObject({

@@ -8,7 +8,11 @@ import { describe, expect, it } from 'vitest';
 import { createChainCaches } from '@/features/activity/server/chain-reads';
 import { FIRST_PAGE } from '@/features/activity/server/cursor';
 import { liveActivityChain } from '@/features/activity/server/live-deps';
-import { loadActivity, type ActivityStore } from '@/features/activity/server/load-activity';
+import {
+  loadActivity,
+  loadLedgerAlone,
+  type ActivityStore,
+} from '@/features/activity/server/load-activity';
 import { INSTANCE_LIMITER, limitedChain } from '@/features/activity/server/rpc-limiter';
 import { handlePortfolioRequest } from '@/features/portfolio/server/portfolio-handler';
 import { say, serverWords, WALLET } from './support';
@@ -31,10 +35,17 @@ const NO_LEDGER: ActivityStore = {
 
 const server = serverWords();
 
+/** An answer, and how long it took to come. */
+async function timed<T>(work: Promise<T>): Promise<{ readonly answer: T; readonly ms: number }> {
+  const start = performance.now();
+  const answer = await work;
+  return { answer, ms: Math.round(performance.now() - start) };
+}
+
 describe('the home page’s reads', () => {
   it.each(WALLETS)('the portfolio of %s', async (wallet) => {
     const url = 'https://voxsol.app/api/portfolio?currency=INR';
-    const response = await handlePortfolioRequest(
+    const asked = handlePortfolioRequest(
       new Request(url, { headers: { authorization: 'Bearer a.b.c' } }),
       {
         env: { ...process.env, NEXT_PUBLIC_PRIVY_APP_ID: 'cmx5lad1k011p0gl5c9nqdy0i' },
@@ -44,6 +55,8 @@ describe('the home page’s reads', () => {
         log: server.log,
       },
     );
+    const { answer: response, ms } = await timed(asked);
+    say(`  the portfolio in ${String(ms)} ms`);
     const body = (await response.json()) as {
       total: unknown;
       pricesUnavailable?: boolean;
@@ -63,16 +76,17 @@ describe('the home page’s reads', () => {
       INSTANCE_LIMITER,
       signal,
     );
-    const page = await loadActivity(wallet, FIRST_PAGE, {
-      store: NO_LEDGER,
-      chain,
-      caches: createChainCaches(),
-      log: server.log,
-    });
-    const counts = `${String(page.entries.length)} entries, chain ${page.chain}`;
-    const skipped = `${String(page.otherTokensSkipped)} of other tokens, ${String(page.unreadableSkipped)} unreadable`;
+    const deps = { store: NO_LEDGER, chain, caches: createChainCaches(), log: server.log };
+    // Both at once, as the browser asks.
+    const [page, look] = await Promise.all([
+      timed(loadActivity(wallet, FIRST_PAGE, deps)),
+      timed(loadLedgerAlone(wallet, deps)),
+    ]);
+    say(`  first look ${String(look.ms)} ms, whole page ${String(page.ms)} ms`);
+    const counts = `${String(page.answer.entries.length)} entries, chain ${page.answer.chain}`;
+    const skipped = `${String(page.answer.otherTokensSkipped)} of other tokens, ${String(page.answer.unreadableSkipped)} unreadable`;
     say(`  ${wallet}: ${counts}, skipped ${skipped} ${server.taken()}`);
-    expect(page.chain).not.toBe('unavailable');
-    expect(page.unreadableSkipped).toBe(0);
+    expect(page.answer.chain).not.toBe('unavailable');
+    expect(page.answer.unreadableSkipped).toBe(0);
   });
 });

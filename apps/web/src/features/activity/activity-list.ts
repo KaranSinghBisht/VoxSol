@@ -101,6 +101,15 @@ export function firstPage(outcome: ApiOutcome<ActivityAnswer>): ActivityList {
   };
 }
 
+/**
+ * The first look, when it has something to show. An empty one says nothing:
+ * money may have arrived that only the chain knows about.
+ */
+export function firstLook(outcome: ApiOutcome<ActivityAnswer>): ReadyList | null {
+  const list = firstPage(outcome);
+  return list.phase === 'ready' && list.entries.length > 0 ? list : null;
+}
+
 /** "More" was asked for: the list stays, marked as loading more. */
 export function askingMore(list: ActivityList): ActivityList {
   return list.phase === 'ready' && list.cursor !== null ? { ...list, more: 'loading' } : list;

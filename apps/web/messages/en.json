@@ -656,6 +656,7 @@
     "title": "Activity",
     "intro": "Your sends and swaps, what your AI spent, and what arrived in your wallet. These entries come from VoxSol's server: to check one, open it on Solana Explorer, a public record of the network.",
     "loading": "Loading your activity…",
+    "loadingArrived": "Looking for money you received…",
     "notAvailable": "Activity isn't available yet.",
     "failed": "Couldn't load your activity.",
     "slowDown": "Too many refreshes. Please wait a moment and try again.",
