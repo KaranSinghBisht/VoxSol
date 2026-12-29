@@ -174,6 +174,18 @@ describe('the verb decides which way a trade goes', () => {
   });
 });
 
+describe('a whole number after a leading zero is unclear: its point may be lost', () => {
+  it.each(['0050', '007', '05', '०५०'])('%s', (digits) => {
+    expect(readAmount(digits)).toEqual({ ok: false, reason: 'ambiguous' });
+    expect(parse(`send ${digits} SOL to Rahul`)).toEqual({ type: 'unknown', reason: 'ambiguous' });
+  });
+
+  it('still reads a decimal, however many zeros lead it', () => {
+    expect(readAmount('00.5')).toEqual(readAmount('0.5'));
+    expect(readAmount('.05')).toEqual(readAmount('0.05'));
+  });
+});
+
 describe('a comma after a leading zero is unclear, never a thousand', () => {
   it.each(['0,050', '0,500', '00,500', '01,000', '0,05,000', '0,000', '०,०५०', '0,050.5'])(
     '%s',
