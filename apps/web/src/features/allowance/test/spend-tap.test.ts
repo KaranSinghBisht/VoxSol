@@ -10,6 +10,7 @@ import { showSheet } from '../spend/machine';
 import { createBag, type Bag, type OfferSets } from '../spend/offer-bag';
 import { cancelSheet, pinnedTarget, sheetLocked, tap } from '../spend/offer-actions';
 import type { Sentence } from '../spend/offer-model';
+import type * as OfferSend from '../spend/offer-send';
 import type { ClaimTarget, Settled } from '../spend/offer-send';
 import type { StoredAsk } from '../spend/offer-run';
 
@@ -17,10 +18,10 @@ const signDevice = vi.hoisted(() => vi.fn());
 const sendSigned = vi.hoisted(() => vi.fn());
 
 vi.mock('@/features/signing/sign-device', () => ({ signDevice }));
-vi.mock('../spend/offer-send', () => ({
+vi.mock('../spend/offer-send', async (original) => ({
+  ...(await original<typeof OfferSend>()),
   sendSigned,
   settleSignature: vi.fn(),
-  thrownAfterSend: () => 'not_sent',
 }));
 
 const ADDRESS = getAddressDecoder().decode(new Uint8Array(32).fill(4));
@@ -141,6 +142,29 @@ describe('a tap', () => {
     sent.resolve('cannot_tell');
     await sent.promise;
     expect(sentence()).toBe('cannotTellPay');
+  });
+
+  it.each<[string, boolean, Sentence]>([
+    ['it cannot tell, once the payment was posted', true, 'cannotTellPay'],
+    ['nothing was sent, before that', false, 'notSent'],
+  ])('that breaks partway says %s', async (_says, posted, words) => {
+    const held = ready();
+    const { sets, sentence } = setsFor(held);
+    signDevice.mockResolvedValue({
+      ok: true,
+      value: { permit: held.machine?.permit ?? permit(), bytes: new Uint8Array([1]) },
+      timing: { mfaMs: 1, signMs: 1 },
+    });
+    sendSigned.mockImplementation((...given: Parameters<typeof OfferSend.sendSigned>) => {
+      if (posted) given[5]?.onPosted?.();
+      return Promise.reject(new Error('the page broke'));
+    });
+    tap(held, sets);
+    await beginWhile(held, sets);
+    await vi.waitFor(() => {
+      expect(sentence()).toBe(words);
+    });
+    expect(held.busy).toBe(false);
   });
 
   it('refuses cancel and a reopen while a signature is in flight', async () => {
