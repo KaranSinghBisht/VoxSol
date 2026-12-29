@@ -31,6 +31,37 @@ async function raised(run: () => Promise<unknown>): Promise<{ code: string; mess
 }
 
 describe('markAllowancePaid', () => {
+  it('counts only what still waits: an ask the allowance took frees its place', async () => {
+    const user = await newUser(database.app);
+    const grant = await proposeGrant(database.app, user.id);
+    const ask = () =>
+      createAgentRequest(database.app, user.id, {
+        kind: 'swap',
+        from: 'USDC',
+        to: 'USDT',
+        amount: '1',
+        unit: 'token',
+        grantId: grant.id,
+        clientName: 'Claude',
+      });
+    const take = async (id: string) => {
+      const sig = signature(`took:${id}`);
+      expect(await claimAllowanceSignature(database.app, user.id, id, sig, '1')).toBe('claimed');
+      return sig;
+    };
+    const first = await ask();
+    const second = await ask();
+    await ask();
+    expect((await raised(ask)).code).toBe('agent_request_limit_pending');
+    // Paid, and on its way: neither is in the inbox, so neither keeps a place.
+    await markAllowancePaid(database.app, user.id, await take(first.id));
+    await take(second.id);
+    await ask();
+    await ask();
+    expect(await listInboxRequests(database.app, user.id)).toHaveLength(3);
+    expect((await raised(ask)).code).toBe('agent_request_limit_pending');
+  });
+
   it('marks a pending ask once, hides it from the inbox, and refuses a second write', async () => {
     const user = await newUser(database.app);
     const grant = await proposeGrant(database.app, user.id);

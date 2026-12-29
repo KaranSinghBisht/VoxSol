@@ -315,6 +315,19 @@ What pressing every real button found.
 - **The README, the threat model and the runbook** say what is true now: voice, the language model and the allowance are on. The runbook's message to users named two buttons that no longer exist.
 - **Nobody but the AI that wrote them has read the fixes of these two days.** They have tests, the rehearsal on a copy of mainnet, and no second reader. The threat model says so too.
 
+### 29 Dec 2026: what the measurements found
+
+The site was timed on a slow phone (1.6 Mbps, a quarter of the processor) and on the live server, and the slowest things fixed first.
+
+- **Signing in opens in half the time.** The code behind the "Sign in" button is fetched while the page sits idle: 7.1 seconds from tap to choices became 3.4. The rest is Privy's own.
+- **Activity shows your own sends and swaps at once**, in about 0.2 seconds, while the chain is read for what arrived (2.8 seconds). Opened again, or refreshed, it keeps the list you had.
+- **Send, Swap and Talk open without a wait.** Their code is fetched once your balances are on screen, unless you asked your phone to save data.
+- **Lighter pages.** The Hindi heading font is half its size, and a page carries only its own words. The Hindi landing page went from 792 to 643 KB. The server's part of the wallet page went from 17.1 to 2.7 MB.
+- **An ask the AI has paid frees its place.** Claude may have three asks waiting. One the allowance had paid kept its place for ten minutes, so the fourth was refused with an empty inbox (migration 0022).
+- **"0050" is asked about.** It read as 50, and may be 0.050 with its point lost. Any whole number that starts with a zero is now unclear.
+- **When Jupiter says "slow down",** the requests already waiting wait too. They used to ask in the middle of the pause and earn another one.
+- **The emergency page gives a silent node ten seconds.** It used to wait for ever.
+
 ### Follow-ups for the next pass
 
 - Erasure: make the `erasure_stuck` alert reach a person (Sentry, or a GitHub schedule) before promising a number of days. Accounts that fail every time, three batches deep at the front of the queue, still hold up the ones behind them; the alarm is the backstop. If a poll or another tab makes the fresh user row before Keep does, Keep answers "nothing to keep" and the banner hides as if kept; a fix needs a server-side record that an account was erased, with no personal data. In a long Helius outage the daily job can still run past its 300 seconds, because each settle step lets the item in flight finish; erasure now runs first, so it is not the step cut off, but every step's result, the stuck alert included, is reported only when the run returns. When the alert reaches a person, report erasure as soon as it finishes, and give the three settles one deadline from the run's start (about 240 seconds).
