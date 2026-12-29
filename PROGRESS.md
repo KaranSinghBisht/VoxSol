@@ -319,7 +319,7 @@ What pressing every real button found.
 
 The site was timed on a slow phone (1.6 Mbps, a quarter of the processor) and on the live server, and the slowest things fixed first.
 
-- **Signing in opens in half the time.** The code behind the "Sign in" button is fetched while the page sits idle: 7.1 seconds from tap to choices became 3.4. The rest is Privy's own.
+- **Signing in opens in half the time, after a few seconds on the page.** The code behind the "Sign in" button is fetched while the page sits idle: 7.1 seconds from tap to choices became 3.4, once the page has been open for about six seconds. Tapping the instant it opens gains nothing. The price: a wallet page downloads 981 KB instead of 343, all of it after the page itself, and none of it for someone who asked to save data.
 - **Activity shows your own sends and swaps at once**, in about 0.2 seconds, while the chain is read for what arrived (2.8 seconds). Opened again, or refreshed, it keeps the list you had.
 - **Send, Swap and Talk open without a wait.** Their code is fetched once your balances are on screen, unless you asked your phone to save data.
 - **Lighter pages.** The Hindi heading font is half its size, and a page carries only its own words. The Hindi landing page went from 792 to 643 KB. The server's part of the wallet page went from 17.1 to 2.7 MB.
