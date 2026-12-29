@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { BLEED, CARD } from '@/ui/styles';
 import { RibbedLight } from '@/ui/ribbed-light/ribbed-light';
@@ -12,7 +12,7 @@ import { signedOutEntry } from './signed-out-entry';
 import { showsSignedOutContent } from './signed-out-content';
 import { readSignedInFlag } from './signed-in-flag';
 import { SignInPrompt } from './sign-in-prompt';
-import { usePrivyAccount, type PrivyAccountLoad } from './use-privy-account';
+import { usePrivyAccount, usePrivyAhead, type PrivyAccountLoad } from './use-privy-account';
 
 export interface HomeAccountProps {
   readonly appId: string;
@@ -45,9 +45,9 @@ const SIGN_IN_SCREEN = `${BLEED} on-dark lit relative -mt-8 grid gap-x-12 gap-y-
 
 /**
  * The account part of the wallet page. Privy is most of the page's
- * JavaScript, so a first visit gets "Sign in" without it: Privy loads, in
- * chunks of its own, when that is tapped, and its login opens as soon as it
- * is ready. A device that signed in before loads Privy at once, to show the
+ * JavaScript, so a first visit gets "Sign in" without it: its code arrives,
+ * in chunks of its own, once the page is idle or when "Sign in" is tapped,
+ * and its login opens as soon as it is ready. A device that signed in before loads Privy at once, to show the
  * wallet without a tap. Nothing here imports Privy.
  *
  * The signed-out content keeps one place in the tree, after the account,
@@ -66,7 +66,9 @@ export function HomeAccount({
   const signedInBefore = useSyncExternalStore(subscribeToNothing, readSignedInFlag, unknown);
   const [requested, setRequested] = useState(false);
   const [privySignedIn, setPrivySignedIn] = useState<boolean | null>(null);
-  const privy = usePrivyAccount(signedInBefore === true || requested);
+  const locale = useLocale();
+  const privy = usePrivyAccount(signedInBefore === true || requested, locale);
+  usePrivyAhead(locale, signedInBefore === false && regionAllowed);
   const signedOut = showsSignedOutContent({ signedInBefore, requested, privySignedIn });
 
   const landing = signedOut || signedInBefore === null;

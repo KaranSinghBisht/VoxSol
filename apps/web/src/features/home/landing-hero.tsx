@@ -86,6 +86,7 @@ function TurnHint({ text }: { readonly text: string }) {
 
 async function HeroWords() {
   const t = await getTranslations('Landing');
+  const header = await getTranslations('Header');
   const home = await getTranslations('Home');
   const example = await getTranslations('HearExample');
   // One short sentence a line: "Say it." / "Hear it." / "Then send."
@@ -112,7 +113,7 @@ async function HeroWords() {
             href="/wallet"
             className={`${PRIMARY_BUTTON} min-h-14 w-full px-7 text-lg sm:w-auto`}
           >
-            {t('openWallet')}
+            {header('openWallet')}
           </Link>
           <a
             href="#example"

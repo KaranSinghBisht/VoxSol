@@ -22,6 +22,7 @@ const PARTS = [
  */
 export async function LandingHeader() {
   const t = await getTranslations('Landing');
+  const header = await getTranslations('Header');
   return (
     <header className="on-dark sky-bar sticky top-0 z-30 dark:shadow-none">
       <div className="mx-auto flex w-full max-w-[108rem] flex-wrap items-center gap-x-6 gap-y-2 px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:px-10">
@@ -44,7 +45,7 @@ export async function LandingHeader() {
           <LanguageSwitch />
           <div className="hidden sm:block">
             <Link href="/wallet" className={SMALL_PRIMARY_BUTTON}>
-              {t('openWallet')}
+              {header('openWallet')}
             </Link>
           </div>
         </div>

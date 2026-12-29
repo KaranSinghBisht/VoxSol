@@ -3,6 +3,9 @@
     "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear in rupees what will happen before you send.",
     "shareAlt": "A phone shows a check before a payment: you send exactly 1.5 USDC to Mummy, about ₹135, with an Approve button under it."
   },
+  "Header": {
+    "openWallet": "Open wallet"
+  },
   "Home": {
     "tagline": "Say it. Hear it. Then send.",
     "description": "Talk to your Solana wallet in English, Hindi or Hinglish, and hear in rupees what will happen before you send."
@@ -1188,7 +1191,6 @@
     "safe2": "Set aside a small allowance for the AI. Its key stays on your device and, in this beta, signs only after your tap. Solana enforces its limits, and you can stop it at any time.",
     "safe3Title": "No fees from VoxSol",
     "safe3": "VoxSol adds nothing to a send or a swap. Network fees, and Jupiter's fee on a swap, are shown before you approve.",
-    "openWallet": "Open wallet",
     "beta": "Invite-only beta. Sign in with Google, email or a passkey.",
     "navLabel": "On this page",
     "navHow": "How it works",

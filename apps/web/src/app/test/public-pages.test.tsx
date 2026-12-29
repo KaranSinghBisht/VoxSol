@@ -40,17 +40,17 @@ const CATALOGS = { en, hi } as const;
 
 /** What the landing page has to say, from its headline to its last line, as someone reads it. */
 function wordsOfThePage(locale: TestLocale): string[] {
-  const { Home, Landing, HearExample, Footer } = CATALOGS[locale];
+  const { Header, Home, Landing, HearExample, Footer } = CATALOGS[locale];
   const example = describeSample(locale);
   return [
     ...Home.tagline.split(/(?<=[.।])\s+/u),
-    ...[Home.description, Landing.openWallet, Landing.beta, Landing.howTitle],
+    ...[Home.description, Header.openWallet, Landing.beta, Landing.howTitle],
     ...[Landing.step1Title, Landing.step1, Landing.step2Title, Landing.step2],
     ...[Landing.step3Title, Landing.step3],
     ...[HearExample.title, HearExample.label, HearExample.command, example.text, example.speech],
     ...[Landing.safeTitle, Landing.safe1Title, Landing.safe1, Landing.safe2Title, Landing.safe2],
     ...[Landing.safe3Title, Landing.safe3],
-    ...[Landing.closeTitle, Landing.closeText, Landing.openWallet, Landing.flagText],
+    ...[Landing.closeTitle, Landing.closeText, Header.openWallet, Landing.flagText],
     ...[Footer.terms, Footer.privacy, Footer.disclaimer, Footer.risk],
   ];
 }
@@ -100,7 +100,8 @@ describe('the landing page', () => {
     async (locale) => {
       await landing({ locale });
       const ways = drawn((at) => at.getAttribute('href') === `/${locale}/wallet`);
-      const { openWallet, closeTitle } = CATALOGS[locale].Landing;
+      const { closeTitle } = CATALOGS[locale].Landing;
+      const { openWallet } = CATALOGS[locale].Header;
       expect(ways.map((way) => way.words())).toEqual(ways.map(() => openWallet));
       const within = (tag: string) => ways.filter((way) => way.around((at) => at.tagName === tag));
       expect(within('HEADER')).toHaveLength(1);

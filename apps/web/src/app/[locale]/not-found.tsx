@@ -7,7 +7,7 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '@/ui/styles';
 /** A page that isn't there: the site's own header, what happened, and two ways on. */
 export default function NotFound() {
   const t = useTranslations('NotFound');
-  const landing = useTranslations('Landing');
+  const header = useTranslations('Header');
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -19,7 +19,7 @@ export default function NotFound() {
           <p className="relative text-lg text-muted-foreground">{t('body')}</p>
           <div className="relative flex w-full flex-wrap gap-3">
             <Link href="/wallet" className={`${PRIMARY_BUTTON} w-full sm:w-auto`}>
-              {landing('openWallet')}
+              {header('openWallet')}
             </Link>
             <Link href="/" className={`${SECONDARY_BUTTON} w-full sm:w-auto`}>
               {t('home')}

@@ -6,6 +6,7 @@ import { LandingHow } from '@/features/home/landing-how';
 import { LandingSafe } from '@/features/home/landing-safe';
 import { phoneScreenWords } from '@/features/home/screen-words';
 import { PhoneStage } from '@/features/phone/phone-stage';
+import { PageWords } from '@/i18n/page-words';
 
 /**
  * The landing page, the same for everyone: what VoxSol is, how a payment
@@ -21,7 +22,9 @@ export default async function LandingPage() {
         <main>
           <LandingHero />
           <LandingHow />
-          <HearExample />
+          <PageWords names={['HearExample']}>
+            <HearExample />
+          </PageWords>
           <LandingSafe />
         </main>
         <LandingFooter />

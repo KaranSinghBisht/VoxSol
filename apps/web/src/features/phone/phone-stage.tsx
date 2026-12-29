@@ -2,25 +2,12 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useSpeaking } from '@/ui/speaking';
+import { whenIdle } from '@/ui/when-idle';
 import type { ScreenWords } from './screen-words';
 
 interface PhoneStageProps {
   readonly words: ScreenWords;
   readonly children: ReactNode;
-}
-
-/** Runs once the page has nothing better to do, so its words and buttons come first. */
-function whenIdle(run: () => void): () => void {
-  if (typeof window.requestIdleCallback !== 'function') {
-    const timer = window.setTimeout(run, 300);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }
-  const idle = window.requestIdleCallback(run, { timeout: 1200 });
-  return () => {
-    window.cancelIdleCallback(idle);
-  };
 }
 
 /** Starts the phone on `canvas`. Its code and three.js load here and nowhere else. */
@@ -30,6 +17,8 @@ async function begin(
   words: ScreenWords,
   speaking: () => boolean,
 ): Promise<() => void> {
+  // The bundler drops what follows from the server's copy, three.js and all.
+  if (typeof window === 'undefined') return () => undefined;
   const [{ createStage }, { direct }, { typefacesOf }] = await Promise.all([
     import('./stage'),
     import('./director'),

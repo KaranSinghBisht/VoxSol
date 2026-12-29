@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from 'next';
-import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { headers } from 'next/headers';
 import { connection } from 'next/server';
@@ -9,6 +8,7 @@ import { ErrorReporting } from '@/observability/browser/error-reporting';
 import { readSentryConfig } from '@/observability/sentry-config';
 import { COUNTRY_HEADER } from '@/features/onboarding/served-region';
 import { countryOf, flagColours, flagVariables } from '@/theme/flag-colours';
+import { PageWords } from '@/i18n/page-words';
 import { siteOrigins } from '@/server/route-origin';
 import { fontVariables } from '@/theme/fonts';
 import '../globals.css';
@@ -77,7 +77,7 @@ export default async function LocaleLayout({ children }: LayoutProps<'/[locale]'
       data-error-reporting={reporting ? 'on' : undefined}
     >
       <body>
-        <NextIntlClientProvider>{privy ? children : <SetupNotice />}</NextIntlClientProvider>
+        <PageWords>{privy ? children : <SetupNotice />}</PageWords>
         {reporting && <ErrorReporting />}
       </body>
     </html>

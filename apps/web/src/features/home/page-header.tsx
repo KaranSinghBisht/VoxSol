@@ -10,7 +10,7 @@ import { HomeLink } from './home-link';
  * wallet" where there is room for it.
  */
 export function PageHeader() {
-  const t = useTranslations('Landing');
+  const t = useTranslations('Header');
   return (
     <header className="border-b border-border">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 lg:px-8">

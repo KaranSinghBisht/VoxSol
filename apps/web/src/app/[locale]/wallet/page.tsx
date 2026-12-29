@@ -10,6 +10,7 @@ import { WalletHeader } from '@/features/home/wallet-header';
 import { WalletHero } from '@/features/home/wallet-hero';
 import { WalletPicture } from '@/features/home/wallet-picture';
 import { LegalFooter } from '@/features/legal/legal-footer';
+import { PageWords } from '@/i18n/page-words';
 import { PAGE_WIDTH } from '@/ui/styles';
 
 /** The wallet: "Sign in" for someone who hasn't, and the account for someone who has. */
@@ -47,15 +48,17 @@ export default async function WalletPage() {
          */}
         <div className="flex min-h-[calc(100dvh-6.5rem)] flex-col gap-8">
           {privy && (
-            <HomeAccount
-              appId={privy.appId}
-              clientId={privy.clientId}
-              rpcUrls={rpcUrls}
-              inApp={inApp}
-              regionAllowed={regionAllowed}
-              hero={<WalletHero />}
-              signedOutContent={<WalletPicture />}
-            />
+            <PageWords names={['Auth', 'Legal', 'PrivyGuide']}>
+              <HomeAccount
+                appId={privy.appId}
+                clientId={privy.clientId}
+                rpcUrls={rpcUrls}
+                inApp={inApp}
+                regionAllowed={regionAllowed}
+                hero={<WalletHero />}
+                signedOutContent={<WalletPicture />}
+              />
+            </PageWords>
           )}
         </div>
         <LegalFooter />

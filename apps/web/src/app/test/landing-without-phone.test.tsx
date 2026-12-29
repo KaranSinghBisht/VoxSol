@@ -34,11 +34,11 @@ const INDIA = { en: 'India', hi: 'भारत' } as const;
 
 /** What the page is for, whoever reads it and whatever their browser can draw. */
 function needed(locale: TestLocale): string[] {
-  const { Home, Landing, HearExample, Footer } = CATALOGS[locale];
+  const { Header, Home, Landing, HearExample, Footer } = CATALOGS[locale];
   const example = describeSample(locale);
   return [
     ...Home.tagline.split(/(?<=[.।])\s+/u),
-    ...[Landing.openWallet, HearExample.command, example.text, example.speech],
+    ...[Header.openWallet, HearExample.command, example.text, example.speech],
     ...[Landing.step1Title, Landing.step1, Landing.step2Title, Landing.step2],
     ...[Landing.step3Title, Landing.step3, Landing.safe1Title, Landing.safe1],
     ...[Landing.safe2Title, Landing.safe2, Landing.safe3Title, Landing.safe3],

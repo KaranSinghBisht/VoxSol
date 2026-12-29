@@ -28,6 +28,7 @@ function namedCountries(locale: string): readonly (readonly [string, string])[] 
  */
 export async function LandingFooter() {
   const t = await getTranslations('Landing');
+  const header = await getTranslations('Header');
   const locale = await getLocale();
   const country = countryOf((await headers()).get(COUNTRY_HEADER));
   const detected = country !== null && FLAG_COUNTRIES.includes(country) ? country : null;
@@ -49,7 +50,7 @@ export async function LandingFooter() {
               {t('closeText')}
             </p>
             <Link href="/wallet" className={`${PRIMARY_BUTTON} min-h-14 px-7 text-lg`}>
-              {t('openWallet')}
+              {header('openWallet')}
             </Link>
           </div>
           <PhoneSlot

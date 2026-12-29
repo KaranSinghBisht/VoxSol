@@ -1,7 +1,8 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { withAllWords } from '@/i18n/all-words';
 import { browserStorage } from '@/ui/browser-storage';
 import type { ConsentAccountProps } from './consent-account';
 import {
@@ -80,6 +81,7 @@ function findRequest(): Found {
 export function ConnectPage({ appId, clientId, error }: ConnectPageProps) {
   const t = useTranslations('Connect');
   const auth = useTranslations('Auth');
+  const locale = useLocale();
   // Pending on the server and while hydrating: the fragment exists only in the browser.
   const page = useSyncExternalStore(subscribeToNothing, readRequestOnce, pendingOnServer);
   const [Account, setAccount] = useState<ComponentType<ConsentAccountProps> | null | 'failed'>(
@@ -88,11 +90,14 @@ export function ConnectPage({ appId, clientId, error }: ConnectPageProps) {
 
   const wanted = page.kind === 'request';
   useEffect(() => {
-    if (!wanted) return;
+    // Said again for the bundler, which then keeps Privy out of the server's copy of this page.
+    if (!wanted || typeof window === 'undefined') return;
     let current = true;
-    import('./consent-account').then(
-      (module) => {
-        if (current) setAccount(() => module.ConsentAccount);
+    withAllWords(locale, () =>
+      import('./consent-account').then((module) => module.ConsentAccount),
+    ).then(
+      (Loaded) => {
+        if (current) setAccount(() => Loaded);
       },
       () => {
         if (current) setAccount('failed');
@@ -101,7 +106,7 @@ export function ConnectPage({ appId, clientId, error }: ConnectPageProps) {
     return () => {
       current = false;
     };
-  }, [wanted]);
+  }, [wanted, locale]);
 
   if (error !== null) return <p role="alert">{t(`pageError.${error}`)}</p>;
   if (page.kind === 'none') return <p role="alert">{t('noRequest')}</p>;

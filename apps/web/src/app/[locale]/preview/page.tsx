@@ -1,4 +1,5 @@
-import { getLocale } from 'next-intl/server';
+import { NextIntlClientProvider } from 'next-intl';
+import { getLocale, getMessages } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { SAMPLE_DIFF, describeSample } from '@/features/hear-example/sample-preview';
 import { WalletHeader } from '@/features/home/wallet-header';
@@ -20,7 +21,9 @@ export default async function PreviewPage() {
       <main
         className={`${PAGE_WIDTH} flex flex-1 flex-col gap-8 pt-8 pb-6 has-[[data-section-bar]]:pb-28 lg:has-[[data-section-bar]]:pb-6`}
       >
-        <PreviewApp preview={{ ...sample, diff: SAMPLE_DIFF }} />
+        <NextIntlClientProvider locale={locale} messages={await getMessages()}>
+          <PreviewApp preview={{ ...sample, diff: SAMPLE_DIFF }} />
+        </NextIntlClientProvider>
       </main>
     </div>
   );

@@ -4,6 +4,7 @@ import { readPrivyPublicEnv } from '@/features/auth/public-env';
 import { LegalFooter } from '@/features/legal/legal-footer';
 import { ConnectPage, PAGE_ERRORS, type PageError } from '@/features/mcp/consent/connect-page';
 import { PageHeader } from '@/features/home/page-header';
+import { PageWords } from '@/i18n/page-words';
 
 /** One of the fixed reasons, or null: whatever else the query says is never shown. */
 function pageError(value: string | string[] | undefined): PageError | null {
@@ -29,7 +30,9 @@ export default async function ConnectRoute({ searchParams }: PageProps<'/[locale
       <PageHeader />
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-4 px-5 py-12">
         <p className="sr-only">{t('pageLabel')}</p>
-        <ConnectPage appId={privy.appId} clientId={privy.clientId} error={error} />
+        <PageWords names={['Auth', 'Connect']}>
+          <ConnectPage appId={privy.appId} clientId={privy.clientId} error={error} />
+        </PageWords>
       </main>
       <div className="mx-auto w-full max-w-md px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <LegalFooter />

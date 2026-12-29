@@ -442,14 +442,23 @@ function redirect(path: string, to: string): Check {
   };
 }
 
-/** A public file, served as it is: never redirected to a locale. */
-function file(path: string, type: string): Check {
+/** Seconds. The phone's pictures and the icons keep their names (next.config.ts). */
+const A_DAY = 86_400;
+
+/** A public file, served as it is: never redirected to a locale. `keptFor` is how long a browser may use its copy. */
+function file(path: string, type: string, keptFor = 0): Check {
   return {
     name: `GET ${path}`,
     run: async (origin) => {
       const response = await fetch(origin + path, { redirect: 'manual' });
       const bytes = (await response.arrayBuffer()).byteLength;
       const problems = [...expectStatus(response, 200), ...expectType(response, type)];
+      const cache = response.headers.get('cache-control') ?? 'nothing';
+      if (keptFor > 0 && !cache.includes(`max-age=${String(keptFor)}`)) {
+        problems.push(
+          `a browser may keep it for ${String(keptFor)} s, but cache-control is ${cache}`,
+        );
+      }
       return { detail: `${String(response.status)}, ${type}, ${String(bytes)} bytes`, problems };
     },
   };
@@ -593,7 +602,8 @@ const BASE_CHECKS: readonly Check[] = [
   ...JOB_ROUTES.flatMap((path) => [jobRoute(path), jobRoute(path, WRONG_CRON_SECRET)]),
   redirect('/', '/en'),
   redirect('/apiary', '/en/apiary'),
-  file('/icons/icon-192.png', 'image/png'),
+  file('/icons/icon-192.png', 'image/png', A_DAY),
+  file('/phone/hero-en.webp', 'image/webp', A_DAY),
   file('/manifest.webmanifest', 'application/manifest+json'),
   file('/icon.svg', 'image/svg+xml'),
   file('/apple-icon.png', 'image/png'),

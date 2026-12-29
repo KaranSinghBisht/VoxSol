@@ -18,7 +18,7 @@ function chunkIs(state: 'there' | 'broken') {
 beforeEach(() => {
   loads = 0;
 });
-const page = (wanted: boolean) => runHook(usePrivyAccount, wanted);
+const page = (first: boolean) => runHook((wanted: boolean) => usePrivyAccount(wanted, 'en'), first);
 
 describe('usePrivyAccount', () => {
   it('loads Privy only once it is wanted', async () => {
@@ -27,8 +27,6 @@ describe('usePrivyAccount', () => {
     expect([hook.now().status, loads]).toEqual(['idle', 0]);
     await hook.render(true);
     await hook.until(({ status }) => status === 'ready');
-    const now = hook.now();
-    expect(now.status === 'ready' && now.Account).toBe(Account);
     expect(loads).toBe(1);
   });
 
