@@ -1,14 +1,8 @@
-import {
-  createSolanaRpc,
-  mainnet,
-  type Address,
-  type Base64EncodedWireTransaction,
-  type Blockhash,
-  type Signature,
-} from '@solana/kit';
+import type { Address, Base64EncodedWireTransaction, Blockhash, Signature } from '@solana/kit';
 import { createObservationRpc, type ObservationRpc } from '@voxsol/solana/observe';
 import type { ChainStatus } from '../follow';
 import { readInChunks, type AccountSnapshot } from '../rpc/chunk';
+import { openRpc } from '../rpc/timed';
 import { statusFromPoint, type FinalizedPoint, type StatusRead } from './status';
 
 export interface Chain {
@@ -25,14 +19,15 @@ export interface Chain {
   finalizedHeight(): Promise<bigint | null>;
 }
 
-type Rpc = ReturnType<typeof createSolanaRpc>;
+type Rpc = ReturnType<typeof openRpc>;
 
 /**
  * The page's node. Account reads are ten at a time, which is what PublicNode
- * allows. The address is kept only in this object.
+ * allows. The address is kept only in this object. `within` is how long the
+ * node has to answer each call (rpc/timed.ts).
  */
-export function openChain(url: string): Chain {
-  const rpc = createSolanaRpc(mainnet(url));
+export function openChain(url: string, within?: number): Chain {
+  const rpc = openRpc(url, within);
   const inner = createObservationRpc(rpc);
   return {
     observe: {
