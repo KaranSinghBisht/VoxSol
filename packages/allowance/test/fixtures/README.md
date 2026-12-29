@@ -2,7 +2,9 @@
 
 Two Solana program binaries the tests load into LiteSVM. Nothing here is used at runtime by the app.
 
-## `swig.so`: Swig, the build live on mainnet since 16 Dec 2026
+## `swig.so`: Swig, the build that was live on mainnet from 16 to 26 Dec 2026
+
+Mainnet has run a newer build since 26 Dec 2026 (23:09 UTC). Swig has not published its source, so it is not committed here; the daily live check reads it from mainnet and runs the same tests against it (`../../README.md`, "The program tested, and the program on mainnet").
 
 **Notice, as Swig's source states it** (`README.md`, License section, at the commit below):
 
@@ -16,7 +18,7 @@ Two Solana program binaries the tests load into LiteSVM. Nothing here is used at
 - **Corresponding source:** commit `42f1662cbbc1505737861de274fb793b2e8d89e4` of https://github.com/anagrambuild/swig-wallet, at https://github.com/anagrambuild/swig-wallet/tree/42f1662cbbc1505737861de274fb793b2e8d89e4. Swig names it as the source of this build in its release `upgrade-12-42f1662cbbc1`.
 - **Where the binary comes from:** the account `Bb6gN8CtkMXf7cfXKnWysmdBg5B8EZfP5kus5TsyH5Es` on Solana mainnet, which holds the deployed program, read on 24 Dec 2026. The account's 45-byte header and the empty space after the program are left out; the program itself is unmodified.
 - **File SHA-256:** `536ca747a38d2f50b82422c4b5eabd6eb75473bdb1c16797bdac5825e56a3405` (485,680 bytes).
-- **Executable hash** (SHA-256 with trailing zero bytes removed, the hash OtterSec and `solana-verify` compare): `c326833aaa77d69bade07c8104759f3fafde5467eeb98f78ffd2c5974607d89b`, the one OtterSec reads on chain and the one `swig-live.json` pins.
+- **Executable hash** (SHA-256 with trailing zero bytes removed, the hash OtterSec and `solana-verify` compare): `c326833aaa77d69bade07c8104759f3fafde5467eeb98f78ffd2c5974607d89b`, the one `swig-live.json` names as its test copy.
 - **[CHECK]** For a lawyer: whether committing this unmodified AGPL-3.0 binary to VoxSol's public MIT repository, with this notice, the license text and the link to its source, meets AGPL-3.0 section 6 (conveying object code with the corresponding source offered from a third-party server, section 6(d)) and section 5 (an aggregate with VoxSol's own code); and whether anything more is needed if the repository is ever distributed in another form.
 
 To run the same tests against whatever is on mainnet now, run `pnpm --filter @voxsol/allowance test:live`.

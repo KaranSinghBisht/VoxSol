@@ -111,7 +111,7 @@ Every route takes _who you are_ from a checked Privy token, never from the reque
 Other people's programs, upgraded without notice.
 
 - **Jupiter:** its API is not trusted. Its program is bounded by the simulation and by its own on-chain minimum, and the browser refuses a route whose layout it does not know.
-- **Swig** (which holds an AI allowance's limits): the app pins the exact build our tests ran against and refuses to set up, pay or trade on any other. Stopping the AI and bringing the money home keep working. Swig last changed its program on 16 December; we read the change and ran every test against the new build before moving the pin. That build has published source but has not been independently verified.
+- **Swig** (which holds an AI allowance's limits): the app pins the exact build our tests ran against and refuses to set up, pay or trade on any other. Stopping the AI and bringing the money home keep working. Swig last changed its program on 26 December and has not published the source. We compared the two binaries, found one change in code our transactions do not reach, and ran every test against the new build before moving the pin. Nobody has independently verified that build.
 
 ### Us
 

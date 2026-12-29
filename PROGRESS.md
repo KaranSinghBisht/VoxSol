@@ -329,6 +329,11 @@ The site was timed on a slow phone (1.6 Mbps, a quarter of the processor) and on
 - **The emergency page gives a silent node ten seconds.** It used to wait for ever.
 - **The live site is checked every six hours.** GitHub runs the smoke test against voxsol.app and emails the owner when it fails twice. Until now it ran only after a deployment. A second new schedule runs the two daily jobs that used to fail in silence, so a failure of either, or of the database, is an email too.
 
+### The pin moves to Swig's 26 Dec build
+
+- Swig replaced its program on 26 Dec at 23:09 UTC, and the app paused the allowance by itself, as it should. Swig has not published the source. The two binaries differ in one place, a check for Ethereum-signed messages, which the allowance never uses. All 306 Swig tests pass on the new build.
+- The app pins the new build. The copy in this repository stays the build before it, because Swig's licence asks for the source to be offered with the program, and there is none to offer. The daily live check tests the new one.
+
 ### Follow-ups for the next pass
 
 - Erasure: the `erasure_stuck` alert reaches a person since 29 Dec (GitHub's "Daily jobs" run fails and emails); see one arrive before promising a number of days. Accounts that fail every time, three batches deep at the front of the queue, still hold up the ones behind them; the alarm is the backstop. If a poll or another tab makes the fresh user row before Keep does, Keep answers "nothing to keep" and the banner hides as if kept; a fix needs a server-side record that an account was erased, with no personal data. In a long Helius outage the daily job can still run past its 300 seconds, because each settle step lets the item in flight finish; erasure now runs first, so it is not the step cut off, but every step's result, the stuck alert included, is reported only when the run returns. When the alert reaches a person, report erasure as soon as it finishes, and give the three settles one deadline from the run's start (about 240 seconds).

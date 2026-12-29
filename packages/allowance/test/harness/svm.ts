@@ -3,8 +3,8 @@
 // account count, the compute it used, and, if it failed, which program failed
 // and with what error.
 //
-// The Swig binary defaults to the committed fixture, the build swig-live.json
-// pins. VOXSOL_SWIG_SO points the same tests at another binary, such as the
+// The Swig binary defaults to the committed fixture: the build swig-live.json
+// pins, or the one it names as its test copy. VOXSOL_SWIG_SO points the same tests at another binary, such as the
 // program read from mainnet by test:live.
 
 import { readFileSync } from 'node:fs';
