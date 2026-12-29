@@ -84,6 +84,43 @@ describe('createRateLimiter', () => {
     limiter.pauseUntil(clock.now() + 500);
     await expect(limiter.acquire()).rejects.toMatchObject({ retryAtMs: clock.now() + 3000 });
   });
+
+  it('holds the callers already waiting when a pause comes, still a second apart', async () => {
+    const clock = new ManualClock();
+    const limiter = createRateLimiter({ clock, maxWaitMs: 10_000 });
+    const start = clock.now();
+    const started: number[] = [];
+    const run = async (): Promise<void> => {
+      await limiter.acquire();
+      started.push(clock.now() - start);
+    };
+    const all = Promise.all([run(), run(), run()]);
+    await flush();
+    // The first call was answered with a 429 that asks for four seconds.
+    limiter.pauseUntil(start + 4000);
+    for (let second = 0; second < 6; second += 1) {
+      clock.advance(1000);
+      await flush();
+    }
+    await all;
+    expect(started).toEqual([0, 4000, 5000]);
+  });
+
+  it('refuses a waiting caller when the pause outlasts the longest wait', async () => {
+    const clock = new ManualClock();
+    const limiter = createRateLimiter({ clock, maxWaitMs: 1500 });
+    const start = clock.now();
+    await limiter.acquire();
+    const waiting = limiter.acquire();
+    limiter.pauseUntil(start + 30_000);
+    const refused = expect(waiting).rejects.toMatchObject({
+      code: 'rate_limited',
+      retryAtMs: start + 30_000,
+    });
+    clock.advance(1000);
+    await refused;
+    expect(clock.pendingTimers).toBe(0);
+  });
 });
 
 describe('retryAtFromHeaders', () => {

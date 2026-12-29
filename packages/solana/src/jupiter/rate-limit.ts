@@ -30,7 +30,7 @@ export interface RateLimiter {
    * retryAtMs) instead of waiting longer than the limiter's maximum.
    */
   acquire(): Promise<void>;
-  /** Holds every caller until `atMs`, as a 429 or an exhausted window asks. */
+  /** Holds every caller until `atMs`, those already waiting too, as a 429 or an exhausted window asks. */
   pauseUntil(atMs: number): void;
 }
 
@@ -48,14 +48,19 @@ export function createRateLimiter(options: RateLimiterOptions): RateLimiter {
   let pausedUntilMs = 0;
   return {
     async acquire() {
-      const now = clock.now();
-      const startAtMs = Math.max(now, nextFreeAtMs, pausedUntilMs);
-      if (startAtMs - now > maxWaitMs) {
-        throw new JupiterError('rate_limited', { detail: 'local limiter', retryAtMs: startAtMs });
-      }
-      // Reserved before waiting, so concurrent callers queue one interval apart.
-      nextFreeAtMs = startAtMs + intervalMs;
-      if (startAtMs > now) await clock.sleep(startAtMs - now);
+      const giveUpAtMs = clock.now() + maxWaitMs;
+      let startAtMs: number;
+      do {
+        const now = clock.now();
+        startAtMs = Math.max(now, nextFreeAtMs, pausedUntilMs);
+        if (startAtMs > giveUpAtMs) {
+          throw new JupiterError('rate_limited', { detail: 'local limiter', retryAtMs: startAtMs });
+        }
+        // Reserved before waiting, so concurrent callers queue one interval apart.
+        nextFreeAtMs = startAtMs + intervalMs;
+        if (startAtMs > now) await clock.sleep(startAtMs - now);
+        // A pause that came during the wait outlasts this slot: queue again.
+      } while (pausedUntilMs > startAtMs);
     },
     pauseUntil(atMs: number) {
       if (Number.isFinite(atMs)) pausedUntilMs = Math.max(pausedUntilMs, atMs);
