@@ -1,6 +1,6 @@
 import { SendIntent, TOKEN_SYMBOLS, U64_MAX } from '@voxsol/intents';
 import { LANGUAGES } from '@voxsol/spoken-preview';
-import { z } from 'zod';
+import * as z from 'zod';
 import { MAX_CHANGE_NUMBER } from '@/features/contacts/contract';
 import { Base58Address, Base58Signature, IsoTime } from '@/features/signing/wire-fields';
 import { TOKEN_WARNING_KEYS } from '@/features/token-policy/warnings';

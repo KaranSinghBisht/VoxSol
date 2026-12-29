@@ -1,6 +1,6 @@
 import 'server-only';
 import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
-import { z } from 'zod';
+import * as z from 'zod';
 import { BETA_CAP_INR } from '@/features/limits/beta-cap';
 import { FEE_CAP_LAMPORTS, SOL_RESERVE_LAMPORTS } from '@/features/limits/sol-reserve';
 import { READ_ONLY, structured, type ToolDefinition } from './tool-kit';

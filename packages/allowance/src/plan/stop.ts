@@ -9,7 +9,7 @@
 // beyond the signer.
 
 import type { Address } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { getRemoveRoleInstruction } from '../instructions/roles';
 import { packSegments, planTransaction, type Segment } from './message';

@@ -1,5 +1,5 @@
 import { isSolanaAddress } from '@voxsol/intents/address';
-import { z } from 'zod';
+import * as z from 'zod';
 import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM, type MintFacts } from './facts';
 
 /**

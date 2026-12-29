@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { Queryable, Tx } from '../client.ts';
 import { guard } from '../errors.ts';
 import { parseInput, parseRow, RowId, UserId } from '../schemas.ts';

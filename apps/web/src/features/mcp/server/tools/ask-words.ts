@@ -1,7 +1,7 @@
 import 'server-only';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import type { TokenSymbol } from '@voxsol/intents/tokens';
-import { z } from 'zod';
+import * as z from 'zod';
 import { takesCurrencyAmount } from '@/features/send/rate-bands';
 import { notAnswered, type AgentStatusRow, type AskRefusal, type ToolContext } from './tool-kit';
 

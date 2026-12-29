@@ -1,5 +1,5 @@
 import { ContactName } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 
 /** More saved contacts than any address book in the beta will hold. */
 export const MAX_CONTACTS = 500;

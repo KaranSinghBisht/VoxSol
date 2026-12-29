@@ -1,5 +1,5 @@
 import { getBase64Encoder, isAddress } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 import { identifyInstruction } from '../check/shapes';
 import { guaranteedOutput, parseRouteArgs, type RouteArgs } from '../swap/jupiter-route';
 import { JupiterError } from './errors';

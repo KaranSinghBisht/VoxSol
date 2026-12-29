@@ -1,5 +1,5 @@
 import { AMOUNT_UNITS, DecimalAmount, TOKEN_SYMBOLS } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import { Base58Address } from '@/features/signing/wire-fields';
 
 const Token = z.enum(TOKEN_SYMBOLS).nullable();

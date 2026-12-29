@@ -1,6 +1,6 @@
 import { decodeBase58, isSolanaAddress } from '@voxsol/intents/address';
 import { U64_MAX } from '@voxsol/intents/base-units';
-import { z } from 'zod';
+import * as z from 'zod';
 
 /** Plain digits, no sign or leading zeros: how Jupiter writes token amounts. */
 const U64_DIGITS = /^(0|[1-9][0-9]{0,19})$/;

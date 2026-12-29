@@ -4,7 +4,7 @@
 // again here, so a caller cannot point a "token account" at a stranger.
 
 import type { Address } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { AddressSchema, AmountSchema, QuantitySchema } from '../plan/schema';
 

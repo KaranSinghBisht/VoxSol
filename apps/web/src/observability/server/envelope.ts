@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 
 /** One item of an envelope: its header, and its payload as bytes. */
 export interface EnvelopeItem {

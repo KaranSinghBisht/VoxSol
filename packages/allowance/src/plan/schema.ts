@@ -4,7 +4,7 @@
 // `invalid_input`, never an exception.
 
 import { isAddress, type Address } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { MAX_COMPUTE_UNIT_LIMIT } from './message';
 import { planned, refused, type PlanResult } from './types';

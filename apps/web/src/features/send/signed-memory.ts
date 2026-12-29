@@ -1,5 +1,5 @@
 import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
-import { z } from 'zod';
+import * as z from 'zod';
 
 /** A conclusive reading of this browser's own RPC: the first one settles a send for good. */
 export const SETTLED_VERDICTS = ['final', 'landed_failed', 'never'] as const;

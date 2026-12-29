@@ -1,6 +1,6 @@
 import 'server-only';
 import type { Db } from '@voxsol/db';
-import { z } from 'zod';
+import * as z from 'zod';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 import { answerOk, refuse } from '@/server/route-answers';
 import { writeRoute, type UserRoute } from '@/server/user-route';

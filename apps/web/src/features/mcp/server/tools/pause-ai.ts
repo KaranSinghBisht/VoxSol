@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { NOT_PAUSED, PAUSE_SET, STOPS, grantReady } from './ask-words';
 import {
   answered,

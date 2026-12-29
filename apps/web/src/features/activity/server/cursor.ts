@@ -1,6 +1,6 @@
 import 'server-only';
 import { isSignature } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 import { SERVER_SCAN_IDS } from '@/features/allowance/server/own-allowances';
 import { MAX_CURSOR_LENGTH } from '../contract';
 

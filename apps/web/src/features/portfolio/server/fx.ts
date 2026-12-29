@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { fetchJson, parseShape, UpstreamError, type Fetch } from './upstream';
 
 /** The European Central Bank's reference rates, through Frankfurter. No key. */

@@ -1,7 +1,7 @@
 import 'server-only';
 import { SwapTrade } from '@voxsol/intents';
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import { z } from 'zod';
+import * as z from 'zod';
 import { QUOTE_NONE, QUOTE_NOTE } from './ask-words';
 import {
   READ_ONLY,

@@ -1,6 +1,6 @@
 import { getBase58Encoder, isAddress, type Address } from '@solana/kit';
 import type { AccountRef, DecodedInstruction } from '@voxsol/solana/decode';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { SolMove, TokenMove } from './landed';
 
 const MAX_KEYS = 256;

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { EvalReport } from './harness';
 
 export interface EvalTargets {

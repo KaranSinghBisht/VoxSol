@@ -1,6 +1,6 @@
 import 'server-only';
 import { tokenForMint } from '@voxsol/intents/tokens';
-import { z } from 'zod';
+import * as z from 'zod';
 import { PositiveU64String, U64String } from '@/features/send/contract';
 import {
   SWAP_FAILURES,

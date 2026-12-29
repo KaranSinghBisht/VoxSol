@@ -1,5 +1,5 @@
 import { isAddress, type Address } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 import { LIFE_LAG_BLOCKS } from '@/features/send/send-state';
 import { allowanceConnection, JOURNAL_STORE, JOURNAL_USER_INDEX } from '../database';
 import { copyBytes } from './bytes';

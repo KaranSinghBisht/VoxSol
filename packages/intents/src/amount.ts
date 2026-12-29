@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { DECIMAL_PATTERN } from './base-units';
 
 export const AMOUNT_UNITS = ['token', 'inr', 'usd'] as const;

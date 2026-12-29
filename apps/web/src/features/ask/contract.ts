@@ -1,6 +1,6 @@
 import { MAX_COMMAND_LENGTH } from '@voxsol/commands';
 import { Intent } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 
 /**

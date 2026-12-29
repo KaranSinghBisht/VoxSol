@@ -7,7 +7,7 @@ import {
   type Build,
   type BuildInstruction,
 } from '@voxsol/solana/jupiter';
-import { z } from 'zod';
+import * as z from 'zod';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 import type { EnvSource } from '@/features/auth/public-env';
 import { reportConfigProblem } from '@/features/portfolio/server/config-report';

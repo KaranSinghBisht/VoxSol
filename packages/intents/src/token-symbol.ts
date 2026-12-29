@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { TOKEN_SYMBOLS } from './tokens';
 
 /** A ticker from the token registry, as the model writes it in an intent. */

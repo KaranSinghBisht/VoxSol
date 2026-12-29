@@ -1,6 +1,6 @@
 import 'server-only';
 import { isAddress, isSignature } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 import { readRpc, ServerRpcError, type ServerRpcOptions } from './server-rpc';
 
 /**

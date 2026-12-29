@@ -2,7 +2,7 @@ import 'server-only';
 import { getBase64Encoder, isAddress, type Address } from '@solana/kit';
 import { decodeSignV2, decodeSwigState, findSwigWalletAddress } from '@voxsol/allowance';
 import { markAllowancePaid, readClaimedAsk, type ClaimedAsk, type Db } from '@voxsol/db';
-import { z } from 'zod';
+import * as z from 'zod';
 import { readRpc, ServerRpcError, type ServerRpcOptions } from '@/features/chain/server/server-rpc';
 import { landedRefusal, type Landed, type ProvenAsk } from './landed';
 import { parseClaimedTransaction } from './landed-parse';

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { confirmAdult, getUser } from '@voxsol/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { ScreeningVerdict } from '@/features/screening/screen';
 import { base58Of } from '@/features/signing/wire-fields';
 import { answerOk, refuse } from '../route-answers';

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { Amount } from './amount';
 import { ContactName } from './contact';
 import { TokenSymbol } from './token-symbol';

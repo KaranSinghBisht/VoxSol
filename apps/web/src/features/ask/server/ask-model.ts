@@ -1,6 +1,6 @@
 import 'server-only';
 import { SPEND_RULES } from '@voxsol/db';
-import { z } from 'zod';
+import * as z from 'zod';
 import { exchange, type ProviderResult } from '@/features/voice/server/sarvam-client';
 import type { AskConfig } from './ask-config';
 import { ASK_PROMPT, ASK_TOOLS } from './ask-prompt';

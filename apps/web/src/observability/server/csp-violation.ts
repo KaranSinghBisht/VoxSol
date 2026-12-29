@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { scrubText } from '../scrub';
 
 /** One violation in report-uri's format, which Sentry's security endpoint documents. */

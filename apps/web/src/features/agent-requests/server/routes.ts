@@ -6,7 +6,7 @@ import {
   resumeAgentRequests,
   type InboxRequest,
 } from '@voxsol/db';
-import { z } from 'zod';
+import * as z from 'zod';
 import { settleUserClaims } from '@/features/allowance/server/settle-claims';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 import type { EnvSource } from '@/features/auth/public-env';

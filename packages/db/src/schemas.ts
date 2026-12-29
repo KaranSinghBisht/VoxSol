@@ -1,5 +1,5 @@
 import { decodeBase58, isSolanaAddress, U64_MAX } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import { DbError } from './errors.ts';
 
 /** Our own user ID: a UUID as Postgres prints it, lower case. */

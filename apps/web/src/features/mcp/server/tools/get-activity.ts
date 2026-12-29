@@ -1,7 +1,7 @@
 import 'server-only';
 import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
 import { TOKENS, tokenForMint } from '@voxsol/intents/tokens';
-import { z } from 'zod';
+import * as z from 'zod';
 import { ACTIVITY_LATEST, ACTIVITY_NONE, UNREADABLE } from './ask-words';
 import {
   READ_ONLY,

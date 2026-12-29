@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { NONE_YET, UNREADABLE, askSummary, grantReady, plainStatus } from './ask-words';
 import {
   READ_ONLY,

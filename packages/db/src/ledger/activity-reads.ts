@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { Queryable } from '../client.ts';
 import { guard } from '../errors.ts';
 import { Base58Signature, parseInput, parseRow, RowId, UserId } from '../schemas.ts';

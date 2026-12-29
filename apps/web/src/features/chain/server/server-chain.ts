@@ -1,7 +1,7 @@
 import 'server-only';
 import type { GetMultipleAccountsApi, Rpc, SimulateTransactionApi } from '@solana/kit';
 import { createObservationRpc, type ObservationRpc } from '@voxsol/solana/observe';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { RpcMethod } from '../rpc-schemas';
 import {
   callServerRpc,

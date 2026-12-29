@@ -1,5 +1,5 @@
 import { baseUnitsToDecimal } from '@voxsol/intents/base-units';
-import { z } from 'zod';
+import * as z from 'zod';
 import { ALLOWANCE_TOKENS } from '../constants';
 import { maxFund } from './reserve';
 import type { SizedAllowance } from '../sizing';

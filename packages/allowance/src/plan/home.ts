@@ -17,7 +17,7 @@ import {
   getTransferCheckedInstruction,
   TOKEN_PROGRAM_ADDRESS,
 } from '@solana-program/token';
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { getSignInstruction } from '../instructions/sign';
 import { WRAPPED_SOL_MINT } from '../presets';

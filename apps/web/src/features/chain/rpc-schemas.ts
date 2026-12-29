@@ -1,7 +1,7 @@
 // scripts/rpc-shape.ts imports this file under plain Node: only packages and
 // relative imports with their extension.
 import { isAddress, isBlockhash, isSignature } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 
 /**
  * The answers the browser accepts from its RPC, one schema per method, in

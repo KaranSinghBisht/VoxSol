@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
+import * as z from 'zod';
 import { answerOk } from '../route-answers';
 import { readRoute, writeRoute, type UserCall } from '../user-route';
 import {

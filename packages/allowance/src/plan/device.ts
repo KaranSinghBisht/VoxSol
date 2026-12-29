@@ -7,7 +7,7 @@
 
 import { createNoopSigner } from '@solana/kit';
 import { getTransferSolInstruction } from '@solana-program/system';
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { getReplaceRoleKeyInstruction } from '../instructions/roles';
 import { planTransaction, type Segment } from './message';

@@ -24,7 +24,7 @@ import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { z } from 'zod';
+import * as z from 'zod';
 
 const RPC = process.env.SWIG_LIVE_RPC ?? 'https://api.mainnet-beta.solana.com';
 const TIMEOUT_MS = 20_000;

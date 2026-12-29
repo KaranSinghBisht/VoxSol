@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { U64String, isSignature } from './primitives';
 import type { RawResponse } from './transport';
 

@@ -1,6 +1,6 @@
 import { SwapIntent, TOKEN_SYMBOLS } from '@voxsol/intents';
 import { LANGUAGES } from '@voxsol/spoken-preview';
-import { z } from 'zod';
+import * as z from 'zod';
 import {
   DecimalFigure,
   EmptyRequest,

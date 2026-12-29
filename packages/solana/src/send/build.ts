@@ -22,7 +22,7 @@ import {
 } from '@solana/kit';
 import { U64_MAX } from '@voxsol/intents/base-units';
 import { TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
-import { z } from 'zod';
+import * as z from 'zod';
 import { LAMPORTS_PER_SIGNATURE } from '../observe/observe';
 import type { RawAccount } from '../observe/accounts';
 import { associatedTokenAddress, mintOf } from '../derive';

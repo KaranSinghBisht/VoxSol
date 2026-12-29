@@ -1,5 +1,5 @@
 import { isAddress, type Address } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 import { MAX_EXCLUDE_NAMES } from './constants';
 
 /** What Jupiter calls an exchange, such as "Meteora DLMM". */

@@ -1,5 +1,5 @@
 import { AMOUNT_UNITS, TOKEN_SYMBOLS } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import { PROPOSAL_STATUSES } from '../proposals/proposal-input.ts';
 import { RowId, SolanaAddress, UserId } from '../schemas.ts';
 import { AGENT_KINDS, AGENT_STATUSES } from './input.ts';

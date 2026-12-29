@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { callRpc, type HeliusOptions } from '@/features/portfolio/server/helius';
 import type { MintReader } from '@/features/token-policy/check-facts';
 

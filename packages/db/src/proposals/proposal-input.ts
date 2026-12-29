@@ -1,5 +1,5 @@
 import { SendIntent, SwapIntent } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import { JsonObjectSchema } from '../json.ts';
 import {
   BaseUnits,

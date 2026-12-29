@@ -7,7 +7,7 @@ import {
   type Rpc,
   type SimulateTransactionApi,
 } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { RawAccount } from './accounts';
 import type { SimulationAnswer } from './types';
 

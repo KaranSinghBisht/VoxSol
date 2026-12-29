@@ -1,5 +1,5 @@
 import { Intent } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 import { MAX_AUDIO_BASE64_LENGTH, MAX_TRANSCRIPT_LENGTH } from './limits';
 import { WirePreview } from './wire-preview';

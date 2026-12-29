@@ -1,5 +1,5 @@
 import type { FirstUseStatement } from '@voxsol/solana/message';
-import { z } from 'zod';
+import * as z from 'zod';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 import {
   Base58Address,

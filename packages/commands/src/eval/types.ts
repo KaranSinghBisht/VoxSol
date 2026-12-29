@@ -1,5 +1,5 @@
 import { Intent } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import { CommandContext } from '../context';
 
 /** Devanagari Hindi (tickers may stay Latin), Hindi and English in Latin script, or English. */

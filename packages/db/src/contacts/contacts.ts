@@ -1,5 +1,5 @@
 import { ContactName } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { Queryable } from '../client.ts';
 import { DbError, guard } from '../errors.ts';
 import { parseInput, parseRow, RowId, UserId } from '../schemas.ts';

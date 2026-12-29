@@ -1,5 +1,5 @@
 import type { Address } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 
 /** The newest address book change this device has seen for one wallet. */
 export interface SeenChange {

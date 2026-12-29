@@ -1,5 +1,5 @@
 import { AMOUNT_UNITS, DecimalAmount, Intent, TOKEN_SYMBOLS, U64_MAX } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import { PROPOSAL_SOURCES } from '../proposals/proposal-input.ts';
 import {
   Base58Signature,

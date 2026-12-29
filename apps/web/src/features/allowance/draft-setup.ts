@@ -11,7 +11,7 @@ import {
 } from '@voxsol/allowance';
 import type { RawAccount } from '@voxsol/solana/observe';
 import { checkRecipient } from '@voxsol/solana/send';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { BookEntry } from '@/features/contacts/verify-book';
 import { ALLOWANCE_TOKENS } from './constants';
 import { createDeviceSigner, loadDeviceSigner } from './device/key';

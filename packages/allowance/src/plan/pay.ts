@@ -6,7 +6,7 @@
 // Transfer against the contact's cap (README, pay-role.test.ts).
 
 import { getTransferCheckedInstruction } from '@solana-program/token';
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { getSignInstruction } from '../instructions/sign';
 import {

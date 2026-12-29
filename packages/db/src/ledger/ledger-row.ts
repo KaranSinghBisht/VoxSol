@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { RowId } from '../schemas.ts';
 import { LEDGER_KINDS, LEDGER_STATUSES } from './ledger-input.ts';
 

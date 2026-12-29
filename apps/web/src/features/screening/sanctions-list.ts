@@ -1,6 +1,6 @@
 import 'server-only';
 import { isSolanaAddress } from '@voxsol/intents/address';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { DownloadStamp } from './server/download';
 
 /**

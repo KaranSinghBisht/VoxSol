@@ -1,5 +1,5 @@
 import { ContactName } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import { Base58Signature, Moment, parseInput, SolanaAddress } from '../schemas.ts';
 import { isBookName } from './book-name.ts';
 

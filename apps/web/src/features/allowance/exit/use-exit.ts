@@ -3,7 +3,7 @@
 import { isAddress, type Address } from '@solana/kit';
 import { useLocale } from 'next-intl';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { BrowserChain } from '@/features/chain/browser-chain';
 import { useBrowserChain } from '@/features/chain/chain-provider';
 import {

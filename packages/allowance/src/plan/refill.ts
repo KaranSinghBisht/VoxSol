@@ -14,7 +14,7 @@
 //    the role back to the device. The role id is kept.
 // The rewrite also hands back a full cap per window, as every rewrite does.
 
-import { z } from 'zod';
+import * as z from 'zod';
 
 import type { SwigAction } from '../actions';
 import type { TokenTotal } from '../budget';

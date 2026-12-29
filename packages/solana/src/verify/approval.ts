@@ -1,7 +1,7 @@
 import { isAddress, type Address } from '@solana/kit';
 import { U64_MAX } from '@voxsol/intents/base-units';
 import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
-import { z } from 'zod';
+import * as z from 'zod';
 import { passes, refuse, type Checked } from '../refusal';
 
 /**

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { appendAudit } from '../audit/audit-log.ts';
 import type { Queryable, Tx } from '../client.ts';
 import { guard } from '../errors.ts';

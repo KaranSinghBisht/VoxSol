@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { scrubEventJson } from '../scrub';
 import { logServerError } from '../server-log';
 import {

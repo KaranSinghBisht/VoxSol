@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { CurrencyCode, Language, PrivyUserId, UserId } from '../schemas.ts';
 
 const nullableDate = z.date().nullable();

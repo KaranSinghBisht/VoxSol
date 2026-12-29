@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { base64ToBytes } from '../base64';
 import { MAX_SPOKEN_AUDIO_BYTES, MAX_TRANSCRIPT_LENGTH } from '../limits';
 

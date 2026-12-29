@@ -40,6 +40,15 @@ export default defineConfig([
     rules: {
       eqeqeq: ['error', 'always'],
       'no-console': 'error',
+      // `import { z }` brings every message zod has in 63 languages into the browser: 72 KB.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "ImportDeclaration[importKind!='type'][source.value='zod'] > ImportSpecifier[importKind!='type']",
+          message: "Write `import * as z from 'zod'`, so only what is used is downloaded.",
+        },
+      ],
       'max-depth': ['error', 4],
       'max-lines': ['error', { max: 800, skipBlankLines: true, skipComments: true }],
       'max-lines-per-function': ['error', { max: 50, skipBlankLines: true, skipComments: true }],

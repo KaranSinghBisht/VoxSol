@@ -1,6 +1,6 @@
 import { DbError, getUser } from '@voxsol/db';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { z } from 'zod';
+import * as z from 'zod';
 import { answerOk, refuse } from '../route-answers';
 import { MAX_BODY_BYTES } from '../route-body';
 import { readRoute, writeRoute, type RouteDeps, type UserCall } from '../user-route';

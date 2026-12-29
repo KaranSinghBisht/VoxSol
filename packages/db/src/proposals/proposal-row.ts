@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { isJsonObject, type JsonObject } from '../json.ts';
 import { Language, RowId, UserId } from '../schemas.ts';
 import { PROPOSAL_SOURCES, PROPOSAL_STATUSES, ProposalIntent } from './proposal-input.ts';

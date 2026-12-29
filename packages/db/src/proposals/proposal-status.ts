@@ -1,6 +1,6 @@
 import type { Queryable } from '../client.ts';
 import { DbError, guard } from '../errors.ts';
-import { z } from 'zod';
+import * as z from 'zod';
 import {
   Base58Signature,
   BaseUnits,

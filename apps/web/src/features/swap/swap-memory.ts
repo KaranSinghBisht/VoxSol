@@ -1,5 +1,5 @@
 import { TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents/tokens';
-import { z } from 'zod';
+import * as z from 'zod';
 import { SETTLED_VERDICTS, type SettledVerdict } from '@/features/send/signed-memory';
 
 /**

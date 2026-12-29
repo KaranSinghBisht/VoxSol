@@ -1,7 +1,7 @@
 import 'server-only';
 import { isAddress } from '@solana/kit';
 import { tokenForMint } from '@voxsol/intents/tokens';
-import { z } from 'zod';
+import * as z from 'zod';
 import { PositiveU64String, SEND_STATUSES, U64String } from '../contract';
 import type { StoredSend } from './deps';
 import { readRebuild } from './records';

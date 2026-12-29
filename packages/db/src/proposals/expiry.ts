@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { Tx } from '../client.ts';
 import { appendAudit } from '../audit/audit-log.ts';
 import { parseRow, RowId, UserId } from '../schemas.ts';

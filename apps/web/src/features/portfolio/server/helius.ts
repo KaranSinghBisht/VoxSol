@@ -1,6 +1,6 @@
 import 'server-only';
 import type { Address } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { WalletBalances } from '../holdings';
 import { TOKENS } from '../tokens';
 import { fetchJson, parseShape, UpstreamError, type Fetch } from './upstream';

@@ -2,7 +2,7 @@
 // header. Accounts only: nothing here can send a transaction.
 
 import { getBase64Encoder, type Address } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 
 const URL = 'https://mainnet.helius-rpc.com/';
 /** Accounts per getMultipleAccounts, Solana's own limit. */

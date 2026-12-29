@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import * as z from 'zod';
 import { canonicalJson } from '../audit/canonical-json.ts';
 import type { Queryable, Tx } from '../client.ts';
 import { guard } from '../errors.ts';

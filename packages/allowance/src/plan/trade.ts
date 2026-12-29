@@ -20,7 +20,7 @@ import {
   type AddressesByLookupTableAddress,
   type Instruction,
 } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { getSignInstruction } from '../instructions/sign';
 import { JUPITER_PROGRAM_ADDRESS } from '../presets';

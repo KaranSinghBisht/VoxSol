@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { callApi, type ApiCallDeps } from '@/features/auth/api-call';
 import { ok, unavailable, type ApiOutcome } from '@/features/auth/api-outcome';
 import { ActivityResponse } from './contract';

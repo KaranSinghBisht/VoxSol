@@ -3,7 +3,7 @@ import type { SendIntent } from '@voxsol/intents';
 import { TOKEN_SYMBOLS, TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
 import type { Language } from '@voxsol/spoken-preview';
 import type { ObservedChange } from '@voxsol/solana/observe';
-import { z } from 'zod';
+import * as z from 'zod';
 import { INR_PER_USD_BAND, PRICE_BANDS, usableUnderBand } from '@/features/limits/beta-cap';
 import { paiseOf, rupeesText, type PriceSnapshot } from '../amount';
 import { U64String } from '../contract';

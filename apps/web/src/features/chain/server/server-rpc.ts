@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { ASK_AGAIN_PAUSES_MS, NODE_BEHIND, pause, TOO_MANY_REQUESTS } from '../ask-again';
 import { parseJsonWithBigInts, stringifyJsonWithBigInts } from '../json';
 import { readCapped } from '../read-capped';

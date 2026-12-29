@@ -1,6 +1,6 @@
 import { isAddress, isSignature } from '@solana/kit';
 import { TOKEN_SYMBOLS } from '@voxsol/intents/tokens';
-import { z } from 'zod';
+import * as z from 'zod';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 
 /**

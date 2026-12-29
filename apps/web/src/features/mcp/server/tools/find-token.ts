@@ -1,6 +1,6 @@
 import 'server-only';
 import { TOKEN_SYMBOLS, TOKENS, type TokenSymbol } from '@voxsol/intents/tokens';
-import { z } from 'zod';
+import * as z from 'zod';
 import { TOKEN_POLICY } from '@/features/token-policy/facts';
 import { tokenWarnings, type TokenWarningKey } from '@/features/token-policy/warnings';
 import { masked, READ_ONLY, structured, type ToolDefinition } from './tool-kit';

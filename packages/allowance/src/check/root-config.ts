@@ -5,7 +5,7 @@
 // removed one to move: the program rewrites that field when it compacts.
 // Every other byte of a surviving role stays, including bytes the view drops.
 
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { readSwigLayout, readSwigTail, type RoleSpan, type SwigLayout } from '../state';
 import { passes, refuse, type RootChecked, type RootRefusal } from './root-refusals';

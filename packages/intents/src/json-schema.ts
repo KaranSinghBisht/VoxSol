@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import { INTENT_SCHEMAS, type IntentType } from './intents';
 
 export type IntentJsonSchema = z.core.JSONSchema.BaseSchema;

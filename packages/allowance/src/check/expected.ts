@@ -3,7 +3,7 @@
 // transaction pass that moves nothing the user heard about, or guarantees
 // nothing back; such an approval is refused as `invalid_approval`.
 
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { AddressSchema, AmountSchema, DecimalsSchema, QuantitySchema } from '../plan/schema';
 

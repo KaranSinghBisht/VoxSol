@@ -5,7 +5,7 @@
 // price rise of the headroom (README, "Keeping the whole allowance under ₹2,000").
 
 import type { Address } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 
 import { sizeTotals, type TokenTotal } from '../budget';
 import { MAX_PAY_CONTACTS, WRAPPED_SOL_MINT, type AllowancePreset } from '../presets';

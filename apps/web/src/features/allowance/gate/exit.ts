@@ -1,6 +1,6 @@
 import { isAddress } from '@solana/kit';
 import { findSwigWalletAddress } from '@voxsol/allowance';
-import { z } from 'zod';
+import * as z from 'zod';
 import { TRANSIENT_CODES, type GateCode } from './constants';
 import { commitExit, type ExitResult } from './commit';
 import { planHome, planPacked, planStop, type PlannedExit } from './plan-exit';

@@ -1,5 +1,5 @@
 import { AMOUNT_UNITS, TOKEN_SYMBOLS, type TokenSymbol } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { Queryable } from '../client.ts';
 import { guard } from '../errors.ts';
 import {

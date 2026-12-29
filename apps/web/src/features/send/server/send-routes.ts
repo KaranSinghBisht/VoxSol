@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { readRoute, writeRoute, type UserRoute } from '@/server/user-route';
 import { EmptyRequest, PlanRequest, ProposalId, SubmitRequest } from '../contract';
 import { cancelSend } from './cancel';

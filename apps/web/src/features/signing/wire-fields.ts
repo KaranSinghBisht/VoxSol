@@ -6,7 +6,7 @@ import {
   type Signature,
 } from '@solana/kit';
 import { isBookName, isDocumentVersion, isIsoTime, isPrivyUserId } from '@voxsol/solana/message';
-import { z } from 'zod';
+import * as z from 'zod';
 
 /**
  * The fields of a signed message as they cross the API, shared by the

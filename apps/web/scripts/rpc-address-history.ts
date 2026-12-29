@@ -27,7 +27,7 @@
  */
 // Node runs this file as it is, so the imports name the .ts files.
 import { isAddress, isSignature } from '@solana/kit';
-import { z } from 'zod';
+import * as z from 'zod';
 import { readSolanaRpcUrls } from '../src/features/chain/endpoints.ts';
 import { parseJsonWithBigInts, stringifyJsonWithBigInts } from '../src/features/chain/json.ts';
 import { callRpc } from '../src/features/chain/json-rpc.ts';

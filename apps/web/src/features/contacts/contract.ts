@@ -1,5 +1,5 @@
 import type { AddressBookChange } from '@voxsol/solana/message';
-import { z } from 'zod';
+import * as z from 'zod';
 import { KIT_ERRORS } from '@/features/auth/api-errors';
 import { Base58Address, Base58Signature, BookName, IsoTime } from '@/features/signing/wire-fields';
 

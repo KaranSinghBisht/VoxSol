@@ -1,7 +1,7 @@
 import 'server-only';
 import { Amount, SendIntent, TOKEN_SYMBOLS } from '@voxsol/intents';
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import { z } from 'zod';
+import * as z from 'zod';
 import {
   ASKS,
   NOT_ASKED,

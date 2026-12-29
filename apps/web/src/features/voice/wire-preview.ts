@@ -1,6 +1,6 @@
 import { MAX_CONTACT_NAME_LENGTH } from '@voxsol/intents/contact-name';
 import type { BalanceDiff, Counterparty, Valuation } from '@voxsol/spoken-preview';
-import { z } from 'zod';
+import * as z from 'zod';
 
 /**
  * A preview's structured content as JSON: the same fields the screen's

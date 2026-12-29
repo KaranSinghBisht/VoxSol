@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { answerOk, refuse } from '@/server/route-answers';
 import { writeRoute, type UserRoute } from '@/server/user-route';
 import { checkAuthorization, pendingRequestOf } from './authorization-request';

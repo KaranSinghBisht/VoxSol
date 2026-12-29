@@ -1,5 +1,5 @@
 import 'server-only';
-import { z } from 'zod';
+import * as z from 'zod';
 import { CANCELLED, NOT_CANCELLED, NOT_WAITING, STOPS, TOO_LATE, grantReady } from './ask-words';
 import {
   answered,

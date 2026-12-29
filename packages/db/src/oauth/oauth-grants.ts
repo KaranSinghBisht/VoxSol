@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod';
 import type { Queryable, Tx } from '../client.ts';
 import { DbError, guard } from '../errors.ts';
 import { parseInput, parseRow, RowId } from '../schemas.ts';

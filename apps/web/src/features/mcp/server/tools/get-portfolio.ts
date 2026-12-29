@@ -1,6 +1,6 @@
 import 'server-only';
 import { TOKEN_SYMBOLS } from '@voxsol/intents';
-import { z } from 'zod';
+import * as z from 'zod';
 import type { TokenHolding } from '@/features/portfolio/holdings';
 import {
   answered,
