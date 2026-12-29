@@ -1,36 +1,22 @@
 'use client';
 
 import { usePrivy } from '@privy-io/react-auth';
-import { useTranslations } from 'next-intl';
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DeletionBanner } from '@/features/account-deletion/deletion-banner';
 import { SafetyChecklist } from '@/features/account-safety/safety-checklist';
 import { InboxCard } from '@/features/agent-requests/inbox-card';
 import { AgentInboxProvider } from '@/features/agent-requests/inbox-provider';
 import { AskCard } from '@/features/ask/ask-card';
+import { createActivityMemory, type ActivityMemory } from '@/features/activity/activity-list';
 import { ActivitySection } from '@/features/activity/activity-section';
 import { ContactsSection } from '@/features/contacts/contacts-section';
 import { ConnectedAppsCard } from '@/features/mcp/apps/connected-apps-card';
 import { OnboardingGate } from '@/features/onboarding/onboarding-gate';
 import { allowanceShown } from '@/features/allowance/enabled';
-import { scanOnPortfolio } from '@/features/allowance/exit/when-ready';
 import { PortfolioCard } from '@/features/portfolio/portfolio-card';
 import { QuickActions } from '@/features/portfolio/quick-actions';
 import { PortfolioElsewhere } from '@/features/portfolio/shared-portfolio';
 import { SetupCard } from '@/features/allowance/setup/entry';
-import {
-  portfolioSnapshot,
-  subscribePortfolio,
-  type PortfolioSnapshot,
-} from '@/features/portfolio/loaded-holdings';
 import type { SendController } from '@/features/send/send-controller';
 import { createSendSlot, type SendSlot } from '@/features/send/send-slot';
 import { SignatureSupportNotice } from '@/features/signing/signature-support-notice';
@@ -38,115 +24,10 @@ import type { SwapController } from '@/features/swap/swap-controller';
 import { useVoiceEntry, VoiceSectionEntry, type VoiceEntry } from '@/features/voice/voice-entry';
 import { VoiceStatusProvider } from '@/features/voice/voice-status';
 import { findEmbeddedSolanaWallet } from './embedded-wallet';
+import { ExitSection, SendSection, SwapSection, useSectionsAhead } from './later-sections';
 import { SectionSwitch, type Section } from './section-switch';
 import { SessionPanel, type SessionPanelProps } from './session-panel';
 import { useSessionReports } from './session-reports';
-
-/** What Send shows while its code downloads. */
-function SendLoading() {
-  const t = useTranslations('Auth');
-  return (
-    <p role="status" className="mt-4 text-muted-foreground">
-      {t('loading')}
-    </p>
-  );
-}
-
-/** What Send shows when its code didn't arrive: reloading the page tries again. */
-function SendUnreachable() {
-  const t = useTranslations('Auth');
-  return (
-    <p role="alert" className="mt-4">
-      {t('serverError')}
-    </p>
-  );
-}
-
-/**
- * Sending, loaded only when the user opens it: its parser, checker and
- * screens stay out of the signed-in view's first download.
- */
-const SendSection = lazy(() =>
-  import('@/features/send/send-section').then(
-    (module) => ({ default: module.SendSection }),
-    () => ({ default: SendUnreachable }),
-  ),
-);
-
-/** Swapping, loaded only when the user opens it, like sending. */
-const SwapSection = lazy(() =>
-  import('@/features/swap/swap-section').then(
-    (module) => ({ default: module.SwapSection }),
-    () => ({ default: SendUnreachable }),
-  ),
-);
-
-/** The way out of an allowance, loaded after the portfolio has settled. */
-const ExitSection = lazy(() =>
-  import('@/features/allowance/exit/exit-section').then(
-    (module) => ({ default: module.ExitSection }),
-    () => ({ default: SendUnreachable }),
-  ),
-);
-
-/**
- * Scan once the portfolio card has published. This effect is in the main
- * bundle, after the home cards in the tree, so it runs after that card's
- * first publish. Signed out, this component is not mounted.
- */
-interface ReadyStore {
-  get(): boolean;
-  set(next: boolean): void;
-  subscribe(listener: () => void): () => void;
-}
-
-function readyStore(): ReadyStore {
-  let ready = false;
-  const listeners = new Set<() => void>();
-  const get = (): boolean => ready;
-  const set = (next: boolean): void => {
-    if (ready === next) return;
-    ready = next;
-    for (const listener of listeners) listener();
-  };
-  const subscribe = (listener: () => void): (() => void) => {
-    listeners.add(listener);
-    return () => {
-      listeners.delete(listener);
-    };
-  };
-  return { get, set, subscribe };
-}
-
-function serverNotReady(): boolean {
-  return false;
-}
-
-function useExitReady(): boolean {
-  const store = useMemo(() => readyStore(), []);
-  const subscribe = useCallback((listener: () => void) => store.subscribe(listener), [store]);
-  const get = useCallback(() => store.get(), [store]);
-  useEffect(() => {
-    const update = (event: PortfolioSnapshot | null) => {
-      store.set(scanOnPortfolio(portfolioSnapshot(), event));
-    };
-    update(null);
-    return subscribePortfolio(() => {
-      update(portfolioSnapshot());
-    });
-  }, [store]);
-  return useSyncExternalStore(subscribe, get, serverNotReady);
-}
-
-function ExitMount({ userId, wallet }: { readonly userId: string; readonly wallet: string }) {
-  const ready = useExitReady();
-  if (!ready) return null;
-  return (
-    <Suspense fallback={null}>
-      <ExitSection userId={userId} wallet={wallet} />
-    </Suspense>
-  );
-}
 
 /**
  * The balances, where Home isn't there to load them, then the allowance's
@@ -157,16 +38,19 @@ function UnderEverySection({
   section,
   userId,
   wallet,
+  voiceOn,
 }: {
   readonly section: Section;
   readonly userId: string;
   readonly wallet: string;
+  readonly voiceOn: boolean;
 }) {
+  useSectionsAhead(voiceOn);
   return (
     <div className="flex min-w-0 flex-col gap-8 empty:hidden lg:col-start-1">
       {section !== 'home' && <PortfolioElsewhere key={section} userId={userId} address={wallet} />}
       {allowanceShown() && (
-        <ExitMount key={`${userId}:${wallet}`} userId={userId} wallet={wallet} />
+        <ExitSection key={`${userId}:${wallet}`} userId={userId} wallet={wallet} />
       )}
     </div>
   );
@@ -189,8 +73,8 @@ function useSlot<T extends { dispose: () => void }>(wallet: string | null): Send
  * and the other cards render nothing. Signed in: a notice on a browser that
  * can't verify signatures; the first-use screen while the server says it is
  * required; otherwise a switch between the home cards (balances, a typed
- * question, the wallet with sign-out, the safety checklist), sending (loaded
- * when first opened), swapping (likewise), activity and the address book,
+ * question, the wallet with sign-out, the safety checklist), sending and
+ * swapping (later-sections.tsx loads both), activity and the address book,
  * once the wallet exists. The send and swap controllers are kept here, above
  * the switch, one per wallet, so a send or swap in progress goes on while
  * another section shows. A refused session always shows the home cards, where
@@ -209,6 +93,8 @@ export function SignedInView(props: SessionPanelProps) {
   const canSwitch = signedIn && wallet !== null && refusedUserId !== user.id;
   const sendSlot = useSlot<SendController>(wallet);
   const swapSlot = useSlot<SwapController>(wallet);
+  const userId = signedIn ? user.id : '';
+  const activity = useMemo(() => createActivityMemory(userId), [userId]);
   // Shown only when the server says voice is on (features/voice/README.md).
   // The hand-off carries the heard words to Send or Swap, and the status
   // decides whether an approval sheet speaks in the AI voice or the browser's.
@@ -221,8 +107,9 @@ export function SignedInView(props: SessionPanelProps) {
         signedIn={signedIn}
         canSwitch={canSwitch}
         section={section}
-        userId={signedIn ? user.id : ''}
+        userId={userId}
         wallet={wallet}
+        activity={activity}
         voice={voice}
         sendSlot={sendSlot}
         swapSlot={swapSlot}
@@ -244,6 +131,7 @@ interface AccountScreensProps {
   readonly voice: VoiceEntry;
   readonly sendSlot: SendSlot<SendController>;
   readonly swapSlot: SendSlot<SwapController>;
+  readonly activity: ActivityMemory;
   readonly session: SessionPanelProps;
   readonly onSection: (section: Section) => void;
 }
@@ -284,6 +172,7 @@ function AccountScreens(props: AccountScreensProps) {
                 section={props.section}
                 userId={props.userId}
                 wallet={props.wallet}
+                voiceOn={props.voice.status !== null}
               />
             )}
             {home && <HomeWallet {...props} />}
@@ -305,19 +194,15 @@ function SectionScreen(props: AccountScreensProps) {
   return (
     <>
       {props.section === 'send' && (
-        <Suspense fallback={<SendLoading />}>
-          <SendSection slot={props.sendSlot} handoff={props.voice.handoff} />
-        </Suspense>
+        <SendSection slot={props.sendSlot} handoff={props.voice.handoff} />
       )}
       {props.section === 'swap' && (
-        <Suspense fallback={<SendLoading />}>
-          <SwapSection slot={props.swapSlot} handoff={props.voice.handoff} />
-        </Suspense>
+        <SwapSection slot={props.swapSlot} handoff={props.voice.handoff} />
       )}
       {props.section === 'voice' && (
         <VoiceSectionEntry voice={props.voice} userId={props.userId} wallet={props.wallet} />
       )}
-      {props.section === 'activity' && <ActivitySection />}
+      {props.section === 'activity' && <ActivitySection memory={props.activity} />}
       {props.section === 'contacts' && <ContactsSection />}
     </>
   );

@@ -1,3 +1,15 @@
+/** What some browsers say of the connection. */
+interface Connection {
+  readonly saveData?: boolean;
+  readonly effectiveType?: string;
+}
+
+/** Whether this visitor asked their browser to spare their data, or has a connection too slow to share. */
+export function sparesData(): boolean {
+  const { connection } = navigator as Navigator & { readonly connection?: Connection };
+  return connection?.saveData === true || /2g$/.test(connection?.effectiveType ?? '');
+}
+
 /** Runs once the page and its pictures and fonts have arrived. Gives back the way to call it off. */
 export function whenLoaded(run: () => void): () => void {
   if (document.readyState === 'complete') {

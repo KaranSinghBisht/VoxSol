@@ -6,6 +6,8 @@ import { SECTIONS } from '@/features/auth/section-switch';
 
 const SRC = fileURLToPath(new URL('../../..', import.meta.url));
 const VIEW = join(SRC, 'features/auth/signed-in-view.tsx');
+/** The view's screens that load on demand. */
+const LATER = join(SRC, 'features/auth/later-sections.tsx');
 const EXIT = join(SRC, 'features/allowance/exit');
 
 const FORBIDDEN = [
@@ -133,10 +135,13 @@ describe('the exit boundary', () => {
   });
 
   it('loads the exit on demand and does not reach a way in', () => {
-    const view = readFileSync(VIEW, 'utf8');
-    expect(view).toContain("import('@/features/allowance/exit/exit-section')");
-    expect(view).not.toMatch(/from\s+['"]@\/features\/allowance\/exit\/exit-section['"]/);
+    const later = readFileSync(LATER, 'utf8');
+    expect(later).toContain("import('@/features/allowance/exit/exit-section')");
+    for (const source of [later, readFileSync(VIEW, 'utf8')]) {
+      expect(source).not.toMatch(/from\s+['"]@\/features\/allowance\/exit\/exit-section['"]/);
+    }
     const fromView = walk(VIEW, (path) => setupBody(path) || spendBody(path));
+    expect(fromView).toContain(LATER);
     expect([...fromView].some((path) => path.endsWith(`${sep}exit-section.tsx`))).toBe(true);
     const reached = new Set(fromView);
     for (const path of exitSources()) {

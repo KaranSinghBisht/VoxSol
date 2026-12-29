@@ -47,8 +47,9 @@ const SIGN_IN_SCREEN = `${BLEED} on-dark lit relative -mt-8 grid gap-x-12 gap-y-
  * The account part of the wallet page. Privy is most of the page's
  * JavaScript, so a first visit gets "Sign in" without it: its code arrives,
  * in chunks of its own, once the page is idle or when "Sign in" is tapped,
- * and its login opens as soon as it is ready. A device that signed in before loads Privy at once, to show the
- * wallet without a tap. Nothing here imports Privy.
+ * and its login opens as soon as it is ready. A device that signed in before
+ * loads Privy at once, to show the wallet without a tap. Nothing here
+ * imports Privy.
  *
  * The signed-out content keeps one place in the tree, after the account,
  * so it stays mounted (and keeps speaking) while Privy takes over the card.

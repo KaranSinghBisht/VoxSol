@@ -11,7 +11,7 @@ import { useAddressBook } from '@/features/contacts/use-address-book';
 import { PageSection } from '@/ui/page-section';
 import { SECONDARY_BUTTON } from '@/ui/styles';
 import { ActivityItem } from './activity-entry';
-import type { ActivityList, ChainNotices } from './activity-list';
+import type { ActivityList, ActivityMemory, ChainNotices, ReadyList } from './activity-list';
 import { activityRows, knownContactsOf } from './activity-view';
 import type { KnownContact } from './counterparty';
 import { HiddenTransfers } from './hidden-transfers';
@@ -25,34 +25,48 @@ import { useActivity } from './use-activity';
  * The section says the entries are the server's, and links each to a
  * public explorer to check.
  */
-export function ActivitySection() {
+export function ActivitySection({ memory }: { readonly memory: ActivityMemory }) {
   const { user } = usePrivy();
   const wallet = findEmbeddedSolanaWallet(user)?.address ?? null;
   if (user === null || wallet === null) return null;
-  return <Activity userId={user.id} wallet={wallet as Address} />;
+  return <Activity userId={user.id} wallet={wallet as Address} memory={memory} />;
 }
 
-function Activity({ userId, wallet }: { readonly userId: string; readonly wallet: Address }) {
+interface ActivityProps {
+  readonly userId: string;
+  readonly wallet: Address;
+  readonly memory: ActivityMemory;
+}
+
+function Activity({ userId, wallet, memory }: ActivityProps) {
   const t = useTranslations('Activity');
   const titleId = useId();
-  const { list, reload, more } = useActivity(userId);
+  const { list, refreshing, reload, more } = useActivity(userId, memory);
   const { view } = useAddressBook(userId, wallet);
   return (
     <PageSection titleId={titleId} title={t('title')} intro={t('intro')}>
-      <ActivityBody list={list} book={knownContactsOf(view)} reload={reload} more={more} />
+      <ActivityBody
+        list={list}
+        refreshing={refreshing}
+        book={knownContactsOf(view)}
+        reload={reload}
+        more={more}
+      />
     </PageSection>
   );
 }
 
 interface BodyProps {
   readonly list: ActivityList;
+  /** The list is the one from before: a newer one is on its way. */
+  readonly refreshing?: boolean;
   readonly book: readonly KnownContact[] | null;
   readonly reload: () => void;
   readonly more: () => void;
 }
 
 /** The section under its heading, for whatever the list has come to. */
-export function ActivityBody({ list, book, reload, more }: BodyProps) {
+export function ActivityBody({ list, ...rest }: BodyProps) {
   const t = useTranslations('Activity');
   switch (list.phase) {
     case 'loading':
@@ -68,11 +82,11 @@ export function ActivityBody({ list, book, reload, more }: BodyProps) {
           message={list.slowDown ? t('slowDown') : t('failed')}
           retryingMessage={t('loading')}
           retrying={false}
-          onRetry={reload}
+          onRetry={rest.reload}
         />
       );
     case 'ready':
-      return <Ready list={list} book={book} reload={reload} more={more} />;
+      return <Ready list={list} {...rest} />;
   }
 }
 
@@ -97,16 +111,53 @@ function Notices({ notices }: { readonly notices: ChainNotices }) {
   );
 }
 
+type ButtonsProps = Pick<BodyProps, 'refreshing' | 'reload' | 'more'> & {
+  readonly list: ReadyList;
+};
+
+/** "More" and "Refresh". Neither does anything while a newer list is on its way. */
+function ListButtons({ list, refreshing = false, reload, more }: ButtonsProps) {
+  const t = useTranslations('Activity');
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {list.cursor !== null && list.more !== 'expired' && (
+        <button
+          type="button"
+          className={`${SECONDARY_BUTTON} aria-disabled:opacity-60`}
+          aria-disabled={refreshing || list.more === 'loading'}
+          onClick={() => {
+            if (!refreshing && list.more !== 'loading') more();
+          }}
+        >
+          {list.more === 'loading' ? t('loadingMore') : t('more')}
+        </button>
+      )}
+      <button
+        type="button"
+        className={`${SECONDARY_BUTTON} aria-disabled:opacity-60`}
+        aria-disabled={refreshing}
+        onClick={() => {
+          if (!refreshing) reload();
+        }}
+      >
+        {t('refresh')}
+      </button>
+    </div>
+  );
+}
+
 function Ready({
   list,
+  refreshing = false,
   book,
   reload,
   more,
-}: BodyProps & { readonly list: Extract<ActivityList, { phase: 'ready' }> }) {
+}: BodyProps & { readonly list: ReadyList }) {
   const t = useTranslations('Activity');
   const { shown, hidden } = activityRows(list.entries, book, feesHome());
   return (
     <>
+      {refreshing && <p role="status">{t('loading')}</p>}
       <Notices notices={list.notices} />
       {list.entries.length === 0 && <p>{t(list.cursor === null ? 'empty' : 'noneSoFar')}</p>}
       {shown.length > 0 && (
@@ -117,23 +168,7 @@ function Ready({
         </ul>
       )}
       <HiddenTransfers rows={hidden} />
-      <div className="flex flex-wrap items-center gap-3">
-        {list.cursor !== null && list.more !== 'expired' && (
-          <button
-            type="button"
-            className={`${SECONDARY_BUTTON} aria-disabled:opacity-60`}
-            aria-disabled={list.more === 'loading'}
-            onClick={() => {
-              if (list.more !== 'loading') more();
-            }}
-          >
-            {list.more === 'loading' ? t('loadingMore') : t('more')}
-          </button>
-        )}
-        <button type="button" className={SECONDARY_BUTTON} onClick={reload}>
-          {t('refresh')}
-        </button>
-      </div>
+      <ListButtons list={list} refreshing={refreshing} reload={reload} more={more} />
       {list.more === 'failed' && <p role="alert">{t('moreFailed')}</p>}
       {list.more === 'expired' && <p role="status">{t('moreExpired')}</p>}
     </>

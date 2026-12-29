@@ -1,41 +1,12 @@
 // What a visitor who has not signed in downloads before they tap "Sign in".
 
-import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { openIdlePage, SPARING } from '@/testing/idle-page';
 import { runHook } from '@/testing/run-hook';
 import { settle } from '@/testing/settle';
 import { usePrivyAhead } from '../use-privy-account';
 
 let loads: number;
-let page: { loaded: () => void; idle: () => void; waitsForIdle: () => boolean };
-
-/** A page that is still loading. The test says when it has loaded and when nobody is busy. */
-function openPage(connection?: { saveData?: boolean; effectiveType?: string }) {
-  const onLoad = new Set<() => void>();
-  const onIdle = new Map<number, () => void>();
-  const document = { readyState: 'interactive' };
-  const run = (work: Iterable<() => void>) => {
-    for (const each of [...work]) each();
-  };
-  vi.stubGlobal('document', document);
-  vi.stubGlobal('navigator', { connection });
-  vi.stubGlobal('window', {
-    addEventListener: (_name: 'load', work: () => void) => onLoad.add(work),
-    removeEventListener: (_name: 'load', work: () => void) => onLoad.delete(work),
-    requestIdleCallback: (work: () => void) => (onIdle.set(onIdle.size + 1, work), onIdle.size),
-    cancelIdleCallback: (id: number) => onIdle.delete(id),
-  });
-  page = {
-    loaded: () => {
-      document.readyState = 'complete';
-      run(onLoad);
-    },
-    idle: () => {
-      run(onIdle.values());
-      onIdle.clear();
-    },
-    waitsForIdle: () => onIdle.size > 0,
-  };
-}
 
 beforeEach(() => {
   loads = 0;
@@ -43,9 +14,6 @@ beforeEach(() => {
   vi.doMock('../privy-account', () => {
     loads += 1;
     return { PrivyAccount: () => null };
-  });
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
   });
 });
 
@@ -55,7 +23,7 @@ const visit = (likely = true) =>
   }, likely);
 
 it('comes only once the page has loaded and is idle', async () => {
-  openPage();
+  const page = openIdlePage();
   await visit();
   expect(page.waitsForIdle()).toBe(false);
   page.loaded();
@@ -66,34 +34,32 @@ it('comes only once the page has loaded and is idle', async () => {
   });
 });
 
-it.each([
-  ['asked to spare their data', { saveData: true }],
-  ['has a very slow connection', { effectiveType: '2g' }],
-  ['has the slowest connection there is', { effectiveType: 'slow-2g' }],
-])('is nothing for someone who %s', async (_who, connection) => {
-  openPage(connection);
+it.each(SPARING)('is nothing for someone who %s', async (_who, connection) => {
+  const page = openIdlePage(connection);
   await visit();
   page.loaded();
   expect(page.waitsForIdle()).toBe(false);
 });
 
 it('is nothing where nobody can sign in, or somebody already has', async () => {
-  openPage();
+  const page = openIdlePage();
   await visit(false);
   page.loaded();
   expect(page.waitsForIdle()).toBe(false);
 });
 
-it('is called off for someone who leaves first', async () => {
-  openPage();
-  const early = await visit();
-  await early.leave();
+it('is called off for someone who leaves before the page has loaded', async () => {
+  const page = openIdlePage();
+  const visitor = await visit();
+  await visitor.leave();
   page.loaded();
   expect(page.waitsForIdle()).toBe(false);
+});
 
-  openPage();
-  const late = await visit();
+it('is called off for someone who leaves before the page is idle', async () => {
+  const page = openIdlePage();
+  const visitor = await visit();
   page.loaded();
-  await late.leave();
+  await visitor.leave();
   expect(page.waitsForIdle()).toBe(false);
 });

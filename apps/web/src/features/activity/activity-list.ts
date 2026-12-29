@@ -24,14 +24,39 @@ export interface ChainNotices {
 export type ActivityList =
   | { readonly phase: 'loading' | 'not_available' | 'signed_out' }
   | { readonly phase: 'failed'; readonly slowDown: boolean }
-  | {
-      readonly phase: 'ready';
-      readonly entries: readonly ActivityEntry[];
-      readonly cursor: string | null;
-      readonly notices: ChainNotices;
-      /** `expired`: the server no longer knows the cursor; only a refresh goes on. */
-      readonly more: 'idle' | 'loading' | 'failed' | 'expired';
-    };
+  | ReadyList;
+
+export interface ReadyList {
+  readonly phase: 'ready';
+  readonly entries: readonly ActivityEntry[];
+  readonly cursor: string | null;
+  readonly notices: ChainNotices;
+  /** `expired`: the server no longer knows the cursor; only a refresh goes on. */
+  readonly more: 'idle' | 'loading' | 'failed' | 'expired';
+}
+
+/**
+ * The last list someone saw, for when they open the section again. The
+ * signed-in view holds one for each person, above the section switch, so it
+ * is gone with their session and never on the device's disk.
+ */
+export interface ActivityMemory {
+  /** Whose it is: nobody else is ever shown it. */
+  readonly userId: string;
+  readonly last: () => ReadyList | null;
+  readonly keep: (list: ActivityList) => void;
+}
+
+export function createActivityMemory(userId: string): ActivityMemory {
+  let last: ReadyList | null = null;
+  return {
+    userId,
+    last: () => last,
+    keep: (list) => {
+      last = list.phase === 'ready' ? list : null;
+    },
+  };
+}
 
 export const LOADING: ActivityList = { phase: 'loading' };
 

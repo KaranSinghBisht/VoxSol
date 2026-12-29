@@ -11,10 +11,19 @@ const QUIET: ChainNotices = {
   unreadableSkipped: 0,
 };
 
-function draw(list: ActivityList, locale: 'en' | 'hi' = 'en'): string {
+function draw(list: ActivityList, locale: 'en' | 'hi' = 'en', refreshing = false): string {
   const nothing = () => undefined;
   return wordsOf(
-    renderScreen(<ActivityBody list={list} book={null} reload={nothing} more={nothing} />, locale),
+    renderScreen(
+      <ActivityBody
+        list={list}
+        refreshing={refreshing}
+        book={null}
+        reload={nothing}
+        more={nothing}
+      />,
+      locale,
+    ),
   );
 }
 
@@ -34,6 +43,11 @@ describe('the activity list with nothing in it', () => {
       'Nothing to list so far. Tap More to look further back. More Refresh',
     );
     expect(draw(ready('further'), 'hi')).toContain('और पीछे देखने के लिए "और दिखाएँ" दबाएँ।');
+  });
+
+  it('says first that a newer list is on its way, so an old one never passes for the latest', () => {
+    expect(draw(ready(null), 'en', true)).toMatch(/^Loading your activity…/);
+    expect(draw(ready(null))).not.toContain('Loading');
   });
 
   it('says a read failed only when one did', () => {

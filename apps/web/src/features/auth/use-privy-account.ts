@@ -3,7 +3,7 @@
 import type { Locale } from 'next-intl';
 import { useCallback, useEffect, useState, type ComponentType } from 'react';
 import { withAllWords } from '@/i18n/all-words';
-import { whenIdle, whenLoaded } from '@/ui/when-idle';
+import { sparesData, whenIdle, whenLoaded } from '@/ui/when-idle';
 import type { PrivyAccountProps } from './privy-account';
 
 type PrivyAccountComponent = ComponentType<PrivyAccountProps>;
@@ -42,18 +42,6 @@ function loadPrivyAccount(locale: Locale): Promise<PrivyAccountComponent> {
   return withAllWords(locale, () =>
     import('./privy-account').then((module) => module.PrivyAccount),
   );
-}
-
-/** What some browsers say of the connection. */
-interface Connection {
-  readonly saveData?: boolean;
-  readonly effectiveType?: string;
-}
-
-/** Whether this visitor asked their browser to spare their data, or has a connection too slow to share. */
-function sparesData(): boolean {
-  const { connection } = navigator as Navigator & { readonly connection?: Connection };
-  return connection?.saveData === true || /2g$/.test(connection?.effectiveType ?? '');
 }
 
 /**

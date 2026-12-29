@@ -214,7 +214,7 @@ const signed = await signer.signAllowance(gated.permit, async () => {
 
 ## The way out, on screen
 
-The screens live in `exit/`. `signed-in-view.tsx` keeps them mounted for a signed-in wallet, below the home cards, so leaving Home does not drop a stop that is still in progress. The section itself loads with `lazy()`, after the portfolio card has published. A signed-out page does not render it. A wallet with no allowance sees nothing: no heading and no empty state.
+The screens live in `exit/`. `signed-in-view.tsx` keeps them mounted for a signed-in wallet, below the home cards, so leaving Home does not drop a stop that is still in progress. The section itself is fetched on its own (`features/auth/later-sections.tsx`), after the portfolio card has published. A signed-out page does not render it. A wallet with no allowance sees nothing: no heading and no empty state.
 
 These files call `gateStop`, `gateMoveHome` and `gateStopAndHome`. They do not create an allowance and they do not spend from one. The first scan of a wallet with no allowance is `discoverAllowances`, twenty ids, which the chain splits into two `getMultipleAccounts` calls. Balances are not read when none of those accounts are ours.
 

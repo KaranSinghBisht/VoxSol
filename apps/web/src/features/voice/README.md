@@ -84,7 +84,7 @@ A turn is about ₹0.10 to hear (5 to 10 seconds) and ₹0.60 to speak a preview
 - **Recording** (`browser-microphone.ts`): MediaRecorder in the browser's own format, then decoded, mixed to mono and resampled to 16 kHz in an OfflineAudioContext, and written as a WAV, so the server can measure exactly what the guard charges.
 - **The AI voice** (`playback.ts`, `ai-voice-player.tsx`): the MP3 is decoded and played through Web Audio from memory. Stop stops the sound in the same tap and drops audio still on its way. Every place it speaks says "This is an AI voice". It reads real previews only, on the approval sheet (below).
 - **The example preview** (`example-preview.tsx`) is read by the browser's own voice, as the home page's example is: it never reaches Sarvam, costs nothing and never counts against the user's day, however often it is tapped. (Each tap in the AI voice would have been a paid call of about ₹0.59; 17 taps would spend the user's day.)
-- **When voice is off, over its limit or fails,** the section says so in words and points to typing in Send; the rest of the wallet does not change. The section is in the signed-in view only after the status route says "on" (`voice-entry.tsx`), and its code loads only when it is opened.
+- **When voice is off, over its limit or fails,** the section says so in words and points to typing in Send; the rest of the wallet does not change. The section is in the signed-in view only after the status route says "on" (`voice-entry.tsx`), and its code is fetched once the balances are on screen and the page is idle, or when the section is opened (`features/auth/later-sections.tsx`).
 
 ## Security headers: nothing changed
 

@@ -2,7 +2,9 @@
 
 import { getAccessToken } from '@privy-io/react-auth';
 import { useTranslations } from 'next-intl';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { RetryNotice } from '@/features/auth/retry-notice';
+import { later, type WaitingProps } from '@/ui/later';
 import { createCommandHandoff, type CommandHandoff } from './command-handoff';
 import type { VoiceStatus } from './contract';
 import { fetchVoiceStatus } from './voice-api';
@@ -62,32 +64,34 @@ export function useVoiceEntry(userId: string | null, choose: ChooseSection): Voi
   };
 }
 
-function VoiceLoading() {
+/** What the section shows until its code is here. If it doesn't arrive, typing in Send still works. */
+function VoiceWaiting({ state, onRetry }: WaitingProps) {
   const t = useTranslations('Auth');
+  const tVoice = useTranslations('Voice');
+  if (state === 'loading') {
+    return (
+      <p role="status" className="mt-4 text-muted-foreground">
+        {t('loading')}
+      </p>
+    );
+  }
   return (
-    <p role="status" className="mt-4 text-muted-foreground">
-      {t('loading')}
-    </p>
+    <RetryNotice
+      message={tVoice('failed.unavailable')}
+      retryingMessage={t('loading')}
+      retrying={state === 'retrying'}
+      onRetry={onRetry}
+    />
   );
 }
 
-/** What the section shows when its code didn't arrive: typing in Send still works. */
-function VoiceUnreachable() {
-  const t = useTranslations('Voice');
-  return (
-    <p role="alert" className="mt-4">
-      {t('failed.unavailable')}
-    </p>
-  );
-}
-
-/** The voice section, loaded only when the user opens it. */
-const VoiceSection = lazy(() =>
-  import('./voice-section').then(
-    (module) => ({ default: module.VoiceSection }),
-    () => ({ default: VoiceUnreachable }),
-  ),
+const voiceSection = later(
+  () => import('./voice-section').then((module) => module.VoiceSection),
+  VoiceWaiting,
 );
+
+/** Fetches the section's code before the user opens it (later-sections.tsx says when). */
+export const fetchVoiceAhead = voiceSection.ahead;
 
 /** The voice section, while the server says voice is on; nothing otherwise. */
 export function VoiceSectionEntry({
@@ -101,17 +105,15 @@ export function VoiceSectionEntry({
 }) {
   if (voice.status === null || wallet === null) return null;
   return (
-    <Suspense fallback={<VoiceLoading />}>
-      <VoiceSection
-        state={voice.status.state}
-        place={{
-          userId,
-          wallet,
-          handoff: voice.handoff,
-          openSend: voice.openSend,
-          openSwap: voice.openSwap,
-        }}
-      />
-    </Suspense>
+    <voiceSection.Screen
+      state={voice.status.state}
+      place={{
+        userId,
+        wallet,
+        handoff: voice.handoff,
+        openSend: voice.openSend,
+        openSwap: voice.openSwap,
+      }}
+    />
   );
 }
